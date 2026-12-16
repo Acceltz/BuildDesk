@@ -22,8 +22,8 @@ use whatsapp::chats::{self, FilaChat, FilaMensaje};
 
 pub mod evidencia;
 pub mod propuestos;
-pub mod resumen;
 pub mod respaldos;
+pub mod resumen;
 pub mod sesion;
 
 /// Error para mostrar en pantalla.

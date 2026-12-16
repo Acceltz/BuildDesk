@@ -45,6 +45,16 @@ struct Chat {
     numeros: Option<String>,
 }
 
+/// Nombre, id en WhatsApp, si es grupo, código y nombre del contrato, y los números propios.
+type FilaChat = (
+    Option<String>,
+    String,
+    bool,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
 #[derive(sqlx::FromRow)]
 struct Fila {
     id: String,
@@ -77,18 +87,17 @@ pub async fn exportar_chat(
     }
     // Una sola lectura: el chat y sus mensajes cuadran aunque el servicio esté guardando.
     let mut tx = pool.begin().await?;
-    let chat: Option<(Option<String>, String, bool, Option<String>, Option<String>, Option<String>)> =
-        sqlx::query_as(
-            "SELECT w.nombre, w.canal_id, w.es_grupo, k.codigo, k.nombre,
+    let chat: Option<FilaChat> = sqlx::query_as(
+        "SELECT w.nombre, w.canal_id, w.es_grupo, k.codigo, k.nombre,
                     (SELECT GROUP_CONCAT(n.numero, ', ') FROM wa_chat_numeros n
                       WHERE n.organizacion_id = w.organizacion_id AND n.chat_jid = w.canal_id)
              FROM claude_chats w LEFT JOIN contratos k ON k.id = w.contrato_id
              WHERE w.organizacion_id = ? AND w.id = ?",
-        )
-        .bind(org)
-        .bind(chat_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+    )
+    .bind(org)
+    .bind(chat_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     let Some((nombre, canal, es_grupo, codigo, contrato, numeros)) = chat else {
         bail!(
             "Solo se pueden sacar a PDF los chats de trabajo (sin la etiqueta Personal): marque el chat «Es de \
@@ -112,7 +121,11 @@ pub async fn exportar_chat(
     let limite = |dia: NaiveDate| {
         dia.and_hms_opt(0, 0, 0)
             .and_then(|f| f.and_local_timezone(colombia()).single())
-            .map(|f| f.with_timezone(&Utc).format("%Y-%m-%dT%H:%M:%S").to_string())
+            .map(|f| {
+                f.with_timezone(&Utc)
+                    .format("%Y-%m-%dT%H:%M:%S")
+                    .to_string()
+            })
     };
     let filas: Vec<Fila> = sqlx::query_as(
         "SELECT m.id, m.fecha, m.remitente, m.remitente_nombre, m.mio, m.texto, m.tipo,
@@ -137,7 +150,9 @@ pub async fn exportar_chat(
     let raiz = carpeta.raiz().to_path_buf();
     let nombre_archivo = format!(
         "{} chat {}.pdf",
-        Utc::now().with_timezone(&colombia()).format("%Y-%m-%d %H%M%S"),
+        Utc::now()
+            .with_timezone(&colombia())
+            .format("%Y-%m-%d %H%M%S"),
         nucleo::carpeta::nombre_seguro(&chat.nombre, "chat")
     );
     // Leer los archivos, reducir las fotos y armar el PDF ocupa la CPU: aparte, para no frenar al servicio.
@@ -214,7 +229,11 @@ fn armar(
             let dia = cuando.map(|c| c.date_naive());
             if dia != dia_anterior {
                 doc.y += 4.0;
-                doc.centrado(&dia.map(dia_largo).unwrap_or_else(|| f.fecha.clone()), 9.0, 0.4);
+                doc.centrado(
+                    &dia.map(dia_largo).unwrap_or_else(|| f.fecha.clone()),
+                    9.0,
+                    0.4,
+                );
                 dia_anterior = dia;
             }
             // Quién y cuándo, sin separarlo de lo primero que dijo.
@@ -232,7 +251,13 @@ fn armar(
         }
         let Some(nombre) = &f.adjunto else {
             if f.tipo != "texto" && f.tipo != "text" && f.texto.trim().is_empty() {
-                doc.parrafo(&format!("[{}]", nombre_tipo(&f.tipo)), 9.0, false, 0.4, 10.0);
+                doc.parrafo(
+                    &format!("[{}]", nombre_tipo(&f.tipo)),
+                    9.0,
+                    false,
+                    0.4,
+                    10.0,
+                );
             }
             continue;
         };
@@ -318,7 +343,13 @@ fn armar(
         chat.contrato.as_deref().unwrap_or("sin contrato")
     );
     doc.marcar_paginas(
-        |n| if n == 1 { String::new() } else { cabeza.clone() },
+        |n| {
+            if n == 1 {
+                String::new()
+            } else {
+                cabeza.clone()
+            }
+        },
         |n, total| {
             (
                 format!("{programa} · evidencia de WhatsApp"),
@@ -370,7 +401,13 @@ fn quien(f: &Fila, chat: &Chat) -> String {
             None => "Número propio".into(),
         };
     }
-    match (f.remitente_nombre.as_deref().map(str::trim).filter(|n| !n.is_empty()), numero) {
+    match (
+        f.remitente_nombre
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty()),
+        numero,
+    ) {
         (Some(n), Some(t)) => format!("{n} ({t})"),
         (Some(n), None) => n.to_string(),
         (None, Some(t)) => t,
@@ -508,7 +545,8 @@ mod pruebas {
         .await
         .unwrap();
         // Un texto muy largo: se parte en renglones y páginas.
-        let largo = "El concreto del frente 2 se vació hoy con todas las pruebas de asentamiento. ".repeat(120);
+        let largo = "El concreto del frente 2 se vació hoy con todas las pruebas de asentamiento. "
+            .repeat(120);
         sqlx::query(
             "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
              VALUES ('m6', ?, 'w1', 'x6', '573000000002', 0, '2026-12-15T16:00:00Z', ?, 'texto', 'x')",
@@ -524,10 +562,16 @@ mod pruebas {
         std::fs::write(medios.join("frente2.jpg"), &foto).unwrap();
         std::fs::write(medios.join("nota.ogg"), b"audio inventado").unwrap();
 
-        let e = exportar_chat(&pool, &carpeta, &org, "w1", None, None).await.unwrap();
+        let e = exportar_chat(&pool, &carpeta, &org, "w1", None, None)
+            .await
+            .unwrap();
         assert_eq!((e.mensajes, e.fotos, e.archivos, e.faltan), (5, 1, 2, 1));
         assert!(e.paginas >= 2, "el texto largo pasa de página");
-        assert!(e.ruta.starts_with("exportes") && e.ruta.ends_with("chat Comité de obra 🚧.pdf"), "{}", e.ruta);
+        assert!(
+            e.ruta.starts_with("exportes") && e.ruta.ends_with("chat Comité de obra 🚧.pdf"),
+            "{}",
+            e.ruta
+        );
         let pdf = std::fs::read(tmp.path().join(&e.ruta)).unwrap();
         assert!(pdf.starts_with(b"%PDF-1.7"));
         let texto = String::from_utf8_lossy(&pdf);
@@ -535,7 +579,11 @@ mod pruebas {
         if let Some(copia) = std::env::var_os("TABLERO_PDF_PRUEBA") {
             std::fs::write(copia, &pdf).unwrap();
         }
-        assert!(texto.contains("/DCTDecode") && texto.contains("/FontFile2") && texto.contains("/ToUnicode"));
+        assert!(
+            texto.contains("/DCTDecode")
+                && texto.contains("/FontFile2")
+                && texto.contains("/ToUnicode")
+        );
         // La foto va reducida: el PDF pesa menos que la foto original más la letra completa.
         assert!(pdf.len() < foto.len() + 400_000, "{} bytes", pdf.len());
         // Sin rutas del PC.
@@ -543,15 +591,39 @@ mod pruebas {
 
         // Solo una parte: del 15 (Colombia) en adelante; el mensaje de las 21:30 del 14 (hora de Colombia) no va.
         let dia = |d: &str| d.parse::<NaiveDate>().ok();
-        let e = exportar_chat(&pool, &carpeta, &org, "w1", dia("2026-12-15"), dia("2026-12-15"))
-            .await
-            .unwrap();
+        let e = exportar_chat(
+            &pool,
+            &carpeta,
+            &org,
+            "w1",
+            dia("2026-12-15"),
+            dia("2026-12-15"),
+        )
+        .await
+        .unwrap();
         assert_eq!(e.mensajes, 2);
-        assert!(exportar_chat(&pool, &carpeta, &org, "w1", dia("2027-01-01"), None).await.is_err());
-        assert!(exportar_chat(&pool, &carpeta, &org, "w1", dia("2026-12-15"), dia("2026-12-14")).await.is_err());
+        assert!(
+            exportar_chat(&pool, &carpeta, &org, "w1", dia("2027-01-01"), None)
+                .await
+                .is_err()
+        );
+        assert!(
+            exportar_chat(
+                &pool,
+                &carpeta,
+                &org,
+                "w1",
+                dia("2026-12-15"),
+                dia("2026-12-14")
+            )
+            .await
+            .is_err()
+        );
 
         // Un chat que no es de trabajo no sale.
-        let e = exportar_chat(&pool, &carpeta, &org, "w2", None, None).await.unwrap_err();
+        let e = exportar_chat(&pool, &carpeta, &org, "w2", None, None)
+            .await
+            .unwrap_err();
         assert!(format!("{e}").contains("trabajo"));
     }
 }

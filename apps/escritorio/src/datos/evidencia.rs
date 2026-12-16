@@ -62,11 +62,23 @@ mod pruebas {
         .execute(&d.pool)
         .await
         .unwrap();
-        let e = pdf_chat(&d, "w1", Some("2026-12-14"), Some("")).await.unwrap();
+        let e = pdf_chat(&d, "w1", Some("2026-12-14"), Some(""))
+            .await
+            .unwrap();
         assert_eq!(e.mensajes, 1);
         // Se abre con «Abrir» (la misma ruta que acepta el comando `abrir`).
         assert!(super::super::archivo(&d, &e.ruta).is_ok());
-        assert!(pdf_chat(&d, "w2", None, None).await.unwrap_err().contains("trabajo"));
-        assert!(pdf_chat(&d, "w1", Some("14/12/2026"), None).await.unwrap_err().contains("desde"));
+        assert!(
+            pdf_chat(&d, "w2", None, None)
+                .await
+                .unwrap_err()
+                .contains("trabajo")
+        );
+        assert!(
+            pdf_chat(&d, "w1", Some("14/12/2026"), None)
+                .await
+                .unwrap_err()
+                .contains("desde")
+        );
     }
 }

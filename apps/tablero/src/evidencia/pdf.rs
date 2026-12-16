@@ -306,7 +306,11 @@ impl Documento {
     }
 
     /// Encabezado y pie de cada página: `cabeza(n)` arriba (vacío: nada) y `pie(n, total)` abajo.
-    pub fn marcar_paginas(&mut self, cabeza: impl Fn(usize) -> String, pie: impl Fn(usize, usize) -> (String, String)) {
+    pub fn marcar_paginas(
+        &mut self,
+        cabeza: impl Fn(usize) -> String,
+        pie: impl Fn(usize, usize) -> (String, String),
+    ) {
         let total = self.paginas.len();
         for n in 0..total {
             let arriba = cabeza(n + 1);
@@ -317,11 +321,25 @@ impl Documento {
             let ancho_der = self.letras[0].ancho(&der, 8.0);
             let p = &mut self.paginas[n];
             if !arriba.is_empty() {
-                p.push(Dibujo::Texto { x: MARGEN, y: 38.0, tam: 8.0, negrita: false, gris: 0.45, texto: arriba });
+                p.push(Dibujo::Texto {
+                    x: MARGEN,
+                    y: 38.0,
+                    tam: 8.0,
+                    negrita: false,
+                    gris: 0.45,
+                    texto: arriba,
+                });
                 p.push(Dibujo::Linea { y: 44.0 });
             }
             p.push(Dibujo::Linea { y: ALTO - 44.0 });
-            p.push(Dibujo::Texto { x: MARGEN, y: ALTO - 32.0, tam: 8.0, negrita: false, gris: 0.45, texto: izq });
+            p.push(Dibujo::Texto {
+                x: MARGEN,
+                y: ALTO - 32.0,
+                tam: 8.0,
+                negrita: false,
+                gris: 0.45,
+                texto: izq,
+            });
             p.push(Dibujo::Texto {
                 x: ANCHO - MARGEN - ancho_der,
                 y: ALTO - 32.0,
@@ -363,7 +381,9 @@ impl Documento {
         let info = otro();
         let paginas: Vec<(Ref, Ref)> = self.paginas.iter().map(|_| (otro(), otro())).collect();
         let fotos: Vec<Ref> = self.fotos.iter().map(|_| otro()).collect();
-        let letras: Vec<[Ref; 5]> = (0..2).map(|_| [otro(), otro(), otro(), otro(), otro()]).collect();
+        let letras: Vec<[Ref; 5]> = (0..2)
+            .map(|_| [otro(), otro(), otro(), otro(), otro()])
+            .collect();
 
         pdf.catalog(catalogo).pages(arbol);
         pdf.pages(arbol)
@@ -380,7 +400,14 @@ impl Documento {
             let mut sus_fotos = Vec::new();
             for d in dibujos {
                 match d {
-                    Dibujo::Texto { x, y, tam, negrita, gris, texto } => {
+                    Dibujo::Texto {
+                        x,
+                        y,
+                        tam,
+                        negrita,
+                        gris,
+                        texto,
+                    } => {
                         let i = usize::from(*negrita);
                         let mut bytes = Vec::with_capacity(texto.len() * 2);
                         for ch in texto.chars() {
@@ -395,7 +422,13 @@ impl Documento {
                         c.show(Str(&bytes));
                         c.end_text();
                     }
-                    Dibujo::Foto { cual, x, y, ancho, alto } => {
+                    Dibujo::Foto {
+                        cual,
+                        x,
+                        y,
+                        ancho,
+                        alto,
+                    } => {
                         sus_fotos.push(*cual);
                         c.save_state();
                         c.transform([*ancho, 0.0, 0.0, *alto, *x, ALTO - *y - *alto]);
@@ -449,7 +482,8 @@ impl Documento {
         for i in 0..2 {
             let [tipo0, cid, descriptor, archivo, mapa] = letras[i];
             let letra = &self.letras[i];
-            let cara = ttf_parser::Face::parse(&letra.datos, 0).context("la letra no se pudo leer")?;
+            let cara =
+                ttf_parser::Face::parse(&letra.datos, 0).context("la letra no se pudo leer")?;
             let escala = |v: i16| f32::from(v) * 1000.0 / letra.unidades;
             let nombre_ps = cara
                 .names()
@@ -528,22 +562,36 @@ mod pruebas {
     use super::*;
 
     fn letra() -> Letra {
-        letras_de_windows().expect("letra de Windows").into_iter().next().unwrap()
+        letras_de_windows()
+            .expect("letra de Windows")
+            .into_iter()
+            .next()
+            .unwrap()
     }
 
     #[test]
     fn tildes_y_signos_se_quedan_y_los_emojis_cambian_por_un_marcador() {
         let mut l = letra();
-        assert_eq!(limpiar(&mut l, "¿Mañana? ¡Sí! Ñandú"), "¿Mañana? ¡Sí! Ñandú");
+        assert_eq!(
+            limpiar(&mut l, "¿Mañana? ¡Sí! Ñandú"),
+            "¿Mañana? ¡Sí! Ñandú"
+        );
         assert_eq!(limpiar(&mut l, "listo 👍🏽 ya"), "listo [emoji] ya");
-        assert_eq!(limpiar(&mut l, "familia 👨\u{200D}👩\u{200D}👧"), "familia [emoji]");
+        assert_eq!(
+            limpiar(&mut l, "familia 👨\u{200D}👩\u{200D}👧"),
+            "familia [emoji]"
+        );
         assert_eq!(limpiar(&mut l, "a\tb\u{0007}c\u{200B}"), "a bc");
     }
 
     #[test]
     fn un_texto_largo_se_parte_sin_pasarse_del_ancho() {
         let mut l = letra();
-        let texto = format!("{} {}\nsegundo párrafo", "palabra ".repeat(40), "x".repeat(300));
+        let texto = format!(
+            "{} {}\nsegundo párrafo",
+            "palabra ".repeat(40),
+            "x".repeat(300)
+        );
         let r = renglones(&mut l, &texto, 10.0, 200.0);
         assert!(r.len() > 5);
         assert!(r.iter().all(|x| l.ancho(x, 10.0) <= 200.5), "{r:?}");

@@ -64,3 +64,19 @@ SQLite es de dominio público. Entre las dependencias indirectas hay licencias M
 y una MPL-2.0 (`option-ext`, que trae `directories`): MPL solo obliga a publicar cambios hechos a ese mismo
 archivo, y no se modifica. Dos indirectas ofrecen GPL o LGPL *como alternativa* (`self_cell`, `r-efi`): se
 usan con su otra licencia (Apache-2.0 o MIT), que no obliga a nada.
+
+Agregadas en la versión 2, pasos 4.7a (PDF de un chat) y 4.7b (resumen del día), revisado el 2026-12-15:
+
+| Librería | Versión | Licencia | Para qué |
+|---|---|---|---|
+| pdf-writer | 0.16.0 | MIT o Apache-2.0 | escribir el PDF de evidencia de un chat |
+| ttf-parser | 0.25.1 | MIT o Apache-2.0 | leer la letra Arial de Windows (qué letras tiene y su ancho) |
+| subsetter | 0.2.6 | MIT o Apache-2.0 | recortar la letra a las que usa el PDF (pesa poco y se ve igual en cualquier PC) |
+| image (solo JPEG, PNG y WebP) | 0.25.10 | MIT o Apache-2.0 | reducir las fotos que van dentro del PDF |
+| zune-jpeg, zune-core | 0.5.15 / 0.5.5 | MIT, Apache-2.0 o Zlib | leer JPEG (la trae image) |
+| image-webp | 0.2.5 | MIT o Apache-2.0 | leer WebP (la trae image) |
+| moxcms, pxfm | 0.8.2 / 0.2.2 | BSD-3-Clause o Apache-2.0 | color de las imágenes (las trae image) |
+| bytemuck, byteorder-lite, quick-error | 1.25.2 / 0.1.0 / 2.0.1 | MIT, Apache-2.0 o Unlicense | partes pequeñas que trae image |
+
+La letra no va en el programa: se lee de `Windows\Fonts` (Arial; si falta, Segoe UI) al armar cada PDF y se mete
+recortada en él. Las dos permiten meterse en documentos para verlos e imprimirlos.

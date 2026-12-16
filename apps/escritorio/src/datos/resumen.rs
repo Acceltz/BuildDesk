@@ -16,7 +16,10 @@ pub async fn resumen_dia(d: &Datos, dia: Option<&str>) -> R<Vista> {
 
 /// «Actualizar»: hace otro resumen ya (con el Claude del PC) y lo devuelve.
 pub async fn actualizar_resumen(d: &Datos) -> R<Vista> {
-    let (cwd, escogido) = (d.carpeta.raiz().join("claude"), d.config.claude.programa.clone());
+    let (cwd, escogido) = (
+        d.carpeta.raiz().join("claude"),
+        d.config.claude.programa.clone(),
+    );
     actualizar_con(d, |pedido| {
         resumen::pensar_con_claude(cwd, escogido, pedido)
     })

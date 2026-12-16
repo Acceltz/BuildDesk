@@ -14,8 +14,8 @@
 //! chat, con un límite por día, y queda anotado.
 
 mod nota;
-pub mod resumen;
 mod programa;
+pub mod resumen;
 mod vigilancia;
 pub use nota::{Nota, nota, poner_nota};
 pub use programa::{
