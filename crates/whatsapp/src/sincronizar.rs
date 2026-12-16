@@ -257,6 +257,10 @@ async fn bajar<C: Canal>(
     ruta: &str,
     resumen: &mut Resumen,
 ) -> Resultado<Option<Result<(String, i64, String), String>>> {
+    // Paso 4.6a: con poco espacio en el disco, el archivo espera (sin gastar intentos) a que haya.
+    if nucleo::disco::poco_para_bajar(d.datos.raiz()) {
+        return Ok(None);
+    }
     match canal.medio(canal_id, mensaje).await {
         Err(e @ Error::SinConexion(_)) => Err(e),
         Err(Error::Despues(_)) => Ok(None),

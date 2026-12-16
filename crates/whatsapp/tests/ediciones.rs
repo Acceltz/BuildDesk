@@ -401,7 +401,7 @@ async fn lo_que_nunca_llega_caduca_y_borrar_o_restablecer_un_chat_limpia_sus_avi
     .execute(&b.pool)
     .await
     .unwrap();
-    ediciones::rehacer_de_chat(&b.pool, ORG, GRUPO)
+    ediciones::rehacer_de_chat(&mut b.pool.acquire().await.unwrap(), ORG, GRUPO)
         .await
         .unwrap();
     assert_eq!(
@@ -413,7 +413,7 @@ async fn lo_que_nunca_llega_caduca_y_borrar_o_restablecer_un_chat_limpia_sus_avi
     assert_eq!(mensaje(&b, "M1").await.0, "Llegan 80 m3");
 
     // «Borrar» el chat se lleva también sus ediciones y reacciones.
-    ediciones::borrar_de_chat(&b.pool, ORG, GRUPO)
+    ediciones::borrar_de_chat(&mut b.pool.acquire().await.unwrap(), ORG, GRUPO)
         .await
         .unwrap();
     assert_eq!(b.contar("SELECT COUNT(*) FROM wa_cambios").await, 0);
@@ -429,7 +429,7 @@ async fn editar_un_mensaje_conserva_en_el_buscador_lo_que_dice_su_audio() {
         vec![texto("M1", 0, 2, "Fundida el lunes")],
     );
     revisar(&b.destino(), &mut c).await.unwrap();
-    // Whisper deja el texto del audio en la misma fila del buscador (disparador de la migración 0016).
+    // Whisper deja el texto del audio en la misma fila del buscador (disparador `busqueda_wa_audio`, migración 0020).
     sqlx::query(
         "UPDATE wa_mensajes SET transcripcion = 'formaleta lista', transcripcion_estado = 'hecha'
          WHERE canal_id = 'M1'",
@@ -468,5 +468,85 @@ async fn editar_un_mensaje_conserva_en_el_buscador_lo_que_dice_su_audio() {
             .await,
         1,
         "una sola fila por mensaje"
+    );
+}
+
+/// Un audio pasado a texto y una edición cambian solo la fila de su mensaje, encontrada por `busqueda_filas`
+/// (migración 0020), no por `objeto_id` (que obligaba a recorrer el buscador entero).
+#[tokio::test]
+async fn un_audio_y_una_edicion_tocan_solo_la_fila_de_su_mensaje() {
+    let b = banco().await;
+    let mut c = Falso::default();
+    c.chat(
+        GRUPO,
+        "Obra C001",
+        vec![
+            texto("M1", 0, 3, "Fundida el lunes"),
+            texto("M2", 0, 2, "Llega el acero"),
+        ],
+    );
+    revisar(&b.destino(), &mut c).await.unwrap();
+    // Una fila del buscador con el mismo objeto_id que no es la del mensaje (no está en busqueda_filas): si se
+    // buscara por objeto_id, también cambiaría.
+    sqlx::query(
+        "INSERT INTO busqueda (organizacion_id, tipo, objeto_id, fecha, quien, titulo, texto)
+         SELECT organizacion_id, 'wa', id, fecha, '', '', 'fila ajena' FROM wa_mensajes WHERE canal_id = 'M1'",
+    )
+    .execute(&b.pool)
+    .await
+    .unwrap();
+    let textos = async || -> Vec<String> {
+        sqlx::query_scalar("SELECT texto FROM busqueda WHERE tipo = 'wa' ORDER BY rowid")
+            .fetch_all(&b.pool)
+            .await
+            .unwrap()
+    };
+    sqlx::query(
+        "UPDATE wa_mensajes SET transcripcion = 'formaleta lista', transcripcion_estado = 'hecha'
+         WHERE canal_id = 'M1'",
+    )
+    .execute(&b.pool)
+    .await
+    .unwrap();
+    let despues_del_audio = textos().await;
+    assert!(
+        despues_del_audio.contains(&"Fundida el lunes formaleta lista".to_string()),
+        "{despues_del_audio:?}"
+    );
+    assert!(
+        despues_del_audio.contains(&"Llega el acero".to_string()),
+        "{despues_del_audio:?}"
+    );
+    assert!(
+        despues_del_audio.contains(&"fila ajena".to_string()),
+        "{despues_del_audio:?}"
+    );
+    ediciones::anotar(
+        &b.pool,
+        ORG,
+        None,
+        &[cambio(
+            "E1",
+            "M1",
+            Tipo::Editado,
+            "Fundida el martes",
+            RESIDENTE,
+            hace(0, 1),
+        )],
+    )
+    .await
+    .unwrap();
+    revisar(&b.destino(), &mut c).await.unwrap();
+    assert_eq!(estado(&b, "E1").await, "aplicado");
+    let mut despues = textos().await;
+    despues.sort();
+    assert_eq!(
+        despues,
+        [
+            "Fundida el martes formaleta lista",
+            "Llega el acero",
+            "fila ajena"
+        ],
+        "solo cambió la fila del mensaje editado, con su audio"
     );
 }

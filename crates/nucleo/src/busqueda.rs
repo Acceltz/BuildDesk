@@ -58,7 +58,14 @@ pub fn consulta_fts(texto: &str, quien: Option<&str>, prefijo: bool) -> Option<S
     (!partes.is_empty()).then(|| partes.join(" "))
 }
 
-/// Lo más reciente primero.
+/// Lo más reciente primero. Si no se pide «de quién», primero los chats cuyo nombre coincide (hasta 20; abren el
+/// chat), y después los correos y mensajes.
+///
+/// Paso 4.6a: con una base grande una palabra común aparece en cientos de miles de filas. Primero se ordenan solo
+/// los números de fila por fecha y se toman los `limite` más recientes; el pedazo de texto resaltado se calcula
+/// después, solo para esos. La fecha sale de `busqueda_filas` (migración 0020), sin leer el texto de cada fila
+/// encontrada (antes, de 1,5 s a más de 40 s con una palabra común); una fila que no esté allí se lee aparte. Los
+/// mensajes de WhatsApp muestran el nombre de hoy de su chat.
 pub async fn buscar(
     pool: &SqlitePool,
     org: &str,
@@ -69,20 +76,49 @@ pub async fn buscar(
     let Some(consulta) = consulta_fts(texto, quien, true) else {
         return Ok(Vec::new());
     };
-    Ok(sqlx::query_as(
-        "SELECT b.tipo, b.objeto_id, m.chat_id, b.fecha, b.quien, b.titulo, b.fragmento FROM (
-             SELECT tipo, objeto_id, fecha, quien, titulo,
-                    snippet(busqueda, 6, char(1), char(2), '…', 16) AS fragmento
-             FROM busqueda WHERE busqueda MATCH ? AND organizacion_id = ?
-             ORDER BY fecha DESC LIMIT ?
-         ) b LEFT JOIN wa_mensajes m ON b.tipo = 'wa' AND m.id = b.objeto_id
+    let mut lista: Vec<Hallazgo> = Vec::new();
+    if quien.is_none_or(|q| q.trim().is_empty())
+        && let Some(nombres) = consulta_fts(texto, None, true)
+    {
+        lista = sqlx::query_as(
+            "SELECT 'wa' AS tipo, '' AS objeto_id, w.id AS chat_id, NULL AS fecha,
+                    CASE WHEN w.es_grupo = 1 THEN 'Grupo' ELSE 'Chat' END AS quien,
+                    COALESCE(w.nombre, w.canal_id) AS titulo,
+                    highlight(busqueda_chats, 2, char(1), char(2)) AS fragmento
+             FROM busqueda_chats JOIN wa_chats w ON w.id = busqueda_chats.chat_id
+             WHERE busqueda_chats MATCH ? AND busqueda_chats.organizacion_id = ?
+             ORDER BY w.ultimo_mensaje DESC LIMIT ?",
+        )
+        .bind(nombres)
+        .bind(org)
+        .bind(limite.min(20))
+        .fetch_all(pool)
+        .await?;
+    }
+    let resto = (limite - lista.len() as i64).max(1);
+    let mut mensajes: Vec<Hallazgo> = sqlx::query_as(
+        "SELECT b.tipo, b.objeto_id, m.chat_id, b.fecha, b.quien,
+                CASE WHEN b.tipo = 'wa' THEN COALESCE(w.nombre, w.canal_id, b.titulo) ELSE b.titulo END AS titulo,
+                snippet(busqueda, 6, char(1), char(2), '…', 16) AS fragmento
+         FROM (SELECT h.r AS fila,
+                      COALESCE(f.fecha, (SELECT x.fecha FROM busqueda x WHERE x.rowid = h.r)) AS fecha
+               FROM (SELECT rowid AS r FROM busqueda WHERE busqueda MATCH ?1) h
+               LEFT JOIN busqueda_filas f ON f.fila = h.r
+               WHERE COALESCE(f.organizacion_id, (SELECT x.organizacion_id FROM busqueda x WHERE x.rowid = h.r)) = ?2
+               ORDER BY 2 DESC LIMIT ?3) h
+         JOIN busqueda b ON b.rowid = h.fila
+         LEFT JOIN wa_mensajes m ON b.tipo = 'wa' AND m.id = b.objeto_id
+         LEFT JOIN wa_chats w ON w.id = m.chat_id
+         WHERE busqueda MATCH ?1
          ORDER BY b.fecha DESC",
     )
-    .bind(consulta)
+    .bind(&consulta)
     .bind(org)
-    .bind(limite)
+    .bind(resto)
     .fetch_all(pool)
-    .await?)
+    .await?;
+    lista.append(&mut mensajes);
+    Ok(lista)
 }
 
 #[cfg(test)]

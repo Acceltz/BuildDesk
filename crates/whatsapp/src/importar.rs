@@ -1039,29 +1039,10 @@ fn cabe(necesario: u64, libre: Option<u64>) -> bool {
     libre.is_none_or(|l| necesario.saturating_add(MARGEN_DISCO) <= l)
 }
 
-/// Espacio libre en el disco de `ruta` (o de la primera carpeta de arriba que exista).
-#[cfg(windows)]
+/// Espacio libre en el disco de `ruta` (o de la primera carpeta de arriba que exista), con lo de `nucleo::disco`
+/// (el mismo que vigila el espacio de las descargas; en las pruebas se puede simular).
 fn libre(ruta: &Path) -> Option<u64> {
-    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    use windows::core::HSTRING;
-    let existente = ruta.ancestors().find(|r| r.exists())?;
-    let mut libre = 0u64;
-    // SAFETY: la ruta termina en cero y el número vive durante la llamada.
-    unsafe {
-        GetDiskFreeSpaceExW(
-            &HSTRING::from(existente.as_os_str()),
-            Some(&mut libre),
-            None,
-            None,
-        )
-    }
-    .ok()?;
-    Some(libre)
-}
-
-#[cfg(not(windows))]
-fn libre(_ruta: &Path) -> Option<u64> {
-    None
+    nucleo::disco::espacio(ruta).map(|(libre, _)| libre)
 }
 
 fn copiar(mut lector: impl Read, destino: &Path) -> Resultado<(String, u64)> {

@@ -286,9 +286,10 @@ pub struct FilaMensaje {
     pub eliminado_por: Option<String>,
     /// Las reacciones que tiene ahora, separadas por espacio.
     pub reacciones: Option<String>,
+    /// Paso 4.6c: por dónde llegó primero: «motor», «exportacion» (chat exportado) o «cable».
+    pub origen: String,
 }
 
-/// Los últimos mensajes guardados de un chat, del más viejo al más nuevo.
 /// Los últimos `limite` mensajes de un chat, del más viejo al más nuevo; con `hasta`, los que llegan hasta esa
 /// fecha (para ver un mensaje viejo que encontró el buscador).
 pub async fn mensajes(
@@ -297,11 +298,24 @@ pub async fn mensajes(
     hasta: Option<&str>,
     limite: i64,
 ) -> Resultado<Vec<FilaMensaje>> {
-    let mut lista: Vec<FilaMensaje> = sqlx::query_as(
-        "SELECT m.id, m.fecha, m.remitente, m.remitente_nombre, m.mio, m.texto, m.tipo,
+    // Con el índice del chat (ya ordenado por fecha). Sin decirlo, SQLite 3.54 escogía el de organización, chat y
+    // fecha saltándose la organización y ordenaba aparte todo el chat: 6 s con 90.000 mensajes (prueba de carga).
+    let mut lista: Vec<FilaMensaje> = sqlx::query_as(SQL_MENSAJES)
+        .bind(chat_id)
+        .bind(hasta)
+        .bind(hasta)
+        .bind(limite)
+        .fetch_all(pool)
+        .await?;
+    lista.reverse();
+    Ok(lista)
+}
+
+/// La consulta de `mensajes` (aparte para revisar su plan en las pruebas).
+const SQL_MENSAJES: &str = "SELECT m.id, m.fecha, m.remitente, m.remitente_nombre, m.mio, m.texto, m.tipo,
                 a.id AS adjunto_id, a.nombre AS adjunto, a.tamano, a.ruta, a.error, a.huella IS NOT NULL AS bajado,
                 COALESCE(a.a_pedido = 1 AND a.huella IS NULL, 0) AS a_pedido, m.transcripcion, m.transcripcion_estado,
-                m.editado, m.eliminado, m.eliminado_por,
+                m.editado, m.eliminado, m.eliminado_por, m.origen,
                 (SELECT GROUP_CONCAT(r.texto, ' ') FROM wa_cambios r
                  WHERE r.organizacion_id = m.organizacion_id AND r.chat_canal_id = w.canal_id
                    AND r.mensaje = m.canal_id AND r.tipo = 'reaccion' AND r.texto <> ''
@@ -309,15 +323,35 @@ pub async fn mensajes(
                        WHERE r2.organizacion_id = r.organizacion_id AND r2.chat_canal_id = r.chat_canal_id
                          AND r2.mensaje = r.mensaje AND r2.tipo = 'reaccion' AND r2.autor = r.autor
                          AND (r2.fecha > r.fecha OR (r2.fecha = r.fecha AND r2.id > r.id)))) AS reacciones
-         FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id LEFT JOIN wa_adjuntos a ON a.mensaje_id = m.id
-         WHERE m.chat_id = ? AND (? IS NULL OR m.fecha <= ?) ORDER BY m.fecha DESC LIMIT ?",
-    )
-    .bind(chat_id)
-    .bind(hasta)
-    .bind(hasta)
-    .bind(limite)
-    .fetch_all(pool)
-    .await?;
-    lista.reverse();
-    Ok(lista)
+         FROM wa_mensajes m INDEXED BY wa_mensajes_por_chat JOIN wa_chats w ON w.id = m.chat_id
+              LEFT JOIN wa_adjuntos a ON a.mensaje_id = m.id
+         WHERE m.chat_id = ? AND (? IS NULL OR m.fecha <= ?) ORDER BY m.fecha DESC LIMIT ?";
+
+#[cfg(test)]
+mod pruebas {
+    #[tokio::test]
+    async fn los_mensajes_de_un_chat_salen_por_su_indice_sin_ordenar_aparte() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pool = nucleo::base::abrir(&tmp.path().join("tablero.db"))
+            .await
+            .unwrap();
+        let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "EXPLAIN QUERY PLAN {}",
+            super::SQL_MENSAJES
+        )))
+        .bind("w")
+        .bind(None::<String>)
+        .bind(None::<String>)
+        .bind(50)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let plan = plan
+            .into_iter()
+            .map(|f| f.3)
+            .collect::<Vec<_>>()
+            .join(" | ");
+        assert!(plan.contains("wa_mensajes_por_chat"), "{plan}");
+        assert!(!plan.contains("TEMP B-TREE FOR ORDER BY"), "{plan}");
+    }
 }

@@ -20,8 +20,12 @@ use sqlx::FromRow;
 use tablero::propuestas::{self, Propuesta};
 use whatsapp::chats::{self, FilaChat, FilaMensaje};
 
+pub mod borrar;
+#[cfg(test)]
+mod carga;
 pub mod documentos;
 pub mod ediciones;
+pub mod espacio;
 pub mod evidencia;
 pub mod importar;
 pub mod propuestos;

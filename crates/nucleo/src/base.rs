@@ -304,11 +304,19 @@ mod pruebas {
         assert_eq!(por_titulo, 1, "sin tildes");
     }
 
-    /// La 0006: un grupo que cambia de nombre se encuentra por el nombre nuevo (también lo guardado antes).
+    /// La 0020 (reemplaza lo de la 0006): un chat que cambia de nombre se encuentra por el nombre nuevo, sin reescribir
+    /// el buscador de todos sus mensajes.
     #[tokio::test]
-    async fn la_0006_el_buscador_sigue_el_nombre_nuevo_de_un_grupo() {
+    async fn la_0020_el_nombre_de_los_chats_va_en_su_propio_buscador() {
         let tmp = tempfile::tempdir().unwrap();
-        let pool = abrir(&tmp.path().join("tablero.db")).await.unwrap();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(16, &pool).await.unwrap();
         let o = org().id;
         for sql in [
             "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
@@ -316,16 +324,106 @@ mod pruebas {
              VALUES ('w', ?1, 'g@g.us', 'Comité', 1, '2026-01-01')",
             "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
              VALUES ('m', ?1, 'w', 'M', '57', 0, '2026-01-03', 'listos', 'texto', '2026-01-01')",
-            "UPDATE wa_chats SET nombre = 'Obra C002' WHERE id = 'w'",
         ] {
             sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
         }
-        let hallados: Vec<String> =
-            sqlx::query_scalar("SELECT objeto_id FROM busqueda WHERE busqueda MATCH 'c002'")
-                .fetch_all(&pool)
-                .await
-                .unwrap();
-        assert_eq!(hallados, ["m"]);
+        MIGRACIONES.run(&pool).await.unwrap();
+        let cuenta = |sql: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, i64>(sql)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap()
+            }
+        };
+        // El chat, en su buscador; los mensajes que ya estaban, en la tabla de filas con su fecha.
+        assert_eq!(
+            cuenta("SELECT COUNT(*) FROM busqueda_chats WHERE busqueda_chats MATCH 'comite'").await,
+            1
+        );
+        assert_eq!(
+            cuenta(
+                "SELECT COUNT(*) FROM busqueda_filas f JOIN busqueda b ON b.rowid = f.fila
+                    WHERE f.objeto_id = 'm' AND f.tipo = 'wa' AND f.fecha = b.fecha"
+            )
+            .await,
+            1
+        );
+        // Cambiar el nombre toca una sola fila; un chat nuevo entra solo y uno borrado sale.
+        for sql in [
+            "UPDATE wa_chats SET nombre = 'Obra C002' WHERE id = 'w'",
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+             VALUES ('w2', ?1, '57@s.whatsapp.net', 'Residente', 0, '2026-01-01')",
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+             VALUES ('m2', ?1, 'w2', 'M2', '57', 0, '2026-01-04', 'hola', 'texto', '2026-01-01')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        assert_eq!(
+            cuenta("SELECT COUNT(*) FROM busqueda_chats WHERE busqueda_chats MATCH 'comite'").await,
+            0
+        );
+        assert_eq!(
+            cuenta("SELECT COUNT(*) FROM busqueda_chats WHERE busqueda_chats MATCH 'c002'").await,
+            1
+        );
+        // Un mensaje nuevo entra con el nombre de su chat: «nombre del chat + palabra» lo encuentra.
+        assert_eq!(
+            cuenta("SELECT COUNT(*) FROM busqueda WHERE busqueda MATCH 'residente'").await,
+            1
+        );
+        // Lo nuevo entra también en la tabla de filas, con la fila que le tocó en el buscador.
+        assert_eq!(
+            cuenta(
+                "SELECT COUNT(*) FROM busqueda_filas f JOIN busqueda b ON b.rowid = f.fila
+                    WHERE f.objeto_id = 'm2' AND b.objeto_id = 'm2'"
+            )
+            .await,
+            1
+        );
+        let r = crate::busqueda::buscar(&pool, &o, "c002", None, 50)
+            .await
+            .unwrap();
+        assert_eq!(
+            r.iter()
+                .map(|h| (h.chat_id.as_deref(), h.titulo.as_str()))
+                .collect::<Vec<_>>(),
+            [(Some("w"), "Obra C002")]
+        );
+        let r = crate::busqueda::buscar(&pool, &o, "listos", None, 50)
+            .await
+            .unwrap();
+        assert_eq!(r[0].titulo, "Obra C002", "el nombre de hoy del chat");
+        sqlx::query(
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+             VALUES ('m3', ?1, 'w', 'M3', '57', 0, '2026-01-05', 'acta lista', 'texto', '2026-01-01')",
+        )
+        .bind(&o)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let r = crate::busqueda::buscar(&pool, &o, "obra acta", None, 50)
+            .await
+            .unwrap();
+        assert_eq!(
+            r.iter().map(|h| h.objeto_id.as_str()).collect::<Vec<_>>(),
+            ["m3"],
+            "el nombre del chat y una palabra del mensaje"
+        );
+        sqlx::query("DELETE FROM wa_mensajes WHERE id = 'm3'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM wa_mensajes WHERE chat_id = 'w2'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM wa_chats WHERE id = 'w2'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(cuenta("SELECT COUNT(*) FROM busqueda_chats").await, 1);
     }
 
     #[tokio::test]
@@ -362,11 +460,24 @@ mod pruebas {
             ),
             (
                 "SELECT id FROM correos WHERE organizacion_id = 'o' ORDER BY fecha DESC LIMIT 300",
-                "correos_por_fecha",
+                "correos_para_listas", // desde la 0020 (antes correos_por_fecha)
             ),
             (
                 "SELECT COUNT(*) FROM claude_correos WHERE organizacion_id = 'o'",
                 "correos_por_hilo",
+            ),
+            // 0021: «¿alguien más usa este archivo?» antes de borrarlo.
+            (
+                "SELECT 1 FROM correos WHERE ruta_eml = 'x'",
+                "correos_por_ruta",
+            ),
+            (
+                "SELECT 1 FROM adjuntos WHERE ruta = 'x'",
+                "adjuntos_por_ruta",
+            ),
+            (
+                "SELECT 1 FROM wa_adjuntos WHERE ruta = 'x'",
+                "wa_adjuntos_por_ruta",
             ),
         ] {
             let p = plan(sql).await;

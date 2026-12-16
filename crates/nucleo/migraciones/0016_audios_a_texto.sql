@@ -20,11 +20,5 @@ ALTER TABLE wa_mensajes ADD COLUMN transcripcion_intentos INTEGER NOT NULL DEFAU
 -- El texto del audio entra al buscador en LA MISMA fila del mensaje (texto del mensaje + lo que dice el audio): una
 -- sola fila por mensaje, que se borra y se cambia como las demás. Quien cambie el texto de esa fila (por ejemplo al
 -- editar un mensaje) debe conservar la transcripción: texto = TRIM(COALESCE(texto, '') || ' ' ||
--- COALESCE(transcripcion, '')). objeto_id no tiene índice en el buscador: esto lo recorre (como 0006 al cambiar el
--- nombre de un chat), una vez por audio, en el servicio y por detrás.
-CREATE TRIGGER busqueda_wa_audio AFTER UPDATE OF transcripcion ON wa_mensajes
-WHEN COALESCE(old.transcripcion, '') <> COALESCE(new.transcripcion, '')
-BEGIN
-    UPDATE busqueda SET texto = TRIM(COALESCE(new.texto, '') || ' ' || COALESCE(new.transcripcion, ''))
-    WHERE tipo = 'wa' AND objeto_id = new.id;
-END;
+-- COALESCE(transcripcion, '')). El disparador que lo hace (`busqueda_wa_audio`) está en la 0020, junto a la tabla
+-- `busqueda_filas` con la que encuentra la fila sin recorrer el buscador.

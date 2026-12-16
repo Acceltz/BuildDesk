@@ -25,6 +25,10 @@ pub struct Resumen {
     pub ya_estaban: usize,
 }
 
+/// Paso 4.6a: por qué se detiene la descarga cuando queda poco espacio en el disco. No es una falla de la cuenta: no
+/// se anota en ella ni alarga la espera (sigue en la revisión siguiente); «Hoy» ya avisa del espacio.
+pub const POCO_ESPACIO: &str = "queda poco espacio en el disco de los datos: la descarga se detuvo y sigue sola cuando haya espacio (libere espacio o borre lo que no necesite en Configuración)";
+
 /// Lo que comparten todas las cuentas en una revisión.
 pub struct Entorno<'a> {
     pub pool: &'a SqlitePool,
@@ -109,8 +113,8 @@ pub async fn sincronizar<B: Buzon>(
                 cuenta.direccion,
                 carpeta.como_texto()
             );
-            // Con la clave mala, las demás carpetas tampoco van a poder.
-            let parar = matches!(err, Error::Autenticacion(_));
+            // Con la clave mala (o sin espacio en el disco), las demás carpetas tampoco van a poder.
+            let parar = matches!(err, Error::Autenticacion(_)) || poco_espacio(&err);
             primer_error.get_or_insert(err);
             if parar {
                 break;
@@ -140,6 +144,11 @@ async fn leer_carpeta<B: Buzon>(
 ) -> Resultado<()> {
     let mut cursor: Cursor = cuentas::cursor(e.pool, &cuenta.id, carpeta).await?;
     loop {
+        // Paso 4.6a: con poco espacio en el disco, la descarga se detiene antes de pedir el lote (no se baja nada
+        // para botarlo; el cursor no avanza) y sigue sola cuando vuelva a haber espacio.
+        if nucleo::disco::poco_para_bajar(e.datos.raiz()) {
+            return Err(Error::Config(POCO_ESPACIO.into()));
+        }
         let Lote {
             mensajes,
             cursor: siguiente,
@@ -220,6 +229,10 @@ pub async fn revisar<B: Buzon>(
                 r.ya_estaban
             );
         }
+        // Poco espacio en el disco: no es de la cuenta (paso 4.6a).
+        Err(err) if poco_espacio(err) => {
+            tracing::warn!("{}: {err}", cuenta.direccion);
+        }
         // La clave se guardó desde otra cuenta de Windows: no es un error de la cuenta (la base es la misma para las
         // dos cuentas de Windows y la otra sí la lee). Se dice por qué y no se anota (4.4b, punto 6).
         Err(err @ Error::Nucleo(nucleo::Error::ClaveAjena(_))) => {
@@ -234,6 +247,10 @@ pub async fn revisar<B: Buzon>(
         }
     }
     resultado
+}
+
+fn poco_espacio(err: &Error) -> bool {
+    matches!(err, Error::Config(m) if m == POCO_ESPACIO)
 }
 
 /// Cuánto esperar antes de revisar otra vez: lo normal si no hay errores; si los hay, 1, 2, 4, 8…

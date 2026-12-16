@@ -656,9 +656,13 @@ pub async fn adoptar(
     .execute(&mut *con)
     .await?;
     if x.texto.is_empty() && !m.texto.is_empty() {
-        // El buscador se llena al guardar: la descripción que llega ahora también se busca.
-        sqlx::query("UPDATE busqueda SET texto = ? WHERE tipo = 'wa' AND objeto_id = ?")
-            .bind(&m.texto)
+        // El buscador se llena al guardar: la descripción que llega ahora también se busca (con lo que dice el
+        // audio, si ya se pasó a texto; la fila se encuentra por `busqueda_filas`, sin recorrer el buscador).
+        sqlx::query(
+            "UPDATE busqueda SET texto = (SELECT TRIM(COALESCE(m.texto, '') || ' ' || COALESCE(m.transcripcion, ''))
+                                          FROM wa_mensajes m WHERE m.id = ?1)
+             WHERE rowid IN (SELECT fila FROM busqueda_filas WHERE tipo = 'wa' AND objeto_id = ?1)",
+        )
             .bind(&x.id)
             .execute(&mut *con)
             .await?;

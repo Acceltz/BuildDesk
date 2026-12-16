@@ -38,7 +38,8 @@ pub struct Guardados<'a> {
 }
 
 impl Guardados<'_> {
-    /// ¿Ya está guardado ese Message-ID (con o sin «<>») desde esta cuenta?
+    /// ¿Ya está guardado ese Message-ID (con o sin «<>») desde esta cuenta? También cuenta como guardado uno que el
+    /// usuario borró suelto (paso 4.5i): no se vuelve a bajar.
     pub async fn tiene(&self, message_id: &str) -> Resultado<bool> {
         let id = crate::lectura::limpiar_id(message_id);
         if id.is_empty() {
@@ -46,14 +47,32 @@ impl Guardados<'_> {
         }
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM correos c JOIN correo_copias k ON k.correo_id = c.id
-                            WHERE c.organizacion_id = ? AND c.message_id = ? AND k.cuenta_id = ?)",
+                            WHERE c.organizacion_id = ?1 AND c.message_id = ?2 AND k.cuenta_id = ?3)
+                 OR EXISTS (SELECT 1 FROM correos_borrados WHERE organizacion_id = ?1 AND huella = ?4)",
         )
         .bind(self.org)
-        .bind(id)
+        .bind(&id)
         .bind(self.cuenta_id)
+        .bind(huella_de_borrado(&id))
         .fetch_one(self.pool)
         .await?)
     }
+}
+
+/// Paso 4.5i: lo que queda de un correo borrado suelto (`correos_borrados`), para no volver a bajarlo: el SHA-256
+/// de su Message-ID (sin «<>»), nada legible.
+pub fn huella_de_borrado(message_id: &str) -> String {
+    huella(crate::lectura::limpiar_id(message_id).as_bytes())
+}
+
+async fn borrado(d: &Destino<'_>, message_id: &str) -> Resultado<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM correos_borrados WHERE organizacion_id = ? AND huella = ?)",
+    )
+    .bind(d.org)
+    .bind(huella_de_borrado(message_id))
+    .fetch_one(d.pool)
+    .await?)
 }
 
 /// Nombre de carpeta seguro para una cuenta (la dirección sin caracteres raros).
@@ -131,6 +150,10 @@ pub async fn guardar(
     ctx: &Contexto<'_>,
 ) -> Resultado<Guardado> {
     let leido = leer(&mensaje.crudo).sin_fecha_futura(chrono::Utc::now());
+    // Borrado suelto por el usuario: no vuelve (paso 4.5i).
+    if borrado(destino, &leido.message_id).await? {
+        return Ok(Guardado::YaEstaba);
+    }
     // Lo archivado se guarda como recibido, salvo lo que escribió la misma cuenta (también se archiva lo enviado).
     let carpeta = match carpeta {
         CarpetaCorreo::Archivo

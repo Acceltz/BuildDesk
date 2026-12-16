@@ -431,3 +431,30 @@ async fn el_mismo_adjunto_en_dos_correos_se_guarda_una_vez_y_las_reglas_etiqueta
         2
     );
 }
+
+/// Paso 4.6a: con poco espacio en el disco, la descarga se detiene sin mover el cursor y sigue sola después.
+#[tokio::test]
+async fn con_poco_espacio_la_descarga_se_detiene_y_sigue_despues() {
+    let b = banco().await;
+    let cuenta = b.cuenta("obra@propia.example", "imap", None).await;
+    let e = b.entorno().await;
+    nucleo::disco::simular(b.datos.raiz(), Some(nucleo::disco::PARAR - 1));
+    let error = revisar(&e, &cuenta, Ok(Falso::con(todos())), hoy())
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("poco espacio"), "{error}");
+    assert_eq!(b.contar("SELECT COUNT(*) FROM correos").await, 0);
+    // No es una falla de la cuenta: ni se anota ni alarga la espera de la próxima revisión.
+    let (estado, errores): (String, i64) =
+        sqlx::query_as("SELECT estado, errores_seguidos FROM cuentas_correo")
+            .fetch_one(&b.pool)
+            .await
+            .unwrap();
+    assert_eq!((estado.as_str(), errores), ("activa", 0));
+    nucleo::disco::simular(b.datos.raiz(), None);
+    revisar(&e, &cuenta, Ok(Falso::con(todos())), hoy())
+        .await
+        .unwrap();
+    // El cursor no pasó de largo: llegan todos.
+    assert_eq!(b.contar("SELECT COUNT(*) FROM correos").await, 5);
+}

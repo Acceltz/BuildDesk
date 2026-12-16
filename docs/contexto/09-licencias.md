@@ -115,3 +115,9 @@ Estas traen indirectas: `fast-float2`, `debug_unsafe`, `multiversion_no_op` y `c
 copyright).
 
 Ninguna es GPL ni AGPL. (El crate `heic`, que también lee HEIC, es AGPL: no se usa.)
+
+Versión 2, pasos 4.5i y 4.6a:
+
+| Librería | Versión | Licencia | Para qué |
+|---|---|---|---|
+| libsqlite3-sys (ya venía con sqlx; ahora se usa directo) | 0.40.0 | MIT | el respaldo en caliente con la función de copia de SQLite (sin `VACUUM INTO`) |

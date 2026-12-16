@@ -21,6 +21,11 @@ pub async fn recuperar_respaldo(d: &Datos, nombre: &str) -> R<String> {
         .map_err(texto)
 }
 
+/// «Borrar» un respaldo, para liberar espacio (nunca el único completo ni el más reciente sano).
+pub async fn borrar_respaldo(d: &Datos, nombre: &str) -> R<()> {
+    respaldo::borrar(&d.carpeta, nombre).await.map_err(texto)
+}
+
 /// Cómo va la copia a otro disco (para Configuración y para el aviso de «Hoy»).
 #[derive(Serialize)]
 pub struct CopiaExterna {
@@ -68,6 +73,33 @@ mod pruebas {
             config,
             pool,
         }
+    }
+
+    #[tokio::test]
+    async fn borrar_un_respaldo_desde_la_pantalla() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp.path().join("datos")).await;
+        for dia in [12, 13] {
+            let dia = chrono::NaiveDate::from_ymd_opt(2026, 12, dia).unwrap();
+            respaldo::respaldar(&d.pool, &d.carpeta, dia, 14)
+                .await
+                .unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(
+            borrar_respaldo(&d, "2026-12-13").await.is_err(),
+            "el más reciente sano"
+        );
+        borrar_respaldo(&d, "2026-12-12").await.unwrap();
+        assert_eq!(
+            respaldos(&d)
+                .unwrap()
+                .iter()
+                .map(|c| c.nombre.as_str())
+                .collect::<Vec<_>>(),
+            ["2026-12-13"]
+        );
+        assert!(borrar_respaldo(&d, "2026-12-13").await.is_err(), "el único");
     }
 
     #[tokio::test]

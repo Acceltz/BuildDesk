@@ -748,10 +748,15 @@ mod pruebas {
             let hallados = nucleo::busqueda::buscar(&pool, ORG, buscado, None, 50)
                 .await
                 .unwrap();
-            let mut ids: Vec<_> = hallados.iter().map(|h| h.objeto_id.clone()).collect();
+            // (El chat mismo, si su nombre coincide, sale aparte y primero, sin mensaje: buscador de chats, 0020.)
+            let mensajes: Vec<_> = hallados
+                .iter()
+                .filter(|h| !h.objeto_id.is_empty())
+                .collect();
+            let mut ids: Vec<_> = mensajes.iter().map(|h| h.objeto_id.clone()).collect();
             ids.sort();
             ids.dedup();
-            assert_eq!((hallados.len(), ids.len()), (cuantos, cuantos), "{buscado}");
+            assert_eq!((mensajes.len(), ids.len()), (cuantos, cuantos), "{buscado}");
         }
 
         // Claude lo lee por la vista de lo de trabajo.

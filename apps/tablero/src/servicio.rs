@@ -58,6 +58,10 @@ pub async fn correr(
     if !respaldo::existe(&s.carpeta, Local::now().date_naive()) {
         hacer_respaldo(&s.pool, &s.carpeta, &s.config).await;
     }
+    // Paso 4.5i: los archivos de lo borrado que no se pudieron borrar la vez anterior.
+    if let Err(e) = crate::borrar::borrar_archivos(&s.pool, &s.carpeta, &org).await {
+        error!("No se pudieron borrar archivos pendientes: {e:#}");
+    }
 
     let config = Arc::new(s.config.clone());
     let mut correos = correo::Turnos::default();

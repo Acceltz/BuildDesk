@@ -299,11 +299,10 @@ thread_local! {
     pub(crate) static PASADAS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Pone el texto nuevo de los mensajes editados en el buscador, en UNA sola pasada: en FTS5 la fila no se puede
-/// buscar por `objeto_id` sin recorrer el buscador entero (columna UNINDEXED). La fila del mensaje lleva también lo
-/// que dice su audio (Whisper, migración 0016): se conserva, igual que en el disparador `busqueda_wa_audio`.
-/// Cuando entre la tabla `busqueda_filas` (fila del buscador → objeto), cambiar el WHERE por `rowid IN (…)`: así
-/// deja de recorrer el buscador.
+/// Pone el texto nuevo de los mensajes editados en el buscador, en una sola pasada. La fila de cada mensaje se
+/// encuentra por `busqueda_filas` (migración 0020; en FTS5 `objeto_id` no tiene índice y buscarla así recorría el
+/// buscador entero). La fila lleva también lo que dice su audio (Whisper): se conserva, igual que en el disparador
+/// `busqueda_wa_audio`.
 async fn al_buscador(tx: &mut SqliteConnection, cambiados: &BTreeSet<String>) -> Resultado<()> {
     if cambiados.is_empty() {
         return Ok(());
@@ -323,7 +322,8 @@ async fn al_buscador(tx: &mut SqliteConnection, cambiados: &BTreeSet<String>) ->
     sqlx::query(
         "UPDATE busqueda SET texto = (SELECT TRIM(COALESCE(m.texto, '') || ' ' || COALESCE(m.transcripcion, ''))
                                       FROM wa_mensajes m WHERE m.id = busqueda.objeto_id)
-         WHERE tipo = 'wa' AND objeto_id IN (SELECT objeto_id FROM temp.b_editados)",
+         WHERE rowid IN (SELECT f.fila FROM busqueda_filas f JOIN temp.b_editados e ON e.objeto_id = f.objeto_id
+                         WHERE f.tipo = 'wa')",
     )
     .execute(&mut *tx)
     .await?;
@@ -336,18 +336,28 @@ async fn al_buscador(tx: &mut SqliteConnection, cambiados: &BTreeSet<String>) ->
 }
 
 /// Borra lo anotado de un chat (para «Borrar» un chat o un número: si no, quedan sus textos editados y reacciones).
-pub async fn borrar_de_chat(pool: &SqlitePool, org: &str, chat_canal_id: &str) -> Resultado<()> {
+/// Va con la conexión de quien borra, dentro de su transacción.
+pub async fn borrar_de_chat(
+    c: &mut SqliteConnection,
+    org: &str,
+    chat_canal_id: &str,
+) -> Resultado<()> {
     sqlx::query("DELETE FROM wa_cambios WHERE organizacion_id = ? AND chat_canal_id = ?")
         .bind(org)
         .bind(chat_canal_id)
-        .execute(pool)
+        .execute(c)
         .await?;
     Ok(())
 }
 
 /// Vuelve a dejar pendientes las ediciones y borrados de un chat (para «Restablecer»: sus mensajes se vuelven a
-/// traer del buzón con el texto con que llegaron, y la próxima revisión les aplica otra vez lo que cambió).
-pub async fn rehacer_de_chat(pool: &SqlitePool, org: &str, chat_canal_id: &str) -> Resultado<()> {
+/// traer del buzón con el texto con que llegaron, y la próxima revisión les aplica otra vez lo que cambió; a los que
+/// se quedaron, lo mismo que ya tenían). Va con la conexión de quien restablece, dentro de su transacción.
+pub async fn rehacer_de_chat(
+    c: &mut SqliteConnection,
+    org: &str,
+    chat_canal_id: &str,
+) -> Resultado<()> {
     sqlx::query(
         "UPDATE wa_cambios SET estado = 'pendiente', recibido = ?
          WHERE organizacion_id = ? AND chat_canal_id = ? AND tipo <> 'reaccion'",
@@ -355,7 +365,7 @@ pub async fn rehacer_de_chat(pool: &SqlitePool, org: &str, chat_canal_id: &str) 
     .bind(ahora())
     .bind(org)
     .bind(chat_canal_id)
-    .execute(pool)
+    .execute(c)
     .await?;
     Ok(())
 }

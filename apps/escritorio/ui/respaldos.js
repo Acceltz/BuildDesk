@@ -3,7 +3,7 @@
 "use strict";
 
 const nombreRespaldo = (n) =>
-  n.startsWith("antes-de-actualizar") ? "Antes de actualizar el programa" : n.startsWith("antes-de-recuperar") ? "La base que había antes de recuperar" : `Respaldo diario del ${n}`;
+  n.startsWith("antes-de-actualizar") ? "Antes de actualizar el programa" : n.startsWith("antes-de-recuperar") ? "La base que había antes de recuperar" : n.startsWith("antes-de-borrar") ? "Antes de borrar o restablecer" : `Respaldo diario del ${n}`;
 
 async function confRespaldos() {
   const [lista, copia, c] = await Promise.all([pedir("respaldos"), pedir("copia_externa"), pedir("config")]);
@@ -14,7 +14,7 @@ async function confRespaldos() {
         <td class="small">${esc(r.hecho || "—")}</td>
         <td class="num">${r.completo ? tamano(r.tamano) : "—"}</td>
         <td>${r.completo ? `<span class="pill OK">Completo</span>${r.con_config ? "" : ` <span class="small faint">(sin config.toml)</span>`}` : `<span class="pill MAL">Incompleto</span>`}</td>
-        <td>${r.completo ? `<button class="btn sm" data-recuperar="${esc(r.nombre)}">Recuperar este</button>` : ""}</td>
+        <td class="row">${r.completo ? `<button class="btn sm" data-recuperar="${esc(r.nombre)}">Recuperar este</button>` : ""}<button class="btn sm" data-borrar-respaldo="${esc(r.nombre)}" title="Para liberar espacio. El más reciente que está sano y el único no se borran.">Borrar</button></td>
       </tr>`
     )
     .join("");
@@ -23,7 +23,7 @@ async function confRespaldos() {
       <div class="card-cab"><h2>Respaldos</h2><span class="faint small">uno cada día a las ${c.respaldo.hora}:00 (o al abrir el Tablero si esa hora pasó con el PC apagado), y al cerrarlo; se guardan los últimos ${c.respaldo.conservar}</span></div>
       ${lista.length ? `<table><thead><tr><th>Respaldo</th><th>Hecho</th><th>Tamaño</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table>` : vacio("disco", "Todavía no hay respaldos", "El primero se hace esta noche, o al cerrar el Tablero.")}
     </div>
-    <div class="info mb">«Recuperar este» cierra y vuelve a abrir el Tablero con la base de ese día. <b>Lo que llegó después de ese día no vuelve</b>: los correos se bajan otra vez del servidor, pero los mensajes de WhatsApp de esos días no (el celular no los manda de nuevo). Nada se borra: la base de hoy, con esos mensajes, queda aparte en la carpeta de respaldos («antes-de-recuperar-…»), por si se arrepiente. config.toml no se cambia (cada respaldo trae su copia, por si la necesita).</div>
+    <div class="info mb">Para liberar espacio en el disco puede borrar respaldos viejos con «Borrar»: el más reciente que está sano y el único no se pueden borrar. «Recuperar este» cierra y vuelve a abrir el Tablero con la base de ese día. <b>Lo que llegó después de ese día no vuelve</b>: los correos se bajan otra vez del servidor, pero los mensajes de WhatsApp de esos días no (el celular no los manda de nuevo). Nada se borra: la base de hoy, con esos mensajes, queda aparte en la carpeta de respaldos («antes-de-recuperar-…»), por si se arrepiente. config.toml no se cambia (cada respaldo trae su copia, por si la necesita).</div>
     <div class="card" style="max-width:760px">
       <h2>Copia a otro disco o memoria USB</h2>
       <p class="small muted">Una vez por semana el Tablero copia, dentro de esa carpeta, la base, config.toml y las claves (cifradas: solo sirven en este usuario de Windows), más los correos, adjuntos y fotos que falten. Si el disco no está conectado, lo vuelve a intentar cada hora y se lo avisa en «Hoy».</p>
@@ -32,6 +32,21 @@ async function confRespaldos() {
       <p class="small faint mt">${copia.ultima ? `Última copia: ${esc(copia.ultima)}.` : "Todavía no se ha hecho ninguna copia."} ${copia.error ? `<span style="color:var(--p1)">La última vez no se pudo: ${esc(copia.error)}.</span>` : ""}</p>
       <div id="r-res"></div>
     </div>`;
+  // «Borrar» un respaldo para liberar espacio: el Tablero no deja borrar el único ni el más reciente que está sano.
+  document.querySelectorAll("[data-borrar-respaldo]").forEach((b) =>
+    conConfirmacion(b, "Sí, borrar este respaldo (no se puede deshacer)", async () => {
+      b.disabled = true;
+      b.textContent = "Borrando…";
+      try {
+        await pedir("borrar_respaldo", { nombre: b.dataset.borrarRespaldo });
+        aviso("Respaldo borrado.");
+        await confRespaldos();
+      } catch (e) {
+        fallo(e);
+        await confRespaldos();
+      }
+    })
+  );
   document.querySelectorAll("[data-recuperar]").forEach((b) =>
     conConfirmacion(b, "Sí, recuperar: los WhatsApp de después de ese día quedan solo en la base apartada (el Tablero se reabre)", async () => {
       b.disabled = true;

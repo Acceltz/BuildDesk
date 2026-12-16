@@ -21,9 +21,6 @@ uuid.workspace = true
 whatsapp-rust.workspace = true
 zip.workspace = true
 
-[target.'cfg(windows)'.dependencies]
-windows.workspace = true
-
 [dev-dependencies]
 tempfile.workspace = true
 wiremock.workspace = true
