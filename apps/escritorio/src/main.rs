@@ -198,9 +198,14 @@ async fn avisar_vigilados(app: AppHandle, d: Datos) {
 
 fn main() {
     // El registro de la app va en la carpeta de datos, desde antes de abrirla (para anotar también las fallas).
-    let registro = nucleo::carpeta::Carpeta::ubicar()
-        .ok()
-        .map(|c| c.registro());
+    let carpeta = nucleo::carpeta::Carpeta::ubicar().ok();
+    if let Some(c) = &carpeta {
+        // SAFETY: es lo primero de `main`, todavía no hay otros hilos.
+        if unsafe { c.usar_temporal_propia() }.is_ok() {
+            c.limpiar_temporal();
+        }
+    }
+    let registro = carpeta.map(|c| c.registro());
     if let Some(r) = &registro {
         vida::empezar(r);
     }

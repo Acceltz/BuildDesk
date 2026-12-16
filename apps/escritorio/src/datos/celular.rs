@@ -45,7 +45,8 @@ impl Estado {
     }
 }
 
-/// La carpeta temporal de este PC donde se abre la copia.
+/// Donde se abre la copia: la carpeta temporal del proceso, que `main` ya cambió a `datos\temporal` (nunca la de
+/// Windows, pedido del 2026-12-16).
 fn temporal_del_pc() -> PathBuf {
     std::env::temp_dir().join("tablero-copia-celular")
 }
