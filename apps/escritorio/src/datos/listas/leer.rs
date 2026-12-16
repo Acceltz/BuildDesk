@@ -107,7 +107,9 @@ fn de_documento(d: Documento) -> Contenido {
             .map(|d| sin_etiquetas(&d.html))
             .collect::<Vec<_>>()
             .join("\n\n"),
-        Documento::Lista { .. } => return Contenido::Nada("Un .zip no se lee: sáquelo primero.".into()),
+        Documento::Lista { .. } => {
+            return Contenido::Nada("Un .zip no se lee: sáquelo primero.".into());
+        }
         Documento::NoSePuede { razon } => return Contenido::Nada(razon),
     };
     con_texto(texto)
@@ -237,7 +239,8 @@ pub fn pdf_de(bytes: &[u8]) -> Contenido {
     }
     if imagenes.is_empty() {
         Contenido::Nada(
-            "El PDF no tiene texto ni fotos que se puedan leer: ábralo y copie los datos a mano.".into(),
+            "El PDF no tiene texto ni fotos que se puedan leer: ábralo y copie los datos a mano."
+                .into(),
         )
     } else {
         Contenido::Imagenes(imagenes)
@@ -264,10 +267,17 @@ fn imagen_pdf(img: &lopdf::xobject::PdfImage<'_>) -> Option<Imagen> {
             .ok()?;
         v
     };
-    let (w, h) = (u32::try_from(img.width).ok()?, u32::try_from(img.height).ok()?);
+    let (w, h) = (
+        u32::try_from(img.width).ok()?,
+        u32::try_from(img.height).ok()?,
+    );
     let dyn_img = match img.color_space.as_deref() {
-        Some("DeviceRGB") => image::DynamicImage::ImageRgb8(image::RgbImage::from_raw(w, h, crudo)?),
-        Some("DeviceGray") => image::DynamicImage::ImageLuma8(image::GrayImage::from_raw(w, h, crudo)?),
+        Some("DeviceRGB") => {
+            image::DynamicImage::ImageRgb8(image::RgbImage::from_raw(w, h, crudo)?)
+        }
+        Some("DeviceGray") => {
+            image::DynamicImage::ImageLuma8(image::GrayImage::from_raw(w, h, crudo)?)
+        }
         _ => return None,
     };
     de_imagen(dyn_img)

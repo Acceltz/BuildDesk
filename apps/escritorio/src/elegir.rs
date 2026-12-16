@@ -48,17 +48,20 @@ fn escoger(filtro: PCWSTR, titulo: PCWSTR) -> Option<PathBuf> {
 /// Paso 4.7d: carpetas (una o varias) o archivos para una lista, con la ventana moderna de Windows. Vacío si canceló.
 pub fn para_lista(carpetas: bool) -> Vec<PathBuf> {
     use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+        CoTaskMemFree,
     };
     use windows::Win32::UI::Shell::{
-        FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
-        SIGDN_FILESYSPATH,
+        FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog,
+        IFileOpenDialog, SIGDN_FILESYSPATH,
     };
     // SAFETY: COM se inicia en este hilo de trabajo (si ya estaba, no pasa nada); el diálogo y lo que devuelve viven
     // mientras se usan, y cada texto que entrega Windows se libera con CoTaskMemFree.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let Ok(dialogo) = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) else {
+        let Ok(dialogo) =
+            CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)
+        else {
             return Vec::new();
         };
         let mut opciones = FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM;

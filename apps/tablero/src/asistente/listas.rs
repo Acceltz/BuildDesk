@@ -31,7 +31,7 @@ pub struct Imagen {
     pub base64: String,
 }
 
-/// Un pedido a Claude. `tarea` dice qué es (leer, mensajes, base, respuestas, adjuntos, charla): con
+/// Un pedido a Claude. `tarea` dice qué es (leer, mensajes, base, respuestas, adjuntos): con
 /// `TABLERO_LISTAS_FALSO` la copia de pruebas contesta lo de esa llave. `esquema`: la forma fija de la respuesta
 /// (JSON); sin esquema, Claude contesta texto.
 #[derive(Debug, Clone)]

@@ -88,6 +88,9 @@ Agregadas en la versión 2 (y en lo que se adelantó de la 3), revisado el 2026-
 | cfb | 0.17.0 | MIT | el texto de los .doc y .ppt viejos |
 | zune-heic (y `zune-isobmff` 0.5.0, `zune-inflate` 0.2.55) | 0.5.1 | MIT, Apache-2.0 o Zlib | leer las fotos de iPhone (.heic) |
 | libsqlite3-sys (ya venía con sqlx; ahora se usa directo) | 0.40.0 | MIT | el respaldo en caliente con la función de copia de SQLite, sin `VACUUM INTO` (4.6a) |
+| lopdf (sin sus partes por defecto) | 0.48.0 | MIT | sacar el texto de los PDF de una lista, y las fotos de las páginas de un PDF escaneado (4.7d) |
+| rangemap, weezl, ecb | 1.9.0 / 0.2.1 / 0.2.1 | MIT o Apache-2.0 | partes pequeñas que trae lopdf |
+| brotli-decompressor, alloc-no-stdlib, alloc-stdlib | 5.0.3 / 2.0.4 / 0.2.4 | BSD-3-Clause (brotli-decompressor también MIT) | descomprimir PDF con Brotli (lo trae lopdf; la parte BSD solo pide conservar su aviso de copyright) |
 
 Indirectas de estas: `fast-float2`, `debug_unsafe`, `multiversion_no_op` y `core_detect` (MIT o Apache-2.0, las
 trae calamine), `zopfli` (Apache-2.0; la trae calamine con la parte `deflate` de zip) y `encoding_rs` ((Apache-2.0 o

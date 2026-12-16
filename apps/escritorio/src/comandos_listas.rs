@@ -7,11 +7,15 @@ use serde_json::Value;
 use tablero::asistente::listas::{Pedido, pensar};
 
 use crate::Pedido as Estado;
-use crate::datos::listas::{self as l, Agregados, Borrada, Cambios, Leido, Lista, ListaCorta, Modelo};
+use crate::datos::listas::{
+    self as l, Agregados, Borrada, Cambios, Leido, Lista, ListaCorta, Modelo,
+};
 use crate::datos::{Datos, R};
 
 /// Claude Code del PC, con la carpeta de Claude como lugar de trabajo.
-fn claude(d: &Datos) -> impl Fn(Pedido) -> std::pin::Pin<Box<dyn Future<Output = anyhow::Result<Value>> + Send>> {
+fn claude(
+    d: &Datos,
+) -> impl Fn(Pedido) -> std::pin::Pin<Box<dyn Future<Output = anyhow::Result<Value>> + Send>> {
     let cwd = d.carpeta.raiz().join("claude");
     let escogido = d.config.claude.programa.clone();
     move |p| Box::pin(pensar(cwd.clone(), escogido.clone(), p))
@@ -36,7 +40,15 @@ pub async fn crear_lista(
     modelo: String,
     columnas: Vec<String>,
 ) -> R<String> {
-    l::crear_lista(e.datos()?, &nombre, &para_que, &etiqueta, &modelo, &columnas).await
+    l::crear_lista(
+        e.datos()?,
+        &nombre,
+        &para_que,
+        &etiqueta,
+        &modelo,
+        &columnas,
+    )
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -85,7 +97,12 @@ pub async fn leer_lista(e: Estado<'_>, id: String) -> R<Leido> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn guardar_fila_lista(e: Estado<'_>, id: String, fila: String, cambios: Cambios) -> R<String> {
+pub async fn guardar_fila_lista(
+    e: Estado<'_>,
+    id: String,
+    fila: String,
+    cambios: Cambios,
+) -> R<String> {
     l::guardar_fila(e.datos()?, &id, &fila, cambios).await
 }
 

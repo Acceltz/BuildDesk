@@ -1468,6 +1468,7 @@ dependencies = [
  "image",
  "lopdf",
  "nucleo",
+ "pdf-writer",
  "qrcode",
  "quick-xml",
  "serde",

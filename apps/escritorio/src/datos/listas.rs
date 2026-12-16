@@ -111,7 +111,8 @@ where
 {
     if !d.config.claude.leer {
         return Err(
-            "Claude está apagado: se prende en Configuración → Claude («Dejar que Claude lea»).".into(),
+            "Claude está apagado: se prende en Configuración → Claude («Dejar que Claude lea»)."
+                .into(),
         );
     }
     tracing::info!("Listas: una consulta a Claude ({})", p.tarea);
@@ -127,7 +128,9 @@ impl Turno {
     fn tomar(lista: &str) -> R<Self> {
         let mut t = TRABAJANDO.lock().unwrap_or_else(|e| e.into_inner());
         if !t.insert(lista.to_string()) {
-            return Err("Claude todavía está trabajando en esta lista: espere a que termine.".into());
+            return Err(
+                "Claude todavía está trabajando en esta lista: espere a que termine.".into(),
+            );
         }
         Ok(Turno(lista.to_string()))
     }
@@ -460,11 +463,13 @@ pub async fn ver_lista(d: &Datos, id: &str) -> R<Lista> {
                 .or_insert(0) += 1;
         }
         let chat_nombre: Option<String> = match &f.chat_id {
-            Some(c) => sqlx::query_scalar("SELECT COALESCE(nombre, canal_id) FROM wa_chats WHERE id = ?")
-                .bind(c)
-                .fetch_optional(&d.pool)
-                .await
-                .map_err(texto)?,
+            Some(c) => {
+                sqlx::query_scalar("SELECT COALESCE(nombre, canal_id) FROM wa_chats WHERE id = ?")
+                    .bind(c)
+                    .fetch_optional(&d.pool)
+                    .await
+                    .map_err(texto)?
+            }
             None => None,
         };
         let recordatorio = (f.estado == "enviado")
@@ -608,7 +613,10 @@ pub async fn agregar_archivos(d: &Datos, lista: &str, rutas: &[PathBuf]) -> R<Ag
     }
     hallados.sort();
     if nucleo::disco::poco_para_bajar(d.carpeta.raiz()) {
-        return Err("Queda muy poco espacio en el disco: libere espacio antes de agregar documentos.".into());
+        return Err(
+            "Queda muy poco espacio en el disco: libere espacio antes de agregar documentos."
+                .into(),
+        );
     }
     let mut hecho = Agregados::default();
     for (p, de_donde) in hallados {
@@ -629,7 +637,11 @@ pub async fn agregar_archivos(d: &Datos, lista: &str, rutas: &[PathBuf]) -> R<Ag
         let fecha = std::fs::metadata(&p)
             .and_then(|m| m.modified())
             .ok()
-            .map(|t| chrono::DateTime::<chrono::Utc>::from(t).format("%Y-%m-%d").to_string());
+            .map(|t| {
+                chrono::DateTime::<chrono::Utc>::from(t)
+                    .format("%Y-%m-%d")
+                    .to_string()
+            });
         copiar(d, &l.id, &p, &nombre, &de_donde, fecha.as_deref()).await?;
         hecho.copiados += 1;
     }
@@ -691,7 +703,12 @@ struct Candidato {
 /// «Que Claude busque»: le muestra a Claude los adjuntos de los correos y chats de trabajo (sin los Personal; con
 /// `palabras`, solo los que las mencionan en el nombre, el asunto o quién lo mandó) y copia a la lista los que
 /// escoja como útiles para lo que es la lista.
-pub async fn buscar_adjuntos<P, F>(d: &Datos, lista: &str, palabras: &str, pensar: &P) -> R<Agregados>
+pub async fn buscar_adjuntos<P, F>(
+    d: &Datos,
+    lista: &str,
+    palabras: &str,
+    pensar: &P,
+) -> R<Agregados>
 where
     P: Fn(Pedido) -> F,
     F: Future<Output = anyhow::Result<Value>>,
@@ -742,7 +759,11 @@ where
             format!(
                 "{n}. archivo «{}», {} del {}, de «{}», {}: «{}»",
                 nombre_seguro(&c.nombre),
-                if c.tipo == "correo" { "correo" } else { "WhatsApp" },
+                if c.tipo == "correo" {
+                    "correo"
+                } else {
+                    "WhatsApp"
+                },
                 dia(&c.fecha).unwrap_or_default(),
                 nombre_seguro(&c.quien),
                 if c.tipo == "correo" { "asunto" } else { "chat" },
@@ -772,7 +793,12 @@ where
     .await?;
     let elegidos: BTreeSet<usize> = r["elegidos"]
         .as_array()
-        .map(|a| a.iter().filter_map(|n| n.as_u64()).map(|n| n as usize).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|n| n.as_u64())
+                .map(|n| n as usize)
+                .collect()
+        })
         .unwrap_or_default();
     let mut hecho = Agregados::default();
     for n in elegidos {
@@ -790,7 +816,16 @@ where
             },
             nombre_seguro(&c.quien)
         );
-        match copiar(d, &l.id, &origen, &c.nombre, &de_donde, dia(&c.fecha).as_deref()).await {
+        match copiar(
+            d,
+            &l.id,
+            &origen,
+            &c.nombre,
+            &de_donde,
+            dia(&c.fecha).as_deref(),
+        )
+        .await
+        {
             Ok(()) => hecho.copiados += 1,
             Err(_) => hecho.saltados += 1,
         }
@@ -877,7 +912,10 @@ pub fn telefono(t: &str) -> Option<String> {
 }
 
 pub fn correo(t: &str) -> Option<String> {
-    let c = t.trim().trim_matches(|c| "<>.,;:".contains(c)).to_lowercase();
+    let c = t
+        .trim()
+        .trim_matches(|c| "<>.,;:".contains(c))
+        .to_lowercase();
     let (antes, despues) = c.split_once('@')?;
     (!antes.is_empty()
         && despues.contains('.')
@@ -898,7 +936,10 @@ fn nit(datos: &Map<String, Value>) -> Option<String> {
         .map(|v| {
             // Sin el dígito de verificación («900.123.456-7»).
             let sin_dv = v.split('-').next().unwrap_or(v);
-            sin_dv.chars().filter(char::is_ascii_digit).collect::<String>()
+            sin_dv
+                .chars()
+                .filter(char::is_ascii_digit)
+                .collect::<String>()
         })
         .filter(|n| n.len() >= 6)
 }
@@ -906,7 +947,10 @@ fn nit(datos: &Map<String, Value>) -> Option<String> {
 /// Son la misma persona o empresa: comparten un teléfono, un correo o el NIT, o tienen el mismo nombre.
 fn misma(a: &Nueva, b: &Nueva) -> bool {
     let tel = |x: &Nueva| -> BTreeSet<String> {
-        x.telefonos.iter().map(|t| ultimos10(t).to_string()).collect()
+        x.telefonos
+            .iter()
+            .map(|t| ultimos10(t).to_string())
+            .collect()
     };
     let nombre = simple(&a.nombre);
     !tel(a).is_disjoint(&tel(b))
@@ -1034,7 +1078,11 @@ fn nueva_de(v: &Value, columnas: &[String]) -> Option<Nueva> {
     };
     let lista = |k: &str| -> Vec<String> {
         match &v[k] {
-            Value::Array(a) => a.iter().filter_map(Value::as_str).map(String::from).collect(),
+            Value::Array(a) => a
+                .iter()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect(),
             Value::String(t) => t.split([',', ';', '/']).map(String::from).collect(),
             _ => vec![],
         }
@@ -1122,7 +1170,8 @@ where
     let l = lista_fila(d, lista).await?;
     if !d.config.claude.leer {
         return Err(
-            "Claude está apagado: se prende en Configuración → Claude («Dejar que Claude lea»).".into(),
+            "Claude está apagado: se prende en Configuración → Claude («Dejar que Claude lea»)."
+                .into(),
         );
     }
     let _turno = Turno::tomar(&l.id)?;
@@ -1253,9 +1302,7 @@ where
         .map(|a| a.iter().filter_map(|v| nueva_de(v, &columnas)).collect())
         .unwrap_or_default();
     hecho.filas_nuevas += guardar_nuevas(d, &l.id, nuevas).await?;
-    if contratacion
-        && let Some(p) = r["propuesta"].as_str().filter(|p| !p.trim().is_empty())
-    {
+    if contratacion && let Some(p) = r["propuesta"].as_str().filter(|p| !p.trim().is_empty()) {
         sqlx::query("UPDATE listas SET propuesta = ? WHERE id = ?")
             .bind(p.trim())
             .bind(&l.id)
@@ -1412,7 +1459,12 @@ pub async fn guardar_fila(d: &Datos, lista: &str, fila_id: &str, c: Cambios) -> 
         .datos
         .into_iter()
         .filter(|(k, _)| columnas.contains(k))
-        .map(|(k, v)| (k, Value::String(v.as_str().unwrap_or_default().trim().to_string())))
+        .map(|(k, v)| {
+            (
+                k,
+                Value::String(v.as_str().unwrap_or_default().trim().to_string()),
+            )
+        })
         .collect();
     let dudoso = Some(c.dudoso.trim()).filter(|x| !x.is_empty());
     let datos = Value::Object(datos).to_string();
@@ -1560,11 +1612,7 @@ pub async fn marcar_revisada(
 
 /// Busca a cada uno en los chats, correos y Personas (por teléfono, correo, NIT o nombre); lo hallado queda unido a
 /// la fila y con la etiqueta de la lista. Luego mira quién tiene WhatsApp y propone el camino.
-pub async fn buscar_existentes(
-    d: &Datos,
-    lista: &str,
-    panel: &whatsapp::motor::Panel,
-) -> R<()> {
+pub async fn buscar_existentes(d: &Datos, lista: &str, panel: &whatsapp::motor::Panel) -> R<()> {
     let l = lista_fila(d, lista).await?;
     revisada(d, &l).await?;
     let org = d.org();
@@ -1633,14 +1681,16 @@ pub async fn buscar_existentes(
                 }
             }
         }
-        let por_numero = |canal: &str| numero_de(canal).is_some_and(|t| tels.contains(ultimos10(&t)));
+        let por_numero =
+            |canal: &str| numero_de(canal).is_some_and(|t| tels.contains(ultimos10(&t)));
         let mut chat = f.chat_id.clone().or_else(|| {
             chats
                 .iter()
                 .find(|(_, canal, _)| por_numero(canal))
                 .or_else(|| {
                     chats.iter().find(|(_, _, n)| {
-                        nombre.chars().count() >= 4 && n.as_deref().map(simple) == Some(nombre.clone())
+                        nombre.chars().count() >= 4
+                            && n.as_deref().map(simple) == Some(nombre.clone())
                     })
                 })
                 .map(|(id, _, _)| id.clone())
@@ -1651,7 +1701,8 @@ pub async fn buscar_existentes(
                 .find(|(r, _)| correos.contains(r))
                 .or_else(|| {
                     remitentes.iter().find(|(_, n)| {
-                        nombre.chars().count() >= 4 && n.as_deref().map(simple) == Some(nombre.clone())
+                        nombre.chars().count() >= 4
+                            && n.as_deref().map(simple) == Some(nombre.clone())
                     })
                 })
                 .map(|(r, _)| r.clone())
@@ -1836,15 +1887,16 @@ pub async fn camino_fila(d: &Datos, fila_id: &str, camino: &str) -> R<()> {
         "whatsapp" | "llamar" if f.telefonos().is_empty() => {
             return Err("No tiene teléfono.".into());
         }
-        c @ ("chat" | "correo_existente" | "correo" | "whatsapp" | "llamar") => {
-            (Some(match c {
+        c @ ("chat" | "correo_existente" | "correo" | "whatsapp" | "llamar") => (
+            Some(match c {
                 "chat" => "chat",
                 "correo_existente" => "correo_existente",
                 "correo" => "correo",
                 "whatsapp" => "whatsapp",
                 _ => "llamar",
-            }), true)
-        }
+            }),
+            true,
+        ),
         _ => return Err("Ese camino no existe.".into()),
     };
     sqlx::query("UPDATE lista_filas SET camino = ?, camino_propio = ? WHERE id = ?")
@@ -1862,8 +1914,8 @@ pub async fn camino_fila(d: &Datos, fila_id: &str, camino: &str) -> R<()> {
 /// Quita las direcciones web de un texto (enlaces, «www.…», «algo.com/…»). Los correos se quedan.
 pub fn sin_enlaces(t: &str) -> String {
     const DOMINIOS: [&str; 17] = [
-        "com", "co", "net", "org", "info", "io", "ly", "me", "gov", "edu", "example", "app", "site", "online",
-        "xyz", "link", "biz",
+        "com", "co", "net", "org", "info", "io", "ly", "me", "gov", "edu", "example", "app",
+        "site", "online", "xyz", "link", "biz",
     ];
     let enlace = |p: &str| {
         let p = p.trim_matches(|c: char| !c.is_alphanumeric() && c != '/');
@@ -1964,19 +2016,21 @@ const ESQUEMA_MENSAJES: &str = r#"{"type":"object","properties":{"mensajes":{"ty
 
 /// De dónde salió el contacto de una fila (para el mensaje): sus archivos con de dónde vinieron y su fecha.
 async fn origen_para_mensaje(d: &Datos, lista: &str, f: &Fila) -> R<String> {
-    let archivos: Vec<(String, String, Option<String>)> = sqlx::query_as(
-        "SELECT nombre, de_donde, fecha FROM lista_archivos WHERE lista_id = ?",
-    )
-    .bind(lista)
-    .fetch_all(&d.pool)
-    .await
-    .map_err(texto)?;
+    let archivos: Vec<(String, String, Option<String>)> =
+        sqlx::query_as("SELECT nombre, de_donde, fecha FROM lista_archivos WHERE lista_id = ?")
+            .bind(lista)
+            .fetch_all(&d.pool)
+            .await
+            .map_err(texto)?;
     let mut partes_origen = Vec::new();
     for o in partes(&f.origen) {
         match archivos.iter().find(|(n, _, _)| *n == o) {
             Some((n, de, fecha)) => partes_origen.push(format!(
                 "archivo «{n}» ({de}{})",
-                fecha.as_deref().map(|x| format!(", del {x}")).unwrap_or_default()
+                fecha
+                    .as_deref()
+                    .map(|x| format!(", del {x}"))
+                    .unwrap_or_default()
             )),
             None => partes_origen.push(o),
         }
@@ -2156,7 +2210,9 @@ async fn respuestas_de(d: &Datos, f: &Fila) -> R<Vec<Llegado>> {
         .await
         .map_err(texto)?;
         for (id, canal) in todos {
-            if numero_de(&canal).is_some_and(|t| tels.contains(ultimos10(&t))) && !chats.contains(&id) {
+            if numero_de(&canal).is_some_and(|t| tels.contains(ultimos10(&t)))
+                && !chats.contains(&id)
+            {
                 chats.push(id);
             }
         }
@@ -2196,7 +2252,10 @@ async fn respuestas_de(d: &Datos, f: &Fila) -> R<Vec<Llegado>> {
         .await
         .map_err(texto)?;
         llegado.extend(c.into_iter().map(|(id, fecha, t)| {
-            let propio: String = nucleo::personas::parte_propia(&t).chars().take(4000).collect();
+            let propio: String = nucleo::personas::parte_propia(&t)
+                .chars()
+                .take(4000)
+                .collect();
             ("correo", id, fecha, propio)
         }));
     }
@@ -2268,16 +2327,15 @@ where
         )
         .await?;
         for x in r["respuestas"].as_array().into_iter().flatten() {
-            let Some((f, llegado)) = tanda.iter().find(|(f, _)| Some(f.id.as_str()) == x["id"].as_str())
+            let Some((f, llegado)) = tanda
+                .iter()
+                .find(|(f, _)| Some(f.id.as_str()) == x["id"].as_str())
             else {
                 continue;
             };
-            let mut respuesta = nueva_de(
-                &json!({"nombre": "-", "datos": x["datos"]}),
-                &campos,
-            )
-            .map(|n| n.datos)
-            .unwrap_or_default();
+            let mut respuesta = nueva_de(&json!({"nombre": "-", "datos": x["datos"]}), &campos)
+                .map(|n| n.datos)
+                .unwrap_or_default();
             respuesta.insert(
                 "resumen".into(),
                 Value::String(
@@ -2328,7 +2386,11 @@ pub async fn exportar_cuadro(d: &Datos, lista: &str) -> R<String> {
     let mut csv = String::from("\u{feff}");
     csv.push_str(&cab.iter().map(|c| celda(c)).collect::<Vec<_>>().join(";"));
     csv.push_str("\r\n");
-    let mut filas: Vec<&FilaVista> = v.filas.iter().filter(|f| f.estado != "descartado").collect();
+    let mut filas: Vec<&FilaVista> = v
+        .filas
+        .iter()
+        .filter(|f| f.estado != "descartado")
+        .collect();
     filas.sort_by_key(|f| f.respuesta.is_empty());
     for f in filas {
         let s = |m: &Map<String, Value>, k: &str| {
@@ -2440,7 +2502,9 @@ pub async fn borrar_lista(d: &Datos, lista: &str) -> R<Borrada> {
     tx.commit().await.map_err(texto)?;
     // Los archivos: solo los de esta lista (nadie más los usa), ya.
     for r in &rutas {
-        let Some(p) = dentro(d.carpeta.raiz(), r) else { continue };
+        let Some(p) = dentro(d.carpeta.raiz(), r) else {
+            continue;
+        };
         let borrado = match std::fs::remove_file(&p) {
             Ok(()) => true,
             Err(e) => e.kind() == std::io::ErrorKind::NotFound,
