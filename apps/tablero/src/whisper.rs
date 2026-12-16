@@ -517,8 +517,11 @@ mod pruebas {
             }
             let ultimo = paquetes.len() - 1;
             for (i, p) in paquetes.into_iter().enumerate() {
+                // Las dos cabeceras van cada una en su página, como en una nota de voz de verdad.
                 let fin = if i == ultimo {
                     ogg::PacketWriteEndInfo::EndStream
+                } else if i < 2 {
+                    ogg::PacketWriteEndInfo::EndPage
                 } else {
                     ogg::PacketWriteEndInfo::NormalPacket
                 };

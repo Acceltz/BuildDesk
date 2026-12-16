@@ -68,7 +68,7 @@ pub fn texto_archivo(d: &Datos, relativa: &str) -> R<TextoArchivo> {
 
 fn decodificar(bytes: Vec<u8>, recortado: bool) -> String {
     let utf16 = |a_numero: fn([u8; 2]) -> u16| {
-        let unidades = bytes[2..].chunks_exact(2).map(|p| a_numero([p[0], p[1]]));
+        let unidades = bytes[2..].as_chunks::<2>().0.iter().map(|&p| a_numero(p));
         char::decode_utf16(unidades)
             .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
             .collect::<String>()
