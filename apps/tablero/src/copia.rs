@@ -45,8 +45,11 @@ const MARCA: &str = "copia-cargar.json";
 pub const APARTE: &str = "antes-de-cargar-copia-";
 const FORMATO: u32 = 1;
 
-/// Lo de la carpeta de datos que se queda donde está: ni sale en la copia ni se cambia al cargar una.
+/// Lo de la carpeta de datos que se queda donde está: ni sale en la copia ni se cambia al cargar una. Todo lo que la
+/// copia arma de paso va dentro de la carpeta de datos ([`TEMPORAL`]), nunca en la carpeta temporal de Windows.
 const SE_QUEDAN: &[&str] = &[
+    // Los temporales propios del Tablero (nada va a la carpeta temporal de Windows).
+    "temporal",
     "registro",
     "respaldos",
     "exportes",

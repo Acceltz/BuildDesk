@@ -18,7 +18,7 @@ Código: `apps/tablero/src/copia.rs` (con sus pruebas en `copia/pruebas.rs`), `a
    claves de los correos (y la del cable) en `claves.json`. Además `tablero-copia.json`, que dice de qué versión es,
    cuándo se hizo y cuánto trae. Por qué un zip: un solo archivo para llevar en una memoria USB; los .eml y la base se
    comprimen, las fotos, videos y PDF van tal cual (comprimirlos otra vez solo gasta tiempo).
-2. **Lo que no va**: `registro\`, `respaldos\`, `exportes\`, `servicio.candado`, los archivos a medias (`.nuevo`,
+2. **Lo que no va**: `registro\`, `respaldos\`, `exportes\`, `temporal\` (los temporales propios del Tablero), `servicio.candado`, los archivos a medias (`.nuevo`,
    `.copiando`, `.parcial`, `-journal`…), `tablero.db-wal` y `-shm` (la copia al momento ya los incluye),
    `claude-terminal\` (lo arma el Tablero cada vez, con rutas de este PC), `whatsapp\.conector-viejo` (copia de paso) y
    los `.claude\settings.json` de `claude-fijas` (el Tablero los vuelve a escribir antes de hablar con Claude, con las
@@ -101,3 +101,8 @@ Código: `apps/tablero/src/copia.rs` (con sus pruebas en `copia/pruebas.rs`), `a
 15. **Lo de trabajo a CSV se queda para Excel**, con otro nombre: la tarjeta se llama «Sacar a Excel lo de trabajo» y
     dice que no sirve para cargarlo en otro Tablero. La copia completa va arriba, en la misma sección de Configuración →
     Exportar.
+16. **Nada en la carpeta temporal del computador** (pedido del usuario, tal cual: «no quiero nada en carpeta temporal
+    del computador»). Todo lo que la copia arma de paso (la base y las sesiones al momento al exportar, la copia sacada
+    al cargar) va dentro de la carpeta de datos, en `datos\copia-temporal\`, que se borra al terminar (y al abrir, si
+    quedó de un corte). La copia no lleva `datos\temporal\` (los temporales del Tablero) y al cargar una esa carpeta se
+    queda donde está. Solo las pruebas usan carpetas temporales de Windows (regla 1).

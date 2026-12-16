@@ -51,6 +51,7 @@ async fn llena(raiz: &Path) -> Carpeta {
         ("claude-terminal/principal.mcp.json", "{}"),
         ("exportes/correo-2026/correos.csv", "a;b"),
         ("registro/tablero.2026-12-16.log", "registro"),
+        ("temporal/visor/x.tmp.docx", "temporal del Tablero"),
         ("respaldos/2026-12-15/tablero.db", "respaldo"),
         (
             "correo/obra_ejemplo.example/2026-12/c2.eml.nuevo",
@@ -185,6 +186,7 @@ async fn exportar_y_cargar_en_otra_carpeta_deja_todo_igual_y_enlazado() {
         assert!(nombres.iter().any(|n| n == va), "falta {va}: {nombres:?}");
     }
     for no in [
+        "temporal/",
         "registro",
         "respaldos",
         "exportes",
