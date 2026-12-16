@@ -82,7 +82,14 @@ async function pedirBorrar(tipo, id, despues) {
           ? "Correo borrado."
           : tipo === "chat"
             ? `Chat borrado${hecho.mensajes ? ` (${plural(hecho.mensajes, "mensaje", "mensajes")})` : ""}.`
-            : `${tipo === "numero" ? "Número borrado" : "Cuenta borrada"}: ${plural(hecho.chats + hecho.correos, "elemento", "elementos")}, ${megas(hecho.bytes)} liberados.`
+            : `${tipo === "numero" ? "Número borrado" : "Cuenta borrada"}: ${[
+                hecho.correos && plural(hecho.correos, "correo", "correos"),
+                hecho.chats && plural(hecho.chats, "chat", "chats"),
+                hecho.mensajes && plural(hecho.mensajes, "mensaje", "mensajes"),
+                hecho.bytes && `${megas(hecho.bytes)} liberados`,
+              ]
+                .filter(Boolean)
+                .join(", ") || "no tenía nada guardado"}.`
       );
       if (despues) await despues();
     } catch (e) {

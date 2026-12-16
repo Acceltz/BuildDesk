@@ -33,9 +33,14 @@ fn entera(tipo: &str, id: &str, sin_numero: bool) -> R<Entera> {
 /// Lo que se borraría (para decirlo antes de confirmar). No borra nada.
 pub async fn cuanto_borrar(d: &Datos, tipo: &str, id: &str, sin_numero: bool) -> R<Cuanto> {
     let ids = [id.to_string()];
-    borrar::cuanto(&d.pool, &d.carpeta, d.org(), que(tipo, id, &ids, sin_numero)?)
-        .await
-        .map_err(texto)
+    borrar::cuanto(
+        &d.pool,
+        &d.carpeta,
+        d.org(),
+        que(tipo, id, &ids, sin_numero)?,
+    )
+    .await
+    .map_err(texto)
 }
 
 /// ¿Lo escrito es el nombre de la cuenta, y cabe en el disco el respaldo de antes de borrar? (antes de pedírselo

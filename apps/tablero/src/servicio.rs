@@ -2,8 +2,8 @@
 //! de escritorio). Lleva los turnos del correo ([`correo`]) y de WhatsApp ([`whatsapp`]), y hace el
 //! respaldo diario y el del cierre.
 
-pub mod cuentas;
 mod correo;
+pub mod cuentas;
 mod respaldos;
 pub mod whatsapp;
 

@@ -155,12 +155,7 @@ async fn marcar_todo_whatsapp(c: &mut SqliteConnection, org: &str) -> Result<()>
 }
 
 /// Marca en las tablas temporales lo que se borra (también los archivos, con las carpetas que hay que recorrer).
-async fn marcar(
-    c: &mut SqliteConnection,
-    raiz: &Path,
-    org: &str,
-    que: Que<'_>,
-) -> Result<Marcado> {
+async fn marcar(c: &mut SqliteConnection, raiz: &Path, org: &str, que: Que<'_>) -> Result<Marcado> {
     for sql in TEMPORALES {
         sqlx::query(*sql).execute(&mut *c).await?;
     }
@@ -312,10 +307,10 @@ async fn marcar(
                 m.sin_numero = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                     "SELECT COUNT(*) FROM ({sin_numero_sql})"
                 )))
-                    .bind(org)
-                    .bind(&numero)
-                    .fetch_one(&mut *c)
-                    .await?;
+                .bind(org)
+                .bind(&numero)
+                .fetch_one(&mut *c)
+                .await?;
                 if sin_numero {
                     // Texto fijo (sin nada que escriba el usuario): solo se repite la consulta de arriba.
                     sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -461,12 +456,7 @@ fn es_de_lo_guardado(ruta: &str) -> bool {
 }
 
 /// Cuenta lo marcado.
-async fn contar(
-    c: &mut SqliteConnection,
-    raiz: &Path,
-    org: &str,
-    m: Marcado,
-) -> Result<Cuanto> {
+async fn contar(c: &mut SqliteConnection, raiz: &Path, org: &str, m: Marcado) -> Result<Cuanto> {
     let rutas: Vec<String> = sqlx::query_scalar("SELECT ruta FROM temp.b_archivos")
         .fetch_all(&mut *c)
         .await?;
@@ -535,7 +525,12 @@ async fn contar(
 }
 
 /// Lo que se borraría, sin borrar nada.
-pub async fn cuanto(pool: &SqlitePool, carpeta: &Carpeta, org: &str, que: Que<'_>) -> Result<Cuanto> {
+pub async fn cuanto(
+    pool: &SqlitePool,
+    carpeta: &Carpeta,
+    org: &str,
+    que: Que<'_>,
+) -> Result<Cuanto> {
     let mut c = pool.acquire().await?;
     let m = marcar(&mut c, carpeta.raiz(), org, que).await?;
     contar(&mut c, carpeta.raiz(), org, m).await
@@ -574,52 +569,71 @@ pub async fn hacer(
     nucleo::respaldo::antes_de_borrar(pool, carpeta, entera)
         .await
         .map_err(|e| anyhow::anyhow!("{e}; no se borró nada"))?;
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let m = marcar(&mut tx, carpeta.raiz(), org, que).await?;
-    let ultimo = m.ultimo;
-    let hecho = contar(&mut tx, carpeta.raiz(), org, m).await?;
-    // Las conversaciones del panel de Claude que Claude Code guardó en este PC (fuera de la carpeta de datos), de los
-    // chats que se borran.
-    let sesiones: Vec<String> = sqlx::query_scalar(
-        "SELECT sesion FROM claude_conversaciones WHERE organizacion_id = ?
-           AND chat_id IN (SELECT id FROM temp.b_chats) AND sesion IS NOT NULL",
-    )
-    .bind(org)
-    .fetch_all(&mut *tx)
-    .await?;
-    aplicar(&mut tx, org, que, ultimo).await?;
-    let (accion, actor_que) = match que {
-        Que::CuentaCorreo(_) => ("cuenta_correo_borrada", hecho.nombre.as_str()),
-        Que::Numero { .. } => ("numero_whatsapp_borrado", hecho.nombre.as_str()),
-        Que::TodoWhatsapp => ("whatsapp_borrado_todo", ""),
-        Que::Correos(_) => ("correos_borrados", ""),
-        Que::Chat(_) => ("chat_borrado", ""),
-    };
-    // Qué se borró, sin el contenido (ni asuntos, ni nombres de chats, ni textos).
-    let detalle = format!(
-        "{}{}{} correos, {} chats, {} mensajes, {} archivos ({} MB), {} de Claude, {} reglas; {} compartidos se quedan",
-        actor_que,
-        if actor_que.is_empty() { "" } else { ": " },
-        hecho.correos,
-        hecho.chats,
-        hecho.mensajes,
-        hecho.archivos,
-        hecho.bytes / 1_048_576,
-        hecho.claude,
-        hecho.reglas,
-        hecho.compartidos
-    );
-    sqlx::query(
-        "INSERT INTO auditoria (id, organizacion_id, fecha, actor, accion, detalle) VALUES (?, ?, ?, 'usuario', ?, ?)",
-    )
-    .bind(uuid::Uuid::new_v4().to_string())
-    .bind(org)
-    .bind(base::ahora())
-    .bind(accion)
-    .bind(&detalle)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
+    // Con mucho que borrar, la caché de páginas de siempre (unos 2 MB) hace que cada fila borrada vaya al disco:
+    // mientras borra, esta conexión usa hasta 128 MB (un número de 420.000 mensajes: de 25 s a 6 s en borrar sus
+    // mensajes). Al terminar vuelve a la de antes.
+    let mut con = pool.acquire().await?;
+    let cache: i64 = sqlx::query_scalar("PRAGMA cache_size")
+        .fetch_one(&mut *con)
+        .await?;
+    sqlx::query("PRAGMA cache_size = -131072")
+        .execute(&mut *con)
+        .await?;
+    let r = async {
+        let mut tx = sqlx::Connection::begin_with(&mut *con, "BEGIN IMMEDIATE").await?;
+        let m = marcar(&mut tx, carpeta.raiz(), org, que).await?;
+        let ultimo = m.ultimo;
+        let hecho = contar(&mut tx, carpeta.raiz(), org, m).await?;
+        // Las conversaciones del panel de Claude que Claude Code guardó en este PC (fuera de la carpeta de datos), de los
+        // chats que se borran.
+        let sesiones: Vec<String> = sqlx::query_scalar(
+            "SELECT sesion FROM claude_conversaciones WHERE organizacion_id = ?
+               AND chat_id IN (SELECT id FROM temp.b_chats) AND sesion IS NOT NULL",
+        )
+        .bind(org)
+        .fetch_all(&mut *tx)
+        .await?;
+        aplicar(&mut tx, org, que, ultimo).await?;
+        let (accion, actor_que) = match que {
+            Que::CuentaCorreo(_) => ("cuenta_correo_borrada", hecho.nombre.as_str()),
+            Que::Numero { .. } => ("numero_whatsapp_borrado", hecho.nombre.as_str()),
+            Que::TodoWhatsapp => ("whatsapp_borrado_todo", ""),
+            Que::Correos(_) => ("correos_borrados", ""),
+            Que::Chat(_) => ("chat_borrado", ""),
+        };
+        // Qué se borró, sin el contenido (ni asuntos, ni nombres de chats, ni textos).
+        let detalle = format!(
+            "{}{}{} correos, {} chats, {} mensajes, {} archivos ({} MB), {} de Claude, {} reglas; {} compartidos se quedan",
+            actor_que,
+            if actor_que.is_empty() { "" } else { ": " },
+            hecho.correos,
+            hecho.chats,
+            hecho.mensajes,
+            hecho.archivos,
+            hecho.bytes / 1_048_576,
+            hecho.claude,
+            hecho.reglas,
+            hecho.compartidos
+        );
+        sqlx::query(
+            "INSERT INTO auditoria (id, organizacion_id, fecha, actor, accion, detalle) VALUES (?, ?, ?, 'usuario', ?, ?)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(org)
+        .bind(base::ahora())
+        .bind(accion)
+        .bind(&detalle)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok::<_, anyhow::Error>((hecho, sesiones, accion, detalle))
+    }
+    .await;
+    let _ = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA cache_size = {cache}")))
+        .execute(&mut *con)
+        .await;
+    drop(con);
+    let (hecho, sesiones, accion, detalle) = r?;
     tracing::info!("Borrado ({accion}): {detalle}");
     if !sesiones.is_empty()
         && let Some(dir) = dir_de_claude_code()

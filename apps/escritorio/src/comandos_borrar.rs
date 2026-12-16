@@ -8,12 +8,7 @@ use crate::datos::{self, R};
 
 /// Lo que se borraría, para decirlo antes de confirmar. `tipo`: cuenta_correo, numero, correo o chat.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn cuanto_borrar(
-    e: Pedido<'_>,
-    tipo: String,
-    id: String,
-    sin_numero: bool,
-) -> R<Cuanto> {
+pub async fn cuanto_borrar(e: Pedido<'_>, tipo: String, id: String, sin_numero: bool) -> R<Cuanto> {
     datos::borrar::cuanto_borrar(e.datos()?, &tipo, &id, sin_numero).await
 }
 

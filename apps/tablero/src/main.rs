@@ -230,7 +230,9 @@ fn main() -> ExitCode {
                 ..
             }) => comandos::whatsapp::marcar(&chat, trabajo, contrato.as_deref()).await,
             Comando::Whatsapp(Whatsapp::Revisar) => comandos::whatsapp::revisar().await,
-            Comando::Whatsapp(Whatsapp::BorrarTodo { si }) => comandos::whatsapp::borrar_todo(si).await,
+            Comando::Whatsapp(Whatsapp::BorrarTodo { si }) => {
+                comandos::whatsapp::borrar_todo(si).await
+            }
             Comando::Whatsapp(Whatsapp::Mensajes { chat, limite }) => {
                 comandos::whatsapp::mensajes(&chat, limite).await
             }

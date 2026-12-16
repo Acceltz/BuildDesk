@@ -331,15 +331,9 @@ async fn un_correo_borrado_suelto_no_vuelve_al_releer_la_cuenta() {
     )
     .await;
     let ids = [id];
-    hacer(
-        &b.pool,
-        &b.carpeta,
-        ORG,
-        Que::Correos(&ids),
-        None,
-    )
-    .await
-    .unwrap();
+    hacer(&b.pool, &b.carpeta, ORG, Que::Correos(&ids), None)
+        .await
+        .unwrap();
     assert_eq!(b.contar("SELECT COUNT(*) FROM correos_borrados").await, 1);
     assert_eq!(
         b.contar("SELECT COUNT(*) FROM correos_borrados WHERE huella LIKE '%req14%'")
@@ -1031,7 +1025,10 @@ async fn borrar_una_cuenta_de_correo_no_deja_nada_y_la_otra_queda_igual() {
         .collect();
     assert!(!esperados.is_empty());
     assert_eq!(archivos, esperados);
-    assert_eq!(b.contar("SELECT COUNT(*) FROM archivos_por_borrar").await, 0);
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM archivos_por_borrar").await,
+        0
+    );
 }
 
 /// Lo mismo con WhatsApp, por número: al borrar el número 1 no queda ninguna fila de ninguna tabla ni ningún archivo
@@ -1147,7 +1144,10 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
         sin_numero: false,
     };
     let previo = cuanto(&b.pool, &b.carpeta, ORG, n1).await.unwrap();
-    assert_eq!(previo.archivos, 1, "el PDF; la foto la usa también el número 2");
+    assert_eq!(
+        previo.archivos, 1,
+        "el PDF; la foto la usa también el número 2"
+    );
     assert_eq!(previo.bytes, b"%PDF-1.4 acta".len() as i64);
     assert!(!previo.ultimo);
     hacer(&b.pool, &b.carpeta, ORG, n1, Some("Celular de obra"))
@@ -1161,7 +1161,10 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
         .filter(|f| !f.contains("120000000000000001"))
         .filter(|f| !(f.contains(&foto) && !mensajes_1.iter().any(|m| f.contains(m.as_str()))))
         .collect();
-    assert!(quedan.is_empty(), "quedó algo del número borrado: {quedan:#?}");
+    assert!(
+        quedan.is_empty(),
+        "quedó algo del número borrado: {quedan:#?}"
+    );
     // Lo del número 2, igual (el resumen del día solo perdió el punto del chat borrado).
     assert_eq!(
         sin_resumen(con_marcas(&despues, &marcas_2)),
@@ -1174,7 +1177,10 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
         .collect();
     assert_eq!(archivos_con_contenido(&b), esperados);
     assert!(esperados.contains_key(&foto));
-    assert_eq!(b.contar("SELECT COUNT(*) FROM archivos_por_borrar").await, 0);
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM archivos_por_borrar").await,
+        0
+    );
 }
 
 /// Los chats que no son de ningún número (los del conector viejo, como en la base del usuario): con varios números
@@ -1347,4 +1353,76 @@ async fn borrar_todo_whatsapp() {
             .await,
         1
     );
+}
+
+/// Versión 3.1: cuánto tarda borrar un número y después el último, en una base más grande que la del usuario
+/// (2.000 chats, 600.000 mensajes con su búsqueda, 20.000 archivos apuntados). Se corre a mano:
+///
+/// ```text
+/// cargo test -p tablero --release --test borrar medir -- --ignored --nocapture
+/// ```
+#[tokio::test]
+#[ignore = "prueba de tiempos: se corre a mano"]
+async fn medir_borrar_numeros() {
+    let b = banco().await;
+    let t = std::time::Instant::now();
+    for sql in [
+        "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada) VALUES
+         ('n1', ?1, 'Obra', '573000000001', 'x'), ('n2', ?1, 'Personal', '573000000002', 'x')",
+        "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 1999)
+         INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+         SELECT 'c' || i, ?1, '5701' || printf('%08d', i) || '@s.whatsapp.net', 'Chat ' || i, 0, 'x' FROM n",
+        // Uno de cada 10 del número 2, uno de cada 5 sin número (del conector viejo), los demás del número 1.
+        "INSERT INTO wa_chat_numeros (organizacion_id, chat_jid, numero)
+         SELECT ?1, canal_id, CASE WHEN CAST(substr(id, 2) AS INTEGER) % 10 = 0 THEN '573000000002'
+                                   ELSE '573000000001' END
+         FROM wa_chats WHERE CAST(substr(id, 2) AS INTEGER) % 5 <> 1",
+        "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 599999)
+         INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+         SELECT 'm' || i, ?1, 'c' || (i % 2000), 'M' || i, '570000000001', 0, '2026-12-01T00:00:00Z',
+                'mensaje de obra número ' || i || ' sobre el acta y la cotización', 'texto', 'x' FROM n",
+        "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, ruta, intentos, a_pedido)
+         SELECT 'a' || substr(id, 2), ?1, id, 'foto.jpg', 'image',
+                'whatsapp/medios/x/' || id || '.jpg', 0, 0
+         FROM wa_mensajes WHERE CAST(substr(id, 2) AS INTEGER) % 30 = 0",
+    ] {
+        b.sql(sql).await;
+    }
+    eprintln!("Base hecha en {:.1} s", t.elapsed().as_secs_f64());
+    let n1 = Que::Numero {
+        id: "n1",
+        sin_numero: false,
+    };
+    let t = std::time::Instant::now();
+    let c = cuanto(&b.pool, &b.carpeta, ORG, n1).await.unwrap();
+    eprintln!(
+        "Contar un número ({} chats, {} mensajes, {} sin número): {:.3} s",
+        c.chats,
+        c.mensajes,
+        c.sin_numero,
+        t.elapsed().as_secs_f64()
+    );
+    let t = std::time::Instant::now();
+    hacer(&b.pool, &b.carpeta, ORG, n1, Some("Obra"))
+        .await
+        .unwrap();
+    eprintln!(
+        "Borrar un número (con su respaldo): {:.3} s",
+        t.elapsed().as_secs_f64()
+    );
+    let ultimo = Que::Numero {
+        id: "n2",
+        sin_numero: false,
+    };
+    let t = std::time::Instant::now();
+    let c = hacer(&b.pool, &b.carpeta, ORG, ultimo, Some("Personal"))
+        .await
+        .unwrap();
+    eprintln!(
+        "Borrar el último ({} chats, {} mensajes, con su respaldo): {:.3} s",
+        c.chats,
+        c.mensajes,
+        t.elapsed().as_secs_f64()
+    );
+    whatsapp_vacio(&b).await;
 }

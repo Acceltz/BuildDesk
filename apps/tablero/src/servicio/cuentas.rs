@@ -34,7 +34,11 @@ impl Ordenes {
 
     /// Le pide al servicio que borre y espera lo que borró. `None`: el servicio no está andando (se cayó o se está
     /// cerrando) y no recibió el pedido; quien llama puede borrar directo, porque nadie más escribe.
-    pub async fn borrar(&self, que: Entera, confirmacion: String) -> Option<Result<Cuanto, String>> {
+    pub async fn borrar(
+        &self,
+        que: Entera,
+        confirmacion: String,
+    ) -> Option<Result<Cuanto, String>> {
         let (responder, respuesta) = oneshot::channel();
         self.0
             .send(Orden {
@@ -45,7 +49,10 @@ impl Ordenes {
             .await
             .ok()?;
         Some(respuesta.await.unwrap_or_else(|_| {
-            Err("el Tablero se cerró mientras borraba; ábralo otra vez y mire si quedó borrado".into())
+            Err(
+                "el Tablero se cerró mientras borraba; ábralo otra vez y mire si quedó borrado"
+                    .into(),
+            )
         }))
     }
 }

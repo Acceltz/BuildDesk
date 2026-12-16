@@ -75,3 +75,12 @@ El usuario: «la seccion de cuentas de correo deben estar todas juntas»
   respaldo antes. Pide escribir «BORRAR» (`--si` no pregunta). Además deja vacía `carpeta_conector` en `config.toml`,
   para que el conector viejo no vuelva a traer sus chats al abrir. Después la app abre con WhatsApp vacío y
   «Agregar número».
+
+## 7. Nada en la carpeta temporal del computador
+
+El usuario: «no quiero nada en carpeta temporal del computador».
+
+- Lo de esta rama no usa la carpeta temporal de Windows: los archivos de lo borrado se borran en la carpeta de datos,
+  y el respaldo de antes de borrar va a `datos\respaldos`. Las marcas de lo que se borra son tablas temporales de
+  SQLite: si no caben en memoria, SQLite las pasa a un archivo en la carpeta temporal del proceso, que la rama
+  `v31-temporal` cambia a `datos\temporal`. Solo las pruebas usan carpetas temporales (con datos inventados).

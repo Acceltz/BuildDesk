@@ -457,5 +457,44 @@ async fn carga_grande() {
         t.elapsed().as_secs_f64()
     );
     let _ = std::fs::remove_dir_all(d.carpeta.respaldos());
+    // Versión 3.1: borrar un número entero (casi todos los chats) y después el último (todo WhatsApp). Deja la base
+    // sin WhatsApp: no se hace en una base de `TABLERO_CARGA`, que se vuelve a usar.
+    if std::env::var_os("TABLERO_CARGA").is_none() {
+        let t = Instant::now();
+        let c = borrar::cuanto_borrar(&d, "numero", "n1", false)
+            .await
+            .unwrap();
+        eprintln!(
+            "{:<48} {:>8.3} s",
+            "Contar lo que se borra de un número",
+            t.elapsed().as_secs_f64()
+        );
+        let t = Instant::now();
+        let hecho = borrar::borrar_cuenta(&d, None, "numero", "n1", false, &c.nombre)
+            .await
+            .unwrap();
+        eprintln!(
+            "{:<48} {:>8.3} s",
+            format!(
+                "Borrar un número: {} chats, {} mensajes",
+                hecho.chats, hecho.mensajes
+            ),
+            t.elapsed().as_secs_f64()
+        );
+        let _ = std::fs::remove_dir_all(d.carpeta.respaldos());
+        let t = Instant::now();
+        let hecho = borrar::borrar_cuenta(&d, None, "numero", "n2", false, "Personal")
+            .await
+            .unwrap();
+        eprintln!(
+            "{:<48} {:>8.3} s",
+            format!(
+                "Borrar el último número: {} chats, {} mensajes",
+                hecho.chats, hecho.mensajes
+            ),
+            t.elapsed().as_secs_f64()
+        );
+        let _ = std::fs::remove_dir_all(d.carpeta.respaldos());
+    }
     eprintln!("Más de 1 s: {lentas:?}");
 }

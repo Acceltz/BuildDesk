@@ -991,7 +991,7 @@ async function verWhatsapp() {
   await cargarNumeros();
   const lista = (w.marca === "propuestos" ? await pedir("chats_propuestos") : await pedir("chats", { marca: w.marca || null, etiqueta: w.etiqueta || null })).filter((c) => pasaNumero(c, w.numero));
   // Versión 3.1: sin ningún número ni chats (por ejemplo, después de borrarlo todo), lo único que hay que hacer.
-  if (r.motor && !estado.numerosWa.length && !lista.length && !w.marca) {
+  if (r.motor && !estado.numerosWa.length && !(r.trabajo + r.personales + r.sin_decidir)) {
     subtitulo("");
     $("vista").innerHTML = `<div class="card">${vacio("whatsapp", "No hay ningún número de WhatsApp", "Agregue su número con el nombre que usted escoja y vincúlelo con el código que aparece.")}<div class="row" style="justify-content:center;padding-bottom:20px"><button class="btn primary" id="w-agregar">Agregar número</button></div></div>`;
     $("w-agregar").addEventListener("click", () => {
