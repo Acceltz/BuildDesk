@@ -41,7 +41,9 @@ fn canal() -> Falso {
 #[tokio::test]
 async fn todos_los_chats_se_guardan_y_sus_archivos_quedan_a_pedido() {
     let b = banco().await;
-    let r = revisar(&b.destino(), &mut canal()).await.unwrap();
+    // Un solo canal para las dos revisiones: armarlo otra vez cambia sus fechas si el reloj pasa de segundo.
+    let mut c = canal();
+    let r = revisar(&b.destino(), &mut c).await.unwrap();
     assert_eq!(
         r,
         Resumen {
@@ -71,7 +73,7 @@ async fn todos_los_chats_se_guardan_y_sus_archivos_quedan_a_pedido() {
         1
     );
     // Lo que no cambió no se vuelve a leer.
-    let mut c = canal();
+    c.pedidos.clear();
     revisar(&b.destino(), &mut c).await.unwrap();
     assert!(c.pedidos.is_empty(), "{:?}", c.pedidos);
 }

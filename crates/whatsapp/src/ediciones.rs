@@ -12,12 +12,12 @@
 //! Si el aviso llega antes que el mensaje (o el mensaje nunca llega) queda «pendiente» y se aplica cuando llegue.
 //! Un aviso que no hizo el autor del mensaje queda «ignorado» (en un grupo, un administrador sí puede borrar).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use nucleo::base::ahora;
 use serde::Serialize;
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 use whatsapp_rust::proto_helpers::MessageExt;
 use whatsapp_rust::waproto::whatsapp as wa;
 
@@ -54,6 +54,9 @@ pub struct Cambio {
     pub texto: String,
     /// Número de quien lo hizo.
     pub autor: String,
+    /// La otra forma del mismo autor (su identificador nuevo «LID» o su número), si se sabía: el mensaje pudo quedar
+    /// guardado con la otra.
+    pub autor_alterno: Option<String>,
     pub mio: bool,
     pub fecha: DateTime<Utc>,
 }
@@ -102,12 +105,34 @@ pub fn aviso(msg: &wa::Message) -> Option<Aviso> {
     })
 }
 
-fn iso(f: DateTime<Utc>) -> String {
-    f.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+/// Los números propios vinculados (para reconocer en un grupo lo escrito desde otro número propio).
+pub(crate) async fn numeros_propios(pool: &SqlitePool, org: &str) -> Resultado<BTreeSet<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT numero FROM wa_cuentas WHERE organizacion_id = ? AND numero IS NOT NULL",
+    )
+    .bind(org)
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect())
 }
 
-/// Anota los avisos (lo repetido no se duplica). Lo propio queda con el número propio `propio` (el que lo
-/// recibió), y en un grupo lo que hizo otro de los números propios también es propio, como en los mensajes.
+/// Quién quedó como autor y si es propio, igual para mensajes y avisos: lo propio lleva el número propio que lo
+/// recibió; en un grupo, lo de otro de los números propios también es propio.
+pub(crate) fn autor_y_mio<'a>(
+    propio: Option<&'a str>,
+    propios: &BTreeSet<String>,
+    mio: bool,
+    grupo: bool,
+    autor: &'a str,
+) -> (&'a str, bool) {
+    match (propio, mio) {
+        (Some(p), true) => (p, true),
+        _ => (autor, mio || (grupo && propios.contains(autor))),
+    }
+}
+
+/// Anota los avisos (lo repetido no se duplica).
 pub async fn anotar(
     pool: &SqlitePool,
     org: &str,
@@ -117,24 +142,12 @@ pub async fn anotar(
     if cambios.is_empty() {
         return Ok(());
     }
-    let propios: BTreeSet<String> = sqlx::query_scalar(
-        "SELECT numero FROM wa_cuentas WHERE organizacion_id = ? AND numero IS NOT NULL",
-    )
-    .bind(org)
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .collect();
+    let propios = numeros_propios(pool, org).await?;
     let recibido = ahora();
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     for c in cambios {
-        let (autor, mio) = match (propio, c.mio) {
-            (Some(p), true) => (p, true),
-            _ => (
-                c.autor.as_str(),
-                c.mio || (c.chat.ends_with("@g.us") && propios.contains(&c.autor)),
-            ),
-        };
+        let (autor, mio) =
+            autor_y_mio(propio, &propios, c.mio, c.chat.ends_with("@g.us"), &c.autor);
         // Una reacción no cambia el mensaje: se muestra sin más.
         let estado = if c.tipo == Tipo::Reaccion {
             "aplicado"
@@ -142,9 +155,9 @@ pub async fn anotar(
             "pendiente"
         };
         sqlx::query(
-            "INSERT OR IGNORE INTO wa_cambios (organizacion_id, chat_canal_id, id, mensaje, tipo, texto, autor, mio,
-                 fecha, recibido, estado)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR IGNORE INTO wa_cambios (organizacion_id, chat_canal_id, id, mensaje, tipo, texto, autor,
+                 autor_alterno, mio, fecha, recibido, estado)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(org)
         .bind(&c.chat)
@@ -153,8 +166,9 @@ pub async fn anotar(
         .bind(c.tipo.nombre())
         .bind(&c.texto)
         .bind(autor)
+        .bind(c.autor_alterno.as_deref().filter(|a| !mio && *a != autor))
         .bind(mio)
-        .bind(iso(c.fecha))
+        .bind(crate::sincronizar::iso(c.fecha))
         .bind(&recibido)
         .bind(estado)
         .execute(&mut *tx)
@@ -164,78 +178,203 @@ pub async fn anotar(
     Ok(())
 }
 
-/// Aplica a los mensajes guardados los avisos pendientes cuyo mensaje ya llegó, del más viejo al más nuevo.
-/// Devuelve cuántos aplicó o ignoró. Lo que sigue sin mensaje queda pendiente para la próxima vez.
-pub async fn aplicar(pool: &SqlitePool, org: &str) -> Resultado<usize> {
-    // chat, aviso, tipo, texto, autor, mío, fecha, mensaje, mensaje mío, remitente del mensaje, es grupo.
-    type Fila = (
-        String,
-        String,
-        String,
-        String,
-        String,
-        bool,
-        String,
-        String,
-        bool,
-        String,
-        bool,
-    );
-    let filas: Vec<Fila> = sqlx::query_as(
-        "SELECT c.chat_canal_id, c.id, c.tipo, c.texto, c.autor, c.mio, c.fecha, m.id, m.mio, m.remitente, w.es_grupo
-         FROM wa_cambios c
-         JOIN wa_chats w ON w.organizacion_id = c.organizacion_id AND w.canal_id = c.chat_canal_id
-         JOIN wa_mensajes m ON m.chat_id = w.id AND m.canal_id = c.mensaje
-         WHERE c.organizacion_id = ? AND c.estado = 'pendiente'
-         ORDER BY c.fecha, c.id",
+/// Avisos que se aplican en una misma transacción: la base queda trabada solo un momento y el buscador se recorre
+/// una vez por tanda, no una vez por edición.
+const TANDA: i64 = 200;
+/// Un aviso cuyo mensaje no llega en una semana ya no va a llegar en vivo (WhatsApp deja editar 15 minutos y borrar
+/// 2 días); si llega después en un historial viejo, ya viene como quedó.
+const CADUCA: TimeDelta = TimeDelta::days(7);
+
+#[derive(sqlx::FromRow)]
+struct Pendiente {
+    chat_canal_id: String,
+    id: String,
+    tipo: String,
+    texto: String,
+    autor: String,
+    autor_alterno: Option<String>,
+    mio: bool,
+    fecha: String,
+    mensaje_id: String,
+    mensaje_mio: bool,
+    remitente: String,
+    es_grupo: bool,
+}
+
+/// Aplica a los mensajes guardados los avisos pendientes cuyo mensaje ya llegó, del más viejo al más nuevo, por
+/// tandas cortas. Lo que sigue sin mensaje queda pendiente; después de una semana, caducado.
+pub async fn aplicar(pool: &SqlitePool, org: &str) -> Resultado<()> {
+    sqlx::query(
+        "UPDATE wa_cambios SET estado = 'caducado'
+         WHERE organizacion_id = ? AND estado = 'pendiente' AND recibido < ?",
     )
     .bind(org)
-    .fetch_all(pool)
+    .bind(crate::sincronizar::iso(Utc::now() - CADUCA))
+    .execute(pool)
     .await?;
-    if filas.is_empty() {
-        return Ok(0);
-    }
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    for (chat, id, tipo, texto, autor, mio, fecha, mensaje, mensaje_mio, remitente, grupo) in &filas
-    {
-        let del_autor = mio == mensaje_mio && (*mensaje_mio || !grupo || autor == remitente);
-        // En un grupo, un administrador también puede borrar para todos lo de otro.
-        let vale = del_autor || (tipo == "eliminado" && *grupo);
-        if vale && tipo == "editado" {
-            // Una edición vieja que llega después de una más nueva queda como versión, sin pisar el texto.
-            sqlx::query(
-                "UPDATE wa_mensajes SET texto_original = COALESCE(texto_original, texto), texto = ?1, editado = ?2
-                 WHERE id = ?3 AND (editado IS NULL OR editado <= ?2)",
-            )
-            .bind(texto)
-            .bind(fecha)
-            .bind(mensaje)
-            .execute(&mut *tx)
-            .await?;
-        } else if vale {
-            sqlx::query("UPDATE wa_mensajes SET eliminado = COALESCE(eliminado, ?) WHERE id = ?")
-                .bind(fecha)
-                .bind(mensaje)
+    loop {
+        let filas: Vec<Pendiente> = sqlx::query_as(
+            "SELECT c.chat_canal_id, c.id, c.tipo, c.texto, c.autor, c.autor_alterno, c.mio, c.fecha,
+                    m.id AS mensaje_id, m.mio AS mensaje_mio, m.remitente, w.es_grupo
+             FROM wa_cambios c
+             JOIN wa_chats w ON w.organizacion_id = c.organizacion_id AND w.canal_id = c.chat_canal_id
+             JOIN wa_mensajes m ON m.chat_id = w.id AND m.canal_id = c.mensaje
+             WHERE c.organizacion_id = ? AND c.estado = 'pendiente'
+             ORDER BY c.fecha, c.id LIMIT ?",
+        )
+        .bind(org)
+        .bind(TANDA)
+        .fetch_all(pool)
+        .await?;
+        if filas.is_empty() {
+            return Ok(());
+        }
+        let ultima = (filas.len() as i64) < TANDA;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        // Mensaje → (texto que tenía en el buscador, texto nuevo).
+        let mut cambiados: BTreeMap<String, (String, String)> = BTreeMap::new();
+        for p in &filas {
+            let del_autor = p.mio == p.mensaje_mio
+                && (p.mensaje_mio
+                    || !p.es_grupo
+                    || p.autor == p.remitente
+                    || p.autor_alterno.as_deref() == Some(p.remitente.as_str()));
+            // En un grupo, un administrador también puede borrar para todos lo de otro (se muestra quién).
+            let vale = del_autor || (p.tipo == "eliminado" && p.es_grupo);
+            if vale && p.tipo == "editado" {
+                let antes: String =
+                    sqlx::query_scalar("SELECT texto FROM wa_mensajes WHERE id = ?")
+                        .bind(&p.mensaje_id)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                // Una edición vieja que llega después de una más nueva queda como versión, sin pisar el texto.
+                let hecho = sqlx::query(
+                    "UPDATE wa_mensajes SET texto_original = COALESCE(texto_original, texto), texto = ?1,
+                         editado = ?2
+                     WHERE id = ?3 AND (editado IS NULL OR editado <= ?2)",
+                )
+                .bind(&p.texto)
+                .bind(&p.fecha)
+                .bind(&p.mensaje_id)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+                if hecho > 0 {
+                    cambiados
+                        .entry(p.mensaje_id.clone())
+                        .or_insert_with(|| (antes, String::new()))
+                        .1 = p.texto.clone();
+                }
+            } else if vale {
+                sqlx::query(
+                    "UPDATE wa_mensajes SET eliminado = COALESCE(eliminado, ?1),
+                         eliminado_por = CASE WHEN eliminado IS NULL THEN ?2 ELSE eliminado_por END
+                     WHERE id = ?3",
+                )
+                .bind(&p.fecha)
+                .bind((!del_autor).then_some(&p.autor))
+                .bind(&p.mensaje_id)
                 .execute(&mut *tx)
                 .await?;
+            }
+            sqlx::query(
+                "UPDATE wa_cambios SET estado = ? WHERE organizacion_id = ? AND chat_canal_id = ? AND id = ?",
+            )
+            .bind(if vale { "aplicado" } else { "ignorado" })
+            .bind(org)
+            .bind(&p.chat_canal_id)
+            .bind(&p.id)
+            .execute(&mut *tx)
+            .await?;
+            if !vale {
+                tracing::warn!(
+                    "WhatsApp: llegó un aviso de {} que no hizo el autor del mensaje; no se aplicó",
+                    p.tipo
+                );
+            }
         }
-        sqlx::query(
-            "UPDATE wa_cambios SET estado = ? WHERE organizacion_id = ? AND chat_canal_id = ? AND id = ?",
-        )
-        .bind(if vale { "aplicado" } else { "ignorado" })
-        .bind(org)
-        .bind(chat)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-        if !vale {
-            tracing::warn!(
-                "WhatsApp: llegó un aviso de {tipo} que no hizo el autor del mensaje; no se aplicó"
-            );
+        al_buscador(&mut tx, &cambiados).await?;
+        tx.commit().await?;
+        if ultima {
+            return Ok(());
         }
     }
-    tx.commit().await?;
-    Ok(filas.len())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Pasadas por el buscador (para la prueba de que es una por tanda, no una por edición).
+    pub(crate) static PASADAS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Pone el texto nuevo de los mensajes editados en el buscador, en UNA sola pasada: en FTS5 la fila no se puede
+/// buscar por `objeto_id` sin recorrer el buscador entero (columna UNINDEXED). Solo cambia la fila que tenía el
+/// texto viejo, así no toca otra fila del mismo mensaje (la del audio en texto de Whisper).
+/// Al juntar con la tabla `busqueda_filas` (fila del buscador → objeto), cambiar el WHERE por `rowid IN (…)`: así
+/// deja de recorrer el buscador. Si un día la fila del mensaje lleva también la transcripción, el texto nuevo es
+/// `nuevo || ' ' || transcripcion` y la fila se escoge por `busqueda_filas`, no por el texto viejo.
+async fn al_buscador(
+    tx: &mut SqliteConnection,
+    cambiados: &BTreeMap<String, (String, String)>,
+) -> Resultado<()> {
+    if cambiados.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "CREATE TEMP TABLE IF NOT EXISTS b_editados (objeto_id TEXT PRIMARY KEY, viejo TEXT NOT NULL,
+             nuevo TEXT NOT NULL)",
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM temp.b_editados")
+        .execute(&mut *tx)
+        .await?;
+    for (id, (viejo, nuevo)) in cambiados {
+        sqlx::query("INSERT INTO temp.b_editados VALUES (?, ?, ?)")
+            .bind(id)
+            .bind(viejo)
+            .bind(nuevo)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query(
+        "UPDATE busqueda SET texto = (SELECT e.nuevo FROM temp.b_editados e WHERE e.objeto_id = busqueda.objeto_id)
+         WHERE tipo = 'wa' AND objeto_id IN (SELECT objeto_id FROM temp.b_editados)
+           AND texto = (SELECT e.viejo FROM temp.b_editados e WHERE e.objeto_id = busqueda.objeto_id)",
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM temp.b_editados")
+        .execute(&mut *tx)
+        .await?;
+    #[cfg(test)]
+    PASADAS.set(PASADAS.get() + 1);
+    Ok(())
+}
+
+/// Borra lo anotado de un chat (para «Borrar» un chat o un número: si no, quedan sus textos editados y reacciones).
+pub async fn borrar_de_chat(pool: &SqlitePool, org: &str, chat_canal_id: &str) -> Resultado<()> {
+    sqlx::query("DELETE FROM wa_cambios WHERE organizacion_id = ? AND chat_canal_id = ?")
+        .bind(org)
+        .bind(chat_canal_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Vuelve a dejar pendientes las ediciones y borrados de un chat (para «Restablecer»: sus mensajes se vuelven a
+/// traer del buzón con el texto con que llegaron, y la próxima revisión les aplica otra vez lo que cambió).
+pub async fn rehacer_de_chat(pool: &SqlitePool, org: &str, chat_canal_id: &str) -> Resultado<()> {
+    sqlx::query(
+        "UPDATE wa_cambios SET estado = 'pendiente', recibido = ?
+         WHERE organizacion_id = ? AND chat_canal_id = ? AND tipo <> 'reaccion'",
+    )
+    .bind(ahora())
+    .bind(org)
+    .bind(chat_canal_id)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Una versión del texto de un mensaje editado.

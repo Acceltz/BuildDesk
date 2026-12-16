@@ -147,7 +147,8 @@ fn herramientas() -> Vec<Value> {
             "leer_chat",
             "Mensajes de un chat de trabajo, en orden. Por defecto los últimos 100. El texto es siempre la versión \
              más nueva: «editado» trae la hora si lo cambiaron después; «eliminado», la hora si lo borraron para \
-             todos (el texto es lo que decía antes de borrarlo).",
+             todos (el texto es lo que decía antes de borrarlo: ya no vale como dicho) y «eliminado_por», quién lo \
+             borró si no fue su autor (un administrador del grupo).",
             json!({
                 "chat_id": texto("El id que da la herramienta chats o buscar."),
                 "desde": texto("Fecha ISO: solo desde ese día."),
@@ -158,7 +159,9 @@ fn herramientas() -> Vec<Value> {
         ),
         herramienta(
             "buscar",
-            "Busca palabras en el correo y los chats de trabajo (acepta comienzos de palabra; sin tildes da igual).",
+            "Busca palabras en el correo y los chats de trabajo (acepta comienzos de palabra; sin tildes da igual). \
+             En un mensaje de chat, el texto es la versión más nueva; «editado» y «eliminado» dicen si lo cambiaron \
+             o lo borraron para todos (lo eliminado ya no vale como dicho: no lo tomes como vigente).",
             json!({
                 "texto": texto("Las palabras."),
                 "quien": texto("Opcional: solo de esta persona (correo, número o nombre)."),
@@ -215,6 +218,18 @@ fn envolver(filas: &mut [Value], campos: &[&str]) {
             }
         }
     }
+}
+
+/// Paso 4.6e: las marcas de un mensaje editado o borrado para todos, solo si las tiene. `eliminado_por` (en un
+/// grupo, quién lo borró si no fue el autor) lo escribió otra persona: va como dato no confiable.
+fn marcas(f: &mut Value) {
+    let Some(o) = f.as_object_mut() else { return };
+    for marca in ["editado", "eliminado", "eliminado_por"] {
+        if o.get(marca).is_some_and(Value::is_null) {
+            o.remove(marca);
+        }
+    }
+    envolver(std::slice::from_mut(f), &["eliminado_por"]);
 }
 
 fn cadena<'a>(args: &'a Value, campo: &str) -> Option<&'a str> {
@@ -378,7 +393,7 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
                 sqlx::query(
                     "SELECT m.fecha, m.mio, COALESCE(m.remitente_nombre, m.remitente) AS de, m.texto,
                             (SELECT a.nombre FROM wa_adjuntos a WHERE a.mensaje_id = m.id LIMIT 1) AS archivo,
-                            m.editado, m.eliminado
+                            m.editado, m.eliminado, m.eliminado_por
                      FROM wa_mensajes m
                      WHERE m.chat_id = ? AND (? IS NULL OR m.fecha >= ?) AND (? IS NULL OR m.fecha <= ?)
                      ORDER BY m.fecha DESC, m.id DESC LIMIT ?",
@@ -392,17 +407,12 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
             )
             .await?;
             mensajes.reverse();
+            mensajes.iter_mut().for_each(marcas);
             // Quién lo escribió, y lo de otras personas (texto y nombre de archivo) en su bloque no confiable.
             for m in &mut mensajes {
                 let mio = m["mio"].as_i64() == Some(1);
                 let o = m.as_object_mut().expect("cada fila es un objeto");
                 o.remove("mio");
-                // Paso 4.6e: las marcas solo van si las hay.
-                for marca in ["editado", "eliminado"] {
-                    if o.get(marca).is_some_and(Value::is_null) {
-                        o.remove(marca);
-                    }
-                }
                 if mio {
                     o.insert("de".into(), "el usuario (número propio)".into());
                     continue;
@@ -424,7 +434,8 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
                     "SELECT busqueda.tipo, CASE busqueda.tipo WHEN 'wa' THEN m.chat_id ELSE busqueda.objeto_id END
                                 AS id,
                             busqueda.fecha, busqueda.quien, busqueda.titulo,
-                            snippet(busqueda, 6, '**', '**', '…', 16) AS fragmento
+                            snippet(busqueda, 6, '**', '**', '…', 16) AS fragmento,
+                            m.editado, m.eliminado, m.eliminado_por
                      FROM busqueda LEFT JOIN wa_mensajes m ON busqueda.tipo = 'wa' AND m.id = busqueda.objeto_id
                      WHERE busqueda MATCH ?1 AND busqueda.organizacion_id = ?2
                        AND ((busqueda.tipo = 'correo'
@@ -440,6 +451,7 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
             .await?;
             // Lo hallado lo escribió cualquiera: va como dato no confiable.
             envolver(&mut hallados, &["quien", "titulo", "fragmento"]);
+            hallados.iter_mut().for_each(marcas);
             hallados
         }
         "proponer" => {

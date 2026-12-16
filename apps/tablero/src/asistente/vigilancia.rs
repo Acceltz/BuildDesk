@@ -168,9 +168,14 @@ pub async fn sin_alertas(
     let mut limpios = BTreeSet::new();
     for jid in vivos {
         let mensajes: Vec<DeOtro> = sqlx::query_as(
-            "SELECT id, remitente, fecha,
-                    texto || ' ' || COALESCE(medio_nombre, '') || ' ' || COALESCE(remitente_nombre, '')
-             FROM wa_motor_mensajes WHERE organizacion_id = ? AND chat_jid = ? AND mio = 0 AND fecha >= ?",
+            "SELECT mm.id, mm.remitente, mm.fecha,
+                    COALESCE(x.texto, mm.texto) || ' ' || COALESCE(mm.medio_nombre, '') || ' '
+                        || COALESCE(mm.remitente_nombre, '')
+             FROM wa_motor_mensajes mm
+             LEFT JOIN wa_chats w ON w.organizacion_id = mm.organizacion_id AND w.canal_id = mm.chat_jid
+             LEFT JOIN wa_mensajes x ON x.chat_id = w.id AND x.canal_id = mm.id
+             WHERE mm.organizacion_id = ?1 AND mm.chat_jid = ?2 AND mm.mio = 0
+               AND (mm.fecha >= ?3 OR x.editado >= ?3)",
         )
         .bind(org)
         .bind(jid)

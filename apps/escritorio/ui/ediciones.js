@@ -19,15 +19,24 @@ document.head.insertAdjacentHTML(
 
 const horaEdicion = (f) => new Date(f).toLocaleString("es-CO", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
+// Las reacciones juntas: «👍 30 ❤️ 2», no treinta pulgares seguidos.
+function contarReacciones(r) {
+  const n = new Map();
+  r.split(" ").filter(Boolean).forEach((e) => n.set(e, (n.get(e) || 0) + 1));
+  return [...n].map(([e, k]) => esc(e) + (k > 1 ? " " + k : "")).join(" ");
+}
+
 // Lo que va arriba del texto (eliminado), antes de la hora (editado) y debajo (reacciones).
 function marcasEdicion(m) {
+  const quien = m.eliminado_por == null ? "Quien lo escribió lo borró para todos en WhatsApp." : "Lo borró para todos un administrador del grupo, no quien lo escribió.";
+  const por = m.eliminado_por == null ? "" : m.eliminado_por ? " por +" + esc(m.eliminado_por) : " por un administrador";
   return {
     clase: m.eliminado ? " borrado" : "",
     arriba: m.eliminado
-      ? `<div class="ed-borrado" title="Quien lo escribió lo borró para todos en WhatsApp. El Tablero conserva lo que decía (y su archivo) para el registro de la obra.">🚫 Eliminado para todos (${esc(horaEdicion(m.eliminado))}). Esto decía:</div>`
+      ? `<div class="ed-borrado" title="${quien} El Tablero conserva lo que decía (y su archivo) para el registro de la obra.">🚫 Eliminado para todos${por} (${esc(horaEdicion(m.eliminado))}). Esto decía:</div>`
       : "",
     hora: m.editado ? `<button class="ed-editado" data-versiones="${esc(m.id)}" title="Lo cambiaron después de mandarlo. Toque para ver lo que decía antes.">editado</button> · ` : "",
-    abajo: m.reacciones ? `<div class="ed-reac" title="Reacciones">${esc(m.reacciones)}</div>` : "",
+    abajo: m.reacciones ? `<div class="ed-reac" title="Reacciones">${contarReacciones(m.reacciones)}</div>` : "",
   };
 }
 

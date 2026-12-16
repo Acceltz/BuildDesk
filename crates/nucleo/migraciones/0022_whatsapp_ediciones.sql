@@ -7,6 +7,8 @@ ALTER TABLE wa_mensajes ADD COLUMN texto_original TEXT;  -- NULL: nunca se edit�
 ALTER TABLE wa_mensajes ADD COLUMN editado TEXT;         -- fecha (ISO 8601, UTC) de la última edición
 ALTER TABLE wa_mensajes ADD COLUMN eliminado TEXT;       -- fecha en que lo borraron «para todos»; el texto y el
                                                          -- archivo se conservan para el registro de la obra
+ALTER TABLE wa_mensajes ADD COLUMN eliminado_por TEXT;   -- en un grupo, quién lo borró si no fue el autor
+                                                         -- (un administrador); NULL si lo borró el autor
 
 -- Cada aviso que llegó: una edición (con su texto: así quedan todas las versiones con su hora), un borrado o una
 -- reacción. Lo anota el canal que lo sabe (hoy el motor propio) con el chat y el mensaje como los nombra el canal,
@@ -18,20 +20,19 @@ CREATE TABLE wa_cambios (
     mensaje          TEXT NOT NULL,   -- canal_id del mensaje al que se refiere (= wa_mensajes.canal_id)
     tipo             TEXT NOT NULL CHECK (tipo IN ('editado', 'eliminado', 'reaccion')),
     texto            TEXT NOT NULL DEFAULT '',  -- texto nuevo, o el emoji ('' = quitó la reacción)
-    autor            TEXT NOT NULL,   -- número de quien lo hizo
+    autor            TEXT NOT NULL,   -- número de quien lo hizo (o su identificador nuevo de WhatsApp, «LID»)
+    autor_alterno    TEXT,            -- la otra forma del mismo autor (LID o número), si se sabía
     mio              INTEGER NOT NULL CHECK (mio IN (0, 1)),
     fecha            TEXT NOT NULL,   -- cuándo lo hizo (ISO 8601, UTC)
     recibido         TEXT NOT NULL,
-    -- pendiente: el mensaje original todavía no está guardado; aplicado; ignorado: no lo hizo el autor del mensaje.
-    estado           TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'aplicado', 'ignorado')),
+    -- pendiente: el mensaje original todavía no está guardado; aplicado; ignorado: no lo hizo el autor del mensaje;
+    -- caducado: pasó una semana y el mensaje no llegó (WhatsApp solo deja editar 15 minutos y borrar 2 días).
+    estado           TEXT NOT NULL DEFAULT 'pendiente'
+                     CHECK (estado IN ('pendiente', 'aplicado', 'ignorado', 'caducado')),
     PRIMARY KEY (organizacion_id, chat_canal_id, id)
 );
 CREATE INDEX wa_cambios_por_mensaje ON wa_cambios (organizacion_id, chat_canal_id, mensaje);
 CREATE INDEX wa_cambios_pendientes ON wa_cambios (organizacion_id, fecha) WHERE estado = 'pendiente';
 
--- El buscador encuentra el texto nuevo (las versiones viejas se ven tocando «editado», no se buscan).
-CREATE TRIGGER busqueda_wa_editado AFTER UPDATE OF texto ON wa_mensajes
-WHEN new.texto IS NOT old.texto
-BEGIN
-    UPDATE busqueda SET texto = new.texto WHERE tipo = 'wa' AND objeto_id = new.id;
-END;
+-- El buscador no tiene disparador aquí: buscar la fila por objeto_id recorre todo el buscador (columnas UNINDEXED
+-- de FTS5). `whatsapp::ediciones::aplicar` lo pone al día una vez por tanda (decisiones-v3-ediciones).

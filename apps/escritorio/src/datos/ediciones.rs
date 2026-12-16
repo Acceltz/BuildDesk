@@ -59,6 +59,7 @@ mod pruebas {
                 tipo,
                 texto: texto.into(),
                 autor: autor.into(),
+                autor_alterno: None,
                 mio: false,
                 fecha: a_las(fecha),
             };

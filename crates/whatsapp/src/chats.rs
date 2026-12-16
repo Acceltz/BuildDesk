@@ -279,6 +279,8 @@ pub struct FilaMensaje {
     /// texto se conserva).
     pub editado: Option<String>,
     pub eliminado: Option<String>,
+    /// En un grupo, quién lo borró si no fue su autor (un administrador; vacío si no se sabe quién).
+    pub eliminado_por: Option<String>,
     /// Las reacciones que tiene ahora, separadas por espacio.
     pub reacciones: Option<String>,
 }
@@ -295,7 +297,7 @@ pub async fn mensajes(
     let mut lista: Vec<FilaMensaje> = sqlx::query_as(
         "SELECT m.id, m.fecha, m.remitente, m.remitente_nombre, m.mio, m.texto, m.tipo,
                 a.id AS adjunto_id, a.nombre AS adjunto, a.tamano, a.ruta, a.error, a.huella IS NOT NULL AS bajado,
-                COALESCE(a.a_pedido = 1 AND a.huella IS NULL, 0) AS a_pedido, m.editado, m.eliminado,
+                COALESCE(a.a_pedido = 1 AND a.huella IS NULL, 0) AS a_pedido, m.editado, m.eliminado, m.eliminado_por,
                 (SELECT GROUP_CONCAT(r.texto, ' ') FROM wa_cambios r
                  WHERE r.organizacion_id = m.organizacion_id AND r.chat_canal_id = w.canal_id
                    AND r.mensaje = m.canal_id AND r.tipo = 'reaccion' AND r.texto <> ''

@@ -57,7 +57,7 @@ pub struct Destino<'a> {
     pub org: &'a str,
 }
 
-fn iso(f: DateTime<Utc>) -> String {
+pub(crate) fn iso(f: DateTime<Utc>) -> String {
     f.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 

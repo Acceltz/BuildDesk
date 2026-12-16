@@ -27,6 +27,7 @@ fn cambio(
         tipo,
         texto: texto.into(),
         autor: autor.into(),
+        autor_alterno: None,
         mio: false,
         fecha,
     }
@@ -211,4 +212,195 @@ async fn dos_ediciones_en_desorden_y_borrar_un_editado() {
     let textos: Vec<&str> = v.iter().map(|x| x.texto.as_str()).collect();
     assert_eq!(textos, ["Versión 1", "Versión 2", "Versión 3"]);
     assert!(v[2].actual && !v[0].actual);
+}
+
+#[tokio::test]
+async fn en_un_chat_de_persona_nadie_cambia_lo_que_escribio_el_otro() {
+    let b = banco().await;
+    let persona = "570000000002@s.whatsapp.net";
+    let mut c = Falso::default();
+    let mut mio = texto("M1", 0, 5, "Mañana a las 7");
+    mio.mio = true;
+    mio.remitente = "573000000002".into();
+    c.chat(persona, "Proveedor", vec![mio, texto("M2", 0, 4, "Listo")]);
+    revisar(&b.destino(), &mut c).await.unwrap();
+    let en_persona = |c: Cambio| Cambio {
+        chat: persona.into(),
+        ..c
+    };
+    ediciones::anotar(
+        &b.pool,
+        ORG,
+        None,
+        &[
+            // La otra persona no puede borrar ni editar lo mío.
+            en_persona(cambio(
+                "B1",
+                "M1",
+                Tipo::Eliminado,
+                "",
+                RESIDENTE,
+                hace(0, 3),
+            )),
+            en_persona(cambio(
+                "E1",
+                "M1",
+                Tipo::Editado,
+                "A las 9",
+                RESIDENTE,
+                hace(0, 3),
+            )),
+            // Ni yo lo de ella.
+            Cambio {
+                mio: true,
+                ..en_persona(cambio(
+                    "E2",
+                    "M2",
+                    Tipo::Editado,
+                    "No",
+                    "573000000002",
+                    hace(0, 3),
+                ))
+            },
+        ],
+    )
+    .await
+    .unwrap();
+    revisar(&b.destino(), &mut c).await.unwrap();
+    for id in ["B1", "E1", "E2"] {
+        assert_eq!(estado(&b, id).await, "ignorado", "{id}");
+    }
+    assert_eq!(
+        mensaje(&b, "M1").await,
+        ("Mañana a las 7".into(), None, None, None)
+    );
+    assert_eq!(mensaje(&b, "M2").await, ("Listo".into(), None, None, None));
+}
+
+#[tokio::test]
+async fn en_un_grupo_lo_mio_no_cambia_lo_del_residente() {
+    let b = banco().await;
+    let mut c = Falso::default();
+    c.chat(GRUPO, "Obra C001", vec![texto("M1", 0, 5, "Llegan 8 m3")]);
+    revisar(&b.destino(), &mut c).await.unwrap();
+    ediciones::anotar(
+        &b.pool,
+        ORG,
+        None,
+        &[Cambio {
+            mio: true,
+            ..cambio(
+                "E1",
+                "M1",
+                Tipo::Editado,
+                "Llegan 80 m3",
+                "573000000002",
+                hace(0, 3),
+            )
+        }],
+    )
+    .await
+    .unwrap();
+    revisar(&b.destino(), &mut c).await.unwrap();
+    assert_eq!(estado(&b, "E1").await, "ignorado");
+    assert_eq!(mensaje(&b, "M1").await.0, "Llegan 8 m3");
+}
+
+/// El mensaje quedó con el identificador nuevo de WhatsApp («LID») del residente y su edición llega con el número.
+#[tokio::test]
+async fn la_edicion_del_autor_vale_aunque_su_numero_saliera_en_otra_forma() {
+    let b = banco().await;
+    let lid = "100000000000001";
+    let mut m = texto("M1", 0, 5, "Llegan 8 m3");
+    m.remitente = lid.into();
+    let mut c = Falso::default();
+    c.chat(GRUPO, "Obra C001", vec![m]);
+    revisar(&b.destino(), &mut c).await.unwrap();
+    ediciones::anotar(
+        &b.pool,
+        ORG,
+        None,
+        &[Cambio {
+            autor_alterno: Some(lid.into()),
+            ..cambio(
+                "E1",
+                "M1",
+                Tipo::Editado,
+                "Llegan 80 m3",
+                RESIDENTE,
+                hace(0, 3),
+            )
+        }],
+    )
+    .await
+    .unwrap();
+    revisar(&b.destino(), &mut c).await.unwrap();
+    assert_eq!(estado(&b, "E1").await, "aplicado");
+    assert_eq!(mensaje(&b, "M1").await.0, "Llegan 80 m3");
+}
+
+#[tokio::test]
+async fn lo_que_nunca_llega_caduca_y_borrar_o_restablecer_un_chat_limpia_sus_avisos() {
+    let b = banco().await;
+    let mut c = Falso::default();
+    c.chat(GRUPO, "Obra C001", vec![texto("M1", 0, 5, "Llegan 8 m3")]);
+    revisar(&b.destino(), &mut c).await.unwrap();
+    ediciones::anotar(
+        &b.pool,
+        ORG,
+        None,
+        &[
+            cambio(
+                "E1",
+                "M1",
+                Tipo::Editado,
+                "Llegan 80 m3",
+                RESIDENTE,
+                hace(0, 3),
+            ),
+            cambio(
+                "E9",
+                "M9",
+                Tipo::Editado,
+                "nunca llega",
+                RESIDENTE,
+                hace(0, 3),
+            ),
+            cambio("R1", "M1", Tipo::Reaccion, "👍", OTRO, hace(0, 3)),
+        ],
+    )
+    .await
+    .unwrap();
+    revisar(&b.destino(), &mut c).await.unwrap();
+    assert_eq!(estado(&b, "E9").await, "pendiente");
+    sqlx::query("UPDATE wa_cambios SET recibido = '2026-01-01T00:00:00Z' WHERE id = 'E9'")
+        .execute(&b.pool)
+        .await
+        .unwrap();
+    revisar(&b.destino(), &mut c).await.unwrap();
+    assert_eq!(estado(&b, "E9").await, "caducado");
+
+    // «Restablecer»: los mensajes vuelven como llegaron y la edición se aplica otra vez.
+    sqlx::query(
+        "UPDATE wa_mensajes SET texto = 'Llegan 8 m3', texto_original = NULL, editado = NULL",
+    )
+    .execute(&b.pool)
+    .await
+    .unwrap();
+    ediciones::rehacer_de_chat(&b.pool, ORG, GRUPO)
+        .await
+        .unwrap();
+    assert_eq!(
+        estado(&b, "R1").await,
+        "aplicado",
+        "las reacciones no se tocan"
+    );
+    revisar(&b.destino(), &mut c).await.unwrap();
+    assert_eq!(mensaje(&b, "M1").await.0, "Llegan 80 m3");
+
+    // «Borrar» el chat se lleva también sus ediciones y reacciones.
+    ediciones::borrar_de_chat(&b.pool, ORG, GRUPO)
+        .await
+        .unwrap();
+    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_cambios").await, 0);
 }
