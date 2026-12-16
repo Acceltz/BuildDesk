@@ -446,3 +446,14 @@ async fn la_clave_no_queda_en_ningun_archivo() {
         );
     }
 }
+
+/// Para probar la ventana a mano (no corre sola): deja en la carpeta `TABLERO_COPIA_DE_PRUEBA` una carpeta WhatsApp
+/// inventada, con la copia cifrada con la clave de arriba.
+/// `TABLERO_COPIA_DE_PRUEBA=<carpeta temporal> cargo test -p whatsapp --test copia -- --ignored`
+#[tokio::test]
+#[ignore]
+async fn armar_copia_para_probar_a_mano() {
+    let dir = std::env::var("TABLERO_COPIA_DE_PRUEBA").expect("falta TABLERO_COPIA_DE_PRUEBA");
+    std::fs::create_dir_all(&dir).unwrap();
+    println!("{}", celular(Path::new(&dir)).await.display());
+}

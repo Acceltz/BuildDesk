@@ -152,6 +152,8 @@ function celularVerAvance() {
     ].filter(Boolean);
     const caja = $("c-avance");
     const fin = a.estado !== "trabajando";
+    // Mientras guarda no se escoge otra cosa; al terminar bien la copia ya se cerró.
+    for (const id of ["c-traer", "c-cerrar"]) if ($(id)) $(id).disabled = a.estado === "trabajando" || a.estado === "listo";
     if (!caja) {
       if (fin) aviso(a.estado === "listo" ? `Copia del celular: listo. ${partes.join("; ")}.` : `Copia del celular: ${a.error || "detenida"}.`, a.estado === "error");
     } else if (a.estado === "trabajando") {

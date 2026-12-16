@@ -161,49 +161,76 @@ pub async fn abrir(
     Ok(vista)
 }
 
-/// Guarda los chats escogidos (hasta terminar, detenerse o fallar). Al terminar bien, cierra la copia (borra la base
-/// descifrada). Lo que pasa queda en [`avance`].
-pub async fn traer(e: &Estado, d: &Datos, chats: Vec<i64>) -> R<(Totales, bool)> {
-    let (copia, celular, numero) = {
+/// Lo que necesita el trabajo de guardar, ya revisado.
+pub struct Trabajo {
+    copia: Arc<Copia>,
+    celular: Arc<dyn Celular>,
+    numero: Option<String>,
+}
+
+fn poner(e: &Estado, f: impl FnOnce(&mut Avance)) {
+    f(&mut e.avance.lock().unwrap_or_else(|x| x.into_inner()));
+}
+
+/// Revisa que se pueda empezar (la copia abierta, nada más guardando) y deja el avance en «trabajando». Va antes de
+/// mandar el trabajo por detrás, así la pantalla ve enseguida si no se puede.
+pub async fn empezar(e: &Estado) -> R<Trabajo> {
+    let t = {
         let a = e.abierta.lock().await;
         let a = a
             .as_ref()
             .ok_or("La copia ya no está abierta: ábrala otra vez con la clave")?;
-        (a.copia.clone(), a.celular.clone(), a.numero.clone())
+        Trabajo {
+            copia: a.copia.clone(),
+            celular: a.celular.clone(),
+            numero: a.numero.clone(),
+        }
     };
     if e.trabajando.swap(true, Ordering::SeqCst) {
         return Err("Ya se están guardando chats de la copia".into());
     }
     e.parar.store(false, Ordering::SeqCst);
-    let poner =
-        |f: &dyn Fn(&mut Avance)| f(&mut e.avance.lock().unwrap_or_else(|x| x.into_inner()));
-    poner(&|a| {
+    poner(e, |a| {
         *a = Avance {
             estado: "trabajando".into(),
             ..Avance::default()
         }
     });
-    let pedido = Pedido { chats, numero };
-    let r = copia
-        .traer(&destino(d), celular, &pedido, &e.avance, &e.parar)
+    Ok(t)
+}
+
+/// Guarda los chats escogidos (hasta terminar, detenerse o fallar). Al terminar bien, cierra la copia (borra la base
+/// descifrada). Lo que pasa queda en [`avance`].
+pub async fn trabajar(e: &Estado, d: &Datos, t: Trabajo, chats: Vec<i64>) -> R<(Totales, bool)> {
+    let pedido = Pedido {
+        chats,
+        numero: t.numero,
+    };
+    let r = t
+        .copia
+        .traer(&destino(d), t.celular, &pedido, &e.avance, &e.parar)
         .await;
-    drop(copia);
+    drop(t.copia);
     match &r {
-        Ok((_, true)) => poner(&|a| a.estado = "listo".into()),
-        Ok((_, false)) => poner(&|a| a.estado = "detenido".into()),
-        Err(x) => {
-            let x = x.to_string();
-            poner(&|a| {
-                a.estado = "error".into();
-                a.error = Some(x.clone());
-            });
-        }
+        Ok((_, true)) => poner(e, |a| a.estado = "listo".into()),
+        Ok((_, false)) => poner(e, |a| a.estado = "detenido".into()),
+        Err(x) => poner(e, |a| {
+            a.estado = "error".into();
+            a.error = Some(x.to_string());
+        }),
     }
     e.trabajando.store(false, Ordering::SeqCst);
     if matches!(r, Ok((_, true))) {
         cerrar(e).await?;
     }
     r.map_err(texto)
+}
+
+/// [`empezar`] y [`trabajar`] seguidos.
+#[cfg(test)]
+pub async fn traer(e: &Estado, d: &Datos, chats: Vec<i64>) -> R<(Totales, bool)> {
+    let t = empezar(e).await?;
+    trabajar(e, d, t, chats).await
 }
 
 pub fn avance(e: &Estado) -> Avance {

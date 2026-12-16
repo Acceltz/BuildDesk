@@ -32,9 +32,10 @@ pub async fn celular_abrir(
 #[tauri::command(rename_all = "snake_case")]
 pub async fn celular_traer(e: Pedido<'_>, chats: Vec<i64>) -> R<()> {
     let d: datos::Datos = e.datos()?.clone();
+    let trabajo = celular::empezar(&celular::ESTADO).await?;
     tauri::async_runtime::spawn(async move {
         // El resultado (y el error, si lo hay) queda en el avance.
-        let _ = celular::traer(&celular::ESTADO, &d, chats).await;
+        let _ = celular::trabajar(&celular::ESTADO, &d, trabajo, chats).await;
     });
     Ok(())
 }

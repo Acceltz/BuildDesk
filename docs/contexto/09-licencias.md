@@ -88,6 +88,12 @@ Agregadas en la versión 2 (y en lo que se adelantó de la 3), revisado el 2026-
 | cfb | 0.17.0 | MIT | el texto de los .doc y .ppt viejos |
 | zune-heic (y `zune-isobmff` 0.5.0, `zune-inflate` 0.2.55) | 0.5.1 | MIT, Apache-2.0 o Zlib | leer las fotos de iPhone (.heic) |
 | libsqlite3-sys (ya venía con sqlx; ahora se usa directo) | 0.40.0 | MIT | el respaldo en caliente con la función de copia de SQLite, sin `VACUUM INTO` (4.6a) |
+| aes, ctr, ghash (y `polyval`) | 0.9.4 / 0.10.1 / 0.6.0 / 0.7.3 | MIT o Apache-2.0 | abrir la copia cifrada del celular (crypt15, AES-256-GCM) por partes, sin cargarla entera (4.6d; ya venían con whatsapp-rust) |
+| hkdf (y `hmac`) | 0.13.0 / 0.13.0 | MIT o Apache-2.0 | sacar la llave de la copia a partir de la clave de 64 dígitos (4.6d) |
+| md-5 | 0.11.0 | MIT o Apache-2.0 | revisar la suma MD5 que WhatsApp pone al final de la copia (4.6d) |
+| flate2 (con `zlib-rs`, ya estaba por zip) | 1.1.11 | MIT o Apache-2.0 | descomprimir la base que va dentro de la copia del celular (4.6d) |
+| zeroize | 1.9.2 | Apache-2.0 o MIT | borrar de la memoria la clave de 64 dígitos apenas se usa (4.6d) |
+| aes-gcm (solo en las pruebas) | 0.11.1 | Apache-2.0 o MIT | comprobar que el descifrado por partes da lo mismo que la librería de referencia (4.6d) |
 
 Indirectas de estas: `fast-float2`, `debug_unsafe`, `multiversion_no_op` y `core_detect` (MIT o Apache-2.0, las
 trae calamine), `zopfli` (Apache-2.0; la trae calamine con la parte `deflate` de zip) y `encoding_rs` ((Apache-2.0 o

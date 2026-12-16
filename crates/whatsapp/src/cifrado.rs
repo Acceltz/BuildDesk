@@ -107,7 +107,7 @@ fn varint(datos: &[u8], pos: &mut usize) -> Option<u64> {
 }
 
 /// El campo `numero` de tipo «bytes» (o mensaje) de un mensaje protobuf, si está.
-fn campo<'a>(mensaje: &'a [u8], numero: u64) -> Option<&'a [u8]> {
+fn campo(mensaje: &[u8], numero: u64) -> Option<&[u8]> {
     let mut pos = 0;
     while pos < mensaje.len() {
         let llave = varint(mensaje, &mut pos)?;
