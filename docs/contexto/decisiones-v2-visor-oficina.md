@@ -96,7 +96,7 @@ La revisión encontró 29 problemas; se corrigieron todos. Lo que cambió en el 
 - **Pantalla**: «Ver» dentro de un .zip muestra «Abriendo…» enseguida (no hay doble clic) y si llegan tarde las
   respuestas de un «Ver» anterior no se pintan; el texto y los datos de un correo se leen bien con el tema oscuro.
 - **Texto Unicode** (.txt en UTF-16, como lo guarda Excel) se lee bien.
-- **Para cuando se junten las ramas** (no se puede hacer antes, porque lo otro no está en esta rama): usar una sola
+- **Al juntar las ramas** (hecho en v2-juntar, ver decisiones-v2-juntar punto 8): usar una sola
   revisión de ruta (`permitido` aquí, `visor::archivo_visible` en el visor general) y un solo Windows-1252
   (`word::cp1252` / `visor::windows_1252`); declarar `zip` desde el workspace (`zip = { workspace = true, features =
   ["deflate64"] }`); y pasar la foto HEIC a JPEG con `image` (que trae la rama de evidencia) en vez de

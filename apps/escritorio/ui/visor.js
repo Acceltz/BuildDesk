@@ -1,18 +1,19 @@
 // Visor (paso 4.5e): los adjuntos del correo y los archivos de WhatsApp se ven sin salir del Tablero, solo para ver.
 // PDF con el visor de PDF que trae WebView2 (Edge: zoom, páginas, buscar, imprimir); fotos con zoom, girar,
 // pantalla completa y anterior/siguiente del mismo chat o correo; videos y audios con su reproductor; .txt y .csv tal
-// cual. Lo demás (Word, Excel…) con «Abrir con Windows», que también está para todos.
+// cual; Word, Excel, PowerPoint, .zip, .eml y fotos HEIC con el visor de documentos (documentos.js). Lo demás con
+// «Abrir con Windows», que también está para todos.
 // Paso 4.5f: los audios de WhatsApp se oyen en el chat, con su texto debajo.
 // Usa lo de app.js (tauri, pedir, esc, abrir).
 "use strict";
 
-// Todo clic en un archivo guardado ([data-relativa]) abre el visor en vez de Windows, salvo el correo original
-// (.eml), que sigue abriendo el programa de correo. Se toma antes que los botones de app.js (fase de captura).
+// Todo clic en un archivo guardado ([data-relativa]) abre el visor en vez de Windows, también el correo original
+// (.eml), que se ve dentro con el visor de documentos. Se toma antes que los botones de app.js (fase de captura).
 window.addEventListener(
   "click",
   (ev) => {
     const el = ev.target.closest?.("[data-relativa]");
-    if (!el || el.closest(".visor") || /\.eml$/i.test(el.dataset.relativa)) return;
+    if (!el || el.closest(".visor")) return;
     ev.stopPropagation();
     ev.preventDefault();
     const caja = el.closest("#w-conv, .lector-cuerpo, #cajon-cuerpo") || document;
@@ -221,6 +222,9 @@ async function mostrar() {
     } catch (e) {
       el = avisoVisor(String(e), true);
     }
+  } else if (window.visorDocumentos?.sabe(extension(nombre))) {
+    // Word, Excel, PowerPoint, .zip, .eml, fotos HEIC… (documentos.js), de WhatsApp y del correo.
+    el = await window.visorDocumentos.mostrar(relativa, nombre);
   } else {
     el = avisoVisor(`Los archivos .${extension(nombre) || "sin extensión"} no se pueden ver dentro del Tablero.`, true);
   }

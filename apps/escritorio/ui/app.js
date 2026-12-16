@@ -708,7 +708,7 @@ async function abrirCorreo(x, op = {}) {
       ${estado.envio ? `<button class="btn" id="l-responder" title="Atajo: R">${ico("responder")}Responder</button>` : ""}
       <span class="grow"></span>
       ${x.enlace_web ? `<button class="btn fantasma" data-enlace="${esc(x.enlace_web)}">${ico("afuera")}Correo web</button>` : ""}
-      <button class="btn fantasma" data-relativa="${esc(x.ruta_eml)}" title="Abre el correo original (.eml) con el programa de correo de Windows">${ico("archivo")}Original</button>
+      <button class="btn fantasma" data-relativa="${esc(x.ruta_eml)}" title="Ver el correo original (.eml) aquí mismo; arriba en el visor está «Abrir con Windows»">${ico("archivo")}Original</button>
     </div>
     <div class="lector-cuerpo">
       <div class="row wrap">

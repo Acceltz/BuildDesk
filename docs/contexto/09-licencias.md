@@ -104,15 +104,13 @@ Agregadas en la versión 2 (visor de documentos de oficina), revisado el 2026-12
 | Librería | Versión | Licencia | Para qué |
 |---|---|---|---|
 | calamine (y sus partes `atoi_simd` MIT o Apache-2.0, `codepage` Apache-2.0 o MIT) | 0.40.0 | MIT | leer Excel (.xlsx, .xlsb, .xls) y .ods para verlos |
-| zip (con `deflate64`, MIT) | 9.9.0 | MIT | abrir los .docx, .xlsx, .pptx y .zip sin sacarlos a disco |
+| zip (la misma de importar el chat, con su parte `deflate64`, MIT) | 9.9.0 | MIT | abrir los .docx, .xlsx, .pptx y .zip sin sacarlos a disco |
 | quick-xml | 0.42.0 | MIT | leer el XML de Word y PowerPoint (ya venía con Tauri) |
 | cfb | 0.17.0 | MIT | el texto de los .doc y .ppt viejos |
-| zune-heic (y `zune-core`, `zune-isobmff`, `zune-inflate`) | 0.5.1 | MIT o Apache-2.0 o Zlib | ver fotos de iPhone (.heic) |
-| jpeg-encoder | 0.7.1 | (MIT o Apache-2.0) e IJG | pasar la foto .heic a JPEG para mostrarla. La licencia IJG pide decir: «this software is based in part on the work of the Independent JPEG Group» |
+| zune-heic (y `zune-core`, `zune-isobmff`, `zune-inflate`) | 0.5.1 | MIT o Apache-2.0 o Zlib | ver fotos de iPhone (.heic); se pasan a JPEG con `image`, la misma del PDF de evidencia |
 
-Estas traen indirectas: `fast-float2`, `typed-path`, `debug_unsafe`, `multiversion_no_op`, `zeroize_derive` y
-`core_detect` (MIT o Apache-2.0), `cfg_aliases` y `nix` (MIT; `nix` solo se compila en Linux y Mac, no entra en el
-programa de Windows), `zopfli` (Apache-2.0), `constant_time_eq` (CC0, MIT-0 o Apache-2.0) y `encoding_rs`
+Estas traen indirectas: `fast-float2`, `debug_unsafe`, `multiversion_no_op` y `core_detect` (MIT o Apache-2.0),
+`zopfli` (Apache-2.0; la trae calamine con la parte `deflate` de zip) y `encoding_rs`
 ((Apache-2.0 o MIT) y BSD-3-Clause, sin modificar: como con `brotli`, la parte BSD solo pide conservar su aviso de
 copyright).
 

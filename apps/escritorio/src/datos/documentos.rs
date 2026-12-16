@@ -12,7 +12,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -111,32 +111,15 @@ fn no_se_puede(razon: impl Into<String>) -> Documento {
 
 // ---------------------------------------------------------------- comandos
 
-/// Un archivo de los que se pueden ver: dentro de la carpeta de datos (la misma revisión de siempre) y además en
-/// `adjuntos\` o `whatsapp\medios\` (nunca la base, las claves, los respaldos ni config.toml).
-fn permitido(d: &Datos, relativa: &str) -> R<PathBuf> {
-    let real = super::archivo(d, relativa)?
-        .canonicalize()
-        .map_err(|_| format!("no se encontró el archivo {relativa}"))?;
-    let raiz = d.carpeta.raiz();
-    let dentro = [raiz.join("adjuntos"), raiz.join("whatsapp").join("medios")]
-        .iter()
-        .filter_map(|c| c.canonicalize().ok())
-        .any(|c| real.starts_with(c));
-    if !dentro || !real.is_file() {
-        return Err("ese archivo no se puede mostrar".into());
-    }
-    Ok(real)
-}
-
 /// Comando `ver_documento`.
 pub async fn ver_documento(d: &Datos, relativa: &str) -> R<Documento> {
-    let ruta = permitido(d, relativa)?;
+    let ruta = super::visor::archivo_visible(d, relativa)?;
     Ok(en_hilo(move || leer_archivo(&ruta, None)).await)
 }
 
 /// Comando `ver_en_zip`: un archivo de adentro de un .zip, con el mismo visor.
 pub async fn ver_en_zip(d: &Datos, relativa: &str, nombre: &str) -> R<Documento> {
-    let ruta = permitido(d, relativa)?;
+    let ruta = super::visor::archivo_visible(d, relativa)?;
     let nombre = nombre.to_string();
     Ok(en_hilo(move || leer_archivo(&ruta, Some(&nombre))).await)
 }
@@ -432,6 +415,8 @@ fn data_uri(tipo: &str, bytes: &[u8]) -> String {
 
 /// Una foto de iPhone (HEIC) pasada a JPEG dentro del programa.
 fn heic(bytes: &[u8]) -> Result<Documento, String> {
+    use image::ExtendedColorType;
+    use image::codecs::jpeg::JpegEncoder;
     use zune_heic::HeifDecoder;
     use zune_heic::zune_core::bytestream::ZCursor;
     use zune_heic::zune_core::colorspace::ColorSpace;
@@ -446,21 +431,32 @@ fn heic(bytes: &[u8]) -> Result<Documento, String> {
     else {
         return Err(danado("HEIC sin tamaño"));
     };
+    // A JPEG con `image` (la misma librería del PDF de evidencia). JPEG no lleva transparencia: va sobre blanco.
+    let sobre_blanco = |p: &[u8]| {
+        let a = u16::from(p[p.len() - 1]);
+        p[..p.len() - 1]
+            .iter()
+            .map(|&c| ((u16::from(c) * a + 255 * (255 - a)) / 255) as u8)
+            .collect::<Vec<u8>>()
+    };
     let (pixeles, tipo) = match color {
-        ColorSpace::RGB => (pixeles, jpeg_encoder::ColorType::Rgb),
-        ColorSpace::RGBA => (pixeles, jpeg_encoder::ColorType::Rgba),
-        ColorSpace::Luma => (pixeles, jpeg_encoder::ColorType::Luma),
+        ColorSpace::RGB => (pixeles, ExtendedColorType::Rgb8),
+        ColorSpace::RGBA => (
+            pixeles.chunks(4).flat_map(sobre_blanco).collect(),
+            ExtendedColorType::Rgb8,
+        ),
+        ColorSpace::Luma => (pixeles, ExtendedColorType::L8),
         ColorSpace::LumaA => (
-            pixeles.chunks(2).map(|p| p[0]).collect(),
-            jpeg_encoder::ColorType::Luma,
+            pixeles.chunks(2).flat_map(sobre_blanco).collect(),
+            ExtendedColorType::L8,
         ),
         otro => return Err(danado(format!("HEIC en {otro:?}"))),
     };
-    let (Ok(w), Ok(h)) = (u16::try_from(ancho), u16::try_from(alto)) else {
+    let (Ok(w), Ok(h)) = (u32::try_from(ancho), u32::try_from(alto)) else {
         return Err(danado("HEIC demasiado grande"));
     };
     let mut jpeg = Vec::new();
-    jpeg_encoder::Encoder::new(&mut jpeg, 88)
+    JpegEncoder::new_with_quality(&mut jpeg, 88)
         .encode(&pixeles, w, h, tipo)
         .map_err(danado)?;
     Ok(Documento::Html {

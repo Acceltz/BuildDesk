@@ -801,7 +801,7 @@ fn texto_doc(bytes: &[u8]) -> Result<String, String> {
         if fc & 0x4000_0000 != 0 {
             let ini = ((fc & !0x4000_0000) / 2) as usize;
             if let Some(b) = wd.get(ini..ini + cuantos) {
-                texto.extend(b.iter().map(|&b| cp1252(b)));
+                texto.extend(b.iter().map(|&b| crate::datos::visor::windows_1252(b)));
             }
         } else if let Some(b) = wd.get(fc as usize..fc as usize + cuantos * 2) {
             let u: Vec<u16> = b
@@ -855,17 +855,4 @@ pub(super) fn limpiar_doc(t: &str) -> String {
         }
     }
     s
-}
-
-/// Windows-1252 (el de los documentos viejos en español): igual que Latin-1 salvo 0x80–0x9F.
-pub(super) fn cp1252(b: u8) -> char {
-    const ALTOS: [char; 32] = [
-        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž',
-        '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}',
-        'ž', 'Ÿ',
-    ];
-    match b {
-        0x80..=0x9F => ALTOS[(b - 0x80) as usize],
-        b => b as char,
-    }
 }

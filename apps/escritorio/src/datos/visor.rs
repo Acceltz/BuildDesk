@@ -14,9 +14,10 @@ use super::{Datos, R, texto};
 /// Lo más que se muestra de un archivo de texto (uno más grande se abre con Windows).
 const MAXIMO: u64 = 2 * 1024 * 1024;
 
-/// Un archivo de los que se pueden ver (adjuntos del correo, archivos de WhatsApp y los PDF de evidencia sueltos en
-/// `exportes`), solo si de verdad está dentro de esas carpetas: la ruta se resuelve (`..`, enlaces) y se compara con
-/// ellas. Nunca la base, las claves ni config.
+/// Un archivo de los que se pueden ver (adjuntos del correo, archivos de WhatsApp, los correos originales .eml de
+/// `correo` y los PDF de evidencia sueltos en `exportes`), solo si de verdad está dentro de esas carpetas: la ruta se
+/// resuelve (`..`, enlaces) y se compara con ellas. Nunca la base, las claves ni config. Es la única revisión de ruta
+/// del visor (también la usa el de documentos de oficina).
 pub fn archivo_visible(d: &Datos, relativa: &str) -> R<PathBuf> {
     let raiz = d.carpeta.raiz();
     let real = raiz
@@ -27,6 +28,12 @@ pub fn archivo_visible(d: &Datos, relativa: &str) -> R<PathBuf> {
         .iter()
         .filter_map(|c| c.canonicalize().ok())
         .any(|c| real.starts_with(c));
+    let con_extension = |e: &str| real.extension().is_some_and(|x| x.eq_ignore_ascii_case(e));
+    let correo_original = con_extension("eml")
+        && raiz
+            .join("correo")
+            .canonicalize()
+            .is_ok_and(|c| real.starts_with(c));
     let pdf_de_evidencia = real
         .extension()
         .is_some_and(|x| x.eq_ignore_ascii_case("pdf"))
@@ -34,7 +41,7 @@ pub fn archivo_visible(d: &Datos, relativa: &str) -> R<PathBuf> {
             .join("exportes")
             .canonicalize()
             .is_ok_and(|c| real.parent() == Some(c.as_path()));
-    if !(permitida || pdf_de_evidencia) || !real.is_file() {
+    if !(permitida || correo_original || pdf_de_evidencia) || !real.is_file() {
         return Err("ese archivo no se puede mostrar".into());
     }
     Ok(real)
@@ -103,8 +110,9 @@ fn decodificar(bytes: Vec<u8>, recortado: bool) -> String {
     }
 }
 
-/// Un byte de Windows-1252 (€, comillas, rayas en 0x80-0x9F; lo demás igual que Latín-1).
-fn windows_1252(b: u8) -> char {
+/// Un byte de Windows-1252 (€, comillas, rayas en 0x80-0x9F; lo demás igual que Latín-1). Lo usan también los
+/// documentos viejos del visor de oficina (.doc, .ppt, .rtf).
+pub(crate) fn windows_1252(b: u8) -> char {
     const ALTOS: [char; 32] = [
         '€', '\u{FFFD}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{FFFD}', 'Ž',
         '\u{FFFD}', '\u{FFFD}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ',
@@ -225,6 +233,19 @@ mod pruebas {
         assert!(es_pdf(&d, "exportes/2026-12-16 chat Obra.pdf").unwrap());
         assert!(es_pdf(&d, "exportes/2026-12-16 correo/acta.pdf").is_err());
         assert!(texto_archivo(&d, "exportes/2026-12-16 correo/correos.csv").is_err());
+        // Los correos originales (.eml) se ven dentro; lo demás de `correo`, no.
+        let correo = raiz.join("correo/obra@empresa.example/2026-12");
+        std::fs::create_dir_all(&correo).unwrap();
+        std::fs::write(
+            correo.join("2026-12-16_ab.eml"),
+            "Subject: Acta\r\n\r\nHola",
+        )
+        .unwrap();
+        std::fs::write(correo.join("otro.txt"), "x").unwrap();
+        assert!(
+            archivo_visible(&d, "correo/obra@empresa.example/2026-12/2026-12-16_ab.eml").is_ok()
+        );
+        assert!(archivo_visible(&d, "correo/obra@empresa.example/2026-12/otro.txt").is_err());
         let t = texto_archivo(&d, "whatsapp/medios/g1/2026-12/nota.txt").unwrap();
         assert_eq!(t.texto, "Listo el vaciado");
 
