@@ -2,7 +2,7 @@
 // depuración USB y la copia cifrada, y el estado de la conexión (buscando / esperando que acepte / conectado).
 // Mientras el cajón está abierto pregunta cada segundo cómo va. Cerrar el cajón no desconecta.
 // La otra mitad (abrir la copia y escoger los chats), si existe, es la función `escogerChatsCelular()`.
-// Usa lo de app.js (pedir, esc, $, cajon, fallo, I, ico).
+// Usa lo de app.js (pedir, esc, $, cajon, fallo, I, ico) y tamanoGrande de espacio.js.
 "use strict";
 
 // El icono del botón: un celular.
@@ -11,7 +11,6 @@ I.cable = '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>
 let relojCable = null;
 
 const fechaCable = (s) => new Date(s * 1000).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" });
-const mbCable = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1024 ** 2))} MB`);
 
 function pintarCable(e) {
   const caja = $("cb-estado");
@@ -19,14 +18,14 @@ function pintarCable(e) {
   const lineas = {
     quieto: `<div class="row"><span class="grow">El celular no está conectado.</span><button class="btn primary" id="cb-buscar">Buscar el celular</button></div>`,
     buscando: `<div class="row"><span class="pill P2">Buscando…</span><span class="grow small">Conecte el celular con el cable y desbloquéelo.</span><button class="btn sm" id="cb-soltar">Dejar de buscar</button></div>`,
-    esperando: `<div class="row"><span class="pill P2">Esperando que acepte</span><span class="grow small">Mire el celular: en «¿Permitir depuración USB?» marque «Permitir siempre desde esta computadora» y toque <b>Permitir</b>.</span></div>`,
+    esperando: `<div class="row"><span class="pill P2">Esperando que acepte</span><span class="grow small">Mire el celular: en «¿Permitir depuración USB?» marque «Permitir siempre desde esta computadora» y toque <b>Permitir</b>.</span><button class="btn sm" id="cb-soltar">Dejar de buscar</button></div>`,
     conectado: `<div class="row"><span class="pill OK">Conectado</span><b class="grow">${esc(e.modelo || "")}</b><button class="btn sm" id="cb-soltar">Desconectar</button></div>`,
   };
   let copia = "";
   if (e.fase === "conectado" && e.copia) {
     const c = e.copia.cifrada;
     copia = c
-      ? `<div class="info mt">Está la copia cifrada de WhatsApp (${esc(mbCable(c.tamano))}, del ${esc(fechaCable(c.fecha))}). Si quiere lo más reciente, haga una copia ahora en WhatsApp (paso 2) y toque «Revisar otra vez».</div>`
+      ? `<div class="info mt">Está la copia cifrada de WhatsApp (${esc(tamanoGrande(c.tamano))}, del ${esc(fechaCable(c.fecha))}). Si quiere lo más reciente, haga una copia ahora en WhatsApp (paso 2) y toque «Revisar otra vez».</div>`
       : `<div class="nota mt">${e.copia.otras ? "WhatsApp tiene copias en el celular, pero no la <b>cifrada de extremo a extremo</b>: el Tablero no las puede abrir." : "No hay ninguna copia de WhatsApp en el celular."} Haga el paso 2 y toque «Revisar otra vez».</div>`;
     copia += `<div class="row mt"><button class="btn sm" id="cb-revisar">Revisar otra vez</button><span class="grow"></span>${
       c && typeof escogerChatsCelular === "function" ? `<button class="btn primary" id="cb-seguir">Seguir: escoger los chats</button>` : ""
@@ -34,8 +33,8 @@ function pintarCable(e) {
   }
   const a = e.avance;
   const avance =
-    a && a.hecho < a.total
-      ? `<div class="mt small">Trayendo ${esc(a.archivo.split("/").pop())}: ${esc(mbCable(a.hecho))} de ${esc(mbCable(a.total))}<div class="barra" style="width:${Math.round((100 * a.hecho) / Math.max(1, a.total))}%"></div></div>`
+    e.fase === "conectado" && a && a.hecho < a.total
+      ? `<div class="mt small">Trayendo ${esc(a.archivo.split("/").pop())}: ${esc(tamanoGrande(a.hecho))} de ${esc(tamanoGrande(a.total))}<div class="barra" style="width:${Math.round((100 * a.hecho) / Math.max(1, a.total))}%"></div></div>`
       : "";
   const firma = JSON.stringify(e);
   if (caja.dataset.firma === firma) return true;

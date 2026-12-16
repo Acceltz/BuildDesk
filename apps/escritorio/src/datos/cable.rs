@@ -4,7 +4,6 @@
 //! cifrada), o el error en español. La otra mitad (abrir la copia y escoger los chats) pide el celular conectado
 //! con [`celular`].
 
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -16,8 +15,19 @@ use super::{Datos, R};
 
 /// Cuánto se busca el celular antes de rendirse (el usuario vuelve a tocar «Buscar»).
 const BUSCAR_HASTA: Duration = Duration::from_secs(10 * 60);
-/// Cada cuánto se vuelve a mirar si ya conectó el cable.
-const OTRA_VEZ: Duration = Duration::from_secs(2);
+/// Cada cuánto se vuelve a mirar si ya conectó el cable (en las pruebas, casi enseguida).
+const OTRA_VEZ: Duration = if cfg!(test) {
+    Duration::from_millis(20)
+} else {
+    Duration::from_secs(2)
+};
+/// Plazo para cada intento de conectar (`whatsapp::cable::conectar` ya tiene el suyo: este es por si acaso). Al
+/// vencerse se suelta el intento y con él el USB, y se sigue buscando.
+const PLAZO: Duration = if cfg!(test) {
+    Duration::from_millis(300)
+} else {
+    cable::PLAZO.saturating_add(Duration::from_secs(5))
+};
 
 #[derive(Default)]
 struct Conexion {
@@ -53,17 +63,12 @@ pub struct EstadoCable {
     pub avance: Option<Avance>,
 }
 
-/// Dónde se guarda la llave de este PC para el celular (dentro de datos\, fuera de los respaldos y del repositorio).
-pub fn carpeta_llave(datos: &Path) -> PathBuf {
-    datos.join("whatsapp").join("cable")
-}
-
 /// «Buscar el celular»: empieza a buscar (si no está buscando ya o conectado) y dice cómo va.
 pub fn buscar(d: &Datos) -> EstadoCable {
-    let llaves = carpeta_llave(d.carpeta.raiz());
+    let carpeta = d.carpeta.clone();
     buscar_con(&PUESTO, move |fase| {
-        let llaves = llaves.clone();
-        async move { cable::conectar(&llaves, &*fase).await }
+        let carpeta = carpeta.clone();
+        async move { cable::conectar(&carpeta, &*fase).await }
     })
 }
 
@@ -72,7 +77,8 @@ pub fn estado() -> EstadoCable {
     estado_de(&PUESTO)
 }
 
-/// «Desconectar» (o cerrar el cajón): suelta el celular y detiene la búsqueda.
+/// «Desconectar» o «Dejar de buscar»: corta la conexión (también la que tenga quien está trayendo) y detiene la
+/// búsqueda. Cerrar el cajón no lo hace.
 pub fn soltar() {
     soltar_de(&PUESTO);
 }
@@ -126,18 +132,25 @@ where
                     c.fase = Some(f);
                 }
             });
-            let hecho = conectar(fase).await;
+            let hecho = tokio::time::timeout(PLAZO, conectar(fase))
+                .await
+                .unwrap_or_else(|_| Err(Falla::Reintentable(cable::NO_RESPONDE.into())));
             // Lo que sigue se decide con el candado tomado y se suelta antes de esperar (no cruza un `await`).
             let conectado = {
                 let mut c = tomar(&puesto);
                 if !vigente(&c) {
-                    return; // la cancelaron (si alcanzó a conectar, el cable se suelta aquí)
+                    // La cancelaron: si alcanzó a conectar, se corta aquí mismo.
+                    if let Ok(k) = &hecho {
+                        k.cerrar();
+                    }
+                    return;
                 }
                 match hecho {
                     Ok(cable) => {
                         let p3 = puesto.clone();
+                        // Terminado o fallado (hecho = total, o cero de cero) no se muestra.
                         cable.al_avanzar(Some(Arc::new(move |a: &Avance| {
-                            tomar(&p3).avance = Some(a.clone());
+                            tomar(&p3).avance = (a.hecho < a.total).then(|| a.clone());
                         })));
                         c.fase = Some(Fase::Conectado {
                             modelo: cable.modelo().to_string(),
@@ -147,17 +160,18 @@ where
                         c.error = None;
                         true
                     }
-                    Err(f @ (Falla::SinCelular | Falla::SinPermiso))
+                    Err(f @ (Falla::SinCelular | Falla::SinPermiso | Falla::Reintentable(_)))
                         if empezo.elapsed() < BUSCAR_HASTA =>
                     {
-                        // Se sigue buscando; el aviso de no tener permiso sí se muestra (para que mire el celular).
-                        c.error = matches!(f, Falla::SinPermiso).then(|| f.to_string());
+                        // Se sigue buscando; lo que el usuario puede arreglar sí se muestra (mirar el celular, cerrar
+                        // otro programa, el controlador): al arreglarlo conecta solo, sin volver a tocar «Buscar».
+                        c.error = (!matches!(f, Falla::SinCelular)).then(|| f.to_string());
                         c.fase = Some(Fase::Buscando);
                         false
                     }
                     Err(f) => {
                         let mut t = f.to_string();
-                        if matches!(f, Falla::SinCelular | Falla::SinPermiso) {
+                        if !matches!(f, Falla::Otra(_)) {
                             t = format!(
                                 "Se dejó de buscar después de 10 minutos. {t} Luego toque «Buscar el celular»."
                             );
@@ -184,6 +198,7 @@ fn estado_de(p: &Puesto) -> EstadoCable {
     if c.cable.as_ref().is_some_and(|k| !k.vivo()) {
         c.cable = None;
         c.copia = None;
+        c.avance = None;
         c.fase = None;
         c.error = Some(
             "Se desconectó el celular (¿se soltó el cable?). Conéctelo otra vez y toque «Buscar el celular».".into(),
@@ -206,6 +221,10 @@ fn estado_de(p: &Puesto) -> EstadoCable {
 
 fn soltar_de(p: &Puesto) {
     let mut c = tomar(p);
+    if let Some(k) = c.cable.take() {
+        k.al_avanzar(None); // lo que se esté trayendo ya no escribe aquí
+        k.cerrar();
+    }
     let vuelta = c.vuelta + 1;
     *c = Conexion {
         vuelta,
@@ -263,34 +282,47 @@ mod pruebas {
         panic!("no llegó: {:?}", estado_de(p));
     }
 
+    fn de_prueba() -> Cable {
+        cable::de_mentira(&[("Databases/msgstore.db.crypt15", b"cifrada")])
+    }
+
     #[tokio::test(flavor = "multi_thread")]
-    async fn busca_espera_conecta_y_entrega_el_celular() {
+    async fn busca_reintenta_conecta_y_entrega_el_celular() {
         let p = Puesto::default();
         assert_eq!(estado_de(&p).fase, "quieto");
         assert!(celular_de(&p).err().unwrap().contains("Conecte primero"));
-        // Las dos primeras veces no hay celular; la tercera, pregunta y conecta.
+        // 1.ª no hay celular; 2.ª un corte del USB (cambió el modo del cable); 3.ª el celular no contesta (se vence el
+        // plazo); 4.ª pregunta y conecta.
         let veces = Arc::new(AtomicUsize::new(0));
         let v = veces.clone();
         let e = buscar_con(&p, move |fase| {
             let n = v.fetch_add(1, Ordering::SeqCst);
             async move {
                 fase(Fase::Buscando);
-                if n < 2 {
-                    return Err(Falla::SinCelular);
+                match n {
+                    0 => return Err(Falla::SinCelular),
+                    1 => return Err(Falla::Reintentable("Se perdió la conexión".into())),
+                    2 => {
+                        fase(Fase::Esperando);
+                        std::future::pending::<()>().await;
+                    }
+                    _ => {}
                 }
                 fase(Fase::Esperando);
                 fase(Fase::Conectado {
                     modelo: "Celular de prueba".into(),
                 });
-                Ok(cable::de_mentira(&[(
-                    "Databases/msgstore.db.crypt15",
-                    b"cifrada",
-                )]))
+                Ok(de_prueba())
             }
         });
         assert_eq!(e.fase, "buscando");
+        let e = esperar(&p, |e| e.error.as_deref() == Some(cable::NO_RESPONDE)).await;
+        assert_eq!(
+            e.fase, "buscando",
+            "vencido el plazo, sigue buscando y lo dice"
+        );
         let e = esperar(&p, |e| e.copia.is_some()).await;
-        assert_eq!(veces.load(Ordering::SeqCst), 3);
+        assert_eq!(veces.load(Ordering::SeqCst), 4);
         assert_eq!(
             (e.fase, e.modelo.as_deref(), e.error),
             ("conectado", Some("Celular de prueba"), None)
@@ -301,7 +333,7 @@ mod pruebas {
             Err(Falla::Otra("no debía llamarse".into()))
         });
         assert_eq!(estado_de(&p).fase, "conectado");
-        // La otra mitad lo pide y trae; el avance se ve aquí.
+        // La otra mitad lo pide y trae; al terminar no queda barra de avance.
         let tmp = tempfile::tempdir().unwrap();
         let destino = tmp.path().join("msgstore.db.crypt15");
         let cel = celular_de(&p).unwrap();
@@ -311,27 +343,60 @@ mod pruebas {
             .unwrap()
             .unwrap();
         assert_eq!(std::fs::read(&destino).unwrap(), b"cifrada");
-        let a = estado_de(&p).avance.unwrap();
-        assert_eq!(
-            (a.archivo.as_str(), a.hecho, a.total),
-            ("Databases/msgstore.db.crypt15", 7, 7)
-        );
-        // Desconectar.
+        assert_eq!(estado_de(&p).avance, None);
+        // «Desconectar» corta de verdad: también el celular que tiene la otra mitad.
+        let cel = celular_de(&p).unwrap();
         soltar_de(&p);
         assert_eq!(estado_de(&p).fase, "quieto");
         assert!(celular_de(&p).is_err());
         assert!(revisar_de(&p).await.is_err());
+        let e = tokio::task::spawn_blocking(move || cel.listar("Databases"))
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::NotConnected);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn al_soltarse_el_cable_no_queda_la_barra() {
+        let p = Puesto::default();
+        let k = de_prueba();
+        let k2 = k.clone();
+        buscar_con(&p, move |_| {
+            let k = k2.clone();
+            async move { Ok(k) }
+        });
+        esperar(&p, |e| e.fase == "conectado").await;
+        tomar(&p).avance = Some(Avance {
+            archivo: "Databases/msgstore.db.crypt15".into(),
+            hecho: 5,
+            total: 10,
+        });
+        k.cerrar(); // como soltar el cable a mitad de camino
+        let e = estado_de(&p);
+        assert!(e.error.unwrap().contains("Se desconectó"));
+        assert_eq!((e.fase, e.avance), ("quieto", None));
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn un_error_de_verdad_para_la_busqueda_y_desconectar_la_cancela() {
         let p = Puesto::default();
         buscar_con(&p, |_| async {
-            Err(Falla::Otra("Otro programa está usando la conexión".into()))
+            Err(Falla::Otra("Hay 2 celulares conectados".into()))
         });
         let e = esperar(&p, |e| e.fase == "quieto").await;
+        assert!(e.error.unwrap().contains("Hay 2 celulares"));
+        // Otro programa con el celular: lo dice y sigue buscando (conecta solo al cerrarlo).
+        buscar_con(&p, |_| async {
+            Err(Falla::Reintentable(
+                "Otro programa está usando la conexión".into(),
+            ))
+        });
+        let e = esperar(&p, |e| e.error.is_some()).await;
+        assert_eq!(e.fase, "buscando");
         assert!(e.error.unwrap().contains("Otro programa"));
-        // Sin permiso: sigue buscando y lo dice; «Desconectar» la detiene.
+        soltar_de(&p);
+        // Sin permiso: sigue buscando y lo dice; «Dejar de buscar» la detiene.
         buscar_con(&p, |_| async { Err(Falla::SinPermiso) });
         let e = esperar(&p, |e| e.error.is_some()).await;
         assert_eq!(e.fase, "buscando");
@@ -346,9 +411,23 @@ mod pruebas {
         );
     }
 
-    #[test]
-    fn la_llave_queda_en_datos() {
-        let d = Path::new("datos");
-        assert_eq!(carpeta_llave(d), d.join("whatsapp").join("cable"));
+    #[tokio::test(flavor = "multi_thread")]
+    async fn dejar_de_buscar_mientras_espera_corta_lo_que_alcance_a_conectar() {
+        let p = Puesto::default();
+        let k = de_prueba();
+        let k2 = k.clone();
+        buscar_con(&p, move |fase| {
+            let k = k2.clone();
+            async move {
+                fase(Fase::Esperando);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                Ok(k) // el usuario aceptó justo después de «Dejar de buscar»
+            }
+        });
+        esperar(&p, |e| e.fase == "esperando").await;
+        soltar_de(&p);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(estado_de(&p).fase, "quieto");
+        assert!(!k.vivo(), "se cortó y soltó el USB");
     }
 }
