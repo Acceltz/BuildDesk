@@ -12,7 +12,8 @@
 .doc-centro{text-align:center}.doc-derecha{text-align:right}.doc-justificado{text-align:justify}
 .doc-num{display:inline-block;min-width:1.8em;padding-right:.4em}
 .doc-tabla{border-collapse:collapse;margin:8px 0 12px;max-width:100%}
-.doc-tabla td{border:1px solid #c8ced8;padding:4px 8px;vertical-align:top}
+.doc-tabla td,.doc-tabla tbody tr:last-child td{border:1px solid #c8ced8;padding:4px 8px;vertical-align:top;color:inherit}
+.doc-tabla tbody tr:hover td{background:transparent}
 .doc-tabla td .doc-p{margin:0}
 .doc-img{max-width:100%;height:auto;vertical-align:middle;margin:4px 0}
 .doc-falta{color:#8a94a6;font-size:12px}
@@ -31,10 +32,10 @@
 .docv-libro{display:flex;flex-direction:column;gap:8px;min-height:0;flex:1}
 .docv-pestanas{display:flex;gap:6px;flex-wrap:wrap}
 .docv-hoja{overflow:auto;flex:1;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
-.docv-tabla{border-collapse:collapse;font-size:12px;user-select:text}
+.docv-tabla{width:auto;border-collapse:collapse;font-size:12px;user-select:text}
 .docv-tabla th{position:sticky;top:0;background:var(--row);color:var(--muted);font-weight:600;padding:3px 8px;border:1px solid var(--line);z-index:1}
 .docv-tabla tbody th{position:sticky;left:0;text-align:right;z-index:0}
-.docv-tabla td{border:1px solid var(--line);padding:3px 8px;white-space:pre-wrap;max-width:360px;vertical-align:top}
+.docv-tabla td,.docv-tabla tbody tr:last-child td{border:1px solid var(--line);padding:3px 8px;white-space:pre-wrap;max-width:360px;vertical-align:top}
 .docv-tabla td.num{text-align:right;font-variant-numeric:tabular-nums}
 
 /* PowerPoint. */
@@ -48,4 +49,5 @@
 .docv-zip{width:100%;max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
 .docv-lista{width:100%;background:var(--card)}
 .docv-lista th{text-align:left}
+.docv-lista td,.docv-lista tbody tr:last-child td{vertical-align:middle}
 .docv-zip-cab{display:flex;align-items:center;gap:10px}

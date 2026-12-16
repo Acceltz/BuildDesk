@@ -43,6 +43,7 @@ window.visorDocumentos = (() => {
 
   function pintar(doc, relativa, nombre) {
     if (doc.tipo === "html") {
+      if (!doc.html) return [avisoDoc("El documento está vacío.", true)];
       const pagina = nodo(/\.(heic|heif|png|jpe?g|gif|bmp|webp)$/i.test(nombre || "") ? "docv-foto" : "docv-pagina", doc.html);
       return doc.recortado ? [pagina, sigue("El documento")] : [pagina];
     }

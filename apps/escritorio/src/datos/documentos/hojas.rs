@@ -176,7 +176,7 @@ fn texto<T: DataType>(v: &T) -> String {
         return if b { "VERDADERO" } else { "FALSO" }.into();
     }
     if let Some(e) = v.get_error() {
-        return format!("#{e:?}").to_uppercase();
+        return e.to_string();
     }
     v.as_string().unwrap_or_default()
 }
