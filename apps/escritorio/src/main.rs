@@ -181,6 +181,7 @@ fn main() {
         vida::empezar(r);
     }
     let app = tauri::Builder::default()
+        .plugin(comandos_visor::solo_la_app())
         .setup(move |app| {
             app.manage(Estado {
                 datos: OnceLock::new(),
@@ -284,6 +285,7 @@ fn main() {
             comandos_correo::volver_a_entrar,
             comandos_correo::reintentar_saltados,
             comandos_visor::texto_archivo,
+            comandos_visor::es_pdf,
             comandos_visor::audios_a_texto,
         ])
         .build(tauri::generate_context!())

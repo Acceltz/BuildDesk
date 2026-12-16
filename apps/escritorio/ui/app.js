@@ -369,6 +369,7 @@ function verAtajos() {
 const ocupado = () => {
   if ($("cajon").classList.contains("on") || document.querySelector(".seguro")) return true;
   if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) return true;
+  if ([...document.querySelectorAll("#w-conv audio")].some((a) => !a.paused && !a.ended)) return true; // visor.js: un audio sonando
   const caja = $("w-conv")?.parentElement;
   return !!caja && caja.scrollHeight - caja.scrollTop - caja.clientHeight > 80;
 };

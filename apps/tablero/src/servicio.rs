@@ -161,7 +161,7 @@ pub async fn correr(
                 // Lo que estaba a medias queda bien: cada lote se guarda con su cursor.
                 correos.tareas.abort_all();
                 chats.tareas.abort_all();
-                audios.parar();
+                audios.cerrar(&s.pool).await;
                 motores.cerrar().await;
                 hacer_respaldo(&s.pool, &s.carpeta, &config).await;
                 break;

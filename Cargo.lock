@@ -4544,6 +4544,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
+ "static_vcruntime",
  "tempfile",
  "tokio",
  "tracing",

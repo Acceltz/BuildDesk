@@ -39,7 +39,17 @@ pub struct TextoArchivo {
     pub recortado: bool,
 }
 
-/// El texto de un .txt o .csv tal cual (lo que no sea UTF-8 se intenta como Windows-1252, como lo guarda Excel).
+/// Si un «.pdf» de verdad es un PDF (empieza con `%PDF-`). Uno que por dentro es una página web no se muestra: el
+/// protocolo de archivos lo serviría como página y su JavaScript correría dentro del visor.
+pub fn es_pdf(d: &Datos, relativa: &str) -> R<bool> {
+    let ruta = archivo_visible(d, relativa)?;
+    let mut inicio = [0u8; 5];
+    let archivo = std::fs::File::open(&ruta).map_err(texto)?;
+    Ok(archivo.take(5).read_exact(&mut inicio).is_ok() && &inicio == b"%PDF-")
+}
+
+/// El texto de un .txt o .csv tal cual: UTF-8, UTF-16 con su marca («Texto Unicode» de Excel) o, si no, Windows-1252
+/// (como guarda Excel un CSV).
 pub fn texto_archivo(d: &Datos, relativa: &str) -> R<TextoArchivo> {
     let ruta = archivo_visible(d, relativa)?;
     let mut bytes = Vec::new();
@@ -49,27 +59,74 @@ pub fn texto_archivo(d: &Datos, relativa: &str) -> R<TextoArchivo> {
         .take(MAXIMO)
         .read_to_end(&mut bytes)
         .map_err(texto)?;
-    let texto = match String::from_utf8(bytes) {
-        Ok(t) => t.trim_start_matches('\u{feff}').to_string(),
-        // Latín-1 / Windows-1252 (las tildes de un CSV de Excel); los pocos signos distintos quedan parecidos.
-        Err(e) => e.into_bytes().iter().map(|&b| b as char).collect(),
-    };
+    let recortado = largo > MAXIMO;
     Ok(TextoArchivo {
-        texto,
-        recortado: largo > MAXIMO,
+        texto: decodificar(bytes, recortado),
+        recortado,
     })
+}
+
+fn decodificar(bytes: Vec<u8>, recortado: bool) -> String {
+    let utf16 = |a_numero: fn([u8; 2]) -> u16| {
+        let unidades = bytes[2..].chunks_exact(2).map(|p| a_numero([p[0], p[1]]));
+        char::decode_utf16(unidades)
+            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect::<String>()
+    };
+    if bytes.starts_with(&[0xFF, 0xFE]) {
+        return utf16(u16::from_le_bytes);
+    }
+    if bytes.starts_with(&[0xFE, 0xFF]) {
+        return utf16(u16::from_be_bytes);
+    }
+    match String::from_utf8(bytes) {
+        Ok(t) => t.trim_start_matches('\u{feff}').to_string(),
+        // El corte de los 2 MB cayó en medio de una letra (á, ñ): se deja hasta la última entera.
+        Err(e) if recortado && e.utf8_error().error_len().is_none() => {
+            let hasta = e.utf8_error().valid_up_to();
+            let mut b = e.into_bytes();
+            b.truncate(hasta);
+            String::from_utf8(b)
+                .unwrap_or_default()
+                .trim_start_matches('\u{feff}')
+                .to_string()
+        }
+        Err(e) => e.into_bytes().iter().map(|&b| windows_1252(b)).collect(),
+    }
+}
+
+/// Un byte de Windows-1252 (€, comillas, rayas en 0x80-0x9F; lo demás igual que Latín-1).
+fn windows_1252(b: u8) -> char {
+    const ALTOS: [char; 32] = [
+        '€', '\u{FFFD}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{FFFD}', 'Ž',
+        '\u{FFFD}', '\u{FFFD}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ',
+        '\u{FFFD}', 'ž', 'Ÿ',
+    ];
+    match b {
+        0x80..=0x9F => ALTOS[(b - 0x80) as usize],
+        _ => b as char,
+    }
 }
 
 /// Configuración → Audios a texto: si Whisper está junto al programa y cuántos audios de trabajo van.
 #[derive(Debug, Serialize, PartialEq)]
 pub struct EstadoAudios {
     pub instalado: bool,
+    /// El modelo está pero no cargó (incompleto o dañado).
+    pub danado: bool,
+    /// El procesador no tiene las instrucciones que pide Whisper (AVX2): no se pasa nada a texto.
+    pub procesador: bool,
     pub hechos: i64,
     pub pendientes: i64,
     pub fallidos: i64,
 }
 
-pub async fn estado_audios(d: &Datos, instalado: bool) -> R<EstadoAudios> {
+pub async fn estado_audios(
+    d: &Datos,
+    instalado: bool,
+    danado: bool,
+    procesador: bool,
+) -> R<EstadoAudios> {
     let (hechos, pendientes, fallidos): (i64, i64, i64) = sqlx::query_as(
         "SELECT COALESCE(SUM(m.transcripcion_estado = 'hecha'), 0),
                 COALESCE(SUM(m.transcripcion_estado IS NULL AND a.huella IS NOT NULL), 0),
@@ -84,6 +141,8 @@ pub async fn estado_audios(d: &Datos, instalado: bool) -> R<EstadoAudios> {
     .map_err(texto)?;
     Ok(EstadoAudios {
         instalado,
+        danado,
+        procesador,
         hechos,
         pendientes,
         fallidos,
@@ -121,7 +180,17 @@ mod pruebas {
         std::fs::create_dir_all(&acta).unwrap();
         std::fs::write(acta.join("cantidades.csv"), "ítem;cantidad\nconcreto;12\n").unwrap();
         // Un CSV guardado por Excel (Windows-1252): «ñ» es 0xF1.
-        std::fs::write(acta.join("viejo.csv"), b"a\xf1o;2026\n").unwrap();
+        std::fs::write(acta.join("viejo.csv"), b"a\xf1o;2026 \x80 \x96 \x93x\x94\n").unwrap();
+        // «Texto Unicode» de Excel (UTF-16 con su marca).
+        let unicode: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain("Ítem\tValor".encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        std::fs::write(acta.join("unicode.txt"), unicode).unwrap();
+        // Un «PDF» que por dentro es una página web, y uno de verdad.
+        std::fs::write(acta.join("factura.pdf"), "<html><script>alert(1)</script>").unwrap();
+        std::fs::write(acta.join("acta.pdf"), "%PDF-1.7\n%...").unwrap();
+        std::fs::write(acta.join("corto.pdf"), "%PD").unwrap();
         let wa = raiz.join("whatsapp/medios/g1/2026-12");
         std::fs::create_dir_all(&wa).unwrap();
         std::fs::write(wa.join("nota.txt"), "\u{feff}Listo el vaciado").unwrap();
@@ -130,7 +199,15 @@ mod pruebas {
         assert_eq!(t.texto, "ítem;cantidad\nconcreto;12\n");
         assert!(!t.recortado);
         let t = texto_archivo(&d, "adjuntos/obra@empresa.example/2026-12/viejo.csv").unwrap();
-        assert_eq!(t.texto, "año;2026\n");
+        assert_eq!(t.texto, "año;2026 € – “x”\n");
+        let t = texto_archivo(&d, "adjuntos/obra@empresa.example/2026-12/unicode.txt").unwrap();
+        assert_eq!(t.texto, "Ítem\tValor");
+        let pdf =
+            |n: &str| es_pdf(&d, &format!("adjuntos/obra@empresa.example/2026-12/{n}")).unwrap();
+        assert!(pdf("acta.pdf"));
+        assert!(!pdf("factura.pdf"));
+        assert!(!pdf("corto.pdf"));
+        assert!(es_pdf(&d, "config.toml").is_err());
         let t = texto_archivo(&d, "whatsapp/medios/g1/2026-12/nota.txt").unwrap();
         assert_eq!(t.texto, "Listo el vaciado");
 
@@ -154,6 +231,12 @@ mod pruebas {
         std::fs::write(wa.join("grande.txt"), vec![b'a'; MAXIMO as usize + 10]).unwrap();
         let t = texto_archivo(&d, "whatsapp/medios/g1/2026-12/grande.txt").unwrap();
         assert!(t.recortado && t.texto.len() == MAXIMO as usize);
+        // Uno grande en UTF-8 cuyo corte cae en medio de una «ñ»: sigue en UTF-8 (sin «Ã±»).
+        let mut grande = vec![b'a'; MAXIMO as usize - 1];
+        grande.extend("ñ y más".as_bytes());
+        std::fs::write(wa.join("tildes.txt"), grande).unwrap();
+        let t = texto_archivo(&d, "whatsapp/medios/g1/2026-12/tildes.txt").unwrap();
+        assert!(t.recortado && t.texto.len() == MAXIMO as usize - 1 && !t.texto.contains('Ã'));
     }
 
     #[tokio::test]
@@ -161,9 +244,11 @@ mod pruebas {
         let tmp = tempfile::tempdir().unwrap();
         let d = datos(tmp.path()).await;
         assert_eq!(
-            estado_audios(&d, false).await.unwrap(),
+            estado_audios(&d, false, false, true).await.unwrap(),
             EstadoAudios {
                 instalado: false,
+                danado: false,
+                procesador: true,
                 hechos: 0,
                 pendientes: 0,
                 fallidos: 0
@@ -189,9 +274,11 @@ mod pruebas {
             sqlx::query(sql).bind(d.org()).execute(&d.pool).await.unwrap();
         }
         assert_eq!(
-            estado_audios(&d, true).await.unwrap(),
+            estado_audios(&d, true, false, true).await.unwrap(),
             EstadoAudios {
                 instalado: true,
+                danado: false,
+                procesador: true,
                 hechos: 1,
                 pendientes: 1,
                 fallidos: 1

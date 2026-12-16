@@ -100,19 +100,25 @@ fn main() {
     println!("cargo:rerun-if-changed=wrapper.h");
     println!("cargo:rerun-if-changed=src/bindings.rs");
 
+    // Tablero de obras: un cambio al código C de esta copia también se compila (antes solo se miraban los enlaces).
+    println!("cargo:rerun-if-changed=whisper.cpp");
+
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let whisper_root = out.join("whisper.cpp");
 
-    if !whisper_root.exists() {
-        std::fs::create_dir_all(&whisper_root).unwrap();
-        fs_extra::dir::copy("./whisper.cpp", &out, &Default::default()).unwrap_or_else(|e| {
-            panic!(
-                "Failed to copy whisper sources into {}: {}",
-                whisper_root.display(),
-                e
-            )
-        });
-    }
+    // Tablero de obras: se copia siempre (encima de la copia anterior), para que llegue lo que haya cambiado.
+    std::fs::create_dir_all(&whisper_root).unwrap();
+    let opciones = fs_extra::dir::CopyOptions {
+        overwrite: true,
+        ..Default::default()
+    };
+    fs_extra::dir::copy("./whisper.cpp", &out, &opciones).unwrap_or_else(|e| {
+        panic!(
+            "Failed to copy whisper sources into {}: {}",
+            whisper_root.display(),
+            e
+        )
+    });
 
     // Tablero de obras: siempre los enlaces que trae la librería (src/bindings.rs, corregidos para Windows); no se
     // generan con bindgen, que pide libclang.
@@ -137,6 +143,17 @@ fn main() {
         .pic(true);
 
     if cfg!(target_os = "windows") {
+        // Tablero de obras: la biblioteca de C++ de Microsoft va por dentro (/MT), para que el programa no pida
+        // MSVCP140.dll (Visual C++ Redistributable). El resto de Windows (UCRT) sí viene con el sistema.
+        // static_crt pone /MT en CMAKE_<LENGUAJE>_FLAGS, pero se compila en «Release» y CMake agrega después
+        // CMAKE_<LENGUAJE>_FLAGS_RELEASE, que trae /MD y gana: por eso también esas, y la forma nueva de CMake
+        // (CMAKE_MSVC_RUNTIME_LIBRARY, política CMP0091) por si una versión de whisper.cpp la usa.
+        config.static_crt(true);
+        config.define("CMAKE_POLICY_DEFAULT_CMP0091", "NEW");
+        config.define("CMAKE_MSVC_RUNTIME_LIBRARY", "MultiThreaded");
+        for lenguaje in ["C", "CXX"] {
+            config.define(format!("CMAKE_{lenguaje}_FLAGS_RELEASE"), "/MT /O2 /Ob2 /DNDEBUG");
+        }
         config.cxxflag("/utf-8");
         println!("cargo:rustc-link-lib=advapi32");
     }

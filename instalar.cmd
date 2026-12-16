@@ -5,6 +5,7 @@ cd /d "%~dp0"
 rem whisper.cpp (dentro del programa) se compila con CMake, que viene con Visual Studio Build Tools: si no esta en el
 rem PATH, se busca donde lo deja Visual Studio.
 where cmake >nul 2>nul || call :buscar_cmake
+where cmake >nul 2>nul || (echo Falta CMake: instale Visual Studio Build Tools con "Desarrollo para el escritorio con C++" ^(trae CMake^) y vuelva a correr instalar.cmd & exit /b 1)
 cargo build --release -p escritorio -p tablero || exit /b 1
 if not exist programa mkdir programa
 copy /y target\release\tablero-app.exe programa\ >nul || (echo No se pudo copiar: la app sigue abierta? & exit /b 1)

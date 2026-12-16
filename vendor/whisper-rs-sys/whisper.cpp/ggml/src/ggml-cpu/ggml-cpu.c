@@ -2489,6 +2489,16 @@ static bool ggml_thread_apply_priority(int32_t prio) {
             return false;
         }
         #endif
+    } else {
+        // Tablero de obras: con poca prioridad, también modo de ahorro de energía (EcoQoS) para no frenar el PC.
+        #if _WIN32_WINNT >= 0x0602
+        THREAD_POWER_THROTTLING_STATE t;
+        ZeroMemory(&t, sizeof(t));
+        t.Version     = THREAD_POWER_THROTTLING_CURRENT_VERSION;
+        t.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
+        t.StateMask   = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
+        SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &t, sizeof(t));
+        #endif
     }
 
     if (prio == GGML_SCHED_PRIO_NORMAL) {

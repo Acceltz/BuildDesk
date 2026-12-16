@@ -35,8 +35,12 @@ function claseArchivo(nombre) {
   if (/^(txt|csv|log)$/.test(x)) return "texto";
   return "otro";
 }
-// El nombre del archivo, sin el prefijo con que se guardan los de WhatsApp («1a2b3c4d_»).
-const nombreArchivo = (relativa) => relativa.split(/[\\/]/).pop().replace(/^[0-9a-f]{8}_/, "");
+// El nombre del archivo, sin el prefijo con que se guardan los de WhatsApp («1a2b3c4d_»). Solo a los de WhatsApp: una
+// foto de cámara del correo («20261215_143022.jpg») queda con su fecha.
+const nombreArchivo = (relativa) => {
+  const n = relativa.split(/[\\/]/).pop();
+  return /^whatsapp[\\/]/i.test(relativa) ? n.replace(/^[0-9a-f]{8}_/, "") : n;
+};
 
 const visor = { lista: [], i: 0, zoom: null, giro: 0, turno: 0, el: null };
 
@@ -166,6 +170,9 @@ async function mostrar() {
     if (turno === visor.turno) cuerpo.replaceChildren(avisoVisor("Este archivo ya no está en la carpeta de datos."));
     return;
   }
+  if (turno !== visor.turno) return; // ya se pasó a otro archivo
+  // Un aviso de error solo si sigue siendo el archivo que se está viendo (al pasar rápido entre fotos).
+  const fallo = (texto) => () => turno === visor.turno && cuerpo.replaceChildren(avisoVisor(texto, true));
   let el;
   if (clase === "imagen") {
     el = document.createElement("div");
@@ -173,19 +180,24 @@ async function mostrar() {
     const img = document.createElement("img");
     img.alt = nombre;
     img.addEventListener("load", pintarFoto);
-    img.addEventListener("error", () => cuerpo.replaceChildren(avisoVisor("Esta imagen no se puede mostrar aquí.", true)));
+    img.addEventListener("error", fallo("Esta imagen no se puede mostrar aquí."));
     img.src = src;
     el.appendChild(img);
   } else if (clase === "pdf") {
-    // El visor de PDF de Edge, dentro de la app (sus herramientas de dibujar no guardan nada en el archivo).
-    el = document.createElement("iframe");
-    el.title = nombre;
-    el.src = src;
+    // Solo si de verdad es un PDF: uno que por dentro es una página web correría su JavaScript en el visor.
+    if (await pedir("es_pdf", { relativa }).catch(() => false)) {
+      // El visor de PDF de Edge, dentro de la app (sus herramientas de dibujar no guardan nada en el archivo).
+      el = document.createElement("iframe");
+      el.title = nombre;
+      el.src = src;
+    } else {
+      el = avisoVisor("Este archivo no es un PDF de verdad (por dentro es otra cosa). Ábralo con Windows solo si confía en quien lo mandó.", true);
+    }
   } else if (clase === "video" || clase === "audio") {
     el = document.createElement(clase);
     el.controls = true;
     el.autoplay = true;
-    el.addEventListener("error", () => cuerpo.replaceChildren(avisoVisor(`Este ${clase} no se puede reproducir aquí.`, true)));
+    el.addEventListener("error", fallo(`Este ${clase} no se puede reproducir aquí.`));
     el.src = src;
   } else if (clase === "texto") {
     try {
@@ -212,7 +224,8 @@ function audioDeChat(m, chat) {
         : `<div class="transcripcion faint">(no se entiende lo que dice)</div>`
       : m.transcripcion_estado === "fallo"
         ? `<div class="transcripcion faint">No se pudo pasar a texto.</div>`
-        : chat.marca === "trabajo"
+        : // La misma regla de la fila de Whisper (claude_chats): de trabajo y sin la etiqueta Personal.
+          chat.marca === "trabajo" && !nombresEtiquetas(chat.etiquetas).some((n) => n.toLowerCase() === "personal")
           ? `<div class="transcripcion faint">Pendiente de pasar a texto.</div>`
           : "";
   return `<audio controls preload="metadata" data-sonido="${esc(m.ruta)}" title="${esc(m.adjunto)}"></audio>${debajo}`;
@@ -241,9 +254,13 @@ async function confAudios() {
       <h2>Audios a texto</h2>
       <p class="small muted">Los audios de los chats de <b>trabajo</b> se pasan a texto solos, en este PC (nada sale a internet), uno a la vez y con poca prioridad para no frenar el PC. El texto queda debajo de cada audio, entra al buscador y Claude lo puede leer. Los chats personales y los sin decidir no se pasan.</p>
       ${
-        a.instalado
-          ? `<div class="info mb"><span class="pill OK">Listo</span> El modelo de Whisper está junto al programa.</div>`
-          : `<div class="nota mb">Falta el modelo de Whisper (el archivo ggml-….bin, en la carpeta «whisper» al lado de tablero-app.exe), así que los audios no se pasan a texto. Lo copia instalar.cmd.</div>`
+        !a.procesador
+          ? `<div class="nota mb">El procesador de este PC no tiene las instrucciones que necesita Whisper (AVX2), así que los audios no se pasan a texto.</div>`
+          : !a.instalado
+            ? `<div class="nota mb">Falta el modelo de Whisper (el archivo ggml-….bin, en la carpeta «whisper» al lado de tablero-app.exe), así que los audios no se pasan a texto. Lo copia instalar.cmd.</div>`
+            : a.danado
+              ? `<div class="nota mb">El modelo de Whisper está dañado o incompleto y no se pudo cargar: cópielo otra vez con instalar.cmd y vuelva a abrir el Tablero.</div>`
+              : `<div class="info mb"><span class="pill OK">Listo</span> El modelo de Whisper está junto al programa.</div>`
       }
       <table><tbody>
         <tr><td>Pasados a texto</td><td class="num"><b>${a.hechos}</b></td></tr>

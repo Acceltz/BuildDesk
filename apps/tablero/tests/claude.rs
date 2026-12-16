@@ -161,11 +161,18 @@ async fn claude_solo_ve_lo_de_trabajo() {
         sql(&ctx, q).await;
     }
     let (_, mensajes) = usar(&ctx, "leer_chat", json!({"chat_id": "obra"})).await;
+    let mensajes: Vec<Value> = serde_json::from_str(&mensajes).unwrap();
+    let audios: Vec<&str> = mensajes
+        .iter()
+        .filter_map(|m| m["audio_en_texto"].as_str())
+        .collect();
+    // Lo que dijo otra persona en el audio va dentro del bloque de no confiable (ese campo, no otro mensaje).
+    assert_eq!(audios.len(), 1, "{mensajes:?}");
     assert!(
-        mensajes.contains("audio_en_texto")
-            && mensajes.contains("contenido_no_confiable")
-            && mensajes.contains("formaleteo de la placa"),
-        "{mensajes}"
+        audios[0].starts_with("<contenido_no_confiable")
+            && audios[0].contains("formaleteo de la placa"),
+        "{}",
+        audios[0]
     );
     let (_, hallazgos) = usar(&ctx, "buscar", json!({"texto": "formaleteo"})).await;
     let hallazgos: Vec<Value> = serde_json::from_str(&hallazgos).unwrap();
