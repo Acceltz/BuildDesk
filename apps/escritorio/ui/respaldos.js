@@ -36,7 +36,7 @@ async function confRespaldos() {
   document.querySelectorAll("[data-borrar-respaldo]").forEach((b) =>
     conConfirmacion(b, "Sí, borrar este respaldo (no se puede deshacer)", async () => {
       b.disabled = true;
-      b.textContent = "Borrando…";
+      textoFijo(b, "Borrando…");
       try {
         await pedir("borrar_respaldo", { nombre: b.dataset.borrarRespaldo });
         aviso("Respaldo borrado.");
