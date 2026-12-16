@@ -98,6 +98,11 @@ fn arrancar_con(
     ] {
         app.asset_protocol_scope().allow_directory(carpeta, true)?;
     }
+    // Los PDF de evidencia que arma el Tablero (paso 4.7a) se ven en el visor: solo los archivos sueltos de
+    // `exportes` (las exportaciones a CSV van en carpetas y no entran).
+    let exportes = escritor.carpeta.raiz().join("exportes");
+    std::fs::create_dir_all(&exportes)?;
+    app.asset_protocol_scope().allow_directory(exportes, false)?;
     let datos = Datos {
         carpeta: escritor.carpeta.clone(),
         config: escritor.config.clone(),

@@ -14,8 +14,9 @@ use super::{Datos, R, texto};
 /// Lo más que se muestra de un archivo de texto (uno más grande se abre con Windows).
 const MAXIMO: u64 = 2 * 1024 * 1024;
 
-/// Un archivo de los que se pueden ver (adjuntos del correo y archivos de WhatsApp), solo si de verdad está dentro de
-/// esas carpetas: la ruta se resuelve (`..`, enlaces) y se compara con ellas. Nunca la base, las claves ni config.
+/// Un archivo de los que se pueden ver (adjuntos del correo, archivos de WhatsApp y los PDF de evidencia sueltos en
+/// `exportes`), solo si de verdad está dentro de esas carpetas: la ruta se resuelve (`..`, enlaces) y se compara con
+/// ellas. Nunca la base, las claves ni config.
 pub fn archivo_visible(d: &Datos, relativa: &str) -> R<PathBuf> {
     let raiz = d.carpeta.raiz();
     let real = raiz
@@ -26,7 +27,14 @@ pub fn archivo_visible(d: &Datos, relativa: &str) -> R<PathBuf> {
         .iter()
         .filter_map(|c| c.canonicalize().ok())
         .any(|c| real.starts_with(c));
-    if !permitida || !real.is_file() {
+    let pdf_de_evidencia = real
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("pdf"))
+        && raiz
+            .join("exportes")
+            .canonicalize()
+            .is_ok_and(|c| real.parent() == Some(c.as_path()));
+    if !(permitida || pdf_de_evidencia) || !real.is_file() {
         return Err("ese archivo no se puede mostrar".into());
     }
     Ok(real)
@@ -208,6 +216,15 @@ mod pruebas {
         assert!(!pdf("factura.pdf"));
         assert!(!pdf("corto.pdf"));
         assert!(es_pdf(&d, "config.toml").is_err());
+        // Los PDF de evidencia sueltos en `exportes` sí; lo de las carpetas de exportación a CSV, no.
+        let exportes = raiz.join("exportes");
+        std::fs::create_dir_all(exportes.join("2026-12-16 correo")).unwrap();
+        std::fs::write(exportes.join("2026-12-16 chat Obra.pdf"), "%PDF-1.7\n%...").unwrap();
+        std::fs::write(exportes.join("2026-12-16 correo/correos.csv"), "a;b").unwrap();
+        std::fs::write(exportes.join("2026-12-16 correo/acta.pdf"), "%PDF-1.7").unwrap();
+        assert!(es_pdf(&d, "exportes/2026-12-16 chat Obra.pdf").unwrap());
+        assert!(es_pdf(&d, "exportes/2026-12-16 correo/acta.pdf").is_err());
+        assert!(texto_archivo(&d, "exportes/2026-12-16 correo/correos.csv").is_err());
         let t = texto_archivo(&d, "whatsapp/medios/g1/2026-12/nota.txt").unwrap();
         assert_eq!(t.texto, "Listo el vaciado");
 

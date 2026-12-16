@@ -156,7 +156,10 @@ async fn anotar(pool: &SqlitePool, org: &str, jid: &str, mensajes: Vec<DeOtro>) 
 }
 
 /// Revisa lo que acaba de llegar en vivo (últimos `minutos`) a estos chats y devuelve los que quedan sin ninguna
-/// alerta pendiente: solo a esos se les puede responder solo (respuesta automática o regla de Claude).
+/// alerta pendiente: solo a esos se les puede responder solo (respuesta automática o regla de Claude). También
+/// revisa lo editado en esos minutos y el texto de los audios de los mensajes que lee una regla (los últimos
+/// `MENSAJES_PARA_DECIDIR`): un audio se pasa a texto después de llegar, así que su texto puede ser nuevo aunque el
+/// mensaje no lo sea.
 pub async fn sin_alertas(
     pool: &SqlitePool,
     org: &str,
@@ -170,16 +173,21 @@ pub async fn sin_alertas(
         let mensajes: Vec<DeOtro> = sqlx::query_as(
             "SELECT mm.id, mm.remitente, mm.fecha,
                     COALESCE(x.texto, mm.texto) || ' ' || COALESCE(mm.medio_nombre, '') || ' '
-                        || COALESCE(mm.remitente_nombre, '')
+                        || COALESCE(mm.remitente_nombre, '') || ' ' || COALESCE(x.transcripcion, '')
              FROM wa_motor_mensajes mm
              LEFT JOIN wa_chats w ON w.organizacion_id = mm.organizacion_id AND w.canal_id = mm.chat_jid
              LEFT JOIN wa_mensajes x ON x.chat_id = w.id AND x.canal_id = mm.id
              WHERE mm.organizacion_id = ?1 AND mm.chat_jid = ?2 AND mm.mio = 0
-               AND (mm.fecha >= ?3 OR x.editado >= ?3)",
+               AND (mm.fecha >= ?3 OR x.editado >= ?3
+                    OR (x.transcripcion_estado = 'hecha'
+                        AND mm.id IN (SELECT u.id FROM wa_motor_mensajes u
+                                      WHERE u.organizacion_id = ?1 AND u.chat_jid = ?2
+                                      ORDER BY u.fecha DESC LIMIT ?4)))",
         )
         .bind(org)
         .bind(jid)
         .bind(&desde)
+        .bind(super::MENSAJES_PARA_DECIDIR)
         .fetch_all(pool)
         .await?;
         anotar(pool, org, jid, mensajes).await?;

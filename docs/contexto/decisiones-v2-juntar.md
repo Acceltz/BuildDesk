@@ -1,0 +1,27 @@
+# Decisiones al juntar la versión 2 (y lo que se adelanta de la 3)
+
+Para numerar y pasar a `08-decisiones.md` con las de las ramas.
+
+1. **Migraciones seguidas en el orden de juntar**: 0016 audios a texto (Whisper), 0017 resumen del día, 0018
+   ediciones; después 0019 importar, 0020 rapidez y 0021 borrar. Ninguna base real tenía nada después de 0015, así
+   que se renumeraron y se editaron en su sitio en vez de agregar otras.
+2. **Lo que dice un audio cuenta como lo escrito en todas partes**: el buscador (en la misma fila del mensaje,
+   también al editarlo: `ediciones::al_buscador`), el conector de Claude, el PDF de evidencia («Audio en texto
+   (Whisper, en este PC; puede tener errores)»), el resumen del día y las **reglas de respuesta automática**. En las
+   reglas y el resumen el texto del audio de otra persona va dentro de `<contenido_no_confiable>` y pasa por el
+   detector de órdenes a una IA igual que el texto; como un audio se pasa a texto después de llegar, el detector
+   revisa también el texto de los audios de los mensajes que lee una regla (los últimos 30), no solo lo de los
+   últimos minutos. Por qué: el usuario pidió transcribir todos los audios de trabajo para que cuenten como lo
+   escrito.
+3. **Lo editado y lo borrado se marca en lo que sale del Tablero**: el PDF de evidencia pone «(editado HH:MM; decía:
+   …)» y «(eliminado para todos HH:MM)» (con «por +número» si en un grupo lo borró otro); el resumen del día y las
+   reglas, junto a la fecha, fuera del bloque de otros. Lo borrado se conserva.
+4. **`<` y `>` de otros nunca llegan a Claude**: `vigilancia::no_confiable` los cambia por `‹` y `›` para las
+   reglas, el resumen y el conector (antes solo lo hacía el resumen, con su propia copia). Así nada de otros puede
+   verse como la etiqueta de cierre del bloque, ni con letras parecidas.
+5. **El PDF de evidencia se abre en el visor del Tablero** («Ver el PDF»), con «Abrir con Windows» como botón
+   secundario arriba en el visor. Por qué: el usuario pidió ver todo ahí mismo, sin otro programa. El visor puede
+   mostrar solo los archivos sueltos de `datos\exportes` (donde quedan esos PDF), no lo de las carpetas de
+   exportación a CSV.
+6. **Ninguna ventana negra, comprobado por una prueba**: `apps/tablero/tests/sin_ventanas.rs` lee el código y falla
+   si un `Command::new` no lleva `creation_flags(0x0800_0000)` (CREATE_NO_WINDOW).

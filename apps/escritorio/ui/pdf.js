@@ -1,5 +1,5 @@
 // Sacar un chat de trabajo a PDF como evidencia (paso 4.7a). Lo arma la app (tablero::evidencia); aquí el botón de
-// la cabecera del chat y el formulario con las fechas. Usa lo de app.js (pedir, esc, cajon, abrir, aviso).
+// la cabecera del chat y el formulario con las fechas. Usa lo de app.js (pedir, esc, cajon, aviso) y el visor (visor.js).
 "use strict";
 
 // El botón «PDF» en la cabecera de un chat de trabajo (los otros no se pueden sacar).
@@ -65,10 +65,11 @@ function pdfListo(e, res) {
     e.fotos_en_lista ? `${e.fotos_en_lista} foto(s) más van solo en la lista con su huella, porque pasan de 300; para verlas dentro, sáquelo por partes con las fechas` : "",
   ].filter(Boolean);
   const html = `<div class="info">Listo: ${e.paginas} página(s) con ${e.mensajes} mensaje(s), ${e.fotos} foto(s) y ${e.archivos} archivo(s) en lista${notas.length ? ` (${esc(notas.join("; "))})` : ""}. Quedó en «${esc(e.ruta)}».
-    <div class="row" style="margin-top:8px"><button class="btn sm primary" id="pdf-abrir">Abrir con Windows</button></div></div>`;
+    <div class="row" style="margin-top:8px"><button class="btn sm primary" id="pdf-abrir" title="Se ve dentro del Tablero; arriba en el visor está «Abrir con Windows»">Ver el PDF</button></div></div>`;
   const abierto = $("cajon").classList.contains("on");
   if (res.isConnected && abierto) res.innerHTML = html;
   else if (!abierto) cajon("PDF listo", html);
   else return aviso(`PDF listo: quedó en «${e.ruta}».`);
-  $("pdf-abrir").addEventListener("click", () => abrir({ relativa: e.ruta }));
+  // En el visor del Tablero (visor.js), que también ofrece «Abrir con Windows».
+  $("pdf-abrir").addEventListener("click", () => verArchivos([e.ruta], 0));
 }

@@ -50,8 +50,8 @@ Sin número: se numeran al juntarlas con `08-decisiones.md`.
 - **Textos largos** se parten en renglones por el ancho real de cada letra; una palabra que no cabe sola (un enlace
   largo) se corta por letras; los saltos de línea del mensaje se respetan; al llegar al pie se pasa de página.
 - **Dónde queda.** En `datos\exportes\<fecha hora> chat <nombre>.pdf` (como el exportar de la 4.3c), escrito primero
-  a un temporal y luego renombrado, para que nunca quede un PDF a medias con el nombre bueno. La app ofrece «Abrir con
-  Windows» (el visor de la app lo hace otro paso).
+  a un temporal y luego renombrado, para que nunca quede un PDF a medias con el nombre bueno. Al juntar: «Ver el PDF» lo
+  abre en el visor del Tablero, que también tiene «Abrir con Windows» (ver decisiones-v2-juntar.md).
 - **El armado va aparte** (`spawn_blocking`): leer los archivos y reducir las fotos ocupa la CPU y no debe frenar al
   servicio. La lectura de la base es una sola (chat y mensajes cuadran aunque el servicio esté guardando).
 - **Sin tope de mensajes de texto** (pesan poco); el tope es de fotos.
