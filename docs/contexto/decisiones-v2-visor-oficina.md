@@ -81,7 +81,8 @@ La revisión encontró 29 problemas; se corrigieron todos. Lo que cambió en el 
   demás formatos siguen como en «General». Las horas solas salen como hora (07:00), las fechas y horas de .ods ya
   salen, las hojas ocultas van al final con «(oculta)», y un libro con más de 60 hojas o más de 300.000 celdas
   avisa que sigue. Una hoja de .xlsx grande pero normal (hasta 200 MB descomprimida) se abre mostrando el
-  principio; el tope de 40 MB sigue para lo que se lee entero (cadenas, estilos). De esas hojas grandes se siguen
+  principio (400 MB entre todas las hojas; si se acaba el tiempo, las hojas que siguen no se leen y se avisa); el
+  tope de 40 MB sigue para lo que se lee entero (cadenas, estilos). De esas hojas grandes se siguen
   leyendo las celdas combinadas: la librería las busca recorriendo la hoja sin cargarla en memoria (unos segundos).
 - **Word más fiel**: con control de cambios se ve el formato actual (el de antes del cambio se salta); las listas
   respetan «Establecer valor de numeración» y siguen la cuenta entre listas del mismo modelo, como Word; las listas
