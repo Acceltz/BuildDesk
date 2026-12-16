@@ -625,6 +625,10 @@ async fn cotizaciones_de_punta_a_punta() {
     let csv = std::fs::read_to_string(tmp.path().join(&ruta)).unwrap();
     assert!(csv.starts_with('\u{feff}') && csv.contains("\"Precio\";\"Plazo\""));
     assert!(csv.contains("\"520.000\";\"5 días\""));
+    assert!(
+        csv.contains("\"=\"\"573000000001\"\"\""),
+        "el teléfono va como texto: {csv}"
+    );
 
     // 8. «Borrar lista» no deja nada de la lista (los chats y correos de verdad se quedan).
     let b = borrar_lista(&d, &id).await.unwrap();
@@ -904,4 +908,177 @@ async fn claude_escoge_adjuntos_de_trabajo() {
     assert_eq!(l.archivos.len(), 1);
     assert!(l.archivos[0].de_donde.contains("ventas@concretos.example"));
     assert_eq!(l.sin_leer, 1);
+}
+
+#[test]
+fn el_csv_no_deja_pasar_formulas() {
+    for peligro in [
+        "=HYPERLINK(\"x\")",
+        "+1+1",
+        "-2+3",
+        "@SUMA(A1)",
+        "\tx",
+        "\rx",
+    ] {
+        assert_eq!(celda_segura(peligro), format!("'{peligro}"));
+    }
+    assert_eq!(celda_segura("450.000"), "450.000");
+    assert_eq!(
+        telefonos_csv(&["573000000001".into(), "6015550000".into()]),
+        "=\"573000000001, 6015550000\""
+    );
+    assert_eq!(telefonos_csv(&[]), "");
+    assert_eq!(
+        celda_segura(&telefonos_csv(&["573000000001".into()])),
+        "=\"573000000001\"",
+        "los teléfonos quedan como fórmula de texto"
+    );
+    assert_eq!(celda_segura("=\"1\"&A1"), "'=\"1\"&A1");
+}
+
+/// La etiqueta Personal nunca entra a una lista; de otra etiqueta no entra lo que también es Personal.
+#[tokio::test]
+async fn lo_personal_no_entra_a_una_lista() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = datos(&tmp).await;
+    let personal = nucleo::etiquetas::crear(&d.pool, d.org(), "Personal")
+        .await
+        .unwrap();
+    let col = ["Valor".to_string()];
+    for etiqueta in [personal.as_str(), "personal", " PERSONAL "] {
+        let e = crear_lista(&d, "Casa", "Arreglos", etiqueta, "cotizacion", &col)
+            .await
+            .unwrap_err();
+        assert!(e.contains("Personal"), "{e}");
+    }
+    assert_eq!(cuantos(&d, "SELECT COUNT(*) FROM listas").await, 0);
+    let id = crear_lista(&d, "Obra", "Precios", "Proveedores", "cotizacion", &col)
+        .await
+        .unwrap();
+    assert!(
+        agregar_etiqueta(&d, &id, &personal)
+            .await
+            .unwrap_err()
+            .contains("Personal")
+    );
+
+    sql(
+        &d,
+        "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+             VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-x', '2026-01-01T00:00:00Z')",
+    )
+    .await;
+    sql(&d, "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, asunto, fecha, ruta_eml, creado)
+             VALUES ('co1', ?1, 'cu1', 'm1', 'recibidos', 'ventas@proveedor.example', 'Precios', '2026-03-10', 'a.eml', 'x'),
+                    ('co2', ?1, 'cu1', 'm2', 'recibidos', 'tia@familia.example', 'Hola', '2026-03-11', 'b.eml', 'x')").await;
+    sql(
+        &d,
+        "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
+             VALUES ('w1', ?1, '573000000031@s.whatsapp.net', 'Proveedor Uno', 0, 'trabajo', 'x'),
+                    ('w2', ?1, '573000000032@s.whatsapp.net', 'Mi hermano', 0, 'sin_decidir', 'x')",
+    )
+    .await;
+    let prov = nucleo::etiquetas::crear(&d.pool, d.org(), "Proveedores")
+        .await
+        .unwrap();
+    for (tipo, objeto) in [
+        ("correo", "co1"),
+        ("correo", "co2"),
+        ("wa_chat", "w1"),
+        ("wa_chat", "w2"),
+    ] {
+        nucleo::etiquetas::poner(&d.pool, d.org(), &prov, tipo, objeto, "manual")
+            .await
+            .unwrap();
+    }
+    nucleo::etiquetas::poner(&d.pool, d.org(), &personal, "correo", "co2", "manual")
+        .await
+        .unwrap();
+    nucleo::etiquetas::poner(&d.pool, d.org(), &personal, "wa_chat", "w2", "manual")
+        .await
+        .unwrap();
+    assert_eq!(agregar_etiqueta(&d, &id, &prov).await.unwrap(), 2);
+    let l = ver_lista(&d, &id).await.unwrap();
+    let mut nombres: Vec<&str> = l.filas.iter().map(|f| f.nombre.as_str()).collect();
+    nombres.sort();
+    assert_eq!(nombres, ["Proveedor Uno", "ventas@proveedor.example"]);
+}
+
+/// Solo por el nombre, la fila se une únicamente a un chat de trabajo; y de un chat que no es de trabajo ni tiene su
+/// número no se leen respuestas.
+#[tokio::test]
+async fn por_el_nombre_solo_chats_de_trabajo() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = datos(&tmp).await;
+    let panel = whatsapp::motor::Panel::default();
+    sql(&d, "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
+             VALUES ('w-sd', ?1, '573000000041@s.whatsapp.net', 'Carlos Mesa', 0, 'sin_decidir', 'x'),
+                    ('w-tr', ?1, '573000000042@s.whatsapp.net', 'Lucía Prado', 0, 'trabajo', 'x'),
+                    ('w-num', ?1, '573000000043@s.whatsapp.net', 'Otro nombre', 0, 'sin_decidir', 'x')").await;
+    let id = crear_lista(
+        &d,
+        "Personal de obra",
+        "Contratar",
+        "Candidatos",
+        "contratacion",
+        &[],
+    )
+    .await
+    .unwrap();
+    for (nombre, tel) in [
+        ("Carlos Mesa", ""),
+        ("Lucía Prado", ""),
+        ("Rosa Gil", "3000000043"),
+    ] {
+        guardar_fila(
+            &d,
+            &id,
+            "",
+            Cambios {
+                nombre: nombre.into(),
+                telefonos: tel.into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    }
+    marcar_revisada(&d, &id, true, &panel).await.unwrap();
+    let l = ver_lista(&d, &id).await.unwrap();
+    let chat = |n: &str| {
+        l.filas
+            .iter()
+            .find(|f| f.nombre == n)
+            .unwrap()
+            .chat_id
+            .clone()
+    };
+    assert_eq!(
+        chat("Carlos Mesa"),
+        None,
+        "un chat sin decidir no se une por el nombre"
+    );
+    assert_eq!(chat("Lucía Prado").as_deref(), Some("w-tr"));
+    assert_eq!(
+        chat("Rosa Gil").as_deref(),
+        Some("w-num"),
+        "por el número sí"
+    );
+
+    // Una fila que quedó unida (de antes) a un chat sin decidir que no tiene su número: no se leen sus mensajes.
+    sql(&d, "UPDATE lista_filas SET chat_id = 'w-sd', estado = 'enviado', enviado = '2026-01-01T00:00:00Z'
+             WHERE nombre = 'Carlos Mesa' AND organizacion_id = ?").await;
+    sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+             VALUES ('m1', ?, 'w-sd', 'M1', '573000000041', 0, '2026-02-01T00:00:00Z', 'Algo personal', 'texto', 'x')").await;
+    let reg: Registro = Arc::default();
+    let respuestas = falso(&reg, |_| json!({"respuestas": []}));
+    assert_eq!(leer_respuestas(&d, &id, &respuestas).await.unwrap(), 0);
+    assert!(
+        reg.lock().unwrap().is_empty(),
+        "nada de ese chat va a Claude"
+    );
+    // Con su número en la fila, sí es su chat.
+    sql(&d, "UPDATE lista_filas SET telefonos = '573000000041' WHERE nombre = 'Carlos Mesa' AND organizacion_id = ?").await;
+    leer_respuestas(&d, &id, &respuestas).await.unwrap();
+    assert!(reg.lock().unwrap()[0].texto.contains("Algo personal"));
 }

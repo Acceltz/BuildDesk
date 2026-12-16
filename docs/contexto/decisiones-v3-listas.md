@@ -80,3 +80,12 @@ Rama `v3-listas`. Al juntar se numeran y pasan a `08-decisiones.md`. Base: la de
     con todo lo que se borra.
 19. **Una cosa a la vez por lista.** Mientras Claude trabaja en una lista, no se puede volver a leerla, escribirle
     mensajes, leer respuestas ni borrarla (la pantalla lo dice y apaga los botones).
+20. **Lo Personal nunca entra a una lista** (revisión): una lista no puede usar la etiqueta Personal (ni al crearla
+    ni con «De una etiqueta»), y de otra etiqueta no entran los chats ni correos que también son Personal; la
+    pantalla no la ofrece. Porqué: lo de la lista va a Claude.
+21. **Unir sin el número, solo con lo de trabajo** (revisión): por el número una fila se une a cualquier chat de una
+    persona que no sea Personal; por el nombre o el NIT, solo a chats de trabajo (los de `claude_chats`). Las
+    respuestas se leen de su chat solo si es de trabajo o tiene su número. Porqué: un chat sin decidir con el mismo
+    nombre puede ser de otra persona y personal.
+22. **El CSV no lleva fórmulas** (revisión): lo que empieza con = + - @, tabulador o retorno sale con un apóstrofo
+    delante (Excel no lo ejecuta); los teléfonos salen como `="573…"` para que Excel no los vuelva número.

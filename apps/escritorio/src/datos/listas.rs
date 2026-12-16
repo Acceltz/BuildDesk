@@ -366,6 +366,16 @@ pub async fn listas(d: &Datos) -> R<Vec<ListaCorta>> {
     .map_err(texto)
 }
 
+/// Lo de la etiqueta Personal nunca entra a una lista (ni va a Claude).
+const PERSONAL_NO: &str =
+    "Una lista no puede usar la etiqueta Personal: lo personal no pasa por Claude.";
+
+fn es_personal(nombre: &str) -> bool {
+    nombre
+        .trim()
+        .eq_ignore_ascii_case(nucleo::etiquetas::PERSONAL)
+}
+
 /// Crea la lista. `etiqueta`: el id de una etiqueta que ya existe, o el nombre de una nueva (si ya hay una con ese
 /// nombre, se usa esa).
 pub async fn crear_lista(
@@ -394,15 +404,18 @@ pub async fn crear_lista(
         return Err("Escriba al menos una columna (qué quiere saber de cada uno).".into());
     }
     let etiqueta = etiqueta.trim();
-    let existe: Option<String> =
-        sqlx::query_scalar("SELECT id FROM etiquetas WHERE organizacion_id = ? AND id = ?")
+    let existe: Option<(String, String)> =
+        sqlx::query_as("SELECT id, nombre FROM etiquetas WHERE organizacion_id = ? AND id = ?")
             .bind(d.org())
             .bind(etiqueta)
             .fetch_optional(&d.pool)
             .await
             .map_err(texto)?;
+    if es_personal(existe.as_ref().map_or(etiqueta, |(_, n)| n.as_str())) {
+        return Err(PERSONAL_NO.into());
+    }
     let etiqueta_id = match existe {
-        Some(id) => id,
+        Some((id, _)) => id,
         None if etiqueta.is_empty() => {
             return Err("Escoja la etiqueta de la lista o escriba el nombre de una nueva.".into());
         }
@@ -410,6 +423,7 @@ pub async fn crear_lista(
             .await
             .map_err(texto)?,
     };
+    // al juntar: prender Claude de la etiqueta (v3-claude fijas)
     let id = uuid();
     sqlx::query(
         "INSERT INTO listas (id, organizacion_id, nombre, para_que, etiqueta_id, modelo, columnas, caminos, creada)
@@ -1338,12 +1352,18 @@ pub async fn agregar_etiqueta(d: &Datos, lista: &str, etiqueta_id: &str) -> R<us
             .await
             .map_err(texto)?
             .ok_or("Esa etiqueta ya no está.")?;
+    if es_personal(&nombre_et) {
+        return Err(PERSONAL_NO.into());
+    }
     let origen = vec![format!("Etiqueta «{nombre_et}»")];
     let mut nuevas = Vec::new();
     let chats: Vec<(String, String, Option<String>, bool)> = sqlx::query_as(
         "SELECT w.id, w.canal_id, w.nombre, w.es_grupo FROM wa_chats w
          JOIN etiquetados x ON x.objeto_tipo = 'wa_chat' AND x.objeto_id = w.id
-         WHERE x.organizacion_id = ? AND x.etiqueta_id = ?",
+         WHERE x.organizacion_id = ?1 AND x.etiqueta_id = ?2
+           AND NOT EXISTS (SELECT 1 FROM etiquetados p JOIN etiquetas e ON e.id = p.etiqueta_id
+                           WHERE p.organizacion_id = ?1 AND p.objeto_tipo = 'wa_chat' AND p.objeto_id = w.id
+                             AND LOWER(e.nombre) = 'personal')",
     )
     .bind(org)
     .bind(etiqueta_id)
@@ -1381,7 +1401,7 @@ pub async fn agregar_etiqueta(d: &Datos, lista: &str, etiqueta_id: &str) -> R<us
         }
     }
     let correos: Vec<(String, Option<String>)> = sqlx::query_as(
-        "SELECT LOWER(c.remitente), MAX(c.remitente_nombre) FROM correos c
+        "SELECT LOWER(c.remitente), MAX(c.remitente_nombre) FROM claude_correos c
          JOIN etiquetados x ON x.objeto_tipo = 'correo' AND x.objeto_id = c.id
          WHERE x.organizacion_id = ? AND x.etiqueta_id = ? AND c.carpeta = 'recibidos' AND c.remitente IS NOT NULL
          GROUP BY LOWER(c.remitente)",
@@ -1616,9 +1636,11 @@ pub async fn buscar_existentes(d: &Datos, lista: &str, panel: &whatsapp::motor::
     let l = lista_fila(d, lista).await?;
     revisada(d, &l).await?;
     let org = d.org();
-    // Los chats de personas (no grupos) que no son Personal, y quienes mandan correos.
-    let chats: Vec<(String, String, Option<String>)> = sqlx::query_as(
-        "SELECT w.id, w.canal_id, w.nombre FROM wa_chats w WHERE w.organizacion_id = ?1 AND w.es_grupo = 0
+    // Los chats de personas (no grupos) que no son Personal, y quienes mandan correos. Por el número se une a
+    // cualquiera de esos chats; por el nombre solo a los de trabajo (los que Claude puede leer).
+    let chats: Vec<(String, String, Option<String>, bool)> = sqlx::query_as(
+        "SELECT w.id, w.canal_id, w.nombre, w.id IN (SELECT id FROM claude_chats) FROM wa_chats w
+         WHERE w.organizacion_id = ?1 AND w.es_grupo = 0
            AND NOT EXISTS (SELECT 1 FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
                            WHERE x.organizacion_id = ?1 AND x.objeto_tipo = 'wa_chat' AND x.objeto_id = w.id
                              AND LOWER(e.nombre) = 'personal')",
@@ -1686,14 +1708,15 @@ pub async fn buscar_existentes(d: &Datos, lista: &str, panel: &whatsapp::motor::
         let mut chat = f.chat_id.clone().or_else(|| {
             chats
                 .iter()
-                .find(|(_, canal, _)| por_numero(canal))
+                .find(|(_, canal, _, _)| por_numero(canal))
                 .or_else(|| {
-                    chats.iter().find(|(_, _, n)| {
-                        nombre.chars().count() >= 4
+                    chats.iter().find(|(_, _, n, trabajo)| {
+                        *trabajo
+                            && nombre.chars().count() >= 4
                             && n.as_deref().map(simple) == Some(nombre.clone())
                     })
                 })
-                .map(|(id, _, _)| id.clone())
+                .map(|(id, _, _, _)| id.clone())
         });
         let mut con_correo = f.correo_existente.clone().or_else(|| {
             remitentes
@@ -1726,7 +1749,10 @@ pub async fn buscar_existentes(d: &Datos, lista: &str, panel: &whatsapp::motor::
                     .map_err(texto)?
                     .flatten();
                 } else if h.tipo == "wa" && chat.is_none() {
-                    chat = h.chat_id.filter(|c| chats.iter().any(|(id, _, _)| id == c));
+                    // Por el NIT, como por el nombre: solo chats de trabajo.
+                    chat = h
+                        .chat_id
+                        .filter(|c| chats.iter().any(|(id, _, _, trabajo)| *trabajo && id == c));
                 }
             }
         }
@@ -2187,6 +2213,38 @@ pub async fn enviado_a_mano(d: &Datos, fila_id: &str) -> R<()> {
 
 // ---------------------------------------------------------------- respuestas y cuadro
 
+/// Una celda del CSV que Excel no toma como fórmula: lo que empieza con = + - @, tabulador o retorno lleva un
+/// apóstrofo delante. Los teléfonos ya vienen como fórmula de texto (`telefonos_csv`) y no pasan por aquí.
+fn celda_segura(t: &str) -> String {
+    if t.starts_with(['=', '+', '-', '@', '\t', '\r']) && !es_telefonos_csv(t) {
+        format!("'{t}")
+    } else {
+        t.to_string()
+    }
+}
+
+/// Los teléfonos como texto para Excel (`="573000000001"`), para que no los vuelva número (5,73E+11). Solo dígitos,
+/// así que no hay fórmula posible.
+fn telefonos_csv(telefonos: &[String]) -> String {
+    let t = telefonos
+        .iter()
+        .map(|t| t.chars().filter(char::is_ascii_digit).collect::<String>())
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if t.is_empty() { t } else { format!("=\"{t}\"") }
+}
+
+fn es_telefonos_csv(t: &str) -> bool {
+    t.strip_prefix("=\"")
+        .and_then(|r| r.strip_suffix('"'))
+        .is_some_and(|r| {
+            !r.is_empty()
+                && r.chars()
+                    .all(|c| c.is_ascii_digit() || c == ',' || c == ' ')
+        })
+}
+
 /// Lo que respondió alguien después de que se le escribió: (de dónde, id, fecha, texto).
 type Llegado = (&'static str, String, String, String);
 
@@ -2195,12 +2253,28 @@ async fn respuestas_de(d: &Datos, f: &Fila) -> R<Vec<Llegado>> {
         return Ok(vec![]);
     };
     let org = d.org();
-    let mut chats: Vec<String> = f.chat_id.iter().cloned().collect();
     let tels: BTreeSet<String> = f
         .telefonos()
         .iter()
         .map(|t| ultimos10(t).to_string())
         .collect();
+    // Su chat, si es de trabajo o tiene su número (un chat unido solo por el nombre que no es de trabajo no se lee).
+    let mut chats: Vec<String> = Vec::new();
+    if let Some(c) = &f.chat_id {
+        let sirve: Option<(bool, String)> = sqlx::query_as(
+            "SELECT id IN (SELECT id FROM claude_chats), canal_id FROM wa_chats WHERE organizacion_id = ? AND id = ?",
+        )
+        .bind(org)
+        .bind(c)
+        .fetch_optional(&d.pool)
+        .await
+        .map_err(texto)?;
+        if sirve.is_some_and(|(trabajo, canal)| {
+            trabajo || numero_de(&canal).is_some_and(|t| tels.contains(ultimos10(&t)))
+        }) {
+            chats.push(c.clone());
+        }
+    }
     if !tels.is_empty() {
         let todos: Vec<(String, String)> = sqlx::query_as(
             "SELECT id, canal_id FROM wa_chats WHERE organizacion_id = ? AND es_grupo = 0",
@@ -2382,7 +2456,7 @@ pub async fn exportar_cuadro(d: &Datos, lista: &str) -> R<String> {
         "respondio" => "Respondió",
         _ => "Descartado",
     };
-    let celda = |t: &str| format!("\"{}\"", t.replace('"', "\"\""));
+    let celda = |t: &str| format!("\"{}\"", celda_segura(t).replace('"', "\"\""));
     let mut csv = String::from("\u{feff}");
     csv.push_str(&cab.iter().map(|c| celda(c)).collect::<Vec<_>>().join(";"));
     csv.push_str("\r\n");
@@ -2402,7 +2476,7 @@ pub async fn exportar_cuadro(d: &Datos, lista: &str) -> R<String> {
         let mut fila = vec![
             f.nombre.clone(),
             f.contacto.clone(),
-            f.telefonos.join(", "),
+            telefonos_csv(&f.telefonos),
             f.correos.join(", "),
         ];
         fila.extend(v.columnas.iter().map(|c| s(&f.datos, c)));

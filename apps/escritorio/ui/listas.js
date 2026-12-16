@@ -24,6 +24,9 @@ async function verListas() {
   document.querySelectorAll("[data-lista]").forEach((t) => t.addEventListener("click", () => verLista(t.dataset.lista)));
 }
 
+// Lo de la etiqueta Personal nunca entra a una lista (el programa también lo rechaza).
+const sinPersonal = (ets) => ets.filter((e) => e.nombre.trim().toLowerCase() !== "personal");
+
 async function formularioLista() {
   const [modelos, etiquetas] = await Promise.all([pedir("modelos_lista"), pedir("etiquetas")]);
   cajon(
@@ -31,7 +34,7 @@ async function formularioLista() {
     `<label class="small">Nombre</label><input id="ln-nombre" placeholder="Actualizar cotizaciones de concreto" style="width:100%">
      <label class="small mt">Para qué es</label><textarea id="ln-para" rows="2" style="width:100%" placeholder="Pedir precio actualizado de concreto de 3000 psi para la obra X"></textarea>
      <label class="small mt">Etiqueta de la lista (los chats y correos de la lista quedan con ella)</label>
-     <select id="ln-etiqueta" style="width:100%">${etiquetas.map((e) => `<option value="${esc(e.id)}">${esc(e.nombre)}</option>`).join("")}<option value="">Una nueva…</option></select>
+     <select id="ln-etiqueta" style="width:100%">${sinPersonal(etiquetas).map((e) => `<option value="${esc(e.id)}">${esc(e.nombre)}</option>`).join("")}<option value="">Una nueva…</option></select>
      <input id="ln-etiqueta-nueva" placeholder="Nombre de la etiqueta nueva" style="width:100%;margin-top:6px">
      <label class="small mt">Qué quiere saber de cada uno</label>
      <select id="ln-modelo" style="width:100%">${modelos.map((m) => `<option value="${esc(m.id)}">${esc(m.nombre)}</option>`).join("")}</select>
@@ -135,7 +138,7 @@ async function verLista(id) {
   $("l-carpetas").addEventListener("click", (e) => enLista(e.currentTarget, "agregar_a_lista", { id, carpetas: true }, (r) => `Se copiaron ${r.copiados} documentos${r.saltados ? ` (${r.saltados} no sirven o son muy grandes)` : ""}.`));
   $("l-archivos").addEventListener("click", (e) => enLista(e.currentTarget, "agregar_a_lista", { id, carpetas: false }, (r) => `Se copiaron ${r.copiados} documentos${r.saltados ? ` (${r.saltados} no sirven o son muy grandes)` : ""}.`));
   pedir("etiquetas").then((ets) => {
-    $("l-etiqueta").insertAdjacentHTML("beforeend", ets.map((e) => `<option value="${esc(e.id)}">${esc(e.nombre)}</option>`).join(""));
+    $("l-etiqueta").insertAdjacentHTML("beforeend", sinPersonal(ets).map((e) => `<option value="${esc(e.id)}">${esc(e.nombre)}</option>`).join(""));
   }, fallo);
   $("l-etiqueta").addEventListener("change", (e) => e.target.value && enLista(null, "agregar_etiqueta_lista", { id, etiqueta: e.target.value }, (n) => `${n} filas nuevas de esa etiqueta.`));
   $("l-adjuntos").addEventListener("click", (e) => {
