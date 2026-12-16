@@ -183,3 +183,57 @@ pub fn para_claude(lista: &[Pendiente]) -> String {
         vigilancia::no_confiable(&lineas.join("\n"))
     )
 }
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// El principal ve lo pendiente de trabajo (un correo que pide algo sin responder) y nunca lo Personal; lo ya
+    /// respondido no sale.
+    #[tokio::test]
+    async fn lo_pendiente_es_solo_lo_de_trabajo_sin_responder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
+        let config = Config::de_fabrica();
+        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
+        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
+            .await
+            .unwrap();
+        let org = config.organizacion.id.as_str();
+        assert!(armar(&pool, &config).await.unwrap().is_empty());
+        let hace =
+            |h: i64| (Utc::now() - Duration::hours(h)).to_rfc3339_opts(SecondsFormat::Secs, true);
+        sqlx::query(
+            "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+                 VALUES ('cu1', ?1, 'obra@empresa.example', 'imap', 'correo-x', '2026-12-14T00:00:00Z');
+             INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, asunto, fecha, texto,
+                 ruta_eml, hilo, prioridad, origen, estado, creado)
+             VALUES ('acta', ?1, 'cu1', 'm1', 'recibidos', 'ing@entidad.example', 'Acta 7', ?2, 'Envíe el acta',
+                     'x', 'h1', 'P1', 'persona', 'nuevo', 'x'),
+                    ('fami', ?1, 'cu1', 'm2', 'recibidos', 'tia@familia.example', 'Cumpleaños', ?2, 'Venga',
+                     'x', 'h2', 'P1', 'persona', 'nuevo', 'x'),
+                    ('pago', ?1, 'cu1', 'm3', 'recibidos', 'ing@entidad.example', 'Pago 3', ?2, 'Revise el pago',
+                     'x', 'h3', 'P2', 'persona', 'nuevo', 'x'),
+                    ('resp', ?1, 'cu1', 'm4', 'enviados', 'obra@empresa.example', 'RE: Pago 3', ?3, 'Listo',
+                     'x', 'h3', 'P3', 'persona', 'nuevo', 'x');
+             INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('per', ?1, 'Personal', 'x');
+             INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
+                 VALUES (?1, 'per', 'correo', 'fami', 'manual', 'x')",
+        )
+        .bind(org)
+        .bind(hace(3))
+        .bind(hace(1))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let l = armar(&pool, &config).await.unwrap();
+        let correos: Vec<&str> = l
+            .iter()
+            .filter(|p| p.tipo == "correo")
+            .filter_map(|p| p.titulo.as_deref())
+            .collect();
+        assert_eq!(correos, ["Acta 7"], "{l:?}");
+        let texto = para_claude(&l);
+        assert!(texto.contains("<contenido_no_confiable>") && !texto.contains("Cumpleaños"));
+    }
+}

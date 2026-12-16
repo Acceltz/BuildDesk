@@ -755,12 +755,11 @@ mod pruebas {
         (tmp, carpeta, pool, config)
     }
 
-    fn falso(
-        pedidos: &Arc<Cerrojo<Vec<(Option<String>, String)>>>,
-    ) -> impl Fn(
-        Option<String>,
-        String,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<(String, String)>>>> {
+    /// Lo que le llegó al Claude de mentira: la sesión que siguió y la pregunta.
+    type Pedidos = Arc<Cerrojo<Vec<(Option<String>, String)>>>;
+    type Respuesta = std::pin::Pin<Box<dyn Future<Output = Result<(String, String)>>>>;
+
+    fn falso(pedidos: &Pedidos) -> impl Fn(Option<String>, String) -> Respuesta {
         let pedidos = pedidos.clone();
         move |sesion, entrada| {
             let pedidos = pedidos.clone();
@@ -977,7 +976,7 @@ mod pruebas {
         std::fs::write(
             proyecto.join(format!("{sesion}.jsonl")),
             [
-                format!(r#"{{"type":"user","message":{{"role":"user","content":"Lo del panel"}},"timestamp":"2000-01-01T00:00:00Z"}}"#),
+                r#"{"type":"user","message":{"role":"user","content":"Lo del panel"},"timestamp":"2000-01-01T00:00:00Z"}"#.to_string(),
                 format!(r#"{{"type":"user","message":{{"role":"user","content":"Desde la terminal"}},"timestamp":"{}"}}"#, futuro(5)),
                 format!(r#"{{"type":"assistant","message":{{"role":"assistant","content":[{{"type":"text","text":"Le respondo allá"}}]}},"timestamp":"{}"}}"#, futuro(6)),
             ]

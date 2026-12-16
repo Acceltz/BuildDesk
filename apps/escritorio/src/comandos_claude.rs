@@ -1,0 +1,82 @@
+//! Comandos de la sección «Claude» (paso 4.5i). Lo que hacen está en `datos::claude`, con sus pruebas.
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter};
+
+use crate::Pedido;
+use crate::datos::{self, R, claude::SeccionClaude};
+use tablero::asistente::pendientes::Pendiente;
+use tablero::asistente::{Charla, MensajeClaude};
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn claude_seccion(e: Pedido<'_>) -> R<SeccionClaude> {
+    datos::claude::seccion(e.datos()?).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn claude_mensajes(e: Pedido<'_>, ambito: String) -> R<Vec<MensajeClaude>> {
+    datos::claude::mensajes(e.datos()?, &ambito).await
+}
+
+/// Lo que va haciendo Claude, como en el panel de cada chat: `chat_id` es el chat desde donde se preguntó o, si se
+/// preguntó en la sección Claude, la conversación (`principal`, `etiqueta:<id>`).
+#[derive(Clone, Serialize)]
+struct Paso {
+    chat_id: String,
+    texto: String,
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn claude_preguntar(
+    app: AppHandle,
+    e: Pedido<'_>,
+    ambito: String,
+    chat_id: Option<String>,
+    pregunta: String,
+) -> R<Charla> {
+    let id = chat_id.clone().unwrap_or_else(|| ambito.clone());
+    let paso = move |texto: String| {
+        let _ = app.emit(
+            "claude-paso",
+            Paso {
+                chat_id: id.clone(),
+                texto,
+            },
+        );
+    };
+    datos::claude::preguntar(e.datos()?, &ambito, chat_id.as_deref(), &pregunta, &paso).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn claude_otra(e: Pedido<'_>, ambito: String) -> R<()> {
+    datos::claude::otra(e.datos()?, &ambito).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn claude_etiqueta(e: Pedido<'_>, etiqueta_id: String, prender: bool) -> R<()> {
+    datos::claude::prender_etiqueta(e.datos()?, &etiqueta_id, prender).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn claude_de_chat(
+    e: Pedido<'_>,
+    chat_id: String,
+) -> R<Vec<tablero::asistente::fijas::EtiquetaClaude>> {
+    datos::claude::de_chat(e.datos()?, &chat_id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn claude_anterior(e: Pedido<'_>, id: String) -> R<Vec<MensajeClaude>> {
+    datos::claude::leer_anterior(e.datos()?, &id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn claude_pendientes(e: Pedido<'_>) -> R<Vec<Pendiente>> {
+    datos::claude::pendientes(e.datos()?).await
+}
+
+/// «Abrir en terminal».
+#[tauri::command(rename_all = "snake_case")]
+pub async fn claude_terminal(e: Pedido<'_>, ambito: String) -> R<()> {
+    datos::claude::abrir_terminal(e.datos()?, &ambito).await
+}

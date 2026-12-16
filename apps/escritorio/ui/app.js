@@ -41,6 +41,7 @@ const I = {
   personas: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.3a6.5 6.5 0 0 1 3.5 5.7"/>',
   contratos: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
   preguntas: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/>',
+  claude: '<path d="M4 5h16v11H9l-5 4z"/><path d="M12 7.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/>',
   propuestas: '<path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8z"/>',
   configuracion: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
   hecho: '<path d="m5 12.5 4.5 4.5L19 7"/>',
@@ -166,7 +167,7 @@ function editorEtiquetas(caja, tipo, id, texto, alCambiar) {
 
 // ------------------------------------------------------------------ navegación
 
-const vistas = { hoy: verHoy, correo: verCorreo, whatsapp: verWhatsapp, buscar: verBuscar, resumen: verResumen, contratos: verContratos, preguntas: verPreguntas, propuestas: verPropuestas, configuracion: verConfiguracion };
+const vistas = { hoy: verHoy, correo: verCorreo, whatsapp: verWhatsapp, buscar: verBuscar, resumen: verResumen, contratos: verContratos, preguntas: verPreguntas, propuestas: verPropuestas, configuracion: verConfiguracion, claude: (...a) => verClaude(...a) }; // verClaude: claude.js
 // [vista, nombre en el menú, título arriba, id del contador]; un texto solo es el nombre de un grupo.
 const menu = [
   "Bandejas",
@@ -179,6 +180,7 @@ const menu = [
   ["contratos", "Contratos", "Contratos"],
   ["resumen", "Personas", "Personas y contratos"],
   ["buscar", "Buscar", "Buscar en todo"],
+  ["claude", "Claude", "Claude"],
 ];
 const titulos = Object.fromEntries(menu.filter(Array.isArray).map(([v, , t]) => [v, t]));
 titulos.configuracion = "Configuración";
@@ -1254,7 +1256,8 @@ async function preguntarAClaude(c, charla, texto) {
   pintarClaude(c);
   try {
     // La conversación queda guardada en la base: Claude la sigue aunque se cierre el Tablero.
-    const r = await pedir("claude_charla", { chat_id: c.id, pregunta: texto });
+    // Paso 4.5i: va a la conversación de la etiqueta del chat (o a la principal); claude.js la escoge.
+    const r = await pedir("claude_preguntar", { ambito: charla.ambito || "principal", chat_id: c.id, pregunta: texto });
     charla.mensajes.push({ texto: r.texto || "(Claude no dijo nada)" });
   } catch (e) {
     charla.mensajes.push({ error: true, texto: String(e) });
