@@ -347,6 +347,27 @@ async fn carga_grande() {
         let t = medir(nombre, || buscar(&d, texto, quien, Some(200))).await;
         anotar(nombre, t);
     }
+    // Revisión: la herramienta «buscar» del conector de Claude (solo lo de trabajo), por el mismo camino rápido.
+    let mut con_claude = Config::de_fabrica();
+    con_claude.claude.leer = true;
+    con_claude.guardar(&carpeta.config()).unwrap();
+    let ctx = tablero::claude::Contexto {
+        carpeta: carpeta.clone(),
+        pool: d.pool.clone(),
+        org: d.org().to_string(),
+    };
+    let pedido = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "buscar", "arguments": {"texto": "obra"}}});
+    let t = medir("Claude: buscar «obra»", || {
+        tablero::claude::responder(&ctx, &pedido)
+    })
+    .await;
+    let r = tablero::claude::responder(&ctx, &pedido).await.unwrap();
+    assert!(
+        r.get("error").is_none() && r["result"]["isError"] != true,
+        "{r}"
+    );
+    anotar("Claude: buscar «obra»", t);
     let t = medir("Hoy", || hoy(&d)).await;
     anotar("Hoy", t);
     let t = medir("Inicio", || inicio(&d)).await;
@@ -398,7 +419,11 @@ async fn carga_grande() {
         .await
         .unwrap();
     let t = t.elapsed();
-    eprintln!("{:<48} {:>8.3} s", "Respaldo", t.as_secs_f64());
+    eprintln!(
+        "{:<48} {:>8.3} s",
+        "Respaldo diario (copia y su revisión)",
+        t.as_secs_f64()
+    );
     // El respaldo no entra en «menos de 1 s» (copia la base entera, al ritmo del disco): se pide que tarde menos de
     // la mitad que antes.
     assert!(t < antes / 2, "el respaldo tardó {t:?} (antes {antes:?})");
