@@ -47,3 +47,10 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
 dbg_macro = "warn"
+
+# Copias de prueba más livianas de armar (no cambia el programa instalado, que usa release).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
