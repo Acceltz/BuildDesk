@@ -138,10 +138,23 @@ mod pruebas {
         d.carpeta.escribir("correo/k/c1.eml", b"uno").unwrap();
         d.carpeta.escribir("correo/k/c2.eml", b"dos").unwrap();
 
-        let c = cuanto_borrar(&d, "cuenta_correo", "k", false).await.unwrap();
-        assert_eq!((c.nombre.as_str(), c.correos, c.archivos), ("obra@propia.example", 2, 2));
-        assert!(confirma(&d, "cuenta_correo", "k", false, "otra").await.is_err());
-        assert!(confirma(&d, "cuenta_correo", "k", false, " OBRA@propia.example").await.is_ok());
+        let c = cuanto_borrar(&d, "cuenta_correo", "k", false)
+            .await
+            .unwrap();
+        assert_eq!(
+            (c.nombre.as_str(), c.correos, c.archivos),
+            ("obra@propia.example", 2, 2)
+        );
+        assert!(
+            confirma(&d, "cuenta_correo", "k", false, "otra")
+                .await
+                .is_err()
+        );
+        assert!(
+            confirma(&d, "cuenta_correo", "k", false, " OBRA@propia.example")
+                .await
+                .is_ok()
+        );
         assert!(cuanto_borrar(&d, "otra_cosa", "k", false).await.is_err());
         assert!(borrar_suelto(&d, "cuenta_correo", "k").await.is_err());
 
@@ -153,7 +166,11 @@ mod pruebas {
         assert_eq!((hecho.chats, hecho.mensajes), (1, 1));
 
         // La cuenta entera, con una conexión propia (como con el servicio detenido).
-        assert!(borrar_cuenta(&d, "cuenta_correo", "k", false, "no").await.is_err());
+        assert!(
+            borrar_cuenta(&d, "cuenta_correo", "k", false, "no")
+                .await
+                .is_err()
+        );
         let hecho = borrar_cuenta(&d, "cuenta_correo", "k", false, "obra@propia.example")
             .await
             .unwrap();

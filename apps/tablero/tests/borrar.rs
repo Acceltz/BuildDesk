@@ -57,7 +57,11 @@ impl Banco {
     }
 
     async fn sql(&self, sql: &'static str) {
-        sqlx::query(sql).bind(ORG).execute(&self.pool).await.unwrap();
+        sqlx::query(sql)
+            .bind(ORG)
+            .execute(&self.pool)
+            .await
+            .unwrap();
     }
 
     /// Todos los archivos de la carpeta de datos (sin la base, los respaldos ni el registro).
@@ -68,13 +72,22 @@ impl Banco {
                 if p.is_dir() {
                     recorrer(raiz, &p, lista);
                 } else {
-                    lista.insert(p.strip_prefix(raiz).unwrap().to_string_lossy().replace('\\', "/"));
+                    lista.insert(
+                        p.strip_prefix(raiz)
+                            .unwrap()
+                            .to_string_lossy()
+                            .replace('\\', "/"),
+                    );
                 }
             }
         }
         let mut lista = BTreeSet::new();
         for sub in ["correo", "adjuntos", "claves", "whatsapp"] {
-            recorrer(self.carpeta.raiz(), &self.carpeta.raiz().join(sub), &mut lista);
+            recorrer(
+                self.carpeta.raiz(),
+                &self.carpeta.raiz().join(sub),
+                &mut lista,
+            );
         }
         lista
     }
@@ -133,11 +146,19 @@ fn correo(nombre: &str) -> Vec<u8> {
 /// Dos cuentas propias: A recibió 01, 02 y 03; B recibió 02 (el mismo correo) y 05.
 async fn dos_cuentas(b: &Banco) -> (Cuenta, Cuenta) {
     let pa = servidor(estado_con(
-        ["01-requerimiento.eml", "02-peticion.eml", "03-boletin.eml"].map(correo).to_vec(),
+        ["01-requerimiento.eml", "02-peticion.eml", "03-boletin.eml"]
+            .map(correo)
+            .to_vec(),
         vec![],
     ))
     .await;
-    let pb = servidor(estado_con(["02-peticion.eml", "05-respuesta-html.eml"].map(correo).to_vec(), vec![])).await;
+    let pb = servidor(estado_con(
+        ["02-peticion.eml", "05-respuesta-html.eml"]
+            .map(correo)
+            .to_vec(),
+        vec![],
+    ))
+    .await;
     let a = b.cuenta("a@propia.example", pa).await;
     let cb = b.cuenta("b@propia.example", pb).await;
     b.leer(&a).await;
@@ -160,10 +181,16 @@ async fn borrar_una_cuenta_de_correo_deja_lo_compartido_y_no_toca_la_otra() {
     let antes = b.archivos();
     let dir_a = correo::guardar::carpeta_de_cuenta("a@propia.example");
     let dir_b = correo::guardar::carpeta_de_cuenta("b@propia.example");
-    let otra_antes: Vec<String> = antes.iter().filter(|r| r.contains(&dir_b)).cloned().collect();
+    let otra_antes: Vec<String> = antes
+        .iter()
+        .filter(|r| r.contains(&dir_b))
+        .cloned()
+        .collect();
     assert!(!otra_antes.is_empty());
 
-    let previo = cuanto(&b.pool, ORG, Que::CuentaCorreo(&a.id), Modo::Borrar).await.unwrap();
+    let previo = cuanto(&b.pool, ORG, Que::CuentaCorreo(&a.id), Modo::Borrar)
+        .await
+        .unwrap();
     assert_eq!(
         previo,
         Cuanto {
@@ -176,7 +203,18 @@ async fn borrar_una_cuenta_de_correo_deja_lo_compartido_y_no_toca_la_otra() {
         }
     );
     // Sin escribir bien el nombre de la cuenta no se borra nada.
-    assert!(hacer(&b.pool, &b.carpeta, ORG, Que::CuentaCorreo(&a.id), Modo::Borrar, Some("a@propia")).await.is_err());
+    assert!(
+        hacer(
+            &b.pool,
+            &b.carpeta,
+            ORG,
+            Que::CuentaCorreo(&a.id),
+            Modo::Borrar,
+            Some("a@propia")
+        )
+        .await
+        .is_err()
+    );
     assert_eq!(b.contar("SELECT COUNT(*) FROM correos").await, 4);
 
     let hecho = hacer(
@@ -214,11 +252,18 @@ async fn borrar_una_cuenta_de_correo_deja_lo_compartido_y_no_toca_la_otra() {
     // En la carpeta: sin sus archivos ni su clave; los de B y el .eml compartido siguen.
     let despues = b.archivos();
     // El .eml del compartido se guardó en la carpeta de A (llegó primero ahí) y se queda: B lo usa.
-    let compartido: String = sqlx::query_scalar("SELECT ruta_eml FROM correos WHERE message_id = 'peticion-001@correo.example'")
-        .fetch_one(&b.pool)
-        .await
-        .unwrap();
-    assert!(despues.iter().all(|r| !r.contains(&dir_a) || *r == compartido), "{despues:?}");
+    let compartido: String = sqlx::query_scalar(
+        "SELECT ruta_eml FROM correos WHERE message_id = 'peticion-001@correo.example'",
+    )
+    .fetch_one(&b.pool)
+    .await
+    .unwrap();
+    assert!(
+        despues
+            .iter()
+            .all(|r| !r.contains(&dir_a) || *r == compartido),
+        "{despues:?}"
+    );
     for r in &otra_antes {
         assert!(despues.contains(r), "falta {r}");
     }
@@ -229,14 +274,20 @@ async fn borrar_una_cuenta_de_correo_deja_lo_compartido_y_no_toca_la_otra() {
         std::fs::read_dir(b.carpeta.respaldos())
             .unwrap()
             .flatten()
-            .any(|e| e.file_name().to_string_lossy().starts_with("antes-de-borrar-"))
+            .any(|e| e
+                .file_name()
+                .to_string_lossy()
+                .starts_with("antes-de-borrar-"))
     );
     let detalle: String =
         sqlx::query_scalar("SELECT detalle FROM auditoria WHERE accion = 'cuenta_correo_borrada'")
             .fetch_one(&b.pool)
             .await
             .unwrap();
-    assert!(detalle.contains("2 correos") && !detalle.contains("Requerimiento"), "{detalle}");
+    assert!(
+        detalle.contains("2 correos") && !detalle.contains("Requerimiento"),
+        "{detalle}"
+    );
 }
 
 #[tokio::test]
@@ -244,13 +295,27 @@ async fn restablecer_una_cuenta_de_correo_la_vuelve_a_llenar_igual() {
     let b = banco().await;
     let (a, _) = dos_cuentas(&b).await;
     let (copias, archivos) = (b.copias().await, b.archivos());
-    let hecho = hacer(&b.pool, &b.carpeta, ORG, Que::CuentaCorreo(&a.id), Modo::Restablecer, Some("a@propia.example"))
-        .await
-        .unwrap();
+    let hecho = hacer(
+        &b.pool,
+        &b.carpeta,
+        ORG,
+        Que::CuentaCorreo(&a.id),
+        Modo::Restablecer,
+        Some("a@propia.example"),
+    )
+    .await
+    .unwrap();
     assert_eq!((hecho.correos, hecho.compartidos), (2, 1));
     assert_eq!(b.contar("SELECT COUNT(*) FROM correos").await, 2);
     assert_eq!(b.contar("SELECT COUNT(*) FROM cuentas_carpetas WHERE cuenta_id IN (SELECT id FROM cuentas_correo WHERE direccion LIKE 'a@%')").await, 0);
-    assert!(b.carpeta.raiz().join("claves").join(format!("{}.bin", a.clave)).is_file(), "la clave se queda");
+    assert!(
+        b.carpeta
+            .raiz()
+            .join("claves")
+            .join(format!("{}.bin", a.clave))
+            .is_file(),
+        "la clave se queda"
+    );
     b.leer(&a).await;
     assert_eq!(b.copias().await, copias);
     assert_eq!(b.archivos(), archivos);
@@ -263,20 +328,31 @@ fn canal() -> Falso {
     c.chat(
         "120000000000000001@g.us",
         "Comité de obra",
-        vec![texto("G1", 2, 0, "Reunión el viernes"), texto("G2", 1, 0, "Listo")],
+        vec![
+            texto("G1", 2, 0, "Reunión el viernes"),
+            texto("G2", 1, 0, "Listo"),
+        ],
     );
     c.chat(
         "570000000011@s.whatsapp.net",
         "Residente",
-        vec![texto("R1", 2, 0, "Acta de vecindad"), con_medio("R2", 1, "image", None)],
+        vec![
+            texto("R1", 2, 0, "Acta de vecindad"),
+            con_medio("R2", 1, "image", None),
+        ],
     );
     c.chat(
         "570000000022@s.whatsapp.net",
         "Proveedor",
-        vec![texto("V1", 2, 0, "Cotización"), con_medio("V2", 1, "image", None)],
+        vec![
+            texto("V1", 2, 0, "Cotización"),
+            con_medio("V2", 1, "image", None),
+        ],
     );
-    c.archivos.insert("R2".into(), b"\xFF\xD8la-misma-foto".to_vec());
-    c.archivos.insert("V2".into(), b"\xFF\xD8la-misma-foto".to_vec());
+    c.archivos
+        .insert("R2".into(), b"\xFF\xD8la-misma-foto".to_vec());
+    c.archivos
+        .insert("V2".into(), b"\xFF\xD8la-misma-foto".to_vec());
     c
 }
 
@@ -316,7 +392,9 @@ async fn whatsapp_de_prueba(b: &Banco, c: &mut Falso) {
     }
     for nombre in ["Residente", "Proveedor"] {
         let chat = chats::buscar(&b.pool, ORG, nombre).await.unwrap();
-        chats::marcar_trabajo(&b.pool, ORG, &chat, None).await.unwrap();
+        chats::marcar_trabajo(&b.pool, ORG, &chat, None)
+            .await
+            .unwrap();
     }
     whatsapp::sincronizar::revisar(&destino, c).await.unwrap();
     // Las sesiones de los dos números (llaves de mentira).
@@ -332,10 +410,19 @@ async fn borrar_un_numero_quita_sus_chats_y_lo_de_claude_y_deja_el_grupo_compart
     let b = banco().await;
     let mut c = canal();
     whatsapp_de_prueba(&b, &mut c).await;
-    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_adjuntos WHERE huella IS NOT NULL").await, 2);
-    let foto: String = sqlx::query_scalar("SELECT DISTINCT ruta FROM wa_adjuntos").fetch_one(&b.pool).await.unwrap();
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM wa_adjuntos WHERE huella IS NOT NULL")
+            .await,
+        2
+    );
+    let foto: String = sqlx::query_scalar("SELECT DISTINCT ruta FROM wa_adjuntos")
+        .fetch_one(&b.pool)
+        .await
+        .unwrap();
 
-    let previo = cuanto(&b.pool, ORG, Que::Numero("n1"), Modo::Borrar).await.unwrap();
+    let previo = cuanto(&b.pool, ORG, Que::Numero("n1"), Modo::Borrar)
+        .await
+        .unwrap();
     assert_eq!(
         previo,
         Cuanto {
@@ -348,13 +435,26 @@ async fn borrar_un_numero_quita_sus_chats_y_lo_de_claude_y_deja_el_grupo_compart
             ..Cuanto::default()
         }
     );
-    hacer(&b.pool, &b.carpeta, ORG, Que::Numero("n1"), Modo::Borrar, Some("celular de obra")).await.unwrap();
+    hacer(
+        &b.pool,
+        &b.carpeta,
+        ORG,
+        Que::Numero("n1"),
+        Modo::Borrar,
+        Some("celular de obra"),
+    )
+    .await
+    .unwrap();
 
-    let canales: Vec<String> = sqlx::query_scalar("SELECT canal_id FROM wa_chats ORDER BY canal_id")
-        .fetch_all(&b.pool)
-        .await
-        .unwrap();
-    assert_eq!(canales, ["120000000000000001@g.us", "570000000022@s.whatsapp.net"]);
+    let canales: Vec<String> =
+        sqlx::query_scalar("SELECT canal_id FROM wa_chats ORDER BY canal_id")
+            .fetch_all(&b.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        canales,
+        ["120000000000000001@g.us", "570000000022@s.whatsapp.net"]
+    );
     for sql in [
         "SELECT COUNT(*) FROM wa_cuentas WHERE id = 'n1'",
         "SELECT COUNT(*) FROM wa_mensajes WHERE chat_id NOT IN (SELECT id FROM wa_chats)",
@@ -396,35 +496,77 @@ async fn restablecer_un_numero_lo_vuelve_a_llenar_igual_y_borrar_un_chat_suelto(
         .unwrap()
     };
     let (antes, archivos) = (mensajes().await, b.archivos());
-    let hecho = hacer(&b.pool, &b.carpeta, ORG, Que::Numero("n1"), Modo::Restablecer, Some("Celular de obra"))
-        .await
-        .unwrap();
+    let hecho = hacer(
+        &b.pool,
+        &b.carpeta,
+        ORG,
+        Que::Numero("n1"),
+        Modo::Restablecer,
+        Some("Celular de obra"),
+    )
+    .await
+    .unwrap();
     assert_eq!((hecho.chats, hecho.mensajes, hecho.claude), (1, 2, 0));
     assert_eq!(b.contar("SELECT COUNT(*) FROM wa_mensajes").await, 4);
     // Lo de Claude, la marca y la sesión se quedan.
-    assert_eq!(b.contar("SELECT COUNT(*) FROM claude_conversaciones").await, 1);
-    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_chats WHERE marca = 'trabajo'").await, 2);
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM claude_conversaciones").await,
+        1
+    );
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM wa_chats WHERE marca = 'trabajo'")
+            .await,
+        2
+    );
     assert!(whatsapp::motor::sesion(&b.carpeta, "n1").exists());
     let destino = whatsapp::sincronizar::Destino {
         pool: &b.pool,
         datos: &b.carpeta,
         org: ORG,
     };
-    whatsapp::sincronizar::revisar(&destino, &mut c).await.unwrap();
+    whatsapp::sincronizar::revisar(&destino, &mut c)
+        .await
+        .unwrap();
     assert_eq!(mensajes().await, antes);
     assert_eq!(b.archivos(), archivos);
 
     // Un chat suelto (el grupo, aunque sea de dos números): se va con su buzón y no vuelve en la próxima revisión del
     // motor (con un canal que ya no lo trae).
     let grupo = chats::buscar(&b.pool, ORG, "Comité").await.unwrap();
-    let previo = cuanto(&b.pool, ORG, Que::Chat(&grupo.id), Modo::Borrar).await.unwrap();
+    let previo = cuanto(&b.pool, ORG, Que::Chat(&grupo.id), Modo::Borrar)
+        .await
+        .unwrap();
     assert_eq!((previo.chats, previo.mensajes), (1, 2));
-    hacer(&b.pool, &b.carpeta, ORG, Que::Chat(&grupo.id), Modo::Borrar, None).await.unwrap();
+    hacer(
+        &b.pool,
+        &b.carpeta,
+        ORG,
+        Que::Chat(&grupo.id),
+        Modo::Borrar,
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(b.contar("SELECT COUNT(*) FROM wa_chats").await, 2);
     assert_eq!(b.contar("SELECT COUNT(*) FROM wa_motor_mensajes").await, 1);
-    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_chat_numeros WHERE chat_jid LIKE '%g.us'").await, 0);
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM wa_chat_numeros WHERE chat_jid LIKE '%g.us'")
+            .await,
+        0
+    );
     // Correos sueltos: solo se borran (no se restablecen).
-    assert!(hacer(&b.pool, &b.carpeta, ORG, Que::Chat(&grupo.id), Modo::Restablecer, None).await.is_err());
+    assert!(
+        hacer(
+            &b.pool,
+            &b.carpeta,
+            ORG,
+            Que::Chat(&grupo.id),
+            Modo::Restablecer,
+            None
+        )
+        .await
+        .is_err()
+    );
 }
 
 /// Borrar una cuenta mientras el servicio la está leyendo: la app detiene el servicio (que corta la lectura y hace
@@ -436,10 +578,18 @@ async fn borrar_una_cuenta_mientras_el_servicio_la_lee() {
     // Muchos correos (inventados a partir de uno), para que la lectura siga cuando se pide cerrar.
     let base = String::from_utf8(correo("02-peticion.eml")).unwrap();
     let muchos: Vec<Vec<u8>> = (0..400)
-        .map(|i| base.replace("peticion-001@correo.example", &format!("peticion-{i:03}@correo.example")).into_bytes())
+        .map(|i| {
+            base.replace(
+                "peticion-001@correo.example",
+                &format!("peticion-{i:03}@correo.example"),
+            )
+            .into_bytes()
+        })
         .collect();
     let puerto = servidor(estado_con(muchos, vec![])).await;
-    let s = tablero::sesion::abrir(carpeta.clone(), "servicio").await.unwrap();
+    let s = tablero::sesion::abrir(carpeta.clone(), "servicio")
+        .await
+        .unwrap();
     let org = s.org().to_string();
     nucleo::claves::guardar(&carpeta, &cuentas::nombre_clave("a@propia.example"), CLAVE).unwrap();
     let cuenta = cuentas::agregar(
@@ -483,9 +633,16 @@ async fn borrar_una_cuenta_mientras_el_servicio_la_lee() {
     servicio.await.unwrap().unwrap();
 
     let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
-    hacer(&pool, &carpeta, &org, Que::CuentaCorreo(&cuenta.id), Modo::Borrar, Some("a@propia.example"))
-        .await
-        .unwrap();
+    hacer(
+        &pool,
+        &carpeta,
+        &org,
+        Que::CuentaCorreo(&cuenta.id),
+        Modo::Borrar,
+        Some("a@propia.example"),
+    )
+    .await
+    .unwrap();
     for sql in [
         "SELECT COUNT(*) FROM correos",
         "SELECT COUNT(*) FROM correo_copias",
@@ -498,10 +655,19 @@ async fn borrar_una_cuenta_mientras_el_servicio_la_lee() {
         assert_eq!(n, 0, "{sql}");
     }
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM correos").fetch_one(&pool).await.unwrap();
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM correos")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(n, 0, "nada escribe después");
     let dir = correo::guardar::carpeta_de_cuenta("a@propia.example");
     assert!(!carpeta.raiz().join("correo").join(&dir).exists());
     assert!(!carpeta.raiz().join("adjuntos").join(&dir).exists());
-    assert!(!carpeta.raiz().join("claves").join(format!("{}.bin", cuenta.clave)).exists());
+    assert!(
+        !carpeta
+            .raiz()
+            .join("claves")
+            .join(format!("{}.bin", cuenta.clave))
+            .exists()
+    );
 }

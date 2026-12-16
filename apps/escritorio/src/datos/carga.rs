@@ -49,8 +49,8 @@ fn vocabulario() -> Vec<String> {
         .map(String::from)
         .collect();
     let silabas = [
-        "ba", "ca", "da", "fe", "ga", "li", "mo", "nu", "pa", "que", "ra", "se", "ta", "vi", "zo", "tri",
-        "pla", "cre", "dro", "glo",
+        "ba", "ca", "da", "fe", "ga", "li", "mo", "nu", "pa", "que", "ra", "se", "ta", "vi", "zo",
+        "tri", "pla", "cre", "dro", "glo",
     ];
     for a in silabas {
         for b in silabas {
@@ -88,7 +88,11 @@ async fn generar(d: &Datos) {
     let org = d.org().to_string();
     let voc = vocabulario();
     let mut az = Azar(0x9E37_79B9_7F4A_7C15);
-    for (codigo, lado) in [("C001", "obra"), ("C002", "interventoria"), ("C003", "obra")] {
+    for (codigo, lado) in [
+        ("C001", "obra"),
+        ("C002", "interventoria"),
+        ("C003", "obra"),
+    ] {
         contratos::agregar(&d.pool, &org, codigo, &format!("Contrato {codigo}"), lado)
             .await
             .unwrap();
@@ -97,7 +101,11 @@ async fn generar(d: &Datos) {
         .fetch_all(&d.pool)
         .await
         .unwrap();
-    let cuentas = ["obra@propia.example", "interventoria@propia.example", "personal@propia.example"];
+    let cuentas = [
+        "obra@propia.example",
+        "interventoria@propia.example",
+        "personal@propia.example",
+    ];
     for (i, c) in cuentas.iter().enumerate() {
         sqlx::query(
             "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
@@ -115,7 +123,11 @@ async fn generar(d: &Datos) {
     for n in 0..CORREOS {
         let id = format!("correo{n:06}");
         let cuenta = format!("cuenta{}", n % 3);
-        let remitente = format!("persona{}@empresa{}.example", az.sesgado(3000), az.hasta(200));
+        let remitente = format!(
+            "persona{}@empresa{}.example",
+            az.sesgado(3000),
+            az.hasta(200)
+        );
         let palabras = 60 + az.hasta(900);
         let hilo = format!("hilo{}", n / 3);
         let origen = ["persona", "persona", "automatico", "boletin"][n % 4];
@@ -197,13 +209,15 @@ async fn generar(d: &Datos) {
         } else {
             &["573000000001"][..]
         } {
-            sqlx::query("INSERT INTO wa_chat_numeros (organizacion_id, chat_jid, numero) VALUES (?, ?, ?)")
-                .bind(&org)
-                .bind(&canal)
-                .bind(numero)
-                .execute(&mut *tx)
-                .await
-                .unwrap();
+            sqlx::query(
+                "INSERT INTO wa_chat_numeros (organizacion_id, chat_jid, numero) VALUES (?, ?, ?)",
+            )
+            .bind(&org)
+            .bind(&canal)
+            .bind(numero)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
         }
     }
     tx.commit().await.unwrap();
@@ -296,7 +310,10 @@ async fn carga_grande() {
     let config = Config::de_fabrica();
     let t = Instant::now();
     let pool = base::abrir(&carpeta.base()).await.unwrap();
-    eprintln!("Abrir (y migrar) la base: {:.1} s", t.elapsed().as_secs_f64());
+    eprintln!(
+        "Abrir (y migrar) la base: {:.1} s",
+        t.elapsed().as_secs_f64()
+    );
     base::asegurar_organizacion(&pool, &config.organizacion)
         .await
         .unwrap();
@@ -342,7 +359,10 @@ async fn carga_grande() {
     anotar("Chats de trabajo", t);
     let t = medir("Todos los chats", || chats(&d, None, None)).await;
     anotar("Todos los chats", t);
-    let t = medir("Abrir el chat de 50.000 mensajes", || mensajes(&d, "chat00000", None)).await;
+    let t = medir("Abrir el chat de 50.000 mensajes", || {
+        mensajes(&d, "chat00000", None)
+    })
+    .await;
     anotar("Abrir el chat grande", t);
     let t = medir("¿De qué contrato?", || preguntas(&d)).await;
     anotar("Preguntas", t);
@@ -367,7 +387,11 @@ async fn carga_grande() {
         .await
         .unwrap();
     let antes = t.elapsed();
-    eprintln!("{:<48} {:>8.3} s", "Respaldo como antes (VACUUM INTO)", antes.as_secs_f64());
+    eprintln!(
+        "{:<48} {:>8.3} s",
+        "Respaldo como antes (VACUUM INTO)",
+        antes.as_secs_f64()
+    );
     std::fs::remove_file(&viejo).unwrap();
     let t = Instant::now();
     nucleo::respaldo::respaldar(&d.pool, &d.carpeta, chrono::Local::now().date_naive(), 14)
@@ -386,16 +410,25 @@ async fn carga_grande() {
         .unwrap();
     let t = Instant::now();
     borrar::borrar_suelto(&d, "correo", &uno).await.unwrap();
-    eprintln!("{:<48} {:>8.3} s", "Borrar un correo (con su respaldo)", t.elapsed().as_secs_f64());
-    let chat: String = sqlx::query_scalar("SELECT id FROM wa_chats WHERE id <> 'chat00000' ORDER BY id DESC LIMIT 1")
-        .fetch_one(&d.pool)
-        .await
-        .unwrap();
+    eprintln!(
+        "{:<48} {:>8.3} s",
+        "Borrar un correo (con su respaldo)",
+        t.elapsed().as_secs_f64()
+    );
+    let chat: String = sqlx::query_scalar(
+        "SELECT id FROM wa_chats WHERE id <> 'chat00000' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&d.pool)
+    .await
+    .unwrap();
     let t = Instant::now();
     let hecho = borrar::borrar_suelto(&d, "chat", &chat).await.unwrap();
     eprintln!(
         "{:<48} {:>8.3} s",
-        format!("Borrar un chat de {} mensajes (con su respaldo)", hecho.mensajes),
+        format!(
+            "Borrar un chat de {} mensajes (con su respaldo)",
+            hecho.mensajes
+        ),
         t.elapsed().as_secs_f64()
     );
     let _ = std::fs::remove_dir_all(d.carpeta.respaldos());

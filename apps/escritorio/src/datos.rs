@@ -21,12 +21,12 @@ use tablero::propuestas::{self, Propuesta};
 use whatsapp::chats::{self, FilaChat, FilaMensaje};
 
 pub mod borrar;
+#[cfg(test)]
+mod carga;
 pub mod espacio;
 pub mod propuestos;
 pub mod respaldos;
 pub mod sesion;
-#[cfg(test)]
-mod carga;
 
 /// Error para mostrar en pantalla.
 pub type R<T> = Result<T, String>;

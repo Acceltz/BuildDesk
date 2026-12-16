@@ -338,10 +338,16 @@ mod pruebas {
             }
         };
         // El chat, en su buscador; los mensajes que ya estaban, en la tabla de filas con su fecha.
-        assert_eq!(cuenta("SELECT COUNT(*) FROM busqueda_chats WHERE busqueda_chats MATCH 'comite'").await, 1);
         assert_eq!(
-            cuenta("SELECT COUNT(*) FROM busqueda_filas f JOIN busqueda b ON b.rowid = f.fila
-                    WHERE f.objeto_id = 'm' AND f.tipo = 'wa' AND f.fecha = b.fecha").await,
+            cuenta("SELECT COUNT(*) FROM busqueda_chats WHERE busqueda_chats MATCH 'comite'").await,
+            1
+        );
+        assert_eq!(
+            cuenta(
+                "SELECT COUNT(*) FROM busqueda_filas f JOIN busqueda b ON b.rowid = f.fila
+                    WHERE f.objeto_id = 'm' AND f.tipo = 'wa' AND f.fecha = b.fecha"
+            )
+            .await,
             1
         );
         // Cambiar el nombre toca una sola fila; un chat nuevo entra solo y uno borrado sale.
@@ -354,24 +360,48 @@ mod pruebas {
         ] {
             sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
         }
-        assert_eq!(cuenta("SELECT COUNT(*) FROM busqueda_chats WHERE busqueda_chats MATCH 'comite'").await, 0);
-        assert_eq!(cuenta("SELECT COUNT(*) FROM busqueda_chats WHERE busqueda_chats MATCH 'c002'").await, 1);
-        assert_eq!(cuenta("SELECT COUNT(*) FROM busqueda WHERE busqueda MATCH 'residente'").await, 0);
-        // Lo nuevo entra también en la tabla de filas, con la fila que le tocó en el buscador.
         assert_eq!(
-            cuenta("SELECT COUNT(*) FROM busqueda_filas f JOIN busqueda b ON b.rowid = f.fila
-                    WHERE f.objeto_id = 'm2' AND b.objeto_id = 'm2'").await,
+            cuenta("SELECT COUNT(*) FROM busqueda_chats WHERE busqueda_chats MATCH 'comite'").await,
+            0
+        );
+        assert_eq!(
+            cuenta("SELECT COUNT(*) FROM busqueda_chats WHERE busqueda_chats MATCH 'c002'").await,
             1
         );
-        let r = crate::busqueda::buscar(&pool, &o, "c002", None, 50).await.unwrap();
         assert_eq!(
-            r.iter().map(|h| (h.chat_id.as_deref(), h.titulo.as_str())).collect::<Vec<_>>(),
+            cuenta("SELECT COUNT(*) FROM busqueda WHERE busqueda MATCH 'residente'").await,
+            0
+        );
+        // Lo nuevo entra también en la tabla de filas, con la fila que le tocó en el buscador.
+        assert_eq!(
+            cuenta(
+                "SELECT COUNT(*) FROM busqueda_filas f JOIN busqueda b ON b.rowid = f.fila
+                    WHERE f.objeto_id = 'm2' AND b.objeto_id = 'm2'"
+            )
+            .await,
+            1
+        );
+        let r = crate::busqueda::buscar(&pool, &o, "c002", None, 50)
+            .await
+            .unwrap();
+        assert_eq!(
+            r.iter()
+                .map(|h| (h.chat_id.as_deref(), h.titulo.as_str()))
+                .collect::<Vec<_>>(),
             [(Some("w"), "Obra C002")]
         );
-        let r = crate::busqueda::buscar(&pool, &o, "listos", None, 50).await.unwrap();
+        let r = crate::busqueda::buscar(&pool, &o, "listos", None, 50)
+            .await
+            .unwrap();
         assert_eq!(r[0].titulo, "Obra C002", "el nombre de hoy del chat");
-        sqlx::query("DELETE FROM wa_mensajes WHERE chat_id = 'w2'").execute(&pool).await.unwrap();
-        sqlx::query("DELETE FROM wa_chats WHERE id = 'w2'").execute(&pool).await.unwrap();
+        sqlx::query("DELETE FROM wa_mensajes WHERE chat_id = 'w2'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM wa_chats WHERE id = 'w2'")
+            .execute(&pool)
+            .await
+            .unwrap();
         assert_eq!(cuenta("SELECT COUNT(*) FROM busqueda_chats").await, 1);
     }
 
@@ -416,9 +446,18 @@ mod pruebas {
                 "correos_por_hilo",
             ),
             // 0018: «¿alguien más usa este archivo?» antes de borrarlo.
-            ("SELECT 1 FROM correos WHERE ruta_eml = 'x'", "correos_por_ruta"),
-            ("SELECT 1 FROM adjuntos WHERE ruta = 'x'", "adjuntos_por_ruta"),
-            ("SELECT 1 FROM wa_adjuntos WHERE ruta = 'x'", "wa_adjuntos_por_ruta"),
+            (
+                "SELECT 1 FROM correos WHERE ruta_eml = 'x'",
+                "correos_por_ruta",
+            ),
+            (
+                "SELECT 1 FROM adjuntos WHERE ruta = 'x'",
+                "adjuntos_por_ruta",
+            ),
+            (
+                "SELECT 1 FROM wa_adjuntos WHERE ruta = 'x'",
+                "wa_adjuntos_por_ruta",
+            ),
         ] {
             let p = plan(sql).await;
             assert!(p.contains(indice), "{sql}: {p}");

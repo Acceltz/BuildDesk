@@ -243,9 +243,24 @@ async fn contar(
     }
     Ok(Cuanto {
         nombre,
-        correos: uno(c, "SELECT COUNT(*) FROM temp.b_correos WHERE ?1 IS NOT NULL", org).await?,
-        chats: uno(c, "SELECT COUNT(*) FROM temp.b_jids WHERE ?1 IS NOT NULL", org).await?,
-        mensajes: uno(c, "SELECT COUNT(*) FROM temp.b_mensajes WHERE ?1 IS NOT NULL", org).await?,
+        correos: uno(
+            c,
+            "SELECT COUNT(*) FROM temp.b_correos WHERE ?1 IS NOT NULL",
+            org,
+        )
+        .await?,
+        chats: uno(
+            c,
+            "SELECT COUNT(*) FROM temp.b_jids WHERE ?1 IS NOT NULL",
+            org,
+        )
+        .await?,
+        mensajes: uno(
+            c,
+            "SELECT COUNT(*) FROM temp.b_mensajes WHERE ?1 IS NOT NULL",
+            org,
+        )
+        .await?,
         archivos,
         claude,
         compartidos,
@@ -295,7 +310,12 @@ pub async fn hacer(
         .fetch_all(&mut *tx)
         .await?
         .iter()
-        .map(|jid: &String| format!("whatsapp/medios/{}", nucleo::carpeta::nombre_seguro(jid, "chat")))
+        .map(|jid: &String| {
+            format!(
+                "whatsapp/medios/{}",
+                nucleo::carpeta::nombre_seguro(jid, "chat")
+            )
+        })
         .collect();
     if let Que::CuentaCorreo(_) = que {
         let dir = correo::guardar::carpeta_de_cuenta(&hecho.nombre);
@@ -304,9 +324,13 @@ pub async fn hacer(
     aplicar(&mut tx, org, que, modo).await?;
     let (accion, actor_que) = match (que, modo) {
         (Que::CuentaCorreo(_), Modo::Borrar) => ("cuenta_correo_borrada", hecho.nombre.as_str()),
-        (Que::CuentaCorreo(_), Modo::Restablecer) => ("cuenta_correo_restablecida", hecho.nombre.as_str()),
+        (Que::CuentaCorreo(_), Modo::Restablecer) => {
+            ("cuenta_correo_restablecida", hecho.nombre.as_str())
+        }
         (Que::Numero(_), Modo::Borrar) => ("numero_whatsapp_borrado", hecho.nombre.as_str()),
-        (Que::Numero(_), Modo::Restablecer) => ("numero_whatsapp_restablecido", hecho.nombre.as_str()),
+        (Que::Numero(_), Modo::Restablecer) => {
+            ("numero_whatsapp_restablecido", hecho.nombre.as_str())
+        }
         (Que::Correos(_), _) => ("correos_borrados", ""),
         (Que::Chat(_), _) => ("chat_borrado", ""),
     };
@@ -345,7 +369,9 @@ pub async fn hacer(
     // Los archivos, ya con la base al día. Lo que no se pueda queda apuntado para la próxima vez.
     let (_, quedan) = borrar_archivos(pool, carpeta, org).await?;
     if quedan > 0 {
-        tracing::warn!("{quedan} archivos no se pudieron borrar todavía; se reintenta al arrancar el servicio");
+        tracing::warn!(
+            "{quedan} archivos no se pudieron borrar todavía; se reintenta al arrancar el servicio"
+        );
     }
     Ok(hecho)
 }
@@ -421,9 +447,11 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, modo: Modo) 
         }
     } else {
         // Restablecer: los chats se quedan y se vuelven a leer enteros desde el buzón del motor.
-        sqlx::query("UPDATE wa_chats SET leido_hasta = NULL WHERE id IN (SELECT id FROM temp.b_chats)")
-            .execute(&mut *c)
-            .await?;
+        sqlx::query(
+            "UPDATE wa_chats SET leido_hasta = NULL WHERE id IN (SELECT id FROM temp.b_chats)",
+        )
+        .execute(&mut *c)
+        .await?;
     }
 
     // 4. La cuenta misma.
@@ -446,11 +474,15 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, modo: Modo) 
                 sqlx::query(sql).bind(id).execute(&mut *c).await?;
             }
             if modo == Modo::Borrar {
-                let clave: String = sqlx::query_scalar("SELECT clave FROM cuentas_correo WHERE id = ?")
-                    .bind(id)
-                    .fetch_one(&mut *c)
-                    .await?;
-                for archivo in [format!("claves/{clave}.bin"), format!("claves/{clave}.bin.anterior")] {
+                let clave: String =
+                    sqlx::query_scalar("SELECT clave FROM cuentas_correo WHERE id = ?")
+                        .bind(id)
+                        .fetch_one(&mut *c)
+                        .await?;
+                for archivo in [
+                    format!("claves/{clave}.bin"),
+                    format!("claves/{clave}.bin.anterior"),
+                ] {
                     apuntar(c, org, &archivo, &ahora).await?;
                 }
                 sqlx::query("DELETE FROM cuentas_correo WHERE id = ?")
@@ -513,22 +545,24 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, modo: Modo) 
 }
 
 async fn apuntar(c: &mut SqliteConnection, org: &str, ruta: &str, ahora: &str) -> Result<()> {
-    sqlx::query("INSERT OR IGNORE INTO archivos_por_borrar (organizacion_id, ruta, desde) VALUES (?, ?, ?)")
-        .bind(org)
-        .bind(ruta)
-        .bind(ahora)
-        .execute(c)
-        .await?;
+    sqlx::query(
+        "INSERT OR IGNORE INTO archivos_por_borrar (organizacion_id, ruta, desde) VALUES (?, ?, ?)",
+    )
+    .bind(org)
+    .bind(ruta)
+    .bind(ahora)
+    .execute(c)
+    .await?;
     Ok(())
 }
 
 /// ¿Alguna fila usa todavía ese archivo? (otro correo o mensaje con el mismo archivo, una cuenta agregada otra vez
 /// con la misma clave, un número que sigue con esa sesión)
 async fn en_uso(pool: &SqlitePool, org: &str, ruta: &str) -> Result<bool> {
-    if let Some(nombre) = ruta
-        .strip_prefix("claves/")
-        .and_then(|n| n.strip_suffix(".bin").or_else(|| n.strip_suffix(".bin.anterior")))
-    {
+    if let Some(nombre) = ruta.strip_prefix("claves/").and_then(|n| {
+        n.strip_suffix(".bin")
+            .or_else(|| n.strip_suffix(".bin.anterior"))
+    }) {
         return Ok(sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM cuentas_correo WHERE organizacion_id = ? AND clave = ?)",
         )
@@ -542,10 +576,11 @@ async fn en_uso(pool: &SqlitePool, org: &str, ruta: &str) -> Result<bool> {
             .trim_end_matches("-shm")
             .trim_end_matches(".db")
     }) {
-        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM wa_cuentas WHERE organizacion_id = ?")
-            .bind(org)
-            .fetch_all(pool)
-            .await?;
+        let ids: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM wa_cuentas WHERE organizacion_id = ?")
+                .bind(org)
+                .fetch_all(pool)
+                .await?;
         return Ok(ids
             .iter()
             .any(|i| nucleo::carpeta::nombre_seguro(i, "numero") == id));
@@ -615,7 +650,11 @@ async fn quitar(pool: &SqlitePool, org: &str, ruta: &str) -> Result<()> {
 
 /// Borra los archivos apuntados que ya nadie usa. Devuelve (borrados, los que no se pudieron y quedan para
 /// después). Se llama después de cada borrado y al arrancar el servicio.
-pub async fn borrar_archivos(pool: &SqlitePool, carpeta: &Carpeta, org: &str) -> Result<(usize, usize)> {
+pub async fn borrar_archivos(
+    pool: &SqlitePool,
+    carpeta: &Carpeta,
+    org: &str,
+) -> Result<(usize, usize)> {
     let lista: Vec<String> = sqlx::query_scalar(
         "SELECT ruta FROM archivos_por_borrar WHERE organizacion_id = ? ORDER BY ruta",
     )

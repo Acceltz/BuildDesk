@@ -1,15 +1,20 @@
 //! Comandos de la pantalla de los pasos 4.5i (borrar o restablecer) y 4.6a (espacio). Lo que hacen está en
 //! `datos::{borrar, espacio}`, con sus pruebas.
 
-use tauri::AppHandle;
 use tablero::borrar::Cuanto;
+use tauri::AppHandle;
 
 use crate::datos::{self, R};
 use crate::{Pedido, detener_servicio};
 
 /// Lo que se borraría, para decirlo antes de confirmar. `tipo`: cuenta_correo, numero, correo o chat.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn cuanto_borrar(e: Pedido<'_>, tipo: String, id: String, restablecer: bool) -> R<Cuanto> {
+pub async fn cuanto_borrar(
+    e: Pedido<'_>,
+    tipo: String,
+    id: String,
+    restablecer: bool,
+) -> R<Cuanto> {
     datos::borrar::cuanto_borrar(e.datos()?, &tipo, &id, restablecer).await
 }
 

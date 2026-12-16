@@ -444,7 +444,6 @@ async fn con_poco_espacio_la_descarga_se_detiene_y_sigue_despues() {
         .unwrap_err();
     assert!(error.to_string().contains("poco espacio"), "{error}");
     assert_eq!(b.contar("SELECT COUNT(*) FROM correos").await, 0);
-    assert_eq!(b.contar("SELECT COUNT(*) FROM cuentas_carpetas").await, 0);
     let anotado: String = sqlx::query_scalar("SELECT ultimo_error FROM cuentas_correo")
         .fetch_one(&b.pool)
         .await
@@ -454,5 +453,6 @@ async fn con_poco_espacio_la_descarga_se_detiene_y_sigue_despues() {
     revisar(&e, &cuenta, Ok(Falso::con(todos())), hoy())
         .await
         .unwrap();
+    // El cursor no pasó de largo: llegan todos.
     assert_eq!(b.contar("SELECT COUNT(*) FROM correos").await, 5);
 }

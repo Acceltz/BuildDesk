@@ -59,7 +59,7 @@ pub async fn whatsapp_por_tipo(d: &Datos) -> R<Vec<DeTipo>> {
             bytes,
         })
         .collect();
-    lista.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    lista.sort_by_key(|t| std::cmp::Reverse(t.bytes));
     Ok(lista)
 }
 
@@ -103,8 +103,12 @@ mod pruebas {
         ] {
             sqlx::query(sql).bind(d.org()).execute(&d.pool).await.unwrap();
         }
-        d.carpeta.escribir("whatsapp/medios/w/f.jpg", b"12345").unwrap();
-        d.carpeta.escribir("whatsapp/medios/w/n.ogg", b"12").unwrap();
+        d.carpeta
+            .escribir("whatsapp/medios/w/f.jpg", b"12345")
+            .unwrap();
+        d.carpeta
+            .escribir("whatsapp/medios/w/n.ogg", b"12")
+            .unwrap();
         assert_eq!(
             whatsapp_por_tipo(&d).await.unwrap(),
             [

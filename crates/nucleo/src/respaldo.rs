@@ -89,9 +89,10 @@ async fn copiar_base(pool: &SqlitePool, carpeta: &Carpeta, dir: &Path) -> Result
             .fetch_one(pool)
             .await?;
     let destino = temporal.clone();
-    let copiada = tokio::task::spawn_blocking(move || copia_en_caliente(Path::new(&origen), &destino))
-        .await
-        .map_err(|e| Error::Datos(format!("la copia de la base se cayó: {e}")))?;
+    let copiada =
+        tokio::task::spawn_blocking(move || copia_en_caliente(Path::new(&origen), &destino))
+            .await
+            .map_err(|e| Error::Datos(format!("la copia de la base se cayó: {e}")))?;
     if let Err(e) = copiada {
         let _ = fs::remove_file(&temporal);
         return Err(e);
@@ -131,7 +132,9 @@ fn copia_en_caliente(origen: &Path, destino: &Path) -> Resultado<()> {
         let r = unsafe { ffi::sqlite3_open_v2(ruta.as_ptr(), &mut db, banderas, std::ptr::null()) };
         let con = Con(db);
         if r != ffi::SQLITE_OK {
-            return Err(Error::Datos(format!("no se pudo abrir la base para copiarla ({r})")));
+            return Err(Error::Datos(format!(
+                "no se pudo abrir la base para copiarla ({r})"
+            )));
         }
         Ok(con)
     };
@@ -147,14 +150,20 @@ fn copia_en_caliente(origen: &Path, destino: &Path) -> Resultado<()> {
     // SAFETY: las dos conexiones están abiertas y son distintas; los nombres terminan en cero.
     let b = unsafe { ffi::sqlite3_backup_init(copia.0, main.as_ptr(), fuente.0, main.as_ptr()) };
     if b.is_null() {
-        return Err(Error::Datos(format!("no se pudo empezar la copia: {}", error(&copia))));
+        return Err(Error::Datos(format!(
+            "no se pudo empezar la copia: {}",
+            error(&copia)
+        )));
     }
     // SAFETY: `b` es válido hasta sqlite3_backup_finish, que se llama una sola vez.
     let paso = unsafe { ffi::sqlite3_backup_step(b, -1) };
     // SAFETY: igual que arriba.
     let fin = unsafe { ffi::sqlite3_backup_finish(b) };
     if paso != ffi::SQLITE_DONE || fin != ffi::SQLITE_OK {
-        return Err(Error::Datos(format!("la copia de la base falló: {}", error(&copia))));
+        return Err(Error::Datos(format!(
+            "la copia de la base falló: {}",
+            error(&copia)
+        )));
     }
     // SAFETY: la conexión está abierta y la orden termina en cero.
     let r = unsafe {
@@ -167,7 +176,10 @@ fn copia_en_caliente(origen: &Path, destino: &Path) -> Resultado<()> {
         )
     };
     if r != ffi::SQLITE_OK {
-        return Err(Error::Datos(format!("la copia quedó sin cerrar bien: {}", error(&copia))));
+        return Err(Error::Datos(format!(
+            "la copia quedó sin cerrar bien: {}",
+            error(&copia)
+        )));
     }
     Ok(())
 }
@@ -642,9 +654,15 @@ mod pruebas {
             let org = org.id.clone();
             tokio::spawn(async move {
                 for i in 0..400 {
-                    base::auditar(&pool, &org, "prueba", "escribe", Some(&"x".repeat(2000 + i)))
-                        .await
-                        .unwrap();
+                    base::auditar(
+                        &pool,
+                        &org,
+                        "prueba",
+                        "escribe",
+                        Some(&"x".repeat(2000 + i)),
+                    )
+                    .await
+                    .unwrap();
                 }
             })
         };

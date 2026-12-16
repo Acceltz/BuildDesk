@@ -69,22 +69,47 @@ Se juntan con `08-decisiones.md` al cerrar la versión. Cada una con su porqué.
     cuyo nombre coincide (hasta 20, abren el chat) y después los mensajes, cada uno con el nombre de hoy de su chat.
     Los mensajes ya guardados conservan en el buscador el nombre que tenía el chat (quitarlo era reescribir 600.000
     filas al actualizar); los nuevos entran sin él.
-15b. **«Hoy» y la lista de correos con un índice que tiene todo lo que miran los filtros** (`correos_para_listas`,
+16. **«Hoy» y la lista de correos con un índice que tiene todo lo que miran los filtros** (`correos_para_listas`,
     migración 0017, que reemplaza a `correos_por_fecha`). Las columnas que se agregaron a `correos` después quedan al
     final de cada fila, detrás del texto: para saber si un correo era urgente SQLite leía el correo entero, y «Hoy»
     recorría así toda la base (50 s en la prueba de carga). La primera vez que se abre la versión nueva con una base
     grande, la 0017 tarda (llena la tabla de filas y el índice); se mide abajo.
-16. **Respaldo en caliente con la copia de SQLite** (en lugar de `VACUUM INTO`, que reescribe la base entera). Es una
+17. **Respaldo en caliente con la copia de SQLite** (en lugar de `VACUUM INTO`, que reescribe la base entera). Es una
     copia de las páginas tal cual, en un hilo aparte, y queda en modo normal (sin `-wal`) para poder recuperarla.
     Sirve para el diario, el de al cerrar, el de antes de borrar y la copia a otro disco.
-17. **Espacio en disco: aviso con menos de 5 GB libres, y con menos de 2 GB las descargas grandes se detienen solas**
+18. **Espacio en disco: aviso con menos de 5 GB libres, y con menos de 2 GB las descargas grandes se detienen solas**
     (archivos de los chats y correos con sus adjuntos); siguen solas cuando vuelve a haber espacio, sin gastar
     intentos. Los mensajes de WhatsApp (texto) se siguen guardando siempre, para no perder nada. 2 GB dejan lugar para
     la base, el respaldo diario y Windows; 5 GB dan tiempo de reaccionar. Si no se puede saber cuánto queda, no se
     detiene nada. Las pruebas usan un espacio de mentira por carpeta (`nucleo::disco::simular`).
-18. **Configuración → Espacio** muestra además cuánto queda en el disco y WhatsApp por tipo (fotos, videos, audios,
+19. **Configuración → Espacio** muestra además cuánto queda en el disco y WhatsApp por tipo (fotos, videos, audios,
     documentos, stickers), midiendo los archivos de verdad (un repetido cuenta una vez).
+
+20. **Abrir un chat usa el índice del chat.** Con la base grande, SQLite 3.54 (el de sqlx) escogía el índice de
+    organización, chat y fecha saltándose la organización y ordenaba aparte todo el chat (6 a 8 s con 90.000
+    mensajes). La consulta dice ahora qué índice usar (`INDEXED BY wa_mensajes_por_chat`).
+21. **Lo que no se cambió**: el respaldo de antes de borrar copia la base entera, así que borrar un solo correo en
+    una base muy grande tarda lo que el respaldo (unos 14 s con 2,7 GB; con 1,5 GB, unos 8 s). Se prefirió eso a
+    borrar sin respaldo. El respaldo al cerrar el Tablero se sigue haciendo siempre, ahora en la cuarta o quinta
+    parte del tiempo.
 
 ## Medidas (base de prueba grande, compilación optimizada, en este PC)
 
-(se completan abajo)
+Base inventada de 2,5 a 2,7 GB: 150.000 correos (de 60 a 960 palabras), 2.000 chats, 600.000 mensajes (un grupo con
+93.000). El peor de dos intentos. Ojo: mientras se medía, otros agentes compilaban en el mismo PC, así que los
+tiempos de disco (respaldo, migración) son más lentos que con el PC tranquilo.
+
+| Qué | Antes | Después |
+|---|---|---|
+| Buscar «obra» (muy común, 500.000 filas) | 59,3 s | 0,67 s |
+| Buscar «acta de vecindad» | 26,7 s | 0,25 s |
+| Buscar «tripla» (rara) | 7,2 s | 0,10 s |
+| Buscar «pago» de una persona | 0,36 s | 0,07 s |
+| Buscar un nombre de chat | (no existía) | 0,18 s |
+| «Hoy» | 54,5 s | 0,004 s |
+| Abrir el chat grande | 6,5 s | 0,12 s |
+| Cambiar el nombre del chat grande | 62,8 s | 0,002 s |
+| Respaldo (antes `VACUUM INTO`, ahora copia en caliente) | 106 a 134 s | 15 a 17 s (33 s con el PC muy ocupado) |
+| Inicio, listas de correos y chats, preguntas, temas | menos de 1 s | menos de 0,01 s |
+| Borrar un correo suelto (casi todo es el respaldo) | (no existía) | 14 s |
+| Primera apertura con la 0017 (una sola vez) | — | 127 s con el PC muy ocupado |
