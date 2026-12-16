@@ -278,7 +278,7 @@ async function verClaude() {
     b.addEventListener("change", async () => {
       try {
         await pedir("claude_etiqueta", { etiqueta_id: b.dataset.etiqueta, prender: b.checked });
-        if (b.checked) f.sel = `etiqueta:${b.dataset.etiqueta}`;
+        if (b.checked) Object.assign(f, { sel: `etiqueta:${b.dataset.etiqueta}`, leyendo: null });
       } catch (e) {
         fallo(e);
       }
@@ -418,7 +418,7 @@ async function pintarPendientes(caja, volver) {
     return `<button class="btn sm" data-pend="${esc(p.tipo)}" data-id="${esc(p.id)}">${ico(p.tipo === "correo" ? "correo" : p.tipo === "chat" ? "whatsapp" : "claude")}Abrir</button>`;
   };
   caja.innerHTML = `<div class="card mb"><h2 style="margin-top:0">Lo pendiente según el Claude principal</h2>
-    ${lista.map((p) => `<div class="plazo" style="gap:8px"><span class="grow small">${p.titulo ? `<b>${esc(p.titulo)}</b> · ` : ""}${esc(p.texto)}</span>${boton(p)}</div>`).join("")}
+    ${lista.map((p) => `<div class="plazo" style="gap:8px"><span class="grow small">${p.titulo ? `<b>${esc(p.titulo)}</b> · ` : ""}${esc(p.texto)}${p.fecha ? ` <span class="faint">· ${esc(hace(p.fecha))}</span>` : ""}</span>${boton(p)}</div>`).join("")}
     <p class="small faint" style="margin-bottom:0">Lo arma el Tablero con lo que Claude puede leer (nunca lo Personal). Para que Claude le ayude con algo, pregúntele en la sección Claude.</p></div>`;
   caja.querySelectorAll("[data-pend]").forEach((b) =>
     b.addEventListener("click", async () => {

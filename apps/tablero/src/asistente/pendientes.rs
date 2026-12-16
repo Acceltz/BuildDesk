@@ -27,6 +27,8 @@ pub struct Pendiente {
     /// El chat, el correo o la conversación (`etiqueta:<id>`) para abrirlo.
     pub id: Option<String>,
     pub titulo: Option<String>,
+    /// Desde cuándo espera (UTC).
+    pub fecha: Option<String>,
 }
 
 fn pendiente(tipo: &'static str, texto: String) -> Pendiente {
@@ -35,6 +37,7 @@ fn pendiente(tipo: &'static str, texto: String) -> Pendiente {
         texto,
         id: None,
         titulo: None,
+        fecha: None,
     }
 }
 
@@ -69,9 +72,10 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
     for (id, nombre, fecha) in chats.into_iter().take(MAXIMO as usize) {
         lista.push(Pendiente {
             tipo: "chat",
-            texto: format!("Chat esperando su respuesta desde {fecha}"),
+            texto: "Chat esperando su respuesta".into(),
             id: Some(id),
             titulo: Some(nombre),
+            fecha: Some(fecha),
         });
     }
     if total > MAXIMO {
@@ -98,12 +102,10 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
     for (id, asunto, fecha, prioridad) in correos.into_iter().take(MAXIMO as usize) {
         lista.push(Pendiente {
             tipo: "correo",
-            texto: format!(
-                "Correo {} sin responder desde {fecha}",
-                prioridad.unwrap_or_default()
-            ),
+            texto: format!("Correo {} sin responder", prioridad.unwrap_or_default()),
             id: Some(id),
             titulo: Some(asunto.unwrap_or_else(|| "(sin asunto)".into())),
+            fecha: Some(fecha),
         });
     }
     if total > MAXIMO {
@@ -132,6 +134,7 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
             texto: "La conversación con Claude quedó sin respuesta".into(),
             id: Some(format!("etiqueta:{id}")),
             titulo: Some(nombre),
+            fecha: None,
         });
     }
 
@@ -174,7 +177,12 @@ pub fn para_claude(lista: &[Pendiente]) -> String {
                 p.id.as_deref()
                     .map(|i| format!(" (id {i})"))
                     .unwrap_or_default();
-            format!("- [{}]{titulo}{id}: {}", p.tipo, p.texto)
+            let desde = p
+                .fecha
+                .as_deref()
+                .map(|f| format!(" desde {f}"))
+                .unwrap_or_default();
+            format!("- [{}]{titulo}{id}: {}{desde}", p.tipo, p.texto)
         })
         .collect();
     format!(
