@@ -36,6 +36,13 @@ audio, texto) lo hace otra parte de la versión 2; esta parte suma lo de oficina
   .zip; lo que pasa del tope dice «… sigue: ábralo con Windows para verlo completo». (4) Se lee en un hilo aparte
   con 30 segundos de tope: la ventana nunca se traba, y si el archivo hace caer la lectura por dentro, la app sigue
   y muestra «No se pudo leer este archivo».
+- **Manda el contenido, no la extensión** (de la revisión del visor general: un «.pdf» que era HTML corría
+  código): la extensión solo dice qué familia se espera; qué es de verdad lo dicen sus primeros bytes (firma de zip
+  para .docx/.xlsx/.pptx/.zip, la de Office viejo para .doc/.xls/.ppt, `{\rtf`, la caja `ftyp` de HEIC, y la de PNG,
+  JPEG, GIF, BMP o WebP para las imágenes). Un archivo disfrazado dice «por dentro es otra cosa» y no se abre; un
+  Word guardado con la extensión del otro formato (.doc que es .docx) se ve igual. Las imágenes de adentro de un
+  documento también salen con su tipo real (una «imagen» que es SVG o HTML no se muestra). Texto (.txt, .csv, .eml)
+  se muestra siempre como letras escapadas, aunque traiga HTML.
 - **Excel celda por celda** (.xlsx y .xlsb): la librería, leyendo la hoja entera, arma una tabla del tamaño del rango
   usado; un archivo con una celda en A1 y otra en la última celda posible pediría memoria para millones de celdas.
   Por eso se lee celda por celda y se para en el tope. Los .xls y .ods viejos sí se leen enteros (la librería no
