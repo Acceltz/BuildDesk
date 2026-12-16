@@ -3,6 +3,7 @@
 //! respaldo diario y el del cierre.
 
 mod correo;
+pub mod cuentas;
 mod respaldos;
 pub mod whatsapp;
 
@@ -32,6 +33,8 @@ pub struct Enlace {
     pub aviso: Option<Box<dyn Fn(&'static str) + Send + Sync>>,
     /// Cómo va el motor propio de cada número de WhatsApp (el QR para vincular), para Configuración.
     pub motor: Arc<::whatsapp::motor::Panel>,
+    /// Versión 3.1: lo que la pantalla le pide al servicio (borrar una cuenta o un número sin reiniciar la app).
+    pub ordenes: Option<tokio::sync::mpsc::Receiver<cuentas::Orden>>,
 }
 
 /// Corre hasta que termina `cierre` (que dice por qué se cerró); entonces hace el respaldo final.
@@ -48,6 +51,7 @@ pub async fn correr(
     let _registro = registro::iniciar(&s.carpeta, &s.config.registro)?;
     info!("Carpeta de datos: {}", s.carpeta.raiz().display());
     let org = s.org().to_string();
+    let mut ordenes = enlace.ordenes;
     base::auditar(&s.pool, &org, "servicio", "inicio", None).await?;
 
     // Se escucha el cierre una sola vez, desde ya, para no perder un Ctrl+C entre vueltas ni mientras arranca.
@@ -74,8 +78,8 @@ pub async fn correr(
     let config = Arc::new(s.config.clone());
     let mut correos = correo::Turnos::default();
     let mut chats = whatsapp::Turnos::default();
-    // El motor propio de WhatsApp, si está prendido: uno por número, mientras corre el servicio. La primera
-    // vez se crea el primer número, para que Configuración muestre su QR.
+    // El motor propio de WhatsApp, si está prendido: uno por número, mientras corre el servicio. Los números los
+    // agrega el usuario en Configuración, siempre con el nombre que él escoge (nunca se crea uno solo).
     let buzon = config.whatsapp.motor.then(|| {
         ::whatsapp::motor::Buzon::nuevo(s.pool.clone(), org.clone(), enlace.motor.clone())
     });
@@ -87,9 +91,6 @@ pub async fn correr(
     // Paso 4.7b: el resumen del día de Claude, una vez en la mañana.
     let mut manana = crate::asistente::resumen::Manana::default();
     if let Some(b) = &buzon {
-        if ::whatsapp::cuentas::lista(&s.pool, &org).await?.is_empty() {
-            ::whatsapp::cuentas::agregar(&s.pool, &org, "Mi WhatsApp").await?;
-        }
         motores
             .al_dia(&s.pool, &s.carpeta, b, &org, &enlace.motor)
             .await;
@@ -176,6 +177,10 @@ pub async fn correr(
                     proponer_chats(&mut proponiendo, &s.pool, &config);
                     avisar("whatsapp");
                 }
+            }
+            Some(orden) = cuentas::recibir(&mut ordenes) => {
+                let que = cuentas::atender(orden, &s, &mut correos, &mut chats, &mut motores, &enlace.motor).await;
+                avisar(que);
             }
             _ = tokio::time::sleep(hasta_respaldo) => hacer_respaldo(&s.pool, &s.carpeta, &config).await,
             senal = &mut cierre => {

@@ -1,42 +1,53 @@
-//! Paso 4.5i: lo que pide la pantalla para restablecer o borrar una cuenta, un número, un correo o un chat. Lo que
-//! se borra y cómo está en `tablero::borrar`.
+//! Pasos 4.5i y versión 3.1: lo que pide la pantalla para borrar una cuenta, un número, un correo o un chat. Lo que
+//! se borra y cómo está en `tablero::borrar`. Una cuenta o un número se borran sin reiniciar la app: se le pide al
+//! servicio que corre (`tablero::servicio::cuentas`), que para solo lo de esa cuenta.
 
-use tablero::borrar::{self, Cuanto, Modo, Que};
+use tablero::borrar::{self, Cuanto, Entera, Que};
+use tablero::servicio::cuentas::Ordenes;
 
 use super::{Datos, R, texto};
 
-/// `que`: cuenta_correo, numero, correo o chat.
-fn que<'a>(que: &str, id: &'a str, ids: &'a [String]) -> R<Que<'a>> {
-    Ok(match que {
+/// `tipo`: cuenta_correo, numero, correo o chat. `sin_numero`: con un número, también los chats que no son de
+/// ningún número.
+fn que<'a>(tipo: &str, id: &'a str, ids: &'a [String], sin_numero: bool) -> R<Que<'a>> {
+    Ok(match tipo {
         "cuenta_correo" => Que::CuentaCorreo(id),
-        "numero" => Que::Numero(id),
+        "numero" => Que::Numero { id, sin_numero },
         "correo" => Que::Correos(ids),
         "chat" => Que::Chat(id),
-        _ => return Err(format!("no se sabe borrar «{que}»")),
+        _ => return Err(format!("no se sabe borrar «{tipo}»")),
     })
 }
 
-fn modo(d: &Datos, restablecer: bool) -> Modo {
-    if restablecer {
-        Modo::Restablecer(d.config.correo.meses_primera_descarga)
-    } else {
-        Modo::Borrar
-    }
+fn entera(tipo: &str, id: &str, sin_numero: bool) -> R<Entera> {
+    Ok(match tipo {
+        "cuenta_correo" => Entera::CuentaCorreo(id.into()),
+        "numero" => Entera::Numero {
+            id: id.into(),
+            sin_numero,
+        },
+        _ => return Err("solo una cuenta de correo o un número de WhatsApp".into()),
+    })
 }
 
 /// Lo que se borraría (para decirlo antes de confirmar). No borra nada.
-pub async fn cuanto_borrar(d: &Datos, tipo: &str, id: &str, restablecer: bool) -> R<Cuanto> {
+pub async fn cuanto_borrar(d: &Datos, tipo: &str, id: &str, sin_numero: bool) -> R<Cuanto> {
     let ids = [id.to_string()];
-    borrar::cuanto(&d.pool, d.org(), que(tipo, id, &ids)?, modo(d, restablecer))
-        .await
-        .map_err(texto)
+    borrar::cuanto(
+        &d.pool,
+        &d.carpeta,
+        d.org(),
+        que(tipo, id, &ids, sin_numero)?,
+    )
+    .await
+    .map_err(texto)
 }
 
-/// ¿Lo escrito es el nombre de la cuenta, y cabe en el disco el respaldo de antes de borrar? (antes de detener el
-/// servicio, para no detenerlo en vano ni reabrir la app con un error que no se alcanza a ver)
-pub async fn confirma(d: &Datos, tipo: &str, id: &str, restablecer: bool, escrito: &str) -> R<()> {
-    let c = cuanto_borrar(d, tipo, id, restablecer).await?;
-    if escrito.trim().to_lowercase() != c.nombre.trim().to_lowercase() {
+/// ¿Lo escrito es el nombre de la cuenta, y cabe en el disco el respaldo de antes de borrar? (antes de pedírselo
+/// al servicio, para no parar nada en vano)
+pub async fn confirma(d: &Datos, tipo: &str, id: &str, sin_numero: bool, escrito: &str) -> R<()> {
+    let c = cuanto_borrar(d, tipo, id, sin_numero).await?;
+    if !borrar::confirma(&c.nombre, escrito) {
         return Err(format!(
             "para confirmar escriba exactamente «{}»; no se borró nada",
             c.nombre
@@ -56,41 +67,34 @@ pub async fn borrar_suelto(d: &Datos, tipo: &str, id: &str) -> R<Cuanto> {
         &d.pool,
         &d.carpeta,
         d.org(),
-        que(tipo, id, &ids)?,
-        Modo::Borrar,
+        que(tipo, id, &ids, false)?,
         None,
     )
     .await
     .map_err(texto)
 }
 
-/// Una cuenta o un número entero. Se llama con el servicio detenido (que cerró la base compartida): abre una
-/// conexión propia y la cierra al terminar.
+/// Una cuenta o un número entero, sin reiniciar la app: se lo pide al servicio que corre (`ordenes`), que para la
+/// lectura de esa cuenta o el motor de ese número, borra y sigue con lo demás. Si el servicio no está andando (se
+/// cayó), borra directo: nadie más escribe.
 pub async fn borrar_cuenta(
     d: &Datos,
+    ordenes: Option<&Ordenes>,
     tipo: &str,
     id: &str,
-    restablecer: bool,
+    sin_numero: bool,
     confirmacion: &str,
 ) -> R<Cuanto> {
-    if !matches!(tipo, "cuenta_correo" | "numero") {
-        return Err("solo una cuenta de correo o un número de WhatsApp".into());
+    let que = entera(tipo, id, sin_numero)?;
+    confirma(d, tipo, id, sin_numero, confirmacion).await?;
+    if let Some(o) = ordenes
+        && let Some(hecho) = o.borrar(que.clone(), confirmacion.to_string()).await
+    {
+        return hecho;
     }
-    let pool = nucleo::base::abrir(&d.carpeta.base())
+    borrar::hacer(&d.pool, &d.carpeta, d.org(), que.que(), Some(confirmacion))
         .await
-        .map_err(texto)?;
-    let hecho = borrar::hacer(
-        &pool,
-        &d.carpeta,
-        d.org(),
-        que(tipo, id, &[])?,
-        modo(d, restablecer),
-        Some(confirmacion),
-    )
-    .await
-    .map_err(texto);
-    pool.close().await;
-    hecho
+        .map_err(texto)
 }
 
 #[cfg(test)]
@@ -175,15 +179,29 @@ mod pruebas {
         nucleo::disco::simular(d.carpeta.raiz(), None);
         assert!(e.contains("no hay espacio"), "{e}");
 
-        // La cuenta entera, con una conexión propia (como con el servicio detenido).
+        // La cuenta entera. Con el servicio caído (nadie escucha las órdenes), directo.
+        let (ordenes, nadie) = Ordenes::nuevas();
+        drop(nadie);
         assert!(
-            borrar_cuenta(&d, "cuenta_correo", "k", false, "no")
+            borrar_cuenta(&d, Some(&ordenes), "cuenta_correo", "k", false, "no")
                 .await
                 .is_err()
         );
-        let hecho = borrar_cuenta(&d, "cuenta_correo", "k", false, "obra@propia.example")
-            .await
-            .unwrap();
+        assert!(
+            borrar_cuenta(&d, None, "chat", "w", false, "")
+                .await
+                .is_err()
+        );
+        let hecho = borrar_cuenta(
+            &d,
+            Some(&ordenes),
+            "cuenta_correo",
+            "k",
+            false,
+            "obra@propia.example",
+        )
+        .await
+        .unwrap();
         assert_eq!(hecho.correos, 1);
         let quedan: i64 = sqlx::query_scalar(
             "SELECT (SELECT COUNT(*) FROM correos) + (SELECT COUNT(*) FROM cuentas_correo) + (SELECT COUNT(*) FROM wa_chats)",

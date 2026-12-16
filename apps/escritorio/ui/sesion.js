@@ -1,14 +1,20 @@
-// «Volver a iniciar sesión» en Configuración → Cuentas de correo (paso 4.4b, punto 3): la contraseña nueva o el
-// código de Microsoft, sin borrar la cuenta ni lo bajado. Usa lo de app.js (pedir, esc, $, abrir, fallo, aviso).
+// «Volver a conectar» en Configuración → Cuentas de correo (paso 4.4b, punto 3, y versión 3.1): la contraseña nueva
+// o el código de Microsoft, sin borrar la cuenta ni los correos. Usa lo de app.js (pedir, esc, $, abrir, fallo, aviso).
 "use strict";
 
-// La celda de cada cuenta: el botón y, si la clave es de otra cuenta de Windows, por qué no lee.
-function celdaReentrar(c) {
+// Lo que se ve del estado de una cuenta además de su error: la clave de otra cuenta de Windows y lo que no bajó.
+function avisosCuenta(c) {
   const ajena = c.clave_ajena ? `<div class="small" style="color:var(--p1);max-width:260px">Su clave se guardó desde otra cuenta de Windows: aquí no se puede abrir.</div>` : "";
   const saltados = c.saltados
     ? `<div class="small" style="color:var(--p1);max-width:260px">${c.saltados} correo(s) no se pudieron bajar. <button class="btn sm" data-reintentar="${esc(c.id)}">Reintentar</button></div>`
     : "";
-  return `<td>${ajena}${saltados}<button class="btn sm" data-reentrar="${esc(c.id)}">Volver a iniciar sesión</button></td>`;
+  return ajena + saltados;
+}
+
+// Los dos botones de cada cuenta: «Volver a conectar» (pide la clave o el inicio de sesión de nuevo; los correos se
+// quedan) y «Borrar» (borrar.js).
+function botonesCuenta(c) {
+  return `<button class="btn sm ${c.estado === "error" || c.clave_ajena ? "primary" : ""}" data-reentrar="${esc(c.id)}" title="Pide otra vez la contraseña o el inicio de sesión. Los correos se quedan.">Volver a conectar</button>${botonBorrar("cuenta_correo", c.id)}`;
 }
 
 function activarReentrar(cuentas) {
@@ -35,7 +41,7 @@ function formularioReentrar(c) {
   const caja = document.createElement("div");
   caja.className = "card mt";
   caja.style.maxWidth = "760px";
-  caja.innerHTML = `<h2>Volver a iniciar sesión: ${esc(c.direccion)}</h2>
+  caja.innerHTML = `<h2>Volver a conectar: ${esc(c.direccion)}</h2>
     <p class="small muted">La cuenta y sus correos se quedan; solo cambia ${ms ? "el permiso de Microsoft" : "la contraseña guardada (cifrada)"}.</p>
     ${ms ? "" : `<input id="re-clave" type="password" style="width:320px" placeholder="${c.proveedor === "gmail" ? "Contraseña de aplicación nueva" : "Contraseña nueva"}" autocomplete="off">`}
     <div class="row mt"><button class="btn primary" id="re-ir">${ms ? "Pedir el código a Microsoft" : "Probar y guardar"}</button></div>

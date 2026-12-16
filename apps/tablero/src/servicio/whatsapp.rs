@@ -178,6 +178,25 @@ impl Motores {
         }
     }
 
+    /// Cierra el motor de un número (o todos, con `None`) antes de borrarlo, sin borrar su sesión (la borra quien
+    /// borra, si el borrado sale bien). Mientras el número siga en la base, `al_dia` lo vuelve a arrancar.
+    pub async fn parar(&mut self, id: Option<&str>, panel: &Panel) {
+        let ids: Vec<String> = self
+            .corriendo
+            .keys()
+            .chain(self.fallidos.keys())
+            .filter(|x| id.is_none_or(|id| id == x.as_str()))
+            .cloned()
+            .collect();
+        for x in ids {
+            if let Some(m) = self.corriendo.remove(&x) {
+                m.cerrar().await;
+            }
+            self.fallidos.remove(&x);
+            panel.olvidar(&x);
+        }
+    }
+
     pub async fn cerrar(self) {
         for (_, m) in self.corriendo {
             m.cerrar().await;
@@ -225,6 +244,14 @@ impl Turnos {
                 .await
                 .map(Option::unwrap_or_default)
         });
+    }
+
+    /// Corta la revisión que esté leyendo (antes de borrar un número): la próxima vuelta empieza otra (cada lote se
+    /// guarda con su cursor).
+    pub async fn parar(&mut self) {
+        self.tareas.abort_all();
+        while self.tareas.join_next().await.is_some() {}
+        self.proxima = Instant::now();
     }
 
     /// «Traer ahora»: la próxima revisión es ya (si hay una leyendo, sigue esa).

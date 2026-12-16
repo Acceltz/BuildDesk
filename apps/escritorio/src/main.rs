@@ -57,6 +57,8 @@ struct Estado {
     ahora: Arc<Notify>,
     /// Cómo va el motor propio de cada número de WhatsApp (el QR para vincular).
     motor: Arc<whatsapp::motor::Panel>,
+    /// Versión 3.1: para pedirle al servicio que corre que borre una cuenta o un número (sin reiniciar la app).
+    ordenes: Mutex<Option<tablero::servicio::cuentas::Ordenes>>,
 }
 
 impl Estado {
@@ -126,6 +128,8 @@ fn arrancar_con(
         pool: escritor.pool.clone(),
     };
     let (cerrar, cierre) = oneshot::channel::<()>();
+    let (ordenes, escuchar) = tablero::servicio::cuentas::Ordenes::nuevas();
+    *e.ordenes.lock().unwrap() = Some(ordenes);
     let (ahora, motor) = (e.ahora.clone(), e.motor.clone());
     let ventana = app.clone();
     #[cfg(windows)]
@@ -142,6 +146,7 @@ fn arrancar_con(
                 tauri::async_runtime::spawn(avisar_vigilados(ventana.clone(), para_avisos.clone()));
             }
         })),
+        ordenes: Some(escuchar),
     };
     let (caido, aviso) = (e.caido.clone(), app.clone());
     let tarea = tauri::async_runtime::spawn(async move {
@@ -222,6 +227,7 @@ fn main() {
                 cerrado_bien: Default::default(),
                 ahora: Arc::new(Notify::new()),
                 motor: Arc::default(),
+                ordenes: Mutex::new(None),
             });
             if let Some(v) = app.get_webview_window("main") {
                 vida::acomodar(&v);
@@ -245,7 +251,6 @@ fn main() {
             agregar_numero,
             historial_viejo,
             pedir_de_nuevo,
-            quitar_numero,
             reiniciar_numero,
             codigo_numero,
             mensajes,
@@ -963,11 +968,6 @@ async fn pedir_de_nuevo(e: Pedido<'_>, adjunto_id: String) -> R<()> {
 #[tauri::command]
 async fn agregar_numero(e: Pedido<'_>, nombre: String) -> R<()> {
     datos::agregar_numero(e.datos()?, &nombre).await
-}
-
-#[tauri::command]
-async fn quitar_numero(e: Pedido<'_>, id: String) -> R<()> {
-    datos::quitar_numero(e.datos()?, &id).await
 }
 
 /// Paso 4.5b: «Volver a vincular» (`borrar`) o «Volver a conectar» un número, sin quitarlo.

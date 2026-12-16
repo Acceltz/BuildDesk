@@ -23,14 +23,15 @@ pub async fn lista(pool: &SqlitePool, org: &str) -> Resultado<Vec<Numero>> {
     .await?)
 }
 
-/// Agrega un número: el motor lo arranca solo y muestra su QR en Configuración.
+/// Agrega un número con el nombre que le pone el usuario (no puede quedar vacío; el Tablero nunca lo inventa): el
+/// motor lo arranca solo y muestra su QR en Configuración.
 pub async fn agregar(pool: &SqlitePool, org: &str, nombre: &str) -> Resultado<String> {
     let nombre = nombre.trim();
-    let nombre = if nombre.is_empty() {
-        "WhatsApp"
-    } else {
-        nombre
-    };
+    if nombre.is_empty() {
+        return Err(crate::Error::Datos(
+            "escriba cómo se llama este número (por ejemplo «Celular de obra»)".into(),
+        ));
+    }
     let id = uuid::Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO wa_cuentas (id, organizacion_id, nombre, creada) VALUES (?, ?, ?, ?)")
         .bind(&id)
@@ -42,22 +43,12 @@ pub async fn agregar(pool: &SqlitePool, org: &str, nombre: &str) -> Resultado<St
     Ok(id)
 }
 
-/// Quita un número: su motor se cierra y se borra su sesión. Lo que ya llegó se queda guardado.
-pub async fn quitar(pool: &SqlitePool, org: &str, id: &str) -> Resultado<()> {
-    sqlx::query("DELETE FROM wa_cuentas WHERE organizacion_id = ? AND id = ?")
-        .bind(org)
-        .bind(id)
-        .execute(pool)
-        .await?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod pruebas {
     use super::*;
 
     #[tokio::test]
-    async fn agregar_y_quitar_numeros() {
+    async fn agregar_numeros_siempre_con_su_nombre() {
         let tmp = ::pruebas::carpeta();
         let pool = nucleo::base::abrir(&tmp.path().join("tablero.db"))
             .await
@@ -68,8 +59,10 @@ mod pruebas {
             .execute(&pool)
             .await
             .unwrap();
-        let obra = agregar(&pool, org, " Celular de obra ").await.unwrap();
-        agregar(&pool, org, "").await.unwrap();
+        agregar(&pool, org, " Celular de obra ").await.unwrap();
+        agregar(&pool, org, "Personal").await.unwrap();
+        // Sin nombre no se agrega: el Tablero no le pone uno solo.
+        assert!(agregar(&pool, org, "  ").await.is_err());
         let nombres: Vec<String> = lista(&pool, org)
             .await
             .unwrap()
@@ -79,9 +72,7 @@ mod pruebas {
         assert_eq!(nombres.len(), 2);
         assert!(
             nombres.contains(&"Celular de obra".to_string())
-                && nombres.contains(&"WhatsApp".to_string())
+                && nombres.contains(&"Personal".to_string())
         );
-        quitar(&pool, org, &obra).await.unwrap();
-        assert_eq!(lista(&pool, org).await.unwrap().len(), 1);
     }
 }

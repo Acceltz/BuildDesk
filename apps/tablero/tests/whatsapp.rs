@@ -154,6 +154,29 @@ async fn lo_del_conector_viejo_llega_al_arrancar_y_se_marca_de_trabajo() {
             &["whatsapp", "mensajes", "--chat", "obra c001"],
         ));
         assert_eq!(m, m2);
+
+        // Versión 3.1: `tablero whatsapp borrar-todo`. Sin escribir «BORRAR» no borra nada.
+        let no = tablero(&datos, &["whatsapp", "borrar-todo"]);
+        assert!(!no.status.success(), "{}", texto(&no));
+        assert!(texto(&no).contains("no se borró nada"), "{}", texto(&no));
+        assert!(bien(tablero(&datos, &["whatsapp", "chats"])).contains("Obra C001"));
+        let r = bien(tablero(&datos, &["whatsapp", "borrar-todo", "--si"]));
+        assert!(r.contains("Listo: se borraron"), "{r}");
+        let lista = bien(tablero(&datos, &["whatsapp", "chats"]));
+        assert!(
+            !lista.contains("Obra C001") && !lista.contains("Residente"),
+            "{lista}"
+        );
+        // Al arrancar otra vez, el conector viejo no vuelve a traer nada.
+        arrancar_y_cerrar_el_servicio(&datos);
+        let lista = bien(tablero(&datos, &["whatsapp", "chats"]));
+        assert!(!lista.contains("Obra C001"), "{lista}");
+        assert!(
+            std::fs::read_dir(datos.join("respaldos"))
+                .unwrap()
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with("antes-de-borrar-"))
+        );
     })
     .await
     .unwrap();

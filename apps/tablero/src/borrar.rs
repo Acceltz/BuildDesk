@@ -1,30 +1,28 @@
-//! Paso 4.5i: restablecer o borrar una cuenta de correo o un número de WhatsApp, y borrar correos o chats sueltos,
-//! con lo de Claude de cada uno (decisión 155).
+//! Paso 4.5i y versión 3.1: borrar una cuenta de correo o un número de WhatsApp (o todo WhatsApp), y correos o
+//! chats sueltos, con todo lo suyo (decisión 155 y las de la versión 3.1).
 //!
-//! - **Restablecer** borra lo bajado que se puede volver a traer y deja la cuenta, su clave o su vinculación: el
-//!   servicio lo vuelve a traer. En el correo, lo de la ventana de la primera descarga (`meses_primera_descarga`;
-//!   con 0, todo); lo más viejo se queda, porque no volvería. En WhatsApp, solo los mensajes que están en el buzón
-//!   del motor (lo único que la revisión vuelve a leer); lo que trajo el conector viejo o se importó de un «Exportar
-//!   chat» (o también vino en uno) se queda con sus archivos. Los chats se quedan (con su marca, contrato, etiquetas
-//!   y lo de Claude) y las ediciones de sus mensajes se vuelven a aplicar a los que vuelven.
-//! - **Borrar** quita además la cuenta (su clave cifrada o la sesión del motor), lo de Claude de sus chats y
-//!   correos (conversaciones, también las que guardó Claude Code en este PC, notas «Cómo le hablo», alertas,
-//!   reglas, propuestas y los puntos del resumen del día que los citan), lo que WhatsApp avisó de sus mensajes
-//!   (ediciones, borrados, reacciones) y los contactos que el Tablero juntó solo y ya nada usa. Lo juntado de un
-//!   chat exportado (`wa_juntados`) y el texto de los audios se van con sus mensajes.
+//! - **Borrar** quita la cuenta (su clave cifrada o la sesión del motor) con sus correos o chats, mensajes,
+//!   archivos (también los que quedaron en sus carpetas sin fila en la base), buzón del motor, buscador, etiquetas,
+//!   lo de Claude (conversaciones, también las que guardó Claude Code en este PC, notas «Cómo le hablo», alertas,
+//!   reglas, stickers de las reglas, propuestas y los puntos del resumen del día que los citan), lo que WhatsApp avisó
+//!   de sus mensajes (ediciones, borrados, reacciones), los pedidos de historial, los contactos que el Tablero juntó
+//!   solo y ya nada usa, las reglas de contrato aprendidas de remitentes que ya no escriben a ninguna cuenta, y el
+//!   enlace de las filas de listas con lo borrado.
 //! - Lo que también está en otra cuenta propia (un correo que llegó a dos cuentas suyas, un grupo con dos de sus
 //!   números) no se borra: solo pierde la cuenta borrada.
+//! - Los chats que no son de ningún número (los del conector viejo que nunca se asignaron): con el último número se
+//!   borran siempre (se borra todo WhatsApp); con varios, solo si el usuario lo marca (`sin_numero`).
 //!
 //! Todo lo de la base va en una sola transacción. Los archivos se apuntan en `archivos_por_borrar` dentro de esa
 //! misma transacción y se borran después del commit; uno que no se puede borrar (abierto en otro programa) se
-//! queda apuntado y se reintenta al arrancar el servicio. Un archivo solo se borra si ya ninguna fila lo usa (los
-//! archivos repetidos se guardan una sola vez y los comparten varios correos o mensajes).
+//! queda apuntado y se reintenta al arrancar el servicio. Un archivo solo se borra si ya ninguna fila que se queda
+//! lo usa (los archivos repetidos se guardan una sola vez y los comparten varios correos o mensajes).
 //!
-//! Una cuenta o número entero se borra con el servicio detenido (la app lo detiene, borra y se reabre): así ni la
-//! lectura del correo ni el motor de ese número escriben a medias, y el motor suelta su sesión; sus archivos se
-//! borran enseguida. Lo suelto se borra con el servicio andando: la transacción espera su turno (`BEGIN
-//! IMMEDIATE`), lo de ese chat en el buzón del motor se borra también (para que la revisión siguiente no lo vuelva
-//! a traer) y un correo suelto deja su huella en `correos_borrados` (para que no vuelva a bajarse). Sus archivos
+//! Una cuenta o número entero se borra con el servicio andando, pero con lo suyo parado: el servicio corta la lectura
+//! de esa cuenta o el motor de ese número (y la revisión de WhatsApp) antes de llamar aquí (`servicio::cuentas`), y
+//! sus archivos se borran enseguida. Lo suelto se borra con todo andando: la transacción espera su turno (`BEGIN
+//! IMMEDIATE`), lo de ese chat en el buzón del motor se borra también (para que la revisión siguiente no lo vuelva a
+//! traer) y un correo suelto deja su huella en `correos_borrados` (para que no vuelva a bajarse). Sus archivos
 //! quedan apuntados y se borran al arrancar el servicio, antes de que empiece a leer: con el servicio andando, una
 //! revisión puede haber escogido ese mismo archivo (una foto repetida) y estar por guardar la fila que lo usa.
 
@@ -36,26 +34,50 @@ use nucleo::carpeta::Carpeta;
 use serde::Serialize;
 use sqlx::SqliteConnection;
 
-/// Qué se borra o restablece.
+/// Qué se borra.
 #[derive(Debug, Clone, Copy)]
 pub enum Que<'a> {
     /// Una cuenta de correo (`cuentas_correo.id`).
     CuentaCorreo(&'a str),
-    /// Un número de WhatsApp (`wa_cuentas.id`).
-    Numero(&'a str),
+    /// Un número de WhatsApp (`wa_cuentas.id`). `sin_numero`: también los chats que no son de ningún número (con
+    /// varios números; si es el último, se borra todo WhatsApp igual).
+    Numero { id: &'a str, sin_numero: bool },
+    /// Todos los números y todo lo de WhatsApp (`tablero whatsapp borrar-todo`).
+    TodoWhatsapp,
     /// Correos sueltos (`correos.id`).
     Correos(&'a [String]),
     /// Un chat suelto (`wa_chats.id`).
     Chat(&'a str),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Modo {
-    Borrar,
-    /// Con los meses de la primera descarga del correo (`[correo] meses_primera_descarga`; 0 = todo el historial):
-    /// en una cuenta de correo solo se borra lo que la revisión vuelve a bajar.
-    Restablecer(u32),
+/// Una cuenta, un número o todo WhatsApp, sin préstamos: para pedírselo al servicio.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Entera {
+    CuentaCorreo(String),
+    Numero { id: String, sin_numero: bool },
+    TodoWhatsapp,
 }
+
+impl Entera {
+    pub fn que(&self) -> Que<'_> {
+        match self {
+            Entera::CuentaCorreo(id) => Que::CuentaCorreo(id),
+            Entera::Numero { id, sin_numero } => Que::Numero {
+                id,
+                sin_numero: *sin_numero,
+            },
+            Entera::TodoWhatsapp => Que::TodoWhatsapp,
+        }
+    }
+
+    /// ¿Toca WhatsApp? (el servicio para la revisión y los motores que hagan falta)
+    pub fn es_whatsapp(&self) -> bool {
+        !matches!(self, Entera::CuentaCorreo(_))
+    }
+}
+
+/// Lo que se escribe para confirmar «borrar todo WhatsApp».
+pub const CONFIRMAR_TODO: &str = "BORRAR";
 
 /// Lo que se va a borrar (o se borró), para decirlo antes de confirmar.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -65,11 +87,21 @@ pub struct Cuanto {
     pub correos: i64,
     pub chats: i64,
     pub mensajes: i64,
+    /// Correos originales, adjuntos, fotos, audios y documentos que se borran del disco.
     pub archivos: i64,
-    /// Conversaciones con Claude, notas «Cómo le hablo», alertas, reglas y propuestas.
+    /// Lo que ocupan esos archivos.
+    pub bytes: i64,
+    /// Conversaciones con Claude, notas «Cómo le hablo», alertas, reglas, propuestas y puntos del resumen del día.
     pub claude: i64,
+    /// Reglas de contrato aprendidas de remitentes que solo escribían a esta cuenta.
+    pub reglas: i64,
     /// Correos o chats que también son de otra cuenta propia: se quedan.
     pub compartidos: i64,
+    /// Chats que no son de ningún número. Con varios números: cuántos hay (se borran solo si se pide); con el último:
+    /// cuántos de los `chats` son de esos.
+    pub sin_numero: i64,
+    /// Es el último número (o todo WhatsApp): se borra todo lo de WhatsApp.
+    pub ultimo: bool,
 }
 
 /// Qué tablas temporales llevan lo marcado (por conexión: se vacían antes de usarlas).
@@ -81,51 +113,66 @@ const TEMPORALES: &[&str] = &[
     "CREATE TEMP TABLE IF NOT EXISTS b_contactos (tipo TEXT NOT NULL, valor TEXT NOT NULL, nombre TEXT,
                                                   PRIMARY KEY (tipo, valor))",
     "CREATE TEMP TABLE IF NOT EXISTS b_personas (id TEXT PRIMARY KEY)",
+    "CREATE TEMP TABLE IF NOT EXISTS b_otros (numero TEXT PRIMARY KEY)",
+    "CREATE TEMP TABLE IF NOT EXISTS b_archivos (ruta TEXT PRIMARY KEY)",
+    "CREATE TEMP TABLE IF NOT EXISTS b_remitentes (valor TEXT PRIMARY KEY)",
     "DELETE FROM temp.b_correos",
     "DELETE FROM temp.b_chats",
     "DELETE FROM temp.b_jids",
     "DELETE FROM temp.b_mensajes",
     "DELETE FROM temp.b_contactos",
     "DELETE FROM temp.b_personas",
+    "DELETE FROM temp.b_otros",
+    "DELETE FROM temp.b_archivos",
+    "DELETE FROM temp.b_remitentes",
 ];
-
-/// Margen de días al restablecer una cuenta de correo con la primera descarga limitada: la fecha del correo no
-/// siempre es la que usa el servidor para «desde», así que lo del borde se queda (al volver a bajarlo, se ve que
-/// ya estaba).
-const MARGEN_DIAS: u64 = 2;
-
-/// Desde qué fecha (AAAA-MM-DD) se borra al restablecer una cuenta de correo; `None`: todo.
-fn desde_correo(meses: u32, hoy: chrono::NaiveDate) -> Option<String> {
-    if meses == 0 {
-        return None;
-    }
-    let desde = hoy
-        .checked_sub_months(chrono::Months::new(meses))
-        .unwrap_or(hoy)
-        .checked_add_days(chrono::Days::new(MARGEN_DIAS))
-        .unwrap_or(hoy);
-    Some(desde.format("%Y-%m-%d").to_string())
-}
 
 async fn uno(c: &mut SqliteConnection, sql: &'static str, org: &str) -> Result<i64> {
     Ok(sqlx::query_scalar(sql).bind(org).fetch_one(c).await?)
 }
 
-/// Marca en las tablas temporales lo que se borra. Devuelve el nombre de la cuenta (vacío en lo suelto) y cuántos
-/// compartidos se quedan.
-async fn marcar(
-    c: &mut SqliteConnection,
-    org: &str,
-    que: Que<'_>,
-    modo: Modo,
-) -> Result<(String, i64)> {
+/// Lo marcado, además de lo que queda en las tablas temporales.
+struct Marcado {
+    nombre: String,
+    compartidos: i64,
+    sin_numero: i64,
+    ultimo: bool,
+}
+
+/// Todos los chats de WhatsApp, también los que solo están en el buzón del motor o en las tablas de los números.
+async fn marcar_todo_whatsapp(c: &mut SqliteConnection, org: &str) -> Result<()> {
+    sqlx::query(
+        "INSERT OR IGNORE INTO temp.b_jids (jid)
+         SELECT canal_id FROM wa_chats WHERE organizacion_id = ?1
+         UNION SELECT jid FROM wa_motor_chats WHERE organizacion_id = ?1
+         UNION SELECT DISTINCT chat_jid FROM wa_motor_mensajes WHERE organizacion_id = ?1
+         UNION SELECT chat_jid FROM wa_chat_numeros WHERE organizacion_id = ?1",
+    )
+    .bind(org)
+    .execute(&mut *c)
+    .await?;
+    Ok(())
+}
+
+/// Marca en las tablas temporales lo que se borra (también los archivos, con las carpetas que hay que recorrer).
+async fn marcar(c: &mut SqliteConnection, raiz: &Path, org: &str, que: Que<'_>) -> Result<Marcado> {
     for sql in TEMPORALES {
         sqlx::query(*sql).execute(&mut *c).await?;
     }
-    let (nombre, compartidos) = match que {
+    let mut m = Marcado {
+        nombre: String::new(),
+        compartidos: 0,
+        sin_numero: 0,
+        ultimo: false,
+    };
+    // Carpetas que se recorren buscando archivos sin fila en la base (uno escrito justo antes de que se cortara una
+    // lectura) y archivos sueltos de la cuenta (clave, sesión), relativas a la carpeta de datos.
+    let mut carpetas: Vec<String> = Vec::new();
+    let mut sueltos: Vec<String> = Vec::new();
+    match que {
         Que::CuentaCorreo(id) => {
-            let Some(direccion): Option<String> = sqlx::query_scalar(
-                "SELECT direccion FROM cuentas_correo WHERE organizacion_id = ? AND id = ?",
+            let Some((direccion, clave)): Option<(String, String)> = sqlx::query_as(
+                "SELECT direccion, clave FROM cuentas_correo WHERE organizacion_id = ? AND id = ?",
             )
             .bind(org)
             .bind(id)
@@ -134,35 +181,51 @@ async fn marcar(
             else {
                 bail!("esa cuenta de correo ya no está");
             };
-            // Los suyos: los que llegaron a ella (o se guardaron desde ella) y a ninguna otra cuenta propia. Al
-            // restablecer con la primera descarga limitada, solo los de esa ventana (lo demás no volvería).
-            let desde = match modo {
-                Modo::Restablecer(meses) => desde_correo(meses, chrono::Local::now().date_naive()),
-                Modo::Borrar => None,
-            };
+            // Los suyos: los que llegaron a ella (o se guardaron desde ella) y a ninguna otra cuenta propia.
             sqlx::query(
                 "INSERT INTO temp.b_correos (id)
                  SELECT x.id FROM (SELECT correo_id AS id FROM correo_copias WHERE cuenta_id = ?2
                                    UNION SELECT id FROM correos WHERE organizacion_id = ?1 AND cuenta_id = ?2) x
                  JOIN correos c ON c.id = x.id AND c.organizacion_id = ?1
-                 WHERE NOT EXISTS (SELECT 1 FROM correo_copias k WHERE k.correo_id = x.id AND k.cuenta_id <> ?2)
-                   AND (?3 IS NULL OR c.fecha >= ?3)",
+                 WHERE NOT EXISTS (SELECT 1 FROM correo_copias k WHERE k.correo_id = x.id AND k.cuenta_id <> ?2)",
             )
             .bind(org)
             .bind(id)
-            .bind(desde)
             .execute(&mut *c)
             .await?;
-            let compartidos: i64 = sqlx::query_scalar(
+            m.compartidos = sqlx::query_scalar(
                 "SELECT COUNT(DISTINCT k.correo_id) FROM correo_copias k WHERE k.cuenta_id = ?
                  AND EXISTS (SELECT 1 FROM correo_copias o WHERE o.correo_id = k.correo_id AND o.cuenta_id <> k.cuenta_id)",
             )
             .bind(id)
             .fetch_one(&mut *c)
             .await?;
-            (direccion, compartidos)
+            // Los remitentes que ya no le escribirían a ninguna cuenta: sus reglas aprendidas se van.
+            sqlx::query(
+                "INSERT OR IGNORE INTO temp.b_remitentes (valor)
+                 SELECT DISTINCT LOWER(remitente) FROM correos
+                 WHERE id IN (SELECT id FROM temp.b_correos) AND remitente IS NOT NULL",
+            )
+            .execute(&mut *c)
+            .await?;
+            sqlx::query(
+                "DELETE FROM temp.b_remitentes WHERE EXISTS (
+                     SELECT 1 FROM correos x WHERE x.organizacion_id = ?1 AND LOWER(x.remitente) = b_remitentes.valor
+                       AND x.id NOT IN (SELECT id FROM temp.b_correos))",
+            )
+            .bind(org)
+            .execute(&mut *c)
+            .await?;
+            let dir = correo::guardar::carpeta_de_cuenta(&direccion);
+            carpetas.extend([format!("correo/{dir}"), format!("adjuntos/{dir}")]);
+            sueltos.extend([
+                format!("claves/{clave}.bin"),
+                format!("claves/{clave}.bin.anterior"),
+            ]);
+            // Para confirmar se escribe la dirección.
+            m.nombre = direccion;
         }
-        Que::Numero(id) => {
+        Que::Numero { id, sin_numero } => {
             let Some((nombre, numero)): Option<(String, Option<String>)> = sqlx::query_as(
                 "SELECT nombre, numero FROM wa_cuentas WHERE organizacion_id = ? AND id = ?",
             )
@@ -173,38 +236,114 @@ async fn marcar(
             else {
                 bail!("ese número de WhatsApp ya no está");
             };
-            // Si el mismo teléfono está agregado dos veces, sus chats siguen siendo del otro.
-            let otro_igual: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM wa_cuentas WHERE organizacion_id = ? AND id <> ? AND numero = ?",
+            let otros: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM wa_cuentas WHERE organizacion_id = ? AND id <> ?",
             )
             .bind(org)
             .bind(id)
-            .bind(&numero)
             .fetch_one(&mut *c)
             .await?;
-            let mut compartidos = 0;
-            if let Some(tel) = numero.as_deref().filter(|_| otro_igual == 0) {
+            let sesion = format!(
+                "whatsapp/motor/{}.db",
+                nucleo::carpeta::nombre_seguro(id, "numero")
+            );
+            sueltos.extend(["", "-wal", "-shm"].map(|x| format!("{sesion}{x}")));
+            if otros == 0 {
+                // El último número: todo WhatsApp, también lo que no es de ningún número.
+                m.ultimo = true;
+                marcar_todo_whatsapp(c, org).await?;
+                carpetas.push("whatsapp/medios".into());
+            } else {
+                // Los teléfonos de los otros números (uno todavía sin vincular no tiene).
                 sqlx::query(
-                    "INSERT INTO temp.b_jids (jid) SELECT n.chat_jid FROM wa_chat_numeros n
-                     WHERE n.organizacion_id = ?1 AND n.numero = ?2 AND NOT EXISTS (
-                         SELECT 1 FROM wa_chat_numeros o WHERE o.organizacion_id = n.organizacion_id
-                           AND o.chat_jid = n.chat_jid AND o.numero <> n.numero)",
+                    "INSERT OR IGNORE INTO temp.b_otros (numero) SELECT numero FROM wa_cuentas
+                     WHERE organizacion_id = ? AND id <> ? AND numero IS NOT NULL",
                 )
                 .bind(org)
-                .bind(tel)
+                .bind(id)
                 .execute(&mut *c)
                 .await?;
-                compartidos = sqlx::query_scalar(
-                    "SELECT COUNT(*) FROM wa_chat_numeros WHERE organizacion_id = ? AND numero = ?
-                     AND chat_jid NOT IN (SELECT jid FROM temp.b_jids)",
+                // Los suyos: los de su teléfono que no son también de otro de sus números. Si el mismo teléfono está
+                // agregado dos veces, sus chats siguen siendo del otro.
+                if let Some(tel) = numero.as_deref() {
+                    sqlx::query(
+                        "INSERT OR IGNORE INTO temp.b_jids (jid) SELECT n.chat_jid FROM wa_chat_numeros n
+                         WHERE n.organizacion_id = ?1 AND n.numero = ?2
+                           AND ?2 NOT IN (SELECT numero FROM temp.b_otros)
+                           AND NOT EXISTS (SELECT 1 FROM wa_chat_numeros o WHERE o.organizacion_id = n.organizacion_id
+                                             AND o.chat_jid = n.chat_jid AND o.numero IN (SELECT numero FROM temp.b_otros))",
+                    )
+                    .bind(org)
+                    .bind(tel)
+                    .execute(&mut *c)
+                    .await?;
+                    m.compartidos = sqlx::query_scalar(
+                        "SELECT COUNT(*) FROM wa_chat_numeros WHERE organizacion_id = ? AND numero = ?
+                         AND chat_jid NOT IN (SELECT jid FROM temp.b_jids)",
+                    )
+                    .bind(org)
+                    .bind(tel)
+                    .fetch_one(&mut *c)
+                    .await?;
+                }
+                // Lo que solo está en su buzón (todavía no pasó a los chats).
+                sqlx::query(
+                    "INSERT OR IGNORE INTO temp.b_jids (jid) SELECT DISTINCT m.chat_jid FROM wa_motor_mensajes m
+                     WHERE m.organizacion_id = ?1 AND m.cuenta_id = ?2
+                       AND NOT EXISTS (SELECT 1 FROM wa_chats w WHERE w.organizacion_id = ?1 AND w.canal_id = m.chat_jid)
+                       AND NOT EXISTS (SELECT 1 FROM wa_chat_numeros o WHERE o.organizacion_id = ?1
+                                         AND o.chat_jid = m.chat_jid AND o.numero IN (SELECT numero FROM temp.b_otros))",
                 )
                 .bind(org)
-                .bind(tel)
+                .bind(id)
+                .execute(&mut *c)
+                .await?;
+                // Los chats que no son de ningún número que se queda (ni de este).
+                let sin_numero_sql = "SELECT canal_id FROM wa_chats w WHERE w.organizacion_id = ?1
+                     AND w.canal_id NOT IN (SELECT jid FROM temp.b_jids)
+                     AND NOT EXISTS (SELECT 1 FROM wa_chat_numeros n WHERE n.organizacion_id = ?1
+                                       AND n.chat_jid = w.canal_id
+                                       AND (n.numero IN (SELECT numero FROM temp.b_otros) OR n.numero = ?2))";
+                m.sin_numero = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                    "SELECT COUNT(*) FROM ({sin_numero_sql})"
+                )))
+                .bind(org)
+                .bind(&numero)
                 .fetch_one(&mut *c)
                 .await?;
+                if sin_numero {
+                    // Texto fijo (sin nada que escriba el usuario): solo se repite la consulta de arriba.
+                    sqlx::query(sqlx::AssertSqlSafe(format!(
+                        "INSERT OR IGNORE INTO temp.b_jids (jid) {sin_numero_sql}"
+                    )))
+                    .bind(org)
+                    .bind(&numero)
+                    .execute(&mut *c)
+                    .await?;
+                }
             }
             // Para confirmar se escribe el nombre que le puso el usuario.
-            (nombre, compartidos)
+            m.nombre = nombre;
+        }
+        Que::TodoWhatsapp => {
+            m.ultimo = true;
+            marcar_todo_whatsapp(c, org).await?;
+            carpetas.extend(["whatsapp/medios".into(), "whatsapp/.conector-viejo".into()]);
+            let ids: Vec<String> =
+                sqlx::query_scalar("SELECT id FROM wa_cuentas WHERE organizacion_id = ?")
+                    .bind(org)
+                    .fetch_all(&mut *c)
+                    .await?;
+            for id in ids {
+                let sesion = format!(
+                    "whatsapp/motor/{}.db",
+                    nucleo::carpeta::nombre_seguro(&id, "numero")
+                );
+                sueltos.extend(["", "-wal", "-shm"].map(|x| format!("{sesion}{x}")));
+            }
+            // Las sesiones que quedaron de números ya quitados.
+            carpetas.push("whatsapp/motor".into());
+            m.nombre = CONFIRMAR_TODO.into();
         }
         Que::Correos(ids) => {
             for id in ids {
@@ -216,7 +355,6 @@ async fn marcar(
                 .execute(&mut *c)
                 .await?;
             }
-            (String::new(), 0)
         }
         Que::Chat(id) => {
             sqlx::query(
@@ -226,9 +364,8 @@ async fn marcar(
             .bind(id)
             .execute(&mut *c)
             .await?;
-            (String::new(), 0)
         }
-    };
+    }
     sqlx::query(
         "INSERT INTO temp.b_chats (id) SELECT id FROM wa_chats
          WHERE organizacion_id = ? AND canal_id IN (SELECT jid FROM temp.b_jids)",
@@ -236,81 +373,123 @@ async fn marcar(
     .bind(org)
     .execute(&mut *c)
     .await?;
-    if let (Que::Numero(_), Modo::Restablecer(_)) = (que, modo) {
-        // Restablecer un número: solo lo que el buzón del motor puede devolver (la revisión vuelve a leer de ahí).
-        // Lo que trajo el conector viejo no está en el buzón: se queda. Lo importado de un «Exportar chat» (o que
-        // también vino en uno) nunca se toca, aunque el motor lo haya traído después: al volver del buzón perdería
-        // lo que sabía la exportación (que se editó, que también venía ahí).
-        sqlx::query(
-            "INSERT INTO temp.b_mensajes (id) SELECT m.id FROM temp.b_chats b
-             JOIN wa_chats w ON w.id = b.id JOIN wa_mensajes m ON m.chat_id = b.id
-             WHERE m.origen = 'motor'
-               AND NOT EXISTS (SELECT 1 FROM wa_juntados j WHERE j.mensaje_id = m.id AND j.origen <> 'motor')
-               AND EXISTS (SELECT 1 FROM wa_motor_mensajes x WHERE x.organizacion_id = w.organizacion_id
-                             AND x.chat_jid = w.canal_id AND x.id = m.canal_id)",
+    if m.ultimo {
+        // Con el último número, los chats sin número que entran (para decirlo en la confirmación).
+        m.sin_numero = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM wa_chats w WHERE w.organizacion_id = ?1 AND NOT EXISTS (
+                 SELECT 1 FROM wa_chat_numeros n JOIN wa_cuentas k ON k.organizacion_id = n.organizacion_id
+                                                                 AND k.numero = n.numero
+                 WHERE n.organizacion_id = ?1 AND n.chat_jid = w.canal_id)",
         )
-        .execute(&mut *c)
-        .await?;
-    } else {
-        sqlx::query(
-            "INSERT INTO temp.b_mensajes (id) SELECT m.id FROM temp.b_chats b JOIN wa_mensajes m ON m.chat_id = b.id",
-        )
-        .execute(&mut *c)
+        .bind(org)
+        .fetch_one(&mut *c)
         .await?;
     }
-    Ok((nombre, compartidos))
+    // Los mensajes: por el índice de su chat (`wa_mensajes_por_chat`).
+    sqlx::query(
+        "INSERT INTO temp.b_mensajes (id) SELECT m.id FROM temp.b_chats b JOIN wa_mensajes m ON m.chat_id = b.id",
+    )
+    .execute(&mut *c)
+    .await?;
+    if !matches!(que, Que::Correos(_)) {
+        let jids: Vec<String> = sqlx::query_scalar("SELECT jid FROM temp.b_jids")
+            .fetch_all(&mut *c)
+            .await?;
+        // Con todo WhatsApp ya se recorre la carpeta entera.
+        if !m.ultimo {
+            carpetas.extend(jids.iter().map(|jid| {
+                format!(
+                    "whatsapp/medios/{}",
+                    nucleo::carpeta::nombre_seguro(jid, "chat")
+                )
+            }));
+        }
+    }
+    marcar_archivos(c, raiz, &carpetas, &sueltos).await?;
+    Ok(m)
+}
+
+/// Los archivos de lo marcado: los de sus filas, los que hay en sus carpetas y los sueltos de la cuenta (clave o
+/// sesión). Quedan fuera los que usa algo que se queda (un archivo repetido que comparten un correo o mensaje
+/// borrado y otro que no).
+async fn marcar_archivos(
+    c: &mut SqliteConnection,
+    raiz: &Path,
+    carpetas: &[String],
+    sueltos: &[String],
+) -> Result<()> {
+    for sql in [
+        "INSERT OR IGNORE INTO temp.b_archivos (ruta)
+         SELECT ruta_eml FROM correos WHERE id IN (SELECT id FROM temp.b_correos)",
+        "INSERT OR IGNORE INTO temp.b_archivos (ruta)
+         SELECT ruta FROM adjuntos WHERE correo_id IN (SELECT id FROM temp.b_correos)",
+        "INSERT OR IGNORE INTO temp.b_archivos (ruta)
+         SELECT ruta FROM wa_adjuntos WHERE huella IS NOT NULL AND mensaje_id IN (SELECT id FROM temp.b_mensajes)",
+    ] {
+        sqlx::query(sql).execute(&mut *c).await?;
+    }
+    let mut en_disco: Vec<String> = carpetas.iter().flat_map(|d| archivos_en(raiz, d)).collect();
+    en_disco.extend(sueltos.iter().filter(|r| raiz.join(r).is_file()).cloned());
+    for ruta in en_disco {
+        sqlx::query("INSERT OR IGNORE INTO temp.b_archivos (ruta) VALUES (?)")
+            .bind(ruta)
+            .execute(&mut *c)
+            .await?;
+    }
+    sqlx::query(
+        "DELETE FROM temp.b_archivos WHERE
+             EXISTS (SELECT 1 FROM correos x WHERE x.ruta_eml = b_archivos.ruta
+                       AND x.id NOT IN (SELECT id FROM temp.b_correos))
+          OR EXISTS (SELECT 1 FROM adjuntos x WHERE x.ruta = b_archivos.ruta
+                       AND x.correo_id NOT IN (SELECT id FROM temp.b_correos))
+          OR EXISTS (SELECT 1 FROM wa_adjuntos x WHERE x.ruta = b_archivos.ruta
+                       AND x.mensaje_id NOT IN (SELECT id FROM temp.b_mensajes))",
+    )
+    .execute(&mut *c)
+    .await?;
+    Ok(())
+}
+
+/// ¿Es un archivo de lo guardado (correo, adjunto, foto…)? Las claves y las sesiones no se cuentan como archivos.
+fn es_de_lo_guardado(ruta: &str) -> bool {
+    !(ruta.starts_with("claves/") || ruta.starts_with("whatsapp/motor/"))
 }
 
 /// Cuenta lo marcado.
-async fn contar(
-    c: &mut SqliteConnection,
-    org: &str,
-    modo: Modo,
-    nombre: String,
-    compartidos: i64,
-) -> Result<Cuanto> {
-    let archivos = uno(
-        c,
-        "SELECT COUNT(DISTINCT ruta) FROM (
-             SELECT ruta_eml AS ruta FROM correos WHERE id IN (SELECT id FROM temp.b_correos)
-             UNION ALL SELECT ruta FROM adjuntos WHERE correo_id IN (SELECT id FROM temp.b_correos)
-             UNION ALL SELECT ruta FROM wa_adjuntos WHERE huella IS NOT NULL
-                 AND mensaje_id IN (SELECT id FROM temp.b_mensajes)) WHERE ?1 IS NOT NULL",
-        org,
-    )
-    .await?;
-    // Lo de Claude de los correos (propuestas) se va siempre con ellos; el de los chats, solo al borrar.
+async fn contar(c: &mut SqliteConnection, raiz: &Path, org: &str, m: Marcado) -> Result<Cuanto> {
+    let rutas: Vec<String> = sqlx::query_scalar("SELECT ruta FROM temp.b_archivos")
+        .fetch_all(&mut *c)
+        .await?;
+    let rutas: Vec<&String> = rutas.iter().filter(|r| es_de_lo_guardado(r)).collect();
+    let bytes: u64 = rutas
+        .iter()
+        .filter_map(|r| std::fs::metadata(raiz.join(r)).ok())
+        .map(|x| x.len())
+        .sum();
     let mut claude = uno(
         c,
-        "SELECT COUNT(*) FROM propuestas WHERE organizacion_id = ?1 AND objeto_tipo = 'correo'
-           AND objeto_id IN (SELECT id FROM temp.b_correos)",
+        "SELECT (SELECT COUNT(*) FROM propuestas WHERE organizacion_id = ?1 AND objeto_tipo = 'correo'
+                   AND objeto_id IN (SELECT id FROM temp.b_correos))
+              + (SELECT COUNT(*) FROM claude_conversaciones WHERE organizacion_id = ?1
+                   AND chat_id IN (SELECT id FROM temp.b_chats))
+              + (SELECT COUNT(*) FROM claude_notas WHERE organizacion_id = ?1
+                   AND chat_id IN (SELECT id FROM temp.b_chats))
+              + (SELECT COUNT(*) FROM claude_alertas WHERE organizacion_id = ?1
+                   AND chat_jid IN (SELECT jid FROM temp.b_jids))
+              + (SELECT COUNT(*) FROM wa_reglas_claude WHERE organizacion_id = ?1
+                   AND chat_jid IN (SELECT jid FROM temp.b_jids))
+              + (SELECT COUNT(*) FROM propuestas WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'
+                   AND objeto_id IN (SELECT id FROM temp.b_chats))",
         org,
     )
     .await?;
-    if modo == Modo::Borrar {
-        claude += uno(
-            c,
-            "SELECT (SELECT COUNT(*) FROM claude_conversaciones WHERE organizacion_id = ?1
-                       AND chat_id IN (SELECT id FROM temp.b_chats))
-                  + (SELECT COUNT(*) FROM claude_notas WHERE organizacion_id = ?1
-                       AND chat_id IN (SELECT id FROM temp.b_chats))
-                  + (SELECT COUNT(*) FROM claude_alertas WHERE organizacion_id = ?1
-                       AND chat_jid IN (SELECT jid FROM temp.b_jids))
-                  + (SELECT COUNT(*) FROM wa_reglas_claude WHERE organizacion_id = ?1
-                       AND chat_jid IN (SELECT jid FROM temp.b_jids))
-                  + (SELECT COUNT(*) FROM propuestas WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'
-                       AND objeto_id IN (SELECT id FROM temp.b_chats))",
-            org,
-        )
-        .await?;
-        claude += resumenes_que_citan(c, org)
-            .await?
-            .iter()
-            .map(|r| r.quitados)
-            .sum::<i64>();
-    }
+    claude += resumenes_que_citan(c, org)
+        .await?
+        .iter()
+        .map(|r| r.quitados)
+        .sum::<i64>();
     Ok(Cuanto {
-        nombre,
+        nombre: m.nombre,
         correos: uno(
             c,
             "SELECT COUNT(*) FROM temp.b_correos WHERE ?1 IS NOT NULL",
@@ -319,7 +498,7 @@ async fn contar(
         .await?,
         chats: uno(
             c,
-            "SELECT COUNT(*) FROM temp.b_jids WHERE ?1 IS NOT NULL",
+            "SELECT COUNT(*) FROM temp.b_chats WHERE ?1 IS NOT NULL",
             org,
         )
         .await?,
@@ -329,38 +508,58 @@ async fn contar(
             org,
         )
         .await?,
-        archivos,
+        archivos: rutas.len() as i64,
+        bytes: bytes as i64,
         claude,
-        compartidos,
+        reglas: uno(
+            c,
+            "SELECT COUNT(*) FROM reglas WHERE organizacion_id = ?1 AND tipo = 'remitente'
+               AND valor IN (SELECT valor FROM temp.b_remitentes)",
+            org,
+        )
+        .await?,
+        compartidos: m.compartidos,
+        sin_numero: m.sin_numero,
+        ultimo: m.ultimo,
     })
 }
 
 /// Lo que se borraría, sin borrar nada.
-pub async fn cuanto(pool: &SqlitePool, org: &str, que: Que<'_>, modo: Modo) -> Result<Cuanto> {
+pub async fn cuanto(
+    pool: &SqlitePool,
+    carpeta: &Carpeta,
+    org: &str,
+    que: Que<'_>,
+) -> Result<Cuanto> {
     let mut c = pool.acquire().await?;
-    let (nombre, compartidos) = marcar(&mut c, org, que, modo).await?;
-    contar(&mut c, org, modo, nombre, compartidos).await
+    let m = marcar(&mut c, carpeta.raiz(), org, que).await?;
+    contar(&mut c, carpeta.raiz(), org, m).await
 }
 
-/// Borra o restablece. `confirmacion`: en una cuenta o número entero, lo que escribió el usuario (debe ser su
-/// nombre, sin importar mayúsculas ni espacios de más); en lo suelto no se pide. Antes hace un respaldo
-/// (`respaldos\antes-de-borrar-…`); si no se puede, no borra nada. Devuelve lo que se borró.
+/// ¿Es entera (una cuenta, un número o todo WhatsApp)?
+fn es_entera(que: Que<'_>) -> bool {
+    !matches!(que, Que::Correos(_) | Que::Chat(_))
+}
+
+/// ¿Lo escrito confirma? (el nombre de la cuenta o del número, sin importar mayúsculas ni espacios de más)
+pub fn confirma(nombre: &str, escrito: &str) -> bool {
+    escrito.trim().to_lowercase() == nombre.trim().to_lowercase()
+}
+
+/// Borra. `confirmacion`: en una cuenta o número entero, lo que escribió el usuario (debe ser su nombre; en todo
+/// WhatsApp, [`CONFIRMAR_TODO`]); en lo suelto no se pide. Antes hace un respaldo (`respaldos\antes-de-borrar-…`);
+/// si no se puede, no borra nada. Devuelve lo que se borró.
 pub async fn hacer(
     pool: &SqlitePool,
     carpeta: &Carpeta,
     org: &str,
     que: Que<'_>,
-    modo: Modo,
     confirmacion: Option<&str>,
 ) -> Result<Cuanto> {
-    let entera = matches!(que, Que::CuentaCorreo(_) | Que::Numero(_));
-    if !entera && modo != Modo::Borrar {
-        bail!("lo suelto solo se puede borrar");
-    }
+    let entera = es_entera(que);
     if entera {
-        let previo = cuanto(pool, org, que, modo).await?;
-        let escrito = confirmacion.unwrap_or_default().trim().to_lowercase();
-        if escrito != previo.nombre.trim().to_lowercase() {
+        let previo = cuanto(pool, carpeta, org, que).await?;
+        if !confirma(&previo.nombre, confirmacion.unwrap_or_default()) {
             bail!(
                 "para confirmar escriba exactamente «{}»; no se borró nada",
                 previo.nombre
@@ -370,84 +569,72 @@ pub async fn hacer(
     nucleo::respaldo::antes_de_borrar(pool, carpeta, entera)
         .await
         .map_err(|e| anyhow::anyhow!("{e}; no se borró nada"))?;
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let (nombre, compartidos) = marcar(&mut tx, org, que, modo).await?;
-    let hecho = contar(&mut tx, org, modo, nombre, compartidos).await?;
-    // Las conversaciones del panel de Claude que Claude Code guardó en este PC (fuera de la carpeta de datos), de los
-    // chats que se borran enteros.
-    let sesiones: Vec<String> = if modo == Modo::Borrar {
-        sqlx::query_scalar(
+    // Con mucho que borrar, la caché de páginas de siempre (unos 2 MB) hace que cada fila borrada vaya al disco:
+    // mientras borra, esta conexión usa hasta 128 MB (un número de 420.000 mensajes: de 25 s a 6 s en borrar sus
+    // mensajes). Al terminar vuelve a la de antes.
+    let mut con = pool.acquire().await?;
+    let cache: i64 = sqlx::query_scalar("PRAGMA cache_size")
+        .fetch_one(&mut *con)
+        .await?;
+    sqlx::query("PRAGMA cache_size = -131072")
+        .execute(&mut *con)
+        .await?;
+    let r = async {
+        let mut tx = sqlx::Connection::begin_with(&mut *con, "BEGIN IMMEDIATE").await?;
+        let m = marcar(&mut tx, carpeta.raiz(), org, que).await?;
+        let ultimo = m.ultimo;
+        let hecho = contar(&mut tx, carpeta.raiz(), org, m).await?;
+        // Las conversaciones del panel de Claude que Claude Code guardó en este PC (fuera de la carpeta de datos), de los
+        // chats que se borran.
+        let sesiones: Vec<String> = sqlx::query_scalar(
             "SELECT sesion FROM claude_conversaciones WHERE organizacion_id = ?
                AND chat_id IN (SELECT id FROM temp.b_chats) AND sesion IS NOT NULL",
         )
         .bind(org)
         .fetch_all(&mut *tx)
-        .await?
-    } else {
-        Vec::new()
-    };
-    // Las carpetas de la cuenta o de los chats: también se mira lo que quedó en ellas sin fila en la base (un
-    // archivo escrito justo antes de que se cortara una lectura).
-    let mut carpetas: Vec<String> = sqlx::query_scalar("SELECT jid FROM temp.b_jids")
-        .fetch_all(&mut *tx)
-        .await?
-        .iter()
-        .map(|jid: &String| {
-            format!(
-                "whatsapp/medios/{}",
-                nucleo::carpeta::nombre_seguro(jid, "chat")
-            )
-        })
-        .collect();
-    if let Que::CuentaCorreo(_) = que {
-        let dir = correo::guardar::carpeta_de_cuenta(&hecho.nombre);
-        carpetas.extend([format!("correo/{dir}"), format!("adjuntos/{dir}")]);
+        .await?;
+        aplicar(&mut tx, org, que, ultimo).await?;
+        let (accion, actor_que) = match que {
+            Que::CuentaCorreo(_) => ("cuenta_correo_borrada", hecho.nombre.as_str()),
+            Que::Numero { .. } => ("numero_whatsapp_borrado", hecho.nombre.as_str()),
+            Que::TodoWhatsapp => ("whatsapp_borrado_todo", ""),
+            Que::Correos(_) => ("correos_borrados", ""),
+            Que::Chat(_) => ("chat_borrado", ""),
+        };
+        // Qué se borró, sin el contenido (ni asuntos, ni nombres de chats, ni textos).
+        let detalle = format!(
+            "{}{}{} correos, {} chats, {} mensajes, {} archivos ({} MB), {} de Claude, {} reglas; {} compartidos se quedan",
+            actor_que,
+            if actor_que.is_empty() { "" } else { ": " },
+            hecho.correos,
+            hecho.chats,
+            hecho.mensajes,
+            hecho.archivos,
+            hecho.bytes / 1_048_576,
+            hecho.claude,
+            hecho.reglas,
+            hecho.compartidos
+        );
+        sqlx::query(
+            "INSERT INTO auditoria (id, organizacion_id, fecha, actor, accion, detalle) VALUES (?, ?, ?, 'usuario', ?, ?)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(org)
+        .bind(base::ahora())
+        .bind(accion)
+        .bind(&detalle)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok::<_, anyhow::Error>((hecho, sesiones, accion, detalle))
     }
-    aplicar(&mut tx, org, que, modo).await?;
-    let (accion, actor_que) = match (que, modo) {
-        (Que::CuentaCorreo(_), Modo::Borrar) => ("cuenta_correo_borrada", hecho.nombre.as_str()),
-        (Que::CuentaCorreo(_), Modo::Restablecer(_)) => {
-            ("cuenta_correo_restablecida", hecho.nombre.as_str())
-        }
-        (Que::Numero(_), Modo::Borrar) => ("numero_whatsapp_borrado", hecho.nombre.as_str()),
-        (Que::Numero(_), Modo::Restablecer(_)) => {
-            ("numero_whatsapp_restablecido", hecho.nombre.as_str())
-        }
-        (Que::Correos(_), _) => ("correos_borrados", ""),
-        (Que::Chat(_), _) => ("chat_borrado", ""),
-    };
-    // Qué se borró, sin el contenido (ni asuntos, ni nombres de chats, ni textos).
-    let detalle = format!(
-        "{}{}{} correos, {} chats, {} mensajes, {} archivos, {} de Claude; {} compartidos se quedan",
-        actor_que,
-        if actor_que.is_empty() { "" } else { ": " },
-        hecho.correos,
-        hecho.chats,
-        hecho.mensajes,
-        hecho.archivos,
-        hecho.claude,
-        hecho.compartidos
-    );
-    sqlx::query(
-        "INSERT INTO auditoria (id, organizacion_id, fecha, actor, accion, detalle) VALUES (?, ?, ?, 'usuario', ?, ?)",
-    )
-    .bind(uuid::Uuid::new_v4().to_string())
-    .bind(org)
-    .bind(base::ahora())
-    .bind(accion)
-    .bind(&detalle)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
+    .await;
+    let _ = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA cache_size = {cache}")))
+        .execute(&mut *con)
+        .await;
+    drop(con);
+    let (hecho, sesiones, accion, detalle) = r?;
     tracing::info!("Borrado ({accion}): {detalle}");
-    let ahora = base::ahora();
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    for dir in carpetas {
-        for ruta in archivos_en(carpeta.raiz(), &dir) {
-            apuntar(&mut tx, org, &ruta, &ahora).await?;
-        }
-    }
-    tx.commit().await?;
     if !sesiones.is_empty()
         && let Some(dir) = dir_de_claude_code()
     {
@@ -463,6 +650,28 @@ pub async fn hacer(
             tracing::warn!(
                 "{quedan} archivos no se pudieron borrar todavía; se reintenta al arrancar el servicio"
             );
+        }
+    }
+    Ok(hecho)
+}
+
+/// `tablero whatsapp borrar-todo`: todos los números y todo lo de WhatsApp, con el respaldo de antes, por el mismo
+/// camino que el botón «Borrar» de un número (el último número también borra todo). Además saca de config.toml la
+/// carpeta del conector viejo, si seguía ahí: si no, al arrancar volvería a traer sus chats. `[whatsapp] motor` no
+/// se toca: al abrir, WhatsApp queda vacío y pide «Agregar número». Va con la app cerrada (`escritor`).
+pub async fn todo_whatsapp(
+    pool: &SqlitePool,
+    carpeta: &Carpeta,
+    org: &str,
+    confirmacion: &str,
+) -> Result<Cuanto> {
+    let hecho = hacer(pool, carpeta, org, Que::TodoWhatsapp, Some(confirmacion)).await?;
+    let ruta = carpeta.config();
+    if ruta.is_file() {
+        let mut config = nucleo::config::Config::cargar(&ruta)?;
+        if !config.whatsapp.carpeta_conector.is_empty() {
+            config.whatsapp.carpeta_conector.clear();
+            config.guardar(&ruta)?;
         }
     }
     Ok(hecho)
@@ -511,23 +720,19 @@ pub fn quitar_sesiones(dir_claude: &Path, sesiones: &[String]) -> usize {
     halladas
 }
 
-/// Lo que se borra en la base, sobre lo marcado.
-async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, modo: Modo) -> Result<()> {
+/// Lo que se borra en la base, sobre lo marcado. `todo`: todo WhatsApp (el último número o «borrar todo»).
+async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) -> Result<()> {
     let ahora = base::ahora();
     // 1. Los archivos de lo marcado, apuntados para borrarlos después del commit.
-    for sql in [
+    sqlx::query(
         "INSERT OR IGNORE INTO archivos_por_borrar (organizacion_id, ruta, desde)
-         SELECT ?1, ruta_eml, ?2 FROM correos WHERE id IN (SELECT id FROM temp.b_correos)",
-        "INSERT OR IGNORE INTO archivos_por_borrar (organizacion_id, ruta, desde)
-         SELECT ?1, ruta, ?2 FROM adjuntos WHERE correo_id IN (SELECT id FROM temp.b_correos)",
-        "INSERT OR IGNORE INTO archivos_por_borrar (organizacion_id, ruta, desde)
-         SELECT ?1, ruta, ?2 FROM wa_adjuntos WHERE huella IS NOT NULL AND mensaje_id IN (SELECT id FROM temp.b_mensajes)",
-    ] {
-        sqlx::query(sql).bind(org).bind(&ahora).execute(&mut *c).await?;
-    }
-    if modo == Modo::Borrar {
-        contactos_marcar(c, org).await?;
-    }
+         SELECT ?1, ruta, ?2 FROM temp.b_archivos",
+    )
+    .bind(org)
+    .bind(&ahora)
+    .execute(&mut *c)
+    .await?;
+    contactos_marcar(c, org).await?;
     // Un correo suelto deja su huella para no volver a bajarse si la cuenta se lee otra vez desde el principio.
     if let Que::Correos(_) = que {
         let ids: Vec<String> = sqlx::query_scalar(
@@ -545,7 +750,8 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, modo: Modo) 
             .await?;
         }
     }
-    // 2. Correos: lo que cuelga de ellos y ellos. Las filas del buscador se encuentran por `busqueda_filas` (0020).
+    // 2. Correos y mensajes: lo que cuelga de ellos y ellos. Las filas del buscador se encuentran por
+    // `busqueda_filas` (0020). Lo que cuelga de un mensaje con borrado en cascada (`wa_juntados`) se va con él.
     for sql in [
         "DELETE FROM busqueda WHERE rowid IN (
              SELECT fila FROM busqueda_filas WHERE tipo = 'correo' AND objeto_id IN (SELECT id FROM temp.b_correos)
@@ -563,7 +769,7 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, modo: Modo) 
         "DELETE FROM etiquetados WHERE objeto_tipo = 'correo' AND objeto_id IN (SELECT id FROM temp.b_correos)",
         "DELETE FROM etiquetas_quitadas WHERE objeto_tipo = 'correo' AND objeto_id IN (SELECT id FROM temp.b_correos)",
         "DELETE FROM correos WHERE id IN (SELECT id FROM temp.b_correos)",
-        // Mensajes de los chats marcados (lo que cuelga de un mensaje con borrado en cascada se va con él).
+        "DELETE FROM wa_juntados WHERE mensaje_id IN (SELECT id FROM temp.b_mensajes)",
         "DELETE FROM wa_adjuntos WHERE mensaje_id IN (SELECT id FROM temp.b_mensajes)",
         "DELETE FROM wa_mensajes WHERE id IN (SELECT id FROM temp.b_mensajes)",
         // Plazos que arrancó un correo o un mensaje borrado (y que ya nadie usa).
@@ -571,116 +777,80 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, modo: Modo) 
            AND ((origen_tipo = 'correo' AND origen_id IN (SELECT id FROM temp.b_correos))
              OR (origen_tipo = 'wa_mensaje' AND origen_id IN (SELECT id FROM temp.b_mensajes)))
            AND id NOT IN (SELECT plazo_id FROM correos WHERE plazo_id IS NOT NULL)",
+        // 3. Los chats con todo lo suyo: lo de Claude, las reglas, los pedidos de historial y el buzón del motor (si
+        // no, la revisión siguiente los traería otra vez).
+        "DELETE FROM claude_mensajes WHERE conversacion_id IN (SELECT id FROM claude_conversaciones
+             WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats))",
+        "DELETE FROM claude_conversaciones WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats)",
+        "DELETE FROM claude_notas WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats)",
+        "DELETE FROM propuestas WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
+        "DELETE FROM preguntas WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
+        "DELETE FROM etiquetados WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
+        "DELETE FROM etiquetas_quitadas WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
+        "DELETE FROM wa_propuestos WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats)",
+        "DELETE FROM wa_historial_pedidos WHERE chat_id IN (SELECT id FROM temp.b_chats)",
+        "DELETE FROM wa_juntados WHERE chat_id IN (SELECT id FROM temp.b_chats)",
+        "DELETE FROM claude_alertas WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
+        "DELETE FROM wa_reglas_claude WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
+        "DELETE FROM wa_reglas_stickers WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
+        "DELETE FROM wa_claude_respuestas WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
+        "DELETE FROM wa_respuestas_auto WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
+        "DELETE FROM wa_cambios WHERE organizacion_id = ?1 AND chat_canal_id IN (SELECT jid FROM temp.b_jids)",
+        "DELETE FROM wa_motor_mensajes WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
+        "DELETE FROM wa_motor_chats WHERE organizacion_id = ?1 AND jid IN (SELECT jid FROM temp.b_jids)",
+        "DELETE FROM wa_chat_numeros WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
+        // Las filas de las listas dejan de apuntar al chat borrado (la fila es de la lista: sale de sus documentos).
+        "UPDATE lista_filas SET chat_id = NULL,
+                camino = CASE WHEN camino = 'chat' THEN NULL ELSE camino END,
+                camino_propio = CASE WHEN camino = 'chat' THEN 0 ELSE camino_propio END
+         WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats)",
+        "DELETE FROM wa_chats WHERE id IN (SELECT id FROM temp.b_chats)",
     ] {
         sqlx::query(sql).bind(org).execute(&mut *c).await?;
     }
-
-    let chats_enteros = modo == Modo::Borrar || matches!(que, Que::Chat(_));
-    if chats_enteros {
-        // 3. Los chats con todo lo suyo: lo de Claude, las reglas y el buzón del motor (si no, la revisión
-        // siguiente los traería otra vez).
-        for sql in [
-            "DELETE FROM claude_mensajes WHERE conversacion_id IN (SELECT id FROM claude_conversaciones
-                 WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats))",
-            "DELETE FROM claude_conversaciones WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats)",
-            "DELETE FROM claude_notas WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats)",
-            "DELETE FROM propuestas WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
-            "DELETE FROM preguntas WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
-            "DELETE FROM etiquetados WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
-            "DELETE FROM etiquetas_quitadas WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
-            "DELETE FROM wa_propuestos WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats)",
-            "DELETE FROM claude_alertas WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
-            "DELETE FROM wa_reglas_claude WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
-            "DELETE FROM wa_reglas_stickers WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
-            "DELETE FROM wa_claude_respuestas WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
-            "DELETE FROM wa_respuestas_auto WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
-            "DELETE FROM wa_motor_mensajes WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
-            "DELETE FROM wa_motor_chats WHERE organizacion_id = ?1 AND jid IN (SELECT jid FROM temp.b_jids)",
-            "DELETE FROM wa_chat_numeros WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
-            "DELETE FROM wa_chats WHERE id IN (SELECT id FROM temp.b_chats)",
-        ] {
-            sqlx::query(sql).bind(org).execute(&mut *c).await?;
-        }
-        // Lo que WhatsApp avisó de sus mensajes (ediciones, borrados para todos, reacciones).
-        for jid in jids(c).await? {
-            whatsapp::ediciones::borrar_de_chat(c, org, &jid).await?;
-        }
-    } else {
-        // Restablecer: los chats se quedan y se vuelven a leer enteros desde el buzón del motor (lo que se quedó
-        // porque no está en el buzón, la revisión lo salta: ya está guardado).
-        sqlx::query(
-            "UPDATE wa_chats SET leido_hasta = NULL WHERE id IN (SELECT id FROM temp.b_chats)",
-        )
-        .execute(&mut *c)
-        .await?;
-        // Los mensajes vuelven con el texto con que llegaron: sus ediciones y borrados se aplican otra vez.
-        for jid in jids(c).await? {
-            whatsapp::ediciones::rehacer_de_chat(c, org, &jid).await?;
-        }
-    }
-    if modo == Modo::Borrar {
-        // Los puntos del resumen del día que citan un correo o un chat borrado: su texto habla de lo borrado. El
-        // resto del resumen se queda.
-        for r in resumenes_que_citan(c, org).await? {
-            sqlx::query("UPDATE claude_resumenes SET puntos = ? WHERE id = ?")
-                .bind(&r.puntos)
-                .bind(&r.id)
-                .execute(&mut *c)
-                .await?;
-        }
+    // Los puntos del resumen del día que citan un correo o un chat borrado: su texto habla de lo borrado. El resto
+    // del resumen se queda.
+    for r in resumenes_que_citan(c, org).await? {
+        sqlx::query("UPDATE claude_resumenes SET puntos = ? WHERE id = ?")
+            .bind(&r.puntos)
+            .bind(&r.id)
+            .execute(&mut *c)
+            .await?;
     }
 
     // 4. La cuenta misma.
     match que {
         Que::CuentaCorreo(id) => {
-            // Los cursores: la próxima revisión baja todo desde la primera fecha (lo que se quedó, lo salta).
             sqlx::query("DELETE FROM cuentas_carpetas WHERE cuenta_id = ?")
                 .bind(id)
                 .execute(&mut *c)
                 .await?;
-            if modo == Modo::Borrar {
-                // Lo compartido se queda con otra de sus cuentas. (Al restablecer, lo compartido y lo más viejo
-                // que la primera descarga se quedan con sus copias: la cuenta sigue y así se ven como ya bajados.)
-                sqlx::query(
-                    "UPDATE correos SET cuenta_id = (SELECT k.cuenta_id FROM correo_copias k
-                                                     WHERE k.correo_id = correos.id AND k.cuenta_id <> ?1 LIMIT 1)
-                     WHERE cuenta_id = ?1 AND EXISTS (SELECT 1 FROM correo_copias k
-                                                      WHERE k.correo_id = correos.id AND k.cuenta_id <> ?1)",
-                )
-                .bind(id)
-                .execute(&mut *c)
-                .await?;
-                sqlx::query("DELETE FROM correo_copias WHERE cuenta_id = ?")
-                    .bind(id)
-                    .execute(&mut *c)
-                    .await?;
-                let clave: String =
-                    sqlx::query_scalar("SELECT clave FROM cuentas_correo WHERE id = ?")
-                        .bind(id)
-                        .fetch_one(&mut *c)
-                        .await?;
-                for archivo in [
-                    format!("claves/{clave}.bin"),
-                    format!("claves/{clave}.bin.anterior"),
-                ] {
-                    apuntar(c, org, &archivo, &ahora).await?;
-                }
-                sqlx::query("DELETE FROM cuentas_correo WHERE id = ?")
-                    .bind(id)
-                    .execute(&mut *c)
-                    .await?;
-            } else {
-                // Como recién agregada: la próxima revisión baja todo desde la primera fecha.
-                sqlx::query(
-                    "UPDATE cuentas_correo SET estado = 'activa', ultimo_error = NULL, errores_seguidos = 0,
-                         ultima_sincronizacion = NULL WHERE id = ?",
-                )
-                .bind(id)
-                .execute(&mut *c)
-                .await?;
+            // Lo compartido se queda con otra de sus cuentas.
+            sqlx::query(
+                "UPDATE correos SET cuenta_id = (SELECT k.cuenta_id FROM correo_copias k
+                                                 WHERE k.correo_id = correos.id AND k.cuenta_id <> ?1 LIMIT 1)
+                 WHERE cuenta_id = ?1 AND EXISTS (SELECT 1 FROM correo_copias k
+                                                  WHERE k.correo_id = correos.id AND k.cuenta_id <> ?1)",
+            )
+            .bind(id)
+            .execute(&mut *c)
+            .await?;
+            for sql in [
+                "DELETE FROM correo_copias WHERE cuenta_id = ?2",
+                // Las reglas de contrato aprendidas de remitentes que ya no le escriben a ninguna cuenta.
+                "DELETE FROM reglas WHERE organizacion_id = ?1 AND tipo = 'remitente'
+                   AND valor IN (SELECT valor FROM temp.b_remitentes)",
+                // Las filas de las listas que se iban a escribir por un correo que ya no está.
+                "UPDATE lista_filas SET correo_existente = NULL,
+                        camino = CASE WHEN camino = 'correo_existente' THEN NULL ELSE camino END,
+                        camino_propio = CASE WHEN camino = 'correo_existente' THEN 0 ELSE camino_propio END
+                 WHERE organizacion_id = ?1 AND LOWER(correo_existente) IN (SELECT valor FROM temp.b_remitentes)",
+                "DELETE FROM cuentas_correo WHERE organizacion_id = ?1 AND id = ?2",
+            ] {
+                sqlx::query(sql).bind(org).bind(id).execute(&mut *c).await?;
             }
         }
-        Que::Numero(id) if modo == Modo::Borrar => {
+        Que::Numero { id, .. } if !todo => {
             let numero: Option<String> =
                 sqlx::query_scalar("SELECT numero FROM wa_cuentas WHERE id = ?")
                     .bind(id)
@@ -707,30 +877,55 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, modo: Modo) 
                 .bind(id)
                 .execute(&mut *c)
                 .await?;
-            let sesion = format!(
-                "whatsapp/motor/{}.db",
-                nucleo::carpeta::nombre_seguro(id, "numero")
-            );
-            for extra in ["", "-wal", "-shm"] {
-                apuntar(c, org, &format!("{sesion}{extra}"), &ahora).await?;
-            }
             sqlx::query("DELETE FROM wa_cuentas WHERE id = ?")
                 .bind(id)
                 .execute(&mut *c)
                 .await?;
         }
+        _ if todo => {
+            // Todo WhatsApp: también lo que no colgaba de ningún chat (números, huellas de personales, lo que quedó
+            // suelto de versiones anteriores).
+            for sql in [
+                "DELETE FROM busqueda WHERE rowid IN (SELECT fila FROM busqueda_filas
+                                                       WHERE organizacion_id = ?1 AND tipo = 'wa')",
+                "DELETE FROM busqueda_filas WHERE organizacion_id = ?1 AND tipo = 'wa'",
+                "DELETE FROM busqueda_chats WHERE organizacion_id = ?1",
+                "DELETE FROM claude_mensajes WHERE conversacion_id IN (SELECT id FROM claude_conversaciones
+                     WHERE organizacion_id = ?1 AND tipo = 'chat')",
+                "DELETE FROM claude_conversaciones WHERE organizacion_id = ?1 AND tipo = 'chat'",
+                "DELETE FROM claude_notas WHERE organizacion_id = ?1",
+                "DELETE FROM claude_alertas WHERE organizacion_id = ?1",
+                "DELETE FROM propuestas WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'",
+                "DELETE FROM preguntas WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'",
+                "DELETE FROM etiquetados WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'",
+                "DELETE FROM etiquetas_quitadas WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'",
+                "DELETE FROM plazos WHERE organizacion_id = ?1 AND origen_tipo = 'wa_mensaje'
+                   AND id NOT IN (SELECT plazo_id FROM correos WHERE plazo_id IS NOT NULL)",
+                "DELETE FROM wa_propuestos WHERE organizacion_id = ?1",
+                "DELETE FROM wa_historial_pedidos WHERE organizacion_id = ?1",
+                "DELETE FROM wa_juntados WHERE organizacion_id = ?1",
+                "DELETE FROM wa_reglas_claude WHERE organizacion_id = ?1",
+                "DELETE FROM wa_reglas_stickers WHERE organizacion_id = ?1",
+                "DELETE FROM wa_claude_respuestas WHERE organizacion_id = ?1",
+                "DELETE FROM wa_respuestas_auto WHERE organizacion_id = ?1",
+                "DELETE FROM wa_cambios WHERE organizacion_id = ?1",
+                "DELETE FROM wa_motor_mensajes WHERE organizacion_id = ?1",
+                "DELETE FROM wa_motor_chats WHERE organizacion_id = ?1",
+                "DELETE FROM wa_chat_numeros WHERE organizacion_id = ?1",
+                "DELETE FROM wa_personales WHERE organizacion_id = ?1",
+                "UPDATE lista_filas SET chat_id = NULL,
+                        camino = CASE WHEN camino = 'chat' THEN NULL ELSE camino END,
+                        camino_propio = CASE WHEN camino = 'chat' THEN 0 ELSE camino_propio END
+                 WHERE organizacion_id = ?1 AND chat_id IS NOT NULL",
+                "DELETE FROM wa_cuentas WHERE organizacion_id = ?1",
+            ] {
+                sqlx::query(sql).bind(org).execute(&mut *c).await?;
+            }
+        }
         _ => {}
     }
-    if modo == Modo::Borrar {
-        contactos_quitar(c, org).await?;
-    }
+    contactos_quitar(c, org).await?;
     Ok(())
-}
-
-async fn jids(c: &mut SqliteConnection) -> Result<Vec<String>> {
-    Ok(sqlx::query_scalar("SELECT jid FROM temp.b_jids")
-        .fetch_all(&mut *c)
-        .await?)
 }
 
 /// Un resumen del día con puntos que citan lo marcado: cómo quedan sus puntos sin ellos.
@@ -958,18 +1153,6 @@ async fn contactos_quitar(c: &mut SqliteConnection, org: &str) -> Result<()> {
     Ok(())
 }
 
-async fn apuntar(c: &mut SqliteConnection, org: &str, ruta: &str, ahora: &str) -> Result<()> {
-    sqlx::query(
-        "INSERT OR IGNORE INTO archivos_por_borrar (organizacion_id, ruta, desde) VALUES (?, ?, ?)",
-    )
-    .bind(org)
-    .bind(ruta)
-    .bind(ahora)
-    .execute(c)
-    .await?;
-    Ok(())
-}
-
 /// ¿Alguna fila usa todavía ese archivo? (otro correo o mensaje con el mismo archivo, una cuenta agregada otra vez
 /// con la misma clave, un número que sigue con esa sesión)
 async fn en_uso(pool: &SqlitePool, org: &str, ruta: &str) -> Result<bool> {
@@ -1154,13 +1337,6 @@ mod pruebas {
         );
         // Sin carpeta de Claude Code, nada.
         assert_eq!(quitar_sesiones(&tmp.path().join("no-hay"), &sesiones), 0);
-    }
-
-    #[test]
-    fn restablecer_con_la_primera_descarga_limitada_borra_desde_esa_fecha() {
-        let hoy = chrono::NaiveDate::from_ymd_opt(2026, 12, 16).unwrap();
-        assert_eq!(desde_correo(0, hoy), None);
-        assert_eq!(desde_correo(3, hoy).as_deref(), Some("2026-09-18"));
     }
 
     #[test]

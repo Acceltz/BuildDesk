@@ -473,7 +473,7 @@ async function verHoy() {
   const nadaQueHacer = !i.cuentas.length && !i.whatsapp;
   $("vista").innerHTML = `
     ${nadaQueHacer ? `<div class="info mb">Para empezar, agregue una cuenta de correo o vincule WhatsApp en <b>Configuración</b>. <button class="btn sm primary" id="h-empezar">Ir a Configuración</button></div>` : ""}
-    ${malas.length ? `<div class="error mb row" style="white-space:normal">${ico("alerta")}<span class="grow">${malas.length === 1 ? "Una cuenta de correo no se pudo leer" : `${malas.length} cuentas de correo no se pudieron leer`}: ${malas.map((c) => `<b title="${esc(c.ultimo_error || "")}">${esc(c.direccion)}</b>`).join(", ")}. Lo nuevo de esas cuentas no está llegando.</span><button class="btn sm" data-ir="configuracion">Ver el error</button></div>` : ""}
+    ${malas.length ? `<div class="error mb row" style="white-space:normal">${ico("alerta")}<span class="grow">${malas.length === 1 ? "Una cuenta de correo no se pudo leer" : `${malas.length} cuentas de correo no se pudieron leer`}: ${malas.map((c) => `<b title="${esc(c.ultimo_error || "")}">${esc(c.direccion)}</b>`).join(", ")}. Lo nuevo de esas cuentas no está llegando.</span><button class="btn sm" data-ir-conf="cuentas">Ver el error</button></div>` : ""}
     ${avisoNumeros()}${await avisoEspacio()}${await avisoConectorViejo()}
     <div class="kpis">
       ${tile("P1", cuenta.P1, "Urgentes", "var(--p1)", "alerta")}
@@ -585,9 +585,8 @@ async function confCuentas() {
         <td><span class="pill ${c.estado === "error" ? "MAL" : c.estado === "activa" ? "OK" : "GRIS"}">${esc({ activa: "Activa", error: "Con error", pausada: "Pausada" }[c.estado] || c.estado)}</span></td>
         <td class="num">${c.correos.toLocaleString("es-CO")}</td>
         <td class="small">${esc(hace(c.ultima_sincronizacion) || "—")}</td>
-        <td class="small" style="max-width:320px">${c.ultimo_error ? `<span style="color:var(--p1)">${esc(c.ultimo_error)}</span>` : ""}</td>
-        ${celdaReentrar(c)}
-        <td><div class="row">${botonesBorrar("cuenta_correo", c.id)}</div></td>
+        <td class="small" style="max-width:320px">${c.ultimo_error ? `<span style="color:var(--p1)">${esc(c.ultimo_error)}</span>` : ""}${avisosCuenta(c)}</td>
+        <td><div class="row">${botonesCuenta(c)}</div></td>
       </tr>`
     )
     .join("");
@@ -595,7 +594,7 @@ async function confCuentas() {
   $("conf").innerHTML = `
     <div class="card sinpad mb">
       <div class="card-cab"><h2>Cuentas de correo</h2><span class="faint small">${i.cuentas.length} cuenta(s) · ${total.toLocaleString("es-CO")} correos guardados</span><span class="grow"></span><button class="btn primary" id="nueva-cuenta">${ico("correo")}Agregar cuenta</button></div>
-      ${i.cuentas.length ? `<table><thead><tr><th>Cuenta</th><th>Tipo</th><th>Estado</th><th>Correos</th><th>Última lectura</th><th>Último error</th><th></th><th></th></tr></thead><tbody>${filas}</tbody></table>`
+      ${i.cuentas.length ? `<table><thead><tr><th>Cuenta</th><th>Tipo</th><th>Estado</th><th>Correos</th><th>Última lectura</th><th>Último error</th><th></th></tr></thead><tbody>${filas}</tbody></table>`
         : vacio("correo", "Todavía no hay cuentas", "Agregue la primera: el Tablero baja su historial y después revisa cada pocos minutos.")}
     </div>
     <p class="small faint">El Tablero lee el correo y WhatsApp solo mientras su ventana está abierta; al cerrarla hace un respaldo. Sus datos están en <b>${esc(i.carpeta)}</b> y no salen de este PC.</p>`;
@@ -647,7 +646,7 @@ async function verCorreo() {
         <p class="small faint">Las etiquetas y sus reglas se crean en Configuración.</p>
         ${equipo.length ? `<h3>A cargo de</h3><select id="f-cargo"><option value="">Todos</option>${equipo.map((p) => `<option value="${esc(p.id)}" ${c.a_cargo === p.id ? "selected" : ""}>${esc(p.nombre)}</option>`).join("")}</select>` : ""}
       </div>
-      <div class="mlist" id="lista">${lista.length ? lista.map(itemCorreo).join("") : !cuentas.length ? vacio("correo", "No hay cuentas de correo", "Agréguelas en Configuración → Cuentas de correo.") : vacio("hecho", c.hechos ? "No hay correos hechos con este filtro" : "Nada pendiente con este filtro")}${lista.length >= c.limite ? `<div class="row" style="justify-content:center;padding:10px"><button class="btn sm" id="ver-mas">Ver 300 más</button></div>` : ""}</div>
+      <div class="mlist" id="lista">${lista.length ? lista.map(itemCorreo).join("") : !cuentas.length ? vacio("correo", "No hay cuentas de correo", `Todas las cuentas están juntas en Configuración → Cuentas de correo. <button class="btn sm primary" data-ir-conf="cuentas">Agregar cuenta</button>`) : vacio("hecho", c.hechos ? "No hay correos hechos con este filtro" : "Nada pendiente con este filtro")}${lista.length >= c.limite ? `<div class="row" style="justify-content:center;padding:10px"><button class="btn sm" id="ver-mas">Ver 300 más</button></div>` : ""}</div>
       <div class="reader" id="lector">${vacio("correo", "Escoja un correo de la lista", "Con las flechas ↑ ↓ también se pasa de uno a otro.")}</div>
     </div>`;
   document.querySelectorAll(".fopt").forEach((b) =>
@@ -1013,6 +1012,16 @@ async function verWhatsapp() {
   await cargarNumeros();
   const lista = (w.marca === "propuestos" ? await pedir("chats_propuestos") : await pedir("chats", { marca: w.marca || null, etiqueta: w.etiqueta || null })).filter((c) => pasaNumero(c, w.numero));
   w.lista = lista; // menu.js (clic derecho)
+  // Versión 3.1: sin ningún número ni chats (por ejemplo, después de borrarlo todo), lo único que hay que hacer.
+  if (r.motor && !estado.numerosWa.length && !(r.trabajo + r.personales + r.sin_decidir)) {
+    subtitulo("");
+    $("vista").innerHTML = `<div class="card">${vacio("whatsapp", "No hay ningún número de WhatsApp", "Agregue su número con el nombre que usted escoja y vincúlelo con el código que aparece.")}<div class="row" style="justify-content:center;padding-bottom:20px"><button class="btn primary" id="w-agregar">Agregar número</button></div></div>`;
+    $("w-agregar").addEventListener("click", () => {
+      estado.conf = "whatsapp";
+      ir("configuracion");
+    });
+    return;
+  }
   const b = w.buscar.toLowerCase();
   const vistos = lista.filter((c) => !b || (c.nombre || c.canal_id).toLowerCase().includes(b));
   subtitulo(`${lista.length} chat(s)${w.marca ? " " + { trabajo: "de trabajo", personal: "personales", sin_decidir: "sin decidir", propuestos: "propuestos como de trabajo" }[w.marca] : ""}`);
@@ -2004,13 +2013,16 @@ async function confWhatsapp() {
     <p class="sub">Como con el correo, puede tener varios números: cada uno se vincula con su propio código y tiene sus propios chats: lo de una persona que le escribe a dos de sus números queda en dos chats, y cada respuesta sale por el número de su chat (un grupo en el que están dos de sus números aparece una vez y, al escribir, pregunta desde cuál). El Tablero no marca leído, no reacciona y no aparece «en línea»; solo escribe si usted prende el envío (Configuración → Envío).</p>
     <div id="m-numeros"><div class="empty">Mirando…</div></div>
     <div class="card mt" style="max-width:760px">
-      <h2>Agregar otro número</h2>
-      <div class="row wrap"><input id="m-nombre" placeholder="Cómo lo llama: Celular de obra, Personal…" style="flex:1;min-width:240px"><button class="btn primary" id="m-agregar">Agregar y mostrar su código</button></div>
+      <h2 id="m-titulo">Agregar número</h2>
+      <p class="small muted">Escriba cómo lo quiere llamar; ese nombre es el que se ve en los chats y en los avisos.</p>
+      <div class="row wrap"><input id="m-nombre" placeholder="Cómo lo llama: Celular de obra, Personal…" style="flex:1;min-width:240px"><button class="btn primary" id="m-agregar" disabled>Agregar número</button></div>
     </div>`;
+  $("m-nombre").addEventListener("input", (e) => ($("m-agregar").disabled = !e.target.value.trim()));
   $("m-agregar").addEventListener("click", async () => {
     try {
       await pedir("agregar_numero", { nombre: $("m-nombre").value });
       $("m-nombre").value = "";
+      $("m-agregar").disabled = true;
       aviso("Listo: en unos segundos aparece su código para leer con el celular.");
       await pintar();
     } catch (e) {
@@ -2040,24 +2052,14 @@ async function confWhatsapp() {
             if (conPasos(m)) extra += pasosVinculo(m);
             return `<div class="card mt" style="max-width:760px">
                 <div class="row wrap"><h2 style="margin:0">${esc(m.nombre)}</h2><span class="muted">${esc(m.numero ? "+" + m.numero : "sin vincular")}</span><span class="grow"></span>
-                  ${botonesNumero(m)}<button class="btn sm" data-quitar="${esc(m.id)}">Quitar</button>${botonesBorrar("numero", m.id)}</div>
+                  ${botonesNumero(m)}</div>
                 <p><span class="pill ${color}">${esc(texto)}</span> ${m.detalle ? `<span class="small muted">${esc(m.detalle)}</span>` : ""}</p>
                 ${extra}
               </div>`;
           })
           .join("")
-      : `<div class="empty">No hay números. Agregue uno abajo.</div>`;
-    $("m-numeros").querySelectorAll("[data-quitar]").forEach((b) =>
-      conConfirmacion(b, "Sí, quitarlo (lo guardado se queda; quítelo también en el celular)", async () => {
-        try {
-          await pedir("quitar_numero", { id: b.dataset.quitar });
-          antes = "";
-          await pintar();
-        } catch (e) {
-          fallo(e);
-        }
-      })
-    );
+      : `<div class="empty">No hay ningún número de WhatsApp. Use «Agregar número» aquí abajo.</div>`;
+    if ($("m-titulo")) $("m-titulo").textContent = lista.length ? "Agregar otro número" : "Agregar número";
     engancharNumeros($("m-numeros"), () => {
       antes = "";
       pintar().catch(() => {});
