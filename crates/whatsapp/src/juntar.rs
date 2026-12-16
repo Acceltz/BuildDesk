@@ -1,0 +1,679 @@
+//! Juntar sin repetir los mensajes que llegan por caminos distintos (paso 4.6c; lo usan también 4.6b y 4.6d).
+//!
+//! Un mensaje puede llegar por el motor (en vivo o con el historial del celular), por una exportación del chat o por
+//! el celular conectado por cable. Cada uno se guarda una sola vez en `wa_mensajes` (con `origen`, por dónde llegó
+//! primero) y cada camino deja en `wa_juntados` la clave con que lo entregó. Así:
+//!
+//! - Lo que ya entregó un camino con esa misma clave no se vuelve a guardar (importar dos veces no repite nada).
+//! - Lo que trae otro camino se empareja con lo que ya estaba (ver [`juntar`]): la exportación no trae el id de
+//!   WhatsApp ni los segundos, así que se compara por chat, quién (propio o de otro), minuto y texto.
+//! - Si el motor trae después un mensaje que ya había llegado por la exportación, lo toma ([`adoptar`]): le pone su
+//!   id de WhatsApp y su hora exacta en vez de guardarlo otra vez.
+
+use std::collections::{HashMap, HashSet};
+
+use chrono::{DateTime, TimeDelta, Utc};
+use nucleo::base::ahora;
+use sqlx::{SqliteConnection, SqlitePool};
+
+use crate::exportado::limpiar;
+use crate::{Mensaje, Resultado};
+
+/// Por dónde llegó un mensaje que no es del motor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origen {
+    Exportacion,
+    Cable,
+}
+
+impl Origen {
+    pub fn como_texto(self) -> &'static str {
+        match self {
+            Origen::Exportacion => "exportacion",
+            Origen::Cable => "cable",
+        }
+    }
+}
+
+/// Un archivo ya puesto en la carpeta de datos (`whatsapp\medios\…`), listo para ligarlo a su mensaje.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Guardado {
+    pub nombre: String,
+    pub ruta: String,
+    pub huella: String,
+    pub tamano: i64,
+}
+
+/// Un mensaje que trae un camino que no es el motor.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entrante {
+    /// Única dentro del chat y del camino, y la misma cada vez que el camino entrega ese mensaje.
+    pub clave: String,
+    /// El id de WhatsApp, si el camino lo sabe (el celular por cable): se empareja exacto.
+    pub id_whatsapp: Option<String>,
+    pub fecha: DateTime<Utc>,
+    /// Si la hora trae segundos (si no, es el comienzo del minuto).
+    pub con_segundos: bool,
+    pub mio: bool,
+    /// El número (solo cifras) o, si no se sabe, el nombre con que viene.
+    pub remitente: String,
+    pub remitente_nombre: Option<String>,
+    /// `remitente` es un número de verdad.
+    pub conocido: bool,
+    pub texto: String,
+    /// texto, image, video, audio, document, sticker o «medio» (archivo omitido sin tipo).
+    pub tipo: String,
+    pub editado: bool,
+    pub archivo: Option<Guardado>,
+}
+
+/// Lo que pasó al juntar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Resumen {
+    /// Guardados por primera vez.
+    pub nuevos: usize,
+    /// Ya los había entregado este mismo camino (importados antes).
+    pub ya_estaban: usize,
+    /// Ya estaban por otro camino (el motor u otra exportación): no se repiten.
+    pub juntados: usize,
+    /// Archivos ligados a su mensaje (nuevos o que le faltaban a uno que ya estaba).
+    pub archivos: usize,
+    /// Cuánto se corrió la hora para que coincidiera con lo que ya estaba (el celular en otra zona horaria).
+    pub zona_minutos: i64,
+}
+
+/// Mensajes que se juntan por tanda, cada tanda en su propia transacción (así el servicio no espera mucho).
+const TANDA: usize = 500;
+
+fn iso(f: DateTime<Utc>) -> String {
+    f.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+fn de_iso(t: &str) -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339(t).map_or(DateTime::UNIX_EPOCH, |f| f.with_timezone(&Utc))
+}
+
+/// El texto para comparar: sin marcas invisibles ni espacios de más.
+pub fn comparable(t: &str) -> String {
+    limpiar(t).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// ¿La hora `f` (exacta, del motor) cae en la hora `t` que trae el otro camino? Sin segundos, `t` es el comienzo
+/// del minuto; se deja un minuto de holgura a cada lado por relojes y redondeos.
+fn cerca(t: DateTime<Utc>, con_segundos: bool, f: DateTime<Utc>) -> bool {
+    let d = (f - t).num_seconds();
+    if con_segundos {
+        d.abs() <= 90
+    } else {
+        (-60..120).contains(&d)
+    }
+}
+
+/// Un mensaje que ya está en el chat.
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct Existente {
+    id: String,
+    canal_id: String,
+    fecha: String,
+    mio: bool,
+    remitente: String,
+    remitente_nombre: Option<String>,
+    texto: String,
+    tipo: String,
+    /// Su archivo: id del adjunto y si ya está en la carpeta.
+    adjunto: Option<String>,
+    bajado: bool,
+}
+
+async fn existentes(
+    con: &mut SqliteConnection,
+    chat_id: &str,
+    desde: DateTime<Utc>,
+    hasta: DateTime<Utc>,
+) -> Resultado<Vec<Existente>> {
+    Ok(sqlx::query_as(
+        "SELECT m.id, m.canal_id, m.fecha, m.mio, m.remitente, m.remitente_nombre, m.texto, m.tipo,
+                (SELECT a.id FROM wa_adjuntos a WHERE a.mensaje_id = m.id LIMIT 1) AS adjunto,
+                EXISTS (SELECT 1 FROM wa_adjuntos a WHERE a.mensaje_id = m.id AND a.huella IS NOT NULL) AS bajado
+         FROM wa_mensajes m WHERE m.chat_id = ? AND m.fecha >= ? AND m.fecha <= ? ORDER BY m.fecha",
+    )
+    .bind(chat_id)
+    .bind(iso(desde))
+    .bind(iso(hasta))
+    .fetch_all(con)
+    .await?)
+}
+
+/// ¿Es el mismo mensaje por su contenido? Mismo lado (propio o de otro) y mismo texto; un archivo con un archivo
+/// (el texto de la exportación puede venir vacío: Android no guarda la descripción de lo omitido).
+fn mismo_contenido(e: &Entrante, x: &Existente) -> bool {
+    if e.mio != x.mio {
+        return false;
+    }
+    let (a, b) = (comparable(&e.texto), comparable(&x.texto));
+    if e.tipo == "texto" || x.tipo == "texto" {
+        return e.tipo == x.tipo && !a.is_empty() && a == b;
+    }
+    let tipo_igual =
+        e.tipo == "medio" || e.tipo == x.tipo || (e.tipo == "video" && x.tipo == "image");
+    tipo_igual && (a.is_empty() || a == b)
+}
+
+/// ¿Puede ser de la misma persona? En un chat de una persona, todo lo que no es propio es de ella; en un grupo, el
+/// mismo número o el mismo nombre.
+fn misma_persona(e: &Entrante, x: &Existente, grupo: bool) -> bool {
+    if e.mio != x.mio {
+        return false;
+    }
+    if e.mio || !grupo {
+        return true;
+    }
+    (e.conocido && e.remitente == x.remitente)
+        || x.remitente_nombre
+            .as_deref()
+            .zip(e.remitente_nombre.as_deref())
+            .is_some_and(|(a, b)| a.trim().eq_ignore_ascii_case(b.trim()))
+}
+
+/// La hora de lo que trae el otro camino, como la compararía con la del motor (mitad del minuto si no hay segundos).
+fn medio_minuto(e: &Entrante) -> DateTime<Utc> {
+    if e.con_segundos {
+        e.fecha
+    } else {
+        e.fecha + TimeDelta::seconds(30)
+    }
+}
+
+/// Si el celular estaba en otra zona horaria que este PC, todo queda corrido unas horas: se mira cuánto corre la hora
+/// de los mensajes con el mismo texto (de 15 en 15 minutos, hasta 14 horas) y se toma lo que más se repite, solo si
+/// lo hacen al menos dos mensajes y más que sin correr nada.
+fn zona(entrantes: &[Entrante], ya: &[Existente]) -> i64 {
+    let mut por_texto: HashMap<String, Vec<&Existente>> = HashMap::new();
+    for x in ya {
+        let t = comparable(&x.texto);
+        if t.chars().count() >= 4 {
+            por_texto.entry(t).or_default().push(x);
+        }
+    }
+    let mut cuantos: HashMap<String, usize> = HashMap::new();
+    for e in entrantes {
+        *cuantos.entry(comparable(&e.texto)).or_default() += 1;
+    }
+    let mut votos: HashMap<i64, usize> = HashMap::new();
+    for e in entrantes {
+        let t = comparable(&e.texto);
+        if t.chars().count() < 4 || cuantos[&t] > 1 {
+            continue;
+        }
+        for x in por_texto.get(&t).into_iter().flatten() {
+            if x.mio != e.mio {
+                continue;
+            }
+            let d = (de_iso(&x.fecha) - medio_minuto(e)).num_seconds();
+            let cuartos = (d as f64 / 900.0).round() as i64;
+            if cuartos.abs() <= 14 * 4 {
+                *votos.entry(cuartos * 15).or_default() += 1;
+            }
+        }
+    }
+    let cero = votos.get(&0).copied().unwrap_or(0);
+    votos
+        .into_iter()
+        .filter(|(m, v)| *m != 0 && *v >= 2 && *v > cero)
+        .max_by_key(|(m, v)| (*v, -m.abs()))
+        .map_or(0, |(m, _)| m)
+}
+
+/// Junta los mensajes que trae `origen` en el chat `chat_id` (id de `wa_chats`), sin repetir nada: lo que ya entregó
+/// este camino se salta, lo que ya estaba por otro camino se anota como juntado, y solo lo demás se guarda.
+///
+/// Cómo se empareja (decisión del paso 4.6c), en este orden:
+/// 1. Misma clave de este camino: ya estaba.
+/// 2. Mismo id de WhatsApp (si el camino lo trae).
+/// 3. Mismo lado (propio o de otro), mismo minuto (con un minuto de holgura) y mismo texto (o archivo con archivo).
+/// 4. Un mensaje editado o con el texto distinto (menciones, descripciones): si en ese minuto hay uno solo de esa
+///    persona en cada lado, son el mismo.
+///
+/// Antes se corrige la zona horaria si hace falta ([`zona`]). Si un mensaje que ya estaba no tiene su archivo y este
+/// camino lo trae, se le pone.
+pub async fn juntar(
+    pool: &SqlitePool,
+    org: &str,
+    chat_id: &str,
+    origen: Origen,
+    mut entrantes: Vec<Entrante>,
+) -> Resultado<Resumen> {
+    let mut resumen = Resumen::default();
+    if entrantes.is_empty() {
+        return Ok(resumen);
+    }
+    entrantes.sort_by_key(|e| e.fecha);
+    let grupo: bool =
+        sqlx::query_scalar("SELECT es_grupo FROM wa_chats WHERE id = ? AND organizacion_id = ?")
+            .bind(chat_id)
+            .bind(org)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| crate::Error::Datos("ese chat no existe".into()))?;
+
+    // 1. La zona horaria, y los nombres que ya se saben por mensajes iguales (solo lectura).
+    let margen = TimeDelta::hours(15);
+    let (primero, ultimo) = (entrantes[0].fecha, entrantes[entrantes.len() - 1].fecha);
+    let antes = existentes(
+        &mut *pool.acquire().await?,
+        chat_id,
+        primero - margen,
+        ultimo + margen,
+    )
+    .await?;
+    resumen.zona_minutos = zona(&entrantes, &antes);
+    if resumen.zona_minutos != 0 {
+        for e in &mut entrantes {
+            e.fecha += TimeDelta::minutes(resumen.zona_minutos);
+        }
+    }
+    if grupo {
+        aprender_nombres(&mut entrantes, &antes);
+    }
+
+    // 2. Por tandas, cada una en su transacción: lo que llegó por el motor mientras tanto también se ve.
+    let mut usados: HashSet<String> = HashSet::new();
+    // Cuántos de cada persona hay en cada minuto (para la regla 4).
+    let mut por_minuto: HashMap<(bool, String, i64), usize> = HashMap::new();
+    for e in &entrantes {
+        *por_minuto.entry(llave_minuto(e)).or_default() += 1;
+    }
+    for tanda in entrantes.chunks(TANDA) {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let desde = tanda[0].fecha - TimeDelta::minutes(3);
+        let hasta = tanda[tanda.len() - 1].fecha + TimeDelta::minutes(3);
+        let ya = existentes(&mut tx, chat_id, desde, hasta).await?;
+        // Lo importado no avisa como «mensaje nuevo» de un chat vigilado: lo de antes de esta tanda sí, si faltaba.
+        let tope: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(rowid), 0) FROM wa_mensajes")
+            .fetch_one(&mut *tx)
+            .await?;
+        for e in tanda {
+            let previo: Option<String> = sqlx::query_scalar(
+                "SELECT mensaje_id FROM wa_juntados WHERE chat_id = ? AND origen = ? AND clave = ?",
+            )
+            .bind(chat_id)
+            .bind(origen.como_texto())
+            .bind(&e.clave)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(id) = previo {
+                resumen.ya_estaban += 1;
+                usados.insert(id.clone());
+                if let Some(x) = ya.iter().find(|x| x.id == id) {
+                    resumen.archivos += completar(&mut tx, org, x, e).await?;
+                }
+                continue;
+            }
+            let libres = || ya.iter().filter(|x| !usados.contains(&x.id));
+            let pareja = e
+                .id_whatsapp
+                .as_ref()
+                .and_then(|id| libres().find(|x| &x.canal_id == id))
+                .or_else(|| {
+                    libres()
+                        .filter(|x| {
+                            cerca(e.fecha, e.con_segundos, de_iso(&x.fecha))
+                                && mismo_contenido(e, x)
+                        })
+                        .min_by_key(|x| (de_iso(&x.fecha) - medio_minuto(e)).num_seconds().abs())
+                })
+                .or_else(|| {
+                    if por_minuto[&llave_minuto(e)] != 1 {
+                        return None;
+                    }
+                    let mut otros = libres().filter(|x| {
+                        cerca(e.fecha, e.con_segundos, de_iso(&x.fecha))
+                            && misma_persona(e, x, grupo)
+                            && (x.tipo == "texto") == (e.tipo == "texto")
+                    });
+                    match (otros.next(), otros.next()) {
+                        (Some(x), None) => Some(x),
+                        _ => None,
+                    }
+                })
+                .cloned();
+            let mensaje_id = match pareja {
+                Some(x) => {
+                    resumen.juntados += 1;
+                    resumen.archivos += completar(&mut tx, org, &x, e).await?;
+                    x.id
+                }
+                None => {
+                    let id = guardar(&mut tx, org, chat_id, origen, e).await?;
+                    resumen.nuevos += 1;
+                    resumen.archivos += usize::from(e.archivo.is_some());
+                    id
+                }
+            };
+            usados.insert(mensaje_id.clone());
+            sqlx::query(
+                "INSERT OR IGNORE INTO wa_juntados (organizacion_id, chat_id, origen, clave, mensaje_id, creado)
+                 VALUES (?, ?, ?, ?, ?, ?)",
+            )
+            .bind(org)
+            .bind(chat_id)
+            .bind(origen.como_texto())
+            .bind(&e.clave)
+            .bind(&mensaje_id)
+            .bind(ahora())
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query(
+            "UPDATE wa_chats SET ultimo_mensaje = MAX(COALESCE(ultimo_mensaje, ''), ?) WHERE id = ?",
+        )
+        .bind(iso(tanda[tanda.len() - 1].fecha))
+        .bind(chat_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE wa_chats SET avisado_hasta = (SELECT COALESCE(MAX(rowid), 0) FROM wa_mensajes)
+             WHERE id = ? AND vigilado = 1 AND avisado_hasta >= ?",
+        )
+        .bind(chat_id)
+        .bind(tope)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+    }
+    Ok(resumen)
+}
+
+fn llave_minuto(e: &Entrante) -> (bool, String, i64) {
+    (
+        e.mio,
+        e.remitente.clone(),
+        e.fecha.timestamp().div_euclid(60),
+    )
+}
+
+/// En un grupo, el nombre con que el usuario tiene guardado a alguien se vuelve su número cuando un mensaje con el
+/// mismo texto y minuto ya llegó por el motor (siempre el mismo número para ese nombre).
+fn aprender_nombres(entrantes: &mut [Entrante], ya: &[Existente]) {
+    let mut por_texto: HashMap<String, Vec<&Existente>> = HashMap::new();
+    for x in ya.iter().filter(|x| !x.mio && x.tipo == "texto") {
+        if x.remitente.chars().all(|c| c.is_ascii_digit()) {
+            por_texto.entry(comparable(&x.texto)).or_default().push(x);
+        }
+    }
+    let mut numeros: HashMap<String, HashSet<String>> = HashMap::new();
+    for e in entrantes
+        .iter()
+        .filter(|e| !e.mio && !e.conocido && e.tipo == "texto")
+    {
+        for x in por_texto.get(&comparable(&e.texto)).into_iter().flatten() {
+            if cerca(e.fecha, e.con_segundos, de_iso(&x.fecha)) && mismo_contenido(e, x) {
+                numeros
+                    .entry(e.remitente.clone())
+                    .or_default()
+                    .insert(x.remitente.clone());
+            }
+        }
+    }
+    for e in entrantes.iter_mut().filter(|e| !e.mio && !e.conocido) {
+        if let Some(uno) = numeros.get(&e.remitente).filter(|n| n.len() == 1) {
+            e.remitente = uno.iter().next().cloned().unwrap_or_default();
+            e.conocido = true;
+        }
+    }
+}
+
+/// Guarda un mensaje nuevo (y su archivo, ya puesto en la carpeta). Devuelve su id.
+async fn guardar(
+    con: &mut SqliteConnection,
+    org: &str,
+    chat_id: &str,
+    origen: Origen,
+    e: &Entrante,
+) -> Resultado<String> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let canal_id = e
+        .id_whatsapp
+        .clone()
+        .unwrap_or_else(|| format!("{}:{}", origen.como_texto(), e.clave));
+    sqlx::query(
+        "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha,
+             texto, tipo, creado, origen)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(org)
+    .bind(chat_id)
+    .bind(canal_id)
+    .bind(&e.remitente)
+    .bind(&e.remitente_nombre)
+    .bind(e.mio)
+    .bind(iso(e.fecha))
+    .bind(&e.texto)
+    .bind(&e.tipo)
+    .bind(ahora())
+    .bind(origen.como_texto())
+    .execute(&mut *con)
+    .await?;
+    if let Some(a) = &e.archivo {
+        poner_adjunto(con, org, &id, a, &e.tipo).await?;
+    }
+    Ok(id)
+}
+
+async fn poner_adjunto(
+    con: &mut SqliteConnection,
+    org: &str,
+    mensaje_id: &str,
+    a: &Guardado,
+    tipo: &str,
+) -> Resultado<()> {
+    sqlx::query(
+        "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella, intentos,
+             a_pedido, huella_canal)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(org)
+    .bind(mensaje_id)
+    .bind(&a.nombre)
+    .bind(if tipo == "medio" { "document" } else { tipo })
+    .bind(a.tamano)
+    .bind(&a.ruta)
+    .bind(&a.huella)
+    .bind(&a.huella)
+    .execute(&mut *con)
+    .await?;
+    Ok(())
+}
+
+/// Si el mensaje que ya estaba no tiene su archivo (o no se pudo bajar) y este camino lo trae, se lo pone. Devuelve
+/// 1 si se puso.
+async fn completar(
+    con: &mut SqliteConnection,
+    org: &str,
+    x: &Existente,
+    e: &Entrante,
+) -> Resultado<usize> {
+    let Some(a) = &e.archivo else {
+        return Ok(0);
+    };
+    if x.bajado {
+        return Ok(0);
+    }
+    match &x.adjunto {
+        // Un archivo que no se pudo bajar (o vencido en WhatsApp): queda el de la exportación.
+        Some(adjunto) => {
+            sqlx::query(
+                "UPDATE wa_adjuntos SET huella = ?, tamano = ?, ruta = ?, error = NULL, a_pedido = 0, proximo = NULL
+                 WHERE id = ? AND huella IS NULL",
+            )
+            .bind(&a.huella)
+            .bind(a.tamano)
+            .bind(&a.ruta)
+            .bind(adjunto)
+            .execute(&mut *con)
+            .await?;
+        }
+        None => poner_adjunto(con, org, &x.id, a, &x.tipo).await?,
+    }
+    Ok(1)
+}
+
+/// Paso 4.6c, el otro sentido: llega por el motor un mensaje que ya estaba porque se importó antes (de una
+/// exportación o del celular por cable). En vez de guardarlo otra vez, el que estaba toma su id de WhatsApp, su
+/// hora exacta y su número, y queda anotado que también vino por el motor. Devuelve el id del que estaba y si ya
+/// tiene archivo. Se llama dentro de la transacción de `sincronizar`, antes de guardar.
+pub async fn adoptar(
+    con: &mut SqliteConnection,
+    chat_id: &str,
+    m: &Mensaje,
+) -> Resultado<Option<(String, bool)>> {
+    // Lo importado guarda el comienzo del minuto: puede estar hasta dos minutos antes y uno después.
+    let candidatos: Vec<Existente> = sqlx::query_as(
+        "SELECT m.id, m.canal_id, m.fecha, m.mio, m.remitente, m.remitente_nombre, m.texto, m.tipo,
+                (SELECT a.id FROM wa_adjuntos a WHERE a.mensaje_id = m.id LIMIT 1) AS adjunto,
+                EXISTS (SELECT 1 FROM wa_adjuntos a WHERE a.mensaje_id = m.id AND a.huella IS NOT NULL) AS bajado
+         FROM wa_mensajes m
+         WHERE m.chat_id = ? AND m.mio = ? AND m.fecha >= ? AND m.fecha <= ? AND INSTR(m.canal_id, ':') > 0
+         ORDER BY m.fecha",
+    )
+    .bind(chat_id)
+    .bind(m.mio)
+    .bind(iso(m.fecha - TimeDelta::seconds(120)))
+    .bind(iso(m.fecha + TimeDelta::seconds(60)))
+    .fetch_all(&mut *con)
+    .await?;
+    let como_entrante = Entrante {
+        clave: String::new(),
+        id_whatsapp: None,
+        fecha: m.fecha,
+        con_segundos: true,
+        mio: m.mio,
+        remitente: m.remitente.clone(),
+        remitente_nombre: m.remitente_nombre.clone(),
+        conocido: true,
+        texto: m.texto.clone(),
+        tipo: m.medio.as_ref().map_or("texto".into(), |x| x.tipo.clone()),
+        editado: false,
+        archivo: None,
+    };
+    let Some(x) = candidatos
+        .into_iter()
+        .find(|x| mismo_contenido(&como_entrante, x))
+    else {
+        return Ok(None);
+    };
+    sqlx::query(
+        "UPDATE wa_mensajes SET canal_id = ?, fecha = ?, remitente = ?,
+             remitente_nombre = COALESCE(?, remitente_nombre), citado = COALESCE(?, citado)
+         WHERE id = ?",
+    )
+    .bind(&m.id)
+    .bind(iso(m.fecha))
+    .bind(&m.remitente)
+    .bind(&m.remitente_nombre)
+    .bind(&m.citado)
+    .bind(&x.id)
+    .execute(&mut *con)
+    .await?;
+    sqlx::query(
+        "INSERT OR IGNORE INTO wa_juntados (organizacion_id, chat_id, origen, clave, mensaje_id, creado)
+         SELECT organizacion_id, chat_id, 'motor', ?, id, ? FROM wa_mensajes WHERE id = ?",
+    )
+    .bind(&m.id)
+    .bind(ahora())
+    .bind(&x.id)
+    .execute(&mut *con)
+    .await?;
+    Ok(Some((x.id, x.adjunto.is_some())))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn e(texto: &str, segundos: i64) -> Entrante {
+        Entrante {
+            clave: texto.into(),
+            id_whatsapp: None,
+            fecha: DateTime::UNIX_EPOCH + TimeDelta::seconds(segundos),
+            con_segundos: false,
+            mio: false,
+            remitente: "Residente".into(),
+            remitente_nombre: Some("Residente".into()),
+            conocido: false,
+            texto: texto.into(),
+            tipo: "texto".into(),
+            editado: false,
+            archivo: None,
+        }
+    }
+
+    fn x(texto: &str, segundos: i64) -> Existente {
+        Existente {
+            id: texto.into(),
+            canal_id: "ID".into(),
+            fecha: iso(DateTime::UNIX_EPOCH + TimeDelta::seconds(segundos)),
+            mio: false,
+            remitente: "573000000001".into(),
+            remitente_nombre: None,
+            texto: texto.into(),
+            tipo: "texto".into(),
+            adjunto: None,
+            bajado: false,
+        }
+    }
+
+    #[test]
+    fn la_hora_sin_segundos_cae_en_su_minuto() {
+        let t = DateTime::UNIX_EPOCH + TimeDelta::minutes(100);
+        assert!(cerca(t, false, t + TimeDelta::seconds(59)));
+        assert!(cerca(t, false, t - TimeDelta::seconds(30)));
+        assert!(!cerca(t, false, t + TimeDelta::seconds(180)));
+        assert!(cerca(t, true, t + TimeDelta::seconds(80)));
+    }
+
+    #[test]
+    fn la_zona_se_corrige_solo_con_varios_mensajes_que_coinciden() {
+        let horas = 3600;
+        let entrantes = vec![
+            e("Vaciado de la placa", 0),
+            e("Llegó el acero", 600),
+            e("ok", 700),
+        ];
+        // Los del motor quedaron 5 horas después (el celular en otra zona que el PC).
+        let ya = vec![
+            x("Vaciado de la placa", 5 * horas + 20),
+            x("Llegó el acero", 5 * horas + 610),
+        ];
+        assert_eq!(zona(&entrantes, &ya), 300);
+        // Uno solo no basta.
+        assert_eq!(zona(&entrantes, &ya[..1]), 0);
+        // Si la mayoría ya coincide, no se corre nada.
+        let ya = vec![
+            x("Vaciado de la placa", 20),
+            x("Llegó el acero", 610),
+            x("Vaciado de la placa", 5 * horas),
+        ];
+        assert_eq!(zona(&entrantes, &ya), 0);
+    }
+
+    #[test]
+    fn mismo_contenido_con_marcas_y_archivos() {
+        assert!(mismo_contenido(
+            &e("Hola\u{200E}  equipo", 0),
+            &x("Hola equipo", 0)
+        ));
+        assert!(!mismo_contenido(&e("Hola", 0), &x("Chao", 0)));
+        let mut foto = e("", 0);
+        foto.tipo = "medio".into();
+        let mut del_motor = x("Foto del vaciado", 0);
+        del_motor.tipo = "image".into();
+        assert!(
+            mismo_contenido(&foto, &del_motor),
+            "Android omite la descripción"
+        );
+        assert!(!mismo_contenido(&foto, &x("", 0)));
+    }
+}

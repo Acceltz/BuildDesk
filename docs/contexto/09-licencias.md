@@ -64,3 +64,10 @@ SQLite es de dominio público. Entre las dependencias indirectas hay licencias M
 y una MPL-2.0 (`option-ext`, que trae `directories`): MPL solo obliga a publicar cambios hechos a ese mismo
 archivo, y no se modifica. Dos indirectas ofrecen GPL o LGPL *como alternativa* (`self_cell`, `r-efi`): se
 usan con su otra licencia (Apache-2.0 o MIT), que no obliga a nada.
+
+Agregadas en el paso 4.6c (importar el chat exportado de WhatsApp), revisado el 2026-12-15:
+
+| Librería | Versión | Licencia | Para qué |
+|---|---|---|---|
+| zip | 9.9.0 | MIT | abrir dentro del programa el .zip que exporta WhatsApp (solo descomprimir con deflate; usa `flate2` y `zlib-rs`, que ya estaban) |
+| typed-path, constant_time_eq, zeroize_derive, cfg_aliases | 0.13.0 / 0.6.2 / 1.5.0 / 0.2.2 | MIT o Apache-2.0; constant_time_eq además CC0 o MIT-0 | partes que trae `zip` (`nix`, MIT, también, pero solo se compila fuera de Windows) |

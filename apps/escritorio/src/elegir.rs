@@ -1,5 +1,6 @@
 //! «Buscar Claude Code…» (paso 4.5d): la ventana de Windows para escoger un archivo, solo `claude.exe` o
-//! `claude.cmd` (el de npm). Se llama fuera del hilo de la ventana.
+//! `claude.cmd` (el de npm); y «Importar chat exportado» (paso 4.6c), un .zip o .txt. Se llama fuera del hilo de la
+//! ventana.
 
 use std::path::PathBuf;
 
@@ -10,13 +11,28 @@ use windows::core::{PCWSTR, PWSTR, w};
 
 /// El archivo que escogió el usuario; `None` si canceló.
 pub fn archivo_claude() -> Option<PathBuf> {
+    escoger(
+        w!("Claude Code (claude.exe, claude.cmd)\0claude.exe;claude.cmd\0\0"),
+        w!("Buscar Claude Code"),
+    )
+}
+
+/// Paso 4.6c: el chat que el usuario exportó de WhatsApp (.zip o .txt).
+pub fn archivo_exportado() -> Option<PathBuf> {
+    escoger(
+        w!("Chat exportado de WhatsApp (.zip, .txt)\0*.zip;*.txt\0\0"),
+        w!("Importar chat exportado de WhatsApp"),
+    )
+}
+
+fn escoger(filtro: PCWSTR, titulo: PCWSTR) -> Option<PathBuf> {
     let mut nombre = vec![0u16; 1024];
     let mut ofn = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
-        lpstrFilter: w!("Claude Code (claude.exe, claude.cmd)\0claude.exe;claude.cmd\0\0"),
+        lpstrFilter: filtro,
         lpstrFile: PWSTR(nombre.as_mut_ptr()),
         nMaxFile: nombre.len() as u32,
-        lpstrTitle: w!("Buscar Claude Code"),
+        lpstrTitle: titulo,
         Flags: OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
         lpstrInitialDir: PCWSTR::null(),
         ..Default::default()

@@ -1,0 +1,71 @@
+# Decisiones del paso 4.6c (versión 3): importar el «Exportar chat» de WhatsApp
+
+Se numeran al juntarlas con `08-decisiones.md`.
+
+1. **Cómo entra un chat exportado.** El usuario exporta el chat en el celular (con o sin archivos) y suelta el
+   .zip o el .txt en cualquier parte de la ventana, o toca «Importar…» en WhatsApp (junto al buscador de chats) y lo
+   escoge. Antes de guardar nada, la app muestra qué trae (mensajes, fechas, archivos, lo omitido) y pregunta tres
+   cosas: en qué chat va (propone el del mismo número o el del mismo nombre, también por la ficha de Personas; si
+   no hay, uno nuevo con el nombre del archivo), cuál es su número propio en ese chat (si tiene varios) y cuál de
+   los autores es él (propone el que escribió lo mismo que lo propio que ya está en el chat; en un chat de una
+   persona, el que no se llama como el chat). Solo si ninguna fecha deja claro si es día/mes o mes/día, pregunta
+   también eso. Por qué: la exportación no dice de qué chat ni de qué número salió, ni quién es el usuario (sus
+   mensajes salen con su nombre).
+2. **Formatos que lee** (`crates/whatsapp/src/exportado.rs`): Android (`15/12/26, 10:31 - Juan: …`) y iPhone
+   (`[15/12/26, 10:31:59] Juan: …`), en español y en inglés; día/mes y mes/día (se decide por las fechas con día
+   mayor que 12 y, si no hay, por cuál orden no hace retroceder el chat; sin pistas, día/mes y se pregunta); años
+   de 2 o 4 cifras; 12 horas (`a. m.`, `p. m.`, `AM`, `PM`) y 24 horas; los espacios raros (U+202F, U+00A0) y las
+   marcas invisibles (U+200E…), que se quitan del texto; mensajes de varias líneas. No se guardan los avisos del
+   sistema (cifrado, entró, salió, cambió el asunto…) ni «Se eliminó este mensaje» (no hay nada que guardar; el
+   motor tampoco guarda esos avisos). «<Se editó este mensaje.>» se quita del texto. Los omitidos
+   («<Multimedia omitido>», «imagen omitida», «<Media omitted>»…) quedan como mensaje sin archivo y en la pantalla
+   dicen «[foto que no venía en el chat exportado]».
+3. **Juntar sin repetir** (`crates/whatsapp/src/juntar.rs`, lo usarán también 4.6b y 4.6d; migración 0020): cada
+   mensaje guarda por dónde llegó primero (`wa_mensajes.origen`: motor, exportacion o cable; lo viejo queda
+   «motor», que incluye el conector viejo), y cada camino deja en `wa_juntados` la clave con que lo entregó. La
+   clave de un mensaje de la exportación es la huella de minuto (hora del celular) + autor + texto + cuántos
+   iguales van antes en ese mismo minuto; en las fotos y archivos va «archivo» en vez del texto, para que la
+   exportación «sin archivos» y la «con archivos» den la misma clave. Por eso importar dos veces el mismo archivo
+   no repite nada, y si se importa primero sin archivos y después con archivos, solo se le ponen las fotos a lo
+   que ya estaba.
+4. **La regla para emparejar con lo que ya llegó por el motor** (la exportación no trae el id de WhatsApp ni los
+   segundos), en este orden: (1) misma clave de este camino: ya estaba; (2) mismo id de WhatsApp, si el camino lo
+   trae (el cable, 4.6d); (3) mismo chat, mismo lado (propio o de otro), mismo minuto con un minuto de holgura a
+   cada lado (el iPhone trae segundos: 90 segundos) y mismo texto sin marcas ni espacios de más, o archivo con
+   archivo (la descripción puede faltar: Android no la guarda en lo omitido); (4) un mensaje editado o con el texto
+   distinto (menciones, descripciones): si en ese minuto hay uno solo de esa persona en cada lado, son el mismo.
+   Cada mensaje que ya estaba se empareja una sola vez. Por qué: con texto y minuto casi no hay choques, y la regla
+   (4) solo se usa cuando no hay con qué confundirse.
+5. **Zona horaria**: la hora del archivo se toma como la de este PC (Colombia). Si el celular estaba en otra zona,
+   todo quedaría corrido unas horas: antes de juntar se mira cuánto corre la hora de los mensajes de texto que ya
+   están con el mismo texto (de 15 en 15 minutos, hasta 14 horas) y se corrige si lo hacen al menos dos mensajes y
+   más que sin correr nada. El resultado lo dice («la hora se corrió 3 horas»).
+6. **El otro sentido**: si después llega por el motor un mensaje que ya estaba por la exportación (por ejemplo, con
+   el historial de 4.6b), no se guarda otra vez: el que estaba toma su id de WhatsApp, su hora exacta y su número
+   (`juntar::adoptar`, llamado desde `sincronizar` dentro de la misma transacción). Si el importado ya tenía su
+   foto, no se baja otra.
+7. **Quién escribió**: lo propio queda con el número propio escogido. Los demás, con su número cuando se puede: el
+   nombre es un número («+57 300…», contacto no guardado), el chat es de una persona (su número), ya escribió en
+   ese chat con ese nombre, la ficha de Personas tiene ese nombre con un solo número, o (en grupos) un mensaje igual
+   del mismo minuto ya llegó por el motor con su número. Si no, queda el nombre (como el usuario lo tiene guardado)
+   en lugar del número; así se ve bien y Personas lo muestra aparte.
+8. **Chat nuevo**: si el nombre del archivo es un número, el chat se crea con su dirección de WhatsApp
+   (`…@s.whatsapp.net`, sin mezclar números propios), y el motor lo reconoce cuando llegue algo. Si no, con un
+   identificador propio (`importado:…`): WhatsApp no lo conoce y al tratar de escribirle dice «este chat vino de una
+   exportación» (no sale nada). Los mensajes importados tienen `canal_id` con «:» (`exportacion:…`) y nunca se usan
+   para pedirle historial al celular. El chat nuevo queda «sin decidir», como cualquiera.
+9. **Archivos del .zip**: se guardan como los de trabajo (sin importar la marca del chat), en
+   `whatsapp\medios\<chat>\<AAAA-MM>\`, con `nombre_seguro` (decisión 144) y sin repetir uno que ya esté (misma
+   huella SHA-256, también entre los de la misma exportación). Si un mensaje que ya estaba tenía su foto «a pedido»
+   o sin poder bajar, queda la de la exportación. Si el usuario descomprimió la exportación y suelta el .txt, los
+   archivos se toman de esa misma carpeta.
+10. **Un .zip con trampa** (se abre dentro del programa con la librería `zip`, sin programas de afuera): si alguna
+    entrada tiene «..», empieza con `/` o `\`, trae unidad o «:», o tiene clave, no se importa nada. Topes: 100.000
+    entradas, 2 GB por archivo, 32 GB en total y 256 MB el texto del chat; se cuenta lo que de verdad sale al
+    descomprimir (si sale más de lo que dice, se rechaza). Nunca se usa la ruta que trae el .zip: solo se sacan el
+    chat y los archivos que el chat nombra, primero a una carpeta de paso dentro de los datos y luego a su ruta.
+    Los archivos que no quedan ligados a ningún mensaje se borran.
+11. **Por tandas**: se junta de a 500 mensajes, cada tanda en su transacción (`BEGIN IMMEDIATE`), mirando de nuevo
+    lo que haya en la base: si el motor guarda algo mientras tanto, se ve; el servicio espera poco. Lo importado
+    queda en el buscador y en la auditoría (`whatsapp_importado`, sin contenido). No dispara respuestas automáticas
+    ni reglas de Claude (esas solo miran lo que llega en vivo por el motor).

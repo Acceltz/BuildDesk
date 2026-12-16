@@ -9,6 +9,7 @@ publish.workspace = true
 nucleo.workspace = true
 chrono.workspace = true
 hex.workspace = true
+regex.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 sha2.workspace = true
@@ -18,6 +19,7 @@ tracing.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 whatsapp-rust.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

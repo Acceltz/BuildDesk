@@ -11,6 +11,7 @@ mod comandos_correo;
 mod datos;
 #[cfg(windows)]
 mod elegir;
+mod importar;
 mod vida;
 mod vincular;
 
@@ -282,6 +283,9 @@ fn main() {
             comandos_correo::responder_propuesto,
             comandos_correo::volver_a_entrar,
             comandos_correo::reintentar_saltados,
+            importar::importar_elegir,
+            importar::importar_revisar,
+            importar::importar_chat,
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo abrir la ventana del Tablero");

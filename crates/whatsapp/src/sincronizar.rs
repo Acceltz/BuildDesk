@@ -400,9 +400,21 @@ async fn guardar<C: Canal>(
         adjunto = Some((x, nombre, ruta, bajado));
     }
 
-    let mensaje_id = uuid::Uuid::new_v4().to_string();
     let mut tx = d.pool.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::query(
+    // Paso 4.6c: si ya estaba porque se importó de una exportación, ese toma este id en vez de repetirse.
+    let adoptado = crate::juntar::adoptar(&mut tx, chat_id, m).await?;
+    if adoptado
+        .as_ref()
+        .is_some_and(|(_, con_archivo)| *con_archivo)
+    {
+        adjunto = None;
+    }
+    let mensaje_id = match &adoptado {
+        Some((id, _)) => id.clone(),
+        None => uuid::Uuid::new_v4().to_string(),
+    };
+    if adoptado.is_none() {
+        sqlx::query(
         "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
              fecha, texto, tipo, citado, creado)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -421,6 +433,7 @@ async fn guardar<C: Canal>(
     .bind(ahora())
     .execute(&mut *tx)
     .await?;
+    }
     if let Some((x, nombre, ruta, bajado)) = adjunto {
         let (huella, tamano, ruta, error, intentos) = match bajado {
             Some(Ok((huella, tamano, ruta))) => (Some(huella), Some(tamano), ruta, None, 1),

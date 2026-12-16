@@ -12,6 +12,9 @@
 pub mod chats;
 pub mod conector;
 pub mod cuentas;
+pub mod exportado;
+pub mod importar;
+pub mod juntar;
 pub mod motor;
 pub mod numeros;
 pub mod sincronizar;
