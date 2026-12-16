@@ -45,7 +45,7 @@ const MARGEN_DISCO: u64 = 1024 * 1024 * 1024;
 const NOMBRES_A_LA_VISTA: usize = 20;
 
 /// Una importación a la vez: la siguiente espera (así una no borra la carpeta de paso de la otra).
-static IMPORTANDO: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static IMPORTANDO: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn mal(t: impl Into<String>) -> Error {
     Error::Datos(t.into())
@@ -805,10 +805,10 @@ async fn numeros_por_nombre(d: &Destino<'_>, chat_id: &str) -> Resultado<HashMap
 }
 
 /// La lista de lo que una importación puso en su lugar, dentro de su carpeta de paso.
-const PUESTOS: &str = "puestos.txt";
+pub(crate) const PUESTOS: &str = "puestos.txt";
 
 /// Quita los archivos puestos que no quedaron ligados a ningún mensaje.
-async fn quitar_sueltos(d: &Destino<'_>, puestos: &[String]) {
+pub(crate) async fn quitar_sueltos(d: &Destino<'_>, puestos: &[String]) {
     for ruta in puestos {
         let usado: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM wa_adjuntos WHERE organizacion_id = ? AND ruta = ?",
@@ -826,7 +826,7 @@ async fn quitar_sueltos(d: &Destino<'_>, puestos: &[String]) {
 
 /// Lo que quedó de una importación cortada (se cerró la app a mitad): los archivos que alcanzó a poner y no quedaron
 /// ligados, y su carpeta de paso. Solo con el turno de importar tomado (si no, sería la de otra en curso).
-async fn limpiar_cortadas(d: &Destino<'_>, medios: &Path) {
+pub(crate) async fn limpiar_cortadas(d: &Destino<'_>, medios: &Path) {
     for vieja in std::fs::read_dir(medios).into_iter().flatten().flatten() {
         if !vieja
             .file_name()

@@ -145,7 +145,8 @@ fn cabecera(f: &mut impl Read) -> Result<(u64, [u8; 16]), ErrorCopia> {
     let ya = (leidos - pos).min(proto.len());
     proto[..ya].copy_from_slice(&primeros[pos..pos + ya]);
     if ya < proto.len() {
-        f.read_exact(&mut proto[ya..]).map_err(|_| ErrorCopia::OtroTipo)?;
+        f.read_exact(&mut proto[ya..])
+            .map_err(|_| ErrorCopia::OtroTipo)?;
     }
     // Campo 3 (`C15IV`), y en él el campo 1: el vector inicial.
     let iv = campo(&proto, 3)
@@ -343,7 +344,8 @@ fn descifrar_en(origen: &Path, destino: &Path, clave: &Clave) -> Result<(), Erro
 /// Cifra una base como lo hace WhatsApp (para las pruebas: así se arma una copia inventada). `extra`: bytes de
 /// relleno en la cabecera (campo 4), para que la cabecera pase de 127 bytes como en las copias reales.
 pub fn cifrar(base: &[u8], clave: &Clave, iv: [u8; 16], extra: usize) -> Vec<u8> {
-    let mut comprimido = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    let mut comprimido =
+        flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
     comprimido.write_all(base).expect("en memoria");
     let mut datos = comprimido.finish().expect("en memoria");
 
@@ -406,10 +408,7 @@ mod pruebas {
             Clave::de_texto(&CLAVE.replace('a', "g")),
             Err(ErrorCopia::ClaveIncompleta)
         ));
-        assert_eq!(
-            format!("{:?}", Clave::de_texto(CLAVE).unwrap()),
-            "Clave(…)"
-        );
+        assert_eq!(format!("{:?}", Clave::de_texto(CLAVE).unwrap()), "Clave(…)");
     }
 
     #[test]
@@ -487,7 +486,11 @@ mod pruebas {
         assert!(!salida.exists());
 
         // Una copia que no es crypt15 (otra cabecera).
-        std::fs::write(&copia, b"\x05\x08\x01\x10\x02\x00 cualquier cosa de relleno para el largo").unwrap();
+        std::fs::write(
+            &copia,
+            b"\x05\x08\x01\x10\x02\x00 cualquier cosa de relleno para el largo",
+        )
+        .unwrap();
         assert!(matches!(
             descifrar(&copia, &salida, &clave),
             Err(ErrorCopia::OtroTipo)

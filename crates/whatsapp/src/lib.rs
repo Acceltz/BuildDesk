@@ -13,6 +13,7 @@ pub mod celular;
 pub mod chats;
 pub mod cifrado;
 pub mod conector;
+pub mod copia;
 pub mod cuentas;
 pub mod ediciones;
 pub mod exportado;
