@@ -175,7 +175,10 @@ pub fn ppt(bytes: &[u8]) -> Result<Documento, String> {
                 TEXT_CHARS_ATOM | TEXT_BYTES_ATOM => {
                     let b = &s[cuerpo..fin];
                     let t = if tipo == TEXT_CHARS_ATOM {
-                        let u: Vec<u16> = b.chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
+                        let u: Vec<u16> = b
+                            .chunks_exact(2)
+                            .map(|p| u16::from_le_bytes([p[0], p[1]]))
+                            .collect();
                         String::from_utf16_lossy(&u)
                     } else {
                         b.iter().map(|&b| super::word::cp1252(b)).collect()
@@ -199,7 +202,10 @@ pub fn ppt(bytes: &[u8]) -> Result<Documento, String> {
         .map(|partes| {
             let mut html = String::new();
             for (k, t) in partes.iter().enumerate() {
-                for linea in t.split(['\r', '\n', '\u{0b}']).filter(|l| !l.trim().is_empty()) {
+                for linea in t
+                    .split(['\r', '\n', '\u{0b}'])
+                    .filter(|l| !l.trim().is_empty())
+                {
                     if k == 0 {
                         html.push_str(&format!("<h3 class=\"doc-t\">{}</h3>", esc(linea)));
                     } else {

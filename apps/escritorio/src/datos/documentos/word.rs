@@ -45,7 +45,8 @@ impl Numeracion {
                                 inicio: 1,
                                 ..Default::default()
                             };
-                            n.modelos.insert(m.clone(), (0..9).map(|_| nivel()).collect());
+                            n.modelos
+                                .insert(m.clone(), (0..9).map(|_| nivel()).collect());
                         }
                     }
                     "lvl" => nivel = e.attr("ilvl").and_then(|v| v.parse().ok()),
@@ -115,7 +116,11 @@ fn numero(n: u32, formato: &str) -> String {
                 s.insert(0, (b'a' + (k % 26) as u8) as char);
                 k /= 26;
             }
-            if formato == "upperLetter" { s.to_uppercase() } else { s }
+            if formato == "upperLetter" {
+                s.to_uppercase()
+            } else {
+                s
+            }
         }
         "lowerRoman" | "upperRoman" => {
             let mut s = String::new();
@@ -140,7 +145,11 @@ fn numero(n: u32, formato: &str) -> String {
                     k -= v;
                 }
             }
-            if formato == "upperRoman" { s.to_uppercase() } else { s }
+            if formato == "upperRoman" {
+                s.to_uppercase()
+            } else {
+                s
+            }
         }
         _ => n.to_string(),
     }
@@ -254,7 +263,14 @@ struct Formato {
 
 /// Lo que se salta entero: la versión vieja repetida (`mc:Fallback`), los códigos de campo, lo borrado con control
 /// de cambios, y la configuración de la sección.
-const SALTAR: &[&str] = &["Fallback", "instrText", "delText", "del", "moveFrom", "sectPr"];
+const SALTAR: &[&str] = &[
+    "Fallback",
+    "instrText",
+    "delText",
+    "del",
+    "moveFrom",
+    "sectPr",
+];
 
 pub fn docx(bytes: &[u8]) -> Result<Documento, String> {
     let mut p = Paquete::abrir(bytes)?;
@@ -355,7 +371,8 @@ pub fn docx(bytes: &[u8]) -> Result<Documento, String> {
                         }) = pila.last_mut()
                         {
                             if e.nombre == "gridSpan" {
-                                *ancho = val().and_then(|v| v.parse().ok()).unwrap_or(1).clamp(1, 60);
+                                *ancho =
+                                    val().and_then(|v| v.parse().ok()).unwrap_or(1).clamp(1, 60);
                             } else {
                                 *sigue = val().is_none_or(|v| v == "continue");
                             }
@@ -516,7 +533,10 @@ fn cerrar(m: Marco, estilos: &HashMap<String, Estilo>, numeracion: &mut Numeraci
             salto_antes,
             salto_despues,
         } => {
-            let est = estilo.and_then(|e| estilos.get(&e)).cloned().unwrap_or_default();
+            let est = estilo
+                .and_then(|e| estilos.get(&e))
+                .cloned()
+                .unwrap_or_default();
             let lista = match num {
                 Some(n) if n != "0" => Some((n, ilvl.unwrap_or(0))),
                 Some(_) => None,
@@ -538,7 +558,9 @@ fn cerrar(m: Marco, estilos: &HashMap<String, Estilo>, numeracion: &mut Numeraci
             match est.titulo {
                 Some(n) if lista.is_none() || n <= 3 => {
                     let n = n.clamp(1, 6);
-                    html.push_str(&format!("<h{n} class=\"doc-t{alinear}\">{contenido}</h{n}>"));
+                    html.push_str(&format!(
+                        "<h{n} class=\"doc-t{alinear}\">{contenido}</h{n}>"
+                    ));
                 }
                 _ if contenido.is_empty() => html.push_str("<div class=\"doc-p vacio\"></div>"),
                 _ => html.push_str(&format!(
@@ -567,7 +589,10 @@ pub fn doc(bytes: &[u8]) -> Result<Documento, String> {
     })
 }
 
-fn flujo(c: &mut cfb::CompoundFile<std::io::Cursor<&[u8]>>, nombre: &str) -> Result<Vec<u8>, String> {
+fn flujo(
+    c: &mut cfb::CompoundFile<std::io::Cursor<&[u8]>>,
+    nombre: &str,
+) -> Result<Vec<u8>, String> {
     let s = c.open_stream(nombre).map_err(danado)?;
     let mut v = Vec::new();
     s.take(MAX_PARTE).read_to_end(&mut v).map_err(danado)?;
@@ -592,7 +617,14 @@ fn texto_doc(bytes: &[u8]) -> Result<String, String> {
     if banderas & 0x0100 != 0 {
         return Err("Este documento está protegido con clave: ábralo con Windows.".into());
     }
-    let tabla = flujo(&mut c, if banderas & 0x0200 != 0 { "1Table" } else { "0Table" })?;
+    let tabla = flujo(
+        &mut c,
+        if banderas & 0x0200 != 0 {
+            "1Table"
+        } else {
+            "0Table"
+        },
+    )?;
     let ccp_text = u32_en(&wd, 0x4C).ok_or_else(|| danado("FIB corto"))? as usize;
     let fc_clx = u32_en(&wd, 0x1A2).ok_or_else(|| danado("FIB corto"))? as usize;
     let lcb_clx = u32_en(&wd, 0x1A6).ok_or_else(|| danado("FIB corto"))? as usize;
@@ -632,7 +664,10 @@ fn texto_doc(bytes: &[u8]) -> Result<String, String> {
                 texto.extend(b.iter().map(|&b| cp1252(b)));
             }
         } else if let Some(b) = wd.get(fc as usize..fc as usize + cuantos * 2) {
-            let u: Vec<u16> = b.chunks(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
+            let u: Vec<u16> = b
+                .chunks(2)
+                .map(|p| u16::from_le_bytes([p[0], p[1]]))
+                .collect();
             texto.push_str(&String::from_utf16_lossy(&u));
         }
     }
@@ -669,8 +704,9 @@ fn limpiar_doc(t: &str) -> String {
 /// Windows-1252 (el de los documentos viejos en español): igual que Latin-1 salvo 0x80–0x9F.
 pub(super) fn cp1252(b: u8) -> char {
     const ALTOS: [char; 32] = [
-        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}',
-        '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž',
+        '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}',
+        'ž', 'Ÿ',
     ];
     match b {
         0x80..=0x9F => ALTOS[(b - 0x80) as usize],

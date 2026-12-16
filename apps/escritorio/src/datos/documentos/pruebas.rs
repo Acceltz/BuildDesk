@@ -5,8 +5,7 @@ use std::io::Write;
 
 use super::*;
 
-const PNG_1X1: &str =
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 fn png() -> Vec<u8> {
     base64::engine::general_purpose::STANDARD
@@ -27,7 +26,9 @@ fn zip_de(partes: &[(&str, &[u8])]) -> Vec<u8> {
 const W: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
 
 fn docx_con(cuerpo: &str) -> Vec<u8> {
-    let documento = format!(r#"<?xml version="1.0" encoding="UTF-8"?><w:document {W}><w:body>{cuerpo}</w:body></w:document>"#);
+    let documento = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><w:document {W}><w:body>{cuerpo}</w:body></w:document>"#
+    );
     let estilos = format!(
         r#"<w:styles {W}><w:style w:type="paragraph" w:styleId="Ttulo1"><w:name w:val="heading 1"/></w:style>
         <w:style w:type="paragraph" w:styleId="Vieta"><w:name w:val="List Bullet"/><w:pPr><w:numPr><w:numId w:val="2"/></w:numPr></w:pPr></w:style></w:styles>"#
@@ -91,8 +92,8 @@ fn html(d: Documento) -> (String, bool) {
 /// atributos que pone el visor, y las imágenes solo como `data:image/…`.
 fn sin_peligro(h: &str) {
     let permitidas = [
-        "div", "span", "b", "i", "u", "s", "h1", "h2", "h3", "h4", "h5", "h6", "table", "tr", "td", "th", "br",
-        "hr", "img", "pre",
+        "div", "span", "b", "i", "u", "s", "h1", "h2", "h3", "h4", "h5", "h6", "table", "tr", "td",
+        "th", "br", "hr", "img", "pre",
     ];
     for etiqueta in h.split('<').skip(1).map(|t| t.split('>').next().unwrap()) {
         let etiqueta = etiqueta.trim_start_matches('/');
@@ -104,7 +105,10 @@ fn sin_peligro(h: &str) {
         while let Some((clave, despues)) = resto.split_once("=\"") {
             let (valor, sigue) = despues.split_once('"').unwrap();
             let clave = clave.trim();
-            assert!(["class", "style", "colspan", "alt", "src"].contains(&clave), "{clave} en <{etiqueta}>");
+            assert!(
+                ["class", "style", "colspan", "alt", "src"].contains(&clave),
+                "{clave} en <{etiqueta}>"
+            );
             if clave == "src" {
                 assert!(valor.starts_with("data:image/"), "{valor}");
             }
@@ -119,14 +123,26 @@ fn sin_peligro(h: &str) {
 fn un_word_se_ve() {
     let (h, recortado) = html(ver_bytes(&docx_prueba(), "informe.docx", false));
     assert!(!recortado);
-    assert!(h.contains("<h1 class=\"doc-t\">Informe de interventoría</h1>"), "{h}");
+    assert!(
+        h.contains("<h1 class=\"doc-t\">Informe de interventoría</h1>"),
+        "{h}"
+    );
     assert!(h.contains("doc-centro") && h.contains("<b>Negrita</b>"));
     assert!(h.contains("<i><u>cursiva subrayada</u></i>") && h.contains(" normal"));
     assert!(h.contains("Señal en la vía: ñandú, pingüino, acción &amp; reacción"));
-    assert!(h.contains(">1.</span>Objeto") && h.contains(">1.a)</span>Alcance") && h.contains(">2.</span>Plazo"), "{h}");
+    assert!(
+        h.contains(">1.</span>Objeto")
+            && h.contains(">1.a)</span>Alcance")
+            && h.contains(">2.</span>Plazo"),
+        "{h}"
+    );
     assert!(h.contains(">•</span>Una viñeta"));
     assert!(h.contains("<td colspan=\"2\">") && h.contains("12,5 m³"));
-    assert_eq!(h.matches("<img class=\"doc-img\" alt=\"\" src=\"data:image/png;base64,").count(), 1);
+    assert_eq!(
+        h.matches("<img class=\"doc-img\" alt=\"\" src=\"data:image/png;base64,")
+            .count(),
+        1
+    );
     assert!(h.contains("&lt;script&gt;alert(1)&lt;/script&gt; javascript:alert(1)"));
     assert!(h.contains("texto del enlace") && !h.contains("HYPERLINK"));
     assert!(h.contains("caja nueva") && !h.contains("CAJA REPETIDA"));
@@ -177,7 +193,16 @@ fn un_excel_se_ve() {
     let h = &hojas[0];
     assert_eq!(h.nombre, "Cantidades");
     assert_eq!(h.filas[0], ["Ítem", "", "Cantidad"]);
-    assert_eq!(h.filas[1], ["<script>alert(1)</script>", "1234,5", "2469", "15/12/2026", "VERDADERO"]);
+    assert_eq!(
+        h.filas[1],
+        [
+            "<script>alert(1)</script>",
+            "1234,5",
+            "2469",
+            "15/12/2026",
+            "VERDADERO"
+        ]
+    );
     assert_eq!(h.combinadas, vec![[0, 0, 1, 2]]);
     assert!(!h.recortado);
     assert_eq!(hojas[1].nombre, "Año 2026");
@@ -224,13 +249,20 @@ fn un_powerpoint_se_ve() {
     assert!(!recortado);
     assert_eq!(diapositivas.len(), 2);
     let h = &diapositivas[0].html;
-    assert!(h.contains("<h3 class=\"doc-t\">Avance de obra — señalización</h3>"), "{h}");
+    assert!(
+        h.contains("<h3 class=\"doc-t\">Avance de obra — señalización</h3>"),
+        "{h}"
+    );
     assert!(h.contains("<b>Frente 1:</b> 45 % ejecutado"));
     assert!(h.contains("&lt;script&gt;x&lt;/script&gt;"));
     sin_peligro(h);
     assert_eq!(diapositivas[0].imagenes.len(), 1);
     assert!(diapositivas[0].imagenes[0].starts_with("data:image/png;base64,"));
-    assert!(diapositivas[1].html.contains("<table class=\"doc-tabla\"><tr><td><div class=\"doc-p\">Actividad</div></td>"));
+    assert!(
+        diapositivas[1].html.contains(
+            "<table class=\"doc-tabla\"><tr><td><div class=\"doc-p\">Actividad</div></td>"
+        )
+    );
 }
 
 fn zip_prueba() -> Vec<u8> {
@@ -247,11 +279,18 @@ fn zip_prueba() -> Vec<u8> {
 #[test]
 fn un_zip_se_lista_y_se_abre_lo_de_adentro() {
     let bytes = zip_prueba();
-    let Documento::Lista { archivos, recortado } = ver_bytes(&bytes, "entrega.zip", false) else {
+    let Documento::Lista {
+        archivos,
+        recortado,
+    } = ver_bytes(&bytes, "entrega.zip", false)
+    else {
         panic!("se esperaba la lista")
     };
     assert!(!recortado);
-    let nombres: Vec<(&str, bool)> = archivos.iter().map(|a| (a.nombre.as_str(), a.se_ve)).collect();
+    let nombres: Vec<(&str, bool)> = archivos
+        .iter()
+        .map(|a| (a.nombre.as_str(), a.se_ve))
+        .collect();
     assert_eq!(
         nombres,
         [
@@ -268,7 +307,12 @@ fn un_zip_se_lista_y_se_abre_lo_de_adentro() {
     assert!(h.contains("revisión del andén"));
     let (h, _) = html(abrir_de_zip(&bytes, "fotos/frente 1.png"));
     assert!(h.contains("src=\"data:image/png;base64,"));
-    for malo in ["../fuera.txt", "otro.zip", "no-esta.txt", "C:/Windows/win.ini"] {
+    for malo in [
+        "../fuera.txt",
+        "otro.zip",
+        "no-esta.txt",
+        "C:/Windows/win.ini",
+    ] {
         assert!(
             matches!(abrir_de_zip(&bytes, malo), Documento::NoSePuede { .. }),
             "{malo}"
@@ -292,7 +336,10 @@ fn doc_prueba(texto: &str) -> Vec<u8> {
     clx.extend_from_slice(&((0x400u32 * 2) | 0x4000_0000).to_le_bytes());
     clx.extend_from_slice(&[0, 0]);
     let mut c = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
-    c.create_stream("WordDocument").unwrap().write_all(&wd).unwrap();
+    c.create_stream("WordDocument")
+        .unwrap()
+        .write_all(&wd)
+        .unwrap();
     c.create_stream("0Table").unwrap().write_all(&clx).unwrap();
     c.flush().unwrap();
     c.into_inner().into_inner()
@@ -305,7 +352,10 @@ fn un_doc_viejo_muestra_su_texto() {
         "acta.doc",
         false,
     ));
-    assert!(h.contains("<div class=\"doc-p\">Acta de vecindad</div>"), "{h}");
+    assert!(
+        h.contains("<div class=\"doc-p\">Acta de vecindad</div>"),
+        "{h}"
+    );
     assert!(h.contains("Calle 5 enlace &lt;b&gt;") && !h.contains("HYPERLINK"));
 }
 
@@ -317,7 +367,11 @@ fn ppt_prueba() -> Vec<u8> {
         r.extend_from_slice(cuerpo);
         r
     };
-    let utf16 = |t: &str| t.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+    let utf16 = |t: &str| {
+        t.encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<u8>>()
+    };
     let mut lista = registro(0, 0x03F3, &[0; 20]);
     lista.extend(registro(0, 0x0FA0, &utf16("Comité de obra")));
     lista.extend(registro(0, 0x0FA8, b"Compromisos"));
@@ -340,11 +394,17 @@ fn ppt_prueba() -> Vec<u8> {
 
 #[test]
 fn un_ppt_viejo_muestra_su_texto() {
-    let Documento::Diapositivas { diapositivas, .. } = ver_bytes(&ppt_prueba(), "comite.ppt", false) else {
+    let Documento::Diapositivas { diapositivas, .. } =
+        ver_bytes(&ppt_prueba(), "comite.ppt", false)
+    else {
         panic!("se esperaban diapositivas")
     };
     assert_eq!(diapositivas.len(), 2);
-    assert!(diapositivas[0].html.contains("<h3 class=\"doc-t\">Comité de obra</h3>"));
+    assert!(
+        diapositivas[0]
+            .html
+            .contains("<h3 class=\"doc-t\">Comité de obra</h3>")
+    );
     assert!(diapositivas[0].html.contains("Compromisos"));
     assert!(diapositivas[1].html.contains("Segunda"));
     assert!(!diapositivas.iter().any(|d| d.html.contains("Haga clic")));
@@ -361,7 +421,10 @@ fn rtf_y_correo_se_leen_escapados() {
 
     let eml = "From: Residente <residente@obra.example>\r\nTo: interventoria@obra.example\r\nSubject: Acta <b>n.º 4</b>\r\nDate: Tue, 15 Dec 2026 15:00:00 +0000\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Buenos días<script>alert(1)</script></p><a href=\"javascript:alert(1)\">clic</a>";
     let (h, _) = html(ver_bytes(eml.as_bytes(), "acta.eml", false));
-    assert!(h.contains("Residente &lt;residente@obra.example&gt;"), "{h}");
+    assert!(
+        h.contains("Residente &lt;residente@obra.example&gt;"),
+        "{h}"
+    );
     assert!(h.contains("Acta &lt;b&gt;n.º 4&lt;/b&gt;") && h.contains("15/12/2026 10:00"));
     assert!(h.contains("Buenos días"));
     let bajo = h.to_lowercase();
@@ -370,25 +433,37 @@ fn rtf_y_correo_se_leen_escapados() {
 
 #[test]
 fn un_archivo_danado_no_rompe_nada() {
-    let basura: Vec<u8> = (0..5000u32).map(|i| (i.wrapping_mul(2654435761) >> 13) as u8).collect();
+    let basura: Vec<u8> = (0..5000u32)
+        .map(|i| (i.wrapping_mul(2654435761) >> 13) as u8)
+        .collect();
     let docx = docx_prueba();
     let cortado = &docx[..docx.len() / 2];
     for nombre in [
-        "a.docx", "a.doc", "a.xlsx", "a.xls", "a.ods", "a.pptx", "a.ppt", "a.zip", "a.rtf", "a.heic", "a.eml",
+        "a.docx", "a.doc", "a.xlsx", "a.xls", "a.ods", "a.pptx", "a.ppt", "a.zip", "a.rtf",
+        "a.heic", "a.eml",
     ] {
         for bytes in [&basura[..], &[][..], cortado, b"PK\x03\x04"] {
             // Que no se caiga; lo que muestre da igual (un aviso o lo que se pudo leer).
             let _ = ver_bytes(bytes, nombre, false);
         }
     }
-    assert!(matches!(ver_bytes(&basura, "a.docx", false), Documento::NoSePuede { .. }));
-    assert!(matches!(ver_bytes(&basura, "a.heic", false), Documento::NoSePuede { .. }));
+    assert!(matches!(
+        ver_bytes(&basura, "a.docx", false),
+        Documento::NoSePuede { .. }
+    ));
+    assert!(matches!(
+        ver_bytes(&basura, "a.heic", false),
+        Documento::NoSePuede { .. }
+    ));
     // Un document.xml que se corta a la mitad: se ve lo que alcanzó, con el aviso.
     let roto = docx_con(&format!("{}<w:p><w:r><w:t>sin cerrar", p("Primero")));
     let (h, _) = html(ver_bytes(&roto, "roto.docx", false));
     assert!(h.contains("Primero") && h.contains("doc-aviso"), "{h}");
     // Un .exe no se abre aquí.
-    assert!(matches!(ver_bytes(b"MZ", "programa.exe", false), Documento::NoSePuede { .. }));
+    assert!(matches!(
+        ver_bytes(b"MZ", "programa.exe", false),
+        Documento::NoSePuede { .. }
+    ));
 }
 
 #[tokio::test]
@@ -400,7 +475,9 @@ async fn si_se_cae_por_dentro_la_app_sigue() {
 #[test]
 fn lo_enorme_se_corta_con_aviso() {
     // Un Word con mucho texto: se muestra el principio y avisa que sigue.
-    let mucho: String = (0..120_000).map(|i| p(&format!("Párrafo de relleno número {i}"))).collect();
+    let mucho: String = (0..120_000)
+        .map(|i| p(&format!("Párrafo de relleno número {i}")))
+        .collect();
     let (h, recortado) = html(ver_bytes(&docx_con(&mucho), "largo.docx", false));
     assert!(recortado && h.len() < MAX_HTML + 64 * 1024 && h.contains("número 0<"));
 
@@ -412,11 +489,16 @@ fn lo_enorme_se_corta_con_aviso() {
         otro => panic!("{otro:?}"),
     }
     let bomba = xlsx_con(&" ".repeat(MAX_PARTE as usize + 10), "");
-    assert!(matches!(ver_bytes(&bomba, "bomba.xlsx", false), Documento::NoSePuede { .. }));
+    assert!(matches!(
+        ver_bytes(&bomba, "bomba.xlsx", false),
+        Documento::NoSePuede { .. }
+    ));
 
     // Un Excel con 5.000 filas y 100 columnas en la última: se ven 2.000 y 60, con aviso.
     let filas: String = (1..=5000)
-        .map(|f| format!(r#"<row r="{f}"><c r="A{f}"><v>{f}</v></c><c r="CV{f}"><v>1</v></c></row>"#))
+        .map(|f| {
+            format!(r#"<row r="{f}"><c r="A{f}"><v>{f}</v></c><c r="CV{f}"><v>1</v></c></row>"#)
+        })
         .collect();
     let Documento::Hojas { hojas } = ver_bytes(&xlsx_con(&filas, ""), "grande.xlsx", false) else {
         panic!()
@@ -454,14 +536,28 @@ async fn solo_se_abren_adjuntos_y_archivos_de_whatsapp() {
     std::fs::create_dir_all(raiz.join("adjuntos/2026")).unwrap();
     std::fs::create_dir_all(raiz.join("whatsapp/medios")).unwrap();
     std::fs::write(raiz.join("adjuntos/2026/informe.docx"), docx_prueba()).unwrap();
-    std::fs::write(raiz.join("whatsapp/medios/ab12cd34_avance.pptx"), pptx_prueba()).unwrap();
+    std::fs::write(
+        raiz.join("whatsapp/medios/ab12cd34_avance.pptx"),
+        pptx_prueba(),
+    )
+    .unwrap();
     std::fs::write(raiz.join("entrega.zip"), zip_prueba()).unwrap();
-    std::fs::write(tmp.path().join("..").join("fuera-visor.docx"), docx_prueba()).ok();
+    std::fs::write(
+        tmp.path().join("..").join("fuera-visor.docx"),
+        docx_prueba(),
+    )
+    .ok();
 
-    let (h, _) = html(ver_documento(&d, "adjuntos/2026/informe.docx").await.unwrap());
+    let (h, _) = html(
+        ver_documento(&d, "adjuntos/2026/informe.docx")
+            .await
+            .unwrap(),
+    );
     assert!(h.contains("Informe de interventoría"));
     assert!(matches!(
-        ver_documento(&d, "whatsapp\\medios\\ab12cd34_avance.pptx").await.unwrap(),
+        ver_documento(&d, "whatsapp\\medios\\ab12cd34_avance.pptx")
+            .await
+            .unwrap(),
         Documento::Diapositivas { .. }
     ));
     for malo in [
@@ -474,7 +570,10 @@ async fn solo_se_abren_adjuntos_y_archivos_de_whatsapp() {
         "C:/Windows/win.ini",
     ] {
         assert!(ver_documento(&d, malo).await.is_err(), "{malo}");
-        assert!(ver_en_zip(&d, malo, "informe.docx").await.is_err(), "{malo}");
+        assert!(
+            ver_en_zip(&d, malo, "informe.docx").await.is_err(),
+            "{malo}"
+        );
     }
     let _ = std::fs::remove_file(tmp.path().join("..").join("fuera-visor.docx"));
 
@@ -484,7 +583,11 @@ async fn solo_se_abren_adjuntos_y_archivos_de_whatsapp() {
         ver_documento(&d, "adjuntos/entrega.zip").await.unwrap(),
         Documento::Lista { .. }
     ));
-    let (h, _) = html(ver_en_zip(&d, "adjuntos/entrega.zip", "notas.txt").await.unwrap());
+    let (h, _) = html(
+        ver_en_zip(&d, "adjuntos/entrega.zip", "notas.txt")
+            .await
+            .unwrap(),
+    );
     assert!(h.contains("revisión del andén"));
     assert!(!raiz.join("adjuntos/notas.txt").exists());
 
@@ -503,14 +606,19 @@ async fn solo_se_abren_adjuntos_y_archivos_de_whatsapp() {
 #[test]
 #[ignore]
 fn muestras() {
-    let carpeta = std::path::PathBuf::from(std::env::var("MUESTRAS_DOCUMENTOS").expect("falta MUESTRAS_DOCUMENTOS"));
+    let carpeta = std::path::PathBuf::from(
+        std::env::var("MUESTRAS_DOCUMENTOS").expect("falta MUESTRAS_DOCUMENTOS"),
+    );
     std::fs::create_dir_all(&carpeta).unwrap();
     for (nombre, bytes) in [
         ("informe.docx", docx_prueba()),
         ("cantidades.xlsx", xlsx_prueba()),
         ("avance.pptx", pptx_prueba()),
         ("entrega.zip", zip_prueba()),
-        ("acta.doc", doc_prueba("Acta de vecindad\rCalle 5 n.º 10-20\r")),
+        (
+            "acta.doc",
+            doc_prueba("Acta de vecindad\rCalle 5 n.º 10-20\r"),
+        ),
         ("comite.ppt", ppt_prueba()),
     ] {
         std::fs::write(carpeta.join(nombre), bytes).unwrap();

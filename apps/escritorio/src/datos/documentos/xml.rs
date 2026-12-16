@@ -2,8 +2,8 @@
 
 use std::borrow::Cow;
 
-use quick_xml::{Reader, XmlVersion};
 use quick_xml::events::{BytesStart, Event};
+use quick_xml::{Reader, XmlVersion};
 
 /// Un elemento que se abre: su nombre sin prefijo (`w:p` → `p`) y sus atributos.
 pub struct Elem<'x> {

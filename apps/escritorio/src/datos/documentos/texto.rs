@@ -46,7 +46,10 @@ pub fn eml(bytes: &[u8]) -> Documento {
         ),
     ] {
         if !valor.is_empty() {
-            html.push_str(&format!("<tr><th>{campo}</th><td>{}</td></tr>", esc(&valor)));
+            html.push_str(&format!(
+                "<tr><th>{campo}</th><td>{}</td></tr>",
+                esc(&valor)
+            ));
         }
     }
     if !l.adjuntos.is_empty() {
@@ -141,7 +144,9 @@ fn texto_rtf(b: &[u8]) -> String {
                             i += 1;
                         }
                     }
-                    let n: Option<i64> = std::str::from_utf8(&b[ini_n..i]).ok().and_then(|t| t.parse().ok());
+                    let n: Option<i64> = std::str::from_utf8(&b[ini_n..i])
+                        .ok()
+                        .and_then(|t| t.parse().ok());
                     if i < b.len() && b[i] == b' ' {
                         i += 1;
                     }
@@ -192,7 +197,9 @@ fn texto_rtf(b: &[u8]) -> String {
                             i += 2;
                             if saltar_letras > 0 {
                                 saltar_letras -= 1;
-                            } else if !salta && let Some(v) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                            } else if !salta
+                                && let Some(v) = hex.and_then(|h| u8::from_str_radix(h, 16).ok())
+                            {
                                 s.push(super::word::cp1252(v));
                             }
                         }

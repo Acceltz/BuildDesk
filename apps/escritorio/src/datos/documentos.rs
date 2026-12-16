@@ -44,9 +44,14 @@ const TIEMPO: Duration = Duration::from_secs(30);
 #[serde(tag = "tipo", rename_all = "snake_case")]
 pub enum Documento {
     /// Word, .rtf, .eml, texto, fotos: HTML ya escapado.
-    Html { html: String, recortado: bool },
+    Html {
+        html: String,
+        recortado: bool,
+    },
     /// Excel: una tabla por hoja.
-    Hojas { hojas: Vec<Hoja> },
+    Hojas {
+        hojas: Vec<Hoja>,
+    },
     /// PowerPoint: cada diapositiva con su texto y sus imágenes.
     Diapositivas {
         diapositivas: Vec<Diapositiva>,
@@ -57,7 +62,9 @@ pub enum Documento {
         archivos: Vec<EnZip>,
         recortado: bool,
     },
-    NoSePuede { razon: String },
+    NoSePuede {
+        razon: String,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -148,7 +155,8 @@ fn leer_archivo(ruta: &Path, dentro: Option<&str>) -> Documento {
 }
 
 fn leer_con_tope(ruta: &Path) -> Result<Vec<u8>, String> {
-    let archivo = std::fs::File::open(ruta).map_err(|_| "No se pudo abrir el archivo.".to_string())?;
+    let archivo =
+        std::fs::File::open(ruta).map_err(|_| "No se pudo abrir el archivo.".to_string())?;
     let largo = archivo.metadata().map(|m| m.len()).unwrap_or(0);
     if largo > MAX_ARCHIVO {
         return Err(format!(
@@ -229,7 +237,11 @@ pub fn ver_bytes(bytes: &[u8], nombre: &str, en_zip: bool) -> Documento {
             }),
             None => Err(format!(
                 "Los archivos .{} no se pueden ver dentro del Tablero.",
-                if ext.is_empty() { "sin extensión" } else { &ext }
+                if ext.is_empty() {
+                    "sin extensión"
+                } else {
+                    &ext
+                }
             )),
         },
     };
@@ -341,7 +353,9 @@ fn lista_zip(bytes: &[u8]) -> Result<Documento, String> {
         let se_ve = tamano <= MAX_PARTE
             && !e.encrypted()
             && ext != "zip"
-            && (sabe(&ext) || tipo_imagen(&ext).is_some() || matches!(ext.as_str(), "txt" | "csv" | "log"));
+            && (sabe(&ext)
+                || tipo_imagen(&ext).is_some()
+                || matches!(ext.as_str(), "txt" | "csv" | "log"));
         archivos.push(EnZip {
             nombre,
             tamano,
@@ -410,7 +424,9 @@ impl<'a> Paquete<'a> {
     fn texto(&mut self, nombre: &str) -> Result<Option<String>, String> {
         match self.zip.by_name(nombre) {
             Err(_) => Ok(None),
-            Ok(e) if e.size() > MAX_PARTE => Err("Este documento es muy grande para verlo aquí.".into()),
+            Ok(e) if e.size() > MAX_PARTE => {
+                Err("Este documento es muy grande para verlo aquí.".into())
+            }
             Ok(e) => {
                 let mut datos = Vec::new();
                 e.take(MAX_PARTE + 1)

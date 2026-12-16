@@ -18,8 +18,7 @@ const MAX_DESCOMPRIMIDO: u64 = 300 * 1024 * 1024;
 
 pub fn libro(bytes: &[u8]) -> Result<Documento, String> {
     revisar_zip(bytes)?;
-    let mut libro =
-        calamine::open_workbook_auto_from_rs(Cursor::new(bytes)).map_err(danado)?;
+    let mut libro = calamine::open_workbook_auto_from_rs(Cursor::new(bytes)).map_err(danado)?;
     let nombres: Vec<String> = libro.sheet_names().into_iter().take(MAX_HOJAS).collect();
     let mut hojas = Vec::new();
     let mut celdas = 0usize;
