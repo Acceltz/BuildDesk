@@ -1120,6 +1120,7 @@ async function abrirChat(c) {
   cajaPropuesto(c);
   window.botonPdf?.(c); // pdf.js (paso 4.7a)
   window.botonHistorial?.(c); // historial.js (paso 4.6b)
+  window.botonSticker?.(c); // stickers.js (paso 4.6e)
   $("w-vigilar").addEventListener("click", async () => {
     try {
       await pedir("vigilar_chat", { id: c.id, si: !c.vigilado });
@@ -1370,6 +1371,7 @@ async function pintarRegla(c, p, cab, enganchar) {
   };
   $("rg-guardar").addEventListener("click", () => guardar($("rg-texto").value));
   $("rg-quitar")?.addEventListener("click", () => guardar(""));
+  if (r.regla) window.stickersRegla?.(p.querySelector(".cl-reglas"), c); // stickers.js (paso 4.6e)
 }
 
 async function respuestaAutomatica(c) {
@@ -1427,12 +1429,13 @@ async function pintarMensajes(mensajes, chat) {
     const quien = !m.mio ? `<div class="q">${esc(m.remitente_nombre || m.remitente)}</div>` : numerosDe(chat).length > 1 ? `<div class="q">desde ${esc(nombreNumero(m.remitente))}</div>` : "";
     const hora = new Date(m.fecha).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
     const ed = marcasEdicion(m); // ediciones.js (paso 4.6e)
-    partes.push(`<div class="globo ${m.mio ? "mio" : ""}${ed.clase}">${chat.es_grupo ? quien : ""}${marcaAlerta(m, alertas)}${ed.arriba}${medio}${m.texto ? `<div class="t">${esc(m.texto)}</div>` : ""}<div class="h">${ed.hora}${hora}</div>${ed.abajo}</div>`);
+    partes.push(`<div class="globo ${m.mio ? "mio" : ""}${ed.clase}" data-m="${esc(m.id)}">${chat.es_grupo ? quien : ""}${marcaAlerta(m, alertas)}${ed.arriba}${medio}${m.texto ? `<div class="t">${esc(m.texto)}</div>` : ""}<div class="h">${ed.hora}${hora}</div>${ed.abajo}</div>`);
   }
   conv.innerHTML = partes.join("");
   window.verAnteriores?.(conv, mensajes, chat); // historial.js (paso 4.6b)
   avisoAlertas(conv, chat, alertas);
   activarEdiciones(conv); // ediciones.js
+  window.activarStickers?.(conv, chat, mensajes); // stickers.js (paso 4.6e: GIF, editar, borrar, reaccionar)
   // Las fotos crecen al cargar: mientras tanto se sigue mostrando lo último (si no se ha subido a leer).
   const caja = conv.parentElement;
   conv.querySelectorAll("img").forEach((img) =>

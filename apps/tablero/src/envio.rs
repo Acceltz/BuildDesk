@@ -13,7 +13,11 @@ use nucleo::config::Config;
 use std::collections::BTreeSet;
 
 use tracing::{error, info, warn};
+use whatsapp::motor::salida::{Salida, Salio};
 use whatsapp::motor::{self, Panel};
+
+mod acciones;
+pub use acciones::*;
 
 /// Cada cuánto, como mucho, sale la respuesta automática a un mismo chat.
 pub const HORAS_ENTRE_RESPUESTAS: i64 = 12;
@@ -68,14 +72,15 @@ pub async fn whatsapp(
     Ok(())
 }
 
-/// Envía lo que Claude decidió por una regla del usuario (paso 4.4b), al mismo chat de la regla.
-pub async fn por_regla(
+/// Envía lo que Claude decidió por una regla del usuario (paso 4.4b), al mismo chat de la regla. Devuelve lo que
+/// salió (con su id: Claude solo puede corregir lo que él mandó, paso 4.6e).
+pub async fn por_regla<S: Salida>(
     pool: &SqlitePool,
     config: &Config,
-    panel: &Panel,
+    salida: &S,
     jid: &str,
     texto: &str,
-) -> Result<()> {
+) -> Result<Salio> {
     permitido(config)?;
     if !config.whatsapp.motor {
         bail!("Sin el motor propio de WhatsApp no sale nada.");
@@ -85,9 +90,9 @@ pub async fn por_regla(
     }
     let org = config.organizacion.id.as_str();
     // Por el número del chat; en un grupo con varios números propios no sale (no hay quien escoja).
-    motor::enviar(pool, org, panel, jid, texto, None).await?;
+    let s = salida.texto(jid, texto, None).await?;
     anotar(pool, org, "claude", "respuesta_por_regla", jid).await;
-    Ok(())
+    Ok(s)
 }
 
 /// La auditoría de algo que ya salió: si falla, se avisa en el registro, pero el envío no se da por fallido.

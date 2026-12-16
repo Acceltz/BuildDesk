@@ -33,6 +33,16 @@ pub fn copia_del_celular() -> Option<PathBuf> {
     )
 }
 
+/// Paso 4.6e: una foto, un .gif o un video corto para mandar como sticker o GIF.
+pub fn foto_o_video() -> Option<PathBuf> {
+    escoger(
+        w!(
+            "Foto, GIF o video (.jpg, .png, .webp, .gif, .mp4)\0*.jpg;*.jpeg;*.png;*.webp;*.gif;*.mp4;*.m4v;*.mov;*.3gp\0\0"
+        ),
+        w!("Escoger una foto, un GIF o un video"),
+    )
+}
+
 fn escoger(filtro: PCWSTR, titulo: PCWSTR) -> Option<PathBuf> {
     let mut nombre = vec![0u16; 1024];
     let mut ofn = OPENFILENAMEW {

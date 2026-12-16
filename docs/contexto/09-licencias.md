@@ -80,6 +80,7 @@ Agregadas en la versión 2 (y en lo que se adelantó de la 3), revisado el 2026-
 | image-webp | 0.2.5 | MIT o Apache-2.0 | leer WebP (la trae image) |
 | moxcms, pxfm | 0.8.2 / 0.2.2 | BSD-3-Clause o Apache-2.0 | color de las imágenes (las trae image) |
 | bytemuck, byteorder-lite, quick-error | 1.25.2 / 0.1.0 / 2.0.1 | MIT, Apache-2.0 o Unlicense | partes pequeñas que trae image |
+| gif, weezl, color_quant (la parte GIF de image) | 0.14.2 / 0.1.12 / 1.1.0 | MIT o Apache-2.0 (color_quant: MIT) | paso 4.6e: leer un .gif propio para volverlo sticker animado |
 | zip (con `deflate`, sobre `flate2` y `zlib-rs`, que ya estaban, y `deflate64`) | 9.9.0 | MIT | abrir dentro del programa el .zip que exporta WhatsApp (4.6c) y los .docx, .xlsx, .pptx y .zip del visor, sin sacarlos a disco |
 | deflate64 | 0.1.12 | MIT | una forma de comprimir que usa Windows en algunos .zip (la trae zip) |
 | typed-path, constant_time_eq, zeroize_derive, cfg_aliases | 0.13.0 / 0.6.2 / 1.5.0 / 0.2.2 | MIT o Apache-2.0; constant_time_eq además CC0 o MIT-0 | partes que trae `zip` (`nix`, MIT, también, pero solo se compila fuera de Windows) |
