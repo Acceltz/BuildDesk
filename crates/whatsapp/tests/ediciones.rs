@@ -12,7 +12,14 @@ const GRUPO: &str = "120000000000000001@g.us";
 const RESIDENTE: &str = "570000000001";
 const OTRO: &str = "570000000003";
 
-fn cambio(id: &str, mensaje: &str, tipo: Tipo, texto: &str, autor: &str, fecha: DateTime<Utc>) -> Cambio {
+fn cambio(
+    id: &str,
+    mensaje: &str,
+    tipo: Tipo,
+    texto: &str,
+    autor: &str,
+    fecha: DateTime<Utc>,
+) -> Cambio {
     Cambio {
         chat: GRUPO.into(),
         id: id.into(),
@@ -33,12 +40,17 @@ async fn estado(b: &comun::Banco, id: &str) -> String {
         .unwrap()
 }
 
-async fn mensaje(b: &comun::Banco, canal_id: &str) -> (String, Option<String>, Option<String>, Option<String>) {
-    sqlx::query_as("SELECT texto, texto_original, editado, eliminado FROM wa_mensajes WHERE canal_id = ?")
-        .bind(canal_id)
-        .fetch_one(&b.pool)
-        .await
-        .unwrap()
+async fn mensaje(
+    b: &comun::Banco,
+    canal_id: &str,
+) -> (String, Option<String>, Option<String>, Option<String>) {
+    sqlx::query_as(
+        "SELECT texto, texto_original, editado, eliminado FROM wa_mensajes WHERE canal_id = ?",
+    )
+    .bind(canal_id)
+    .fetch_one(&b.pool)
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
@@ -49,7 +61,14 @@ async fn una_edicion_que_llega_antes_que_su_mensaje_se_aplica_cuando_el_mensaje_
         &b.pool,
         ORG,
         None,
-        &[cambio("E1", "M1", Tipo::Editado, "Fundida el martes", RESIDENTE, hace(0, 1))],
+        &[cambio(
+            "E1",
+            "M1",
+            Tipo::Editado,
+            "Fundida el martes",
+            RESIDENTE,
+            hace(0, 1),
+        )],
     )
     .await
     .unwrap();
@@ -59,7 +78,11 @@ async fn una_edicion_que_llega_antes_que_su_mensaje_se_aplica_cuando_el_mensaje_
     assert_eq!(estado(&b, "E1").await, "pendiente");
 
     let mut c = Falso::default();
-    c.chat(GRUPO, "Obra C001", vec![texto("M1", 0, 2, "Fundida el lunes")]);
+    c.chat(
+        GRUPO,
+        "Obra C001",
+        vec![texto("M1", 0, 2, "Fundida el lunes")],
+    );
     revisar(&b.destino(), &mut c).await.unwrap();
     assert_eq!(estado(&b, "E1").await, "aplicado");
     let (t, original, editado, eliminado) = mensaje(&b, "M1").await;
@@ -68,13 +91,23 @@ async fn una_edicion_que_llega_antes_que_su_mensaje_se_aplica_cuando_el_mensaje_
     assert!(editado.is_some() && eliminado.is_none());
 
     // El buscador encuentra el texto nuevo y ya no el viejo.
-    let r = nucleo::busqueda::buscar(&b.pool, ORG, "martes", None, 10).await.unwrap();
+    let r = nucleo::busqueda::buscar(&b.pool, ORG, "martes", None, 10)
+        .await
+        .unwrap();
     assert_eq!(r.len(), 1);
-    assert!(nucleo::busqueda::buscar(&b.pool, ORG, "lunes", None, 10).await.unwrap().is_empty());
+    assert!(
+        nucleo::busqueda::buscar(&b.pool, ORG, "lunes", None, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     // Volver a revisar no la aplica otra vez ni repite el mensaje.
     revisar(&b.destino(), &mut c).await.unwrap();
     assert_eq!(b.contar("SELECT COUNT(*) FROM wa_mensajes").await, 1);
-    assert_eq!(mensaje(&b, "M1").await.1.as_deref(), Some("Fundida el lunes"));
+    assert_eq!(
+        mensaje(&b, "M1").await.1.as_deref(),
+        Some("Fundida el lunes")
+    );
 }
 
 #[tokio::test]
@@ -84,7 +117,10 @@ async fn en_un_grupo_solo_el_autor_edita_y_un_administrador_puede_borrar() {
     c.chat(
         GRUPO,
         "Obra C001",
-        vec![texto("M1", 0, 5, "Llegan 8 m3"), texto("M2", 0, 4, "Llegan 6 m3")],
+        vec![
+            texto("M1", 0, 5, "Llegan 8 m3"),
+            texto("M2", 0, 4, "Llegan 6 m3"),
+        ],
     );
     revisar(&b.destino(), &mut c).await.unwrap();
     ediciones::anotar(
@@ -131,7 +167,14 @@ async fn dos_ediciones_en_desorden_y_borrar_un_editado() {
         &b.pool,
         ORG,
         None,
-        &[cambio("E2", "M1", Tipo::Editado, "Versión 3", RESIDENTE, hace(0, 3))],
+        &[cambio(
+            "E2",
+            "M1",
+            Tipo::Editado,
+            "Versión 3",
+            RESIDENTE,
+            hace(0, 3),
+        )],
     )
     .await
     .unwrap();
@@ -141,7 +184,14 @@ async fn dos_ediciones_en_desorden_y_borrar_un_editado() {
         ORG,
         None,
         &[
-            cambio("E1", "M1", Tipo::Editado, "Versión 2", RESIDENTE, hace(0, 4)),
+            cambio(
+                "E1",
+                "M1",
+                Tipo::Editado,
+                "Versión 2",
+                RESIDENTE,
+                hace(0, 4),
+            ),
             cambio("B1", "M1", Tipo::Eliminado, "", RESIDENTE, hace(0, 2)),
         ],
     )

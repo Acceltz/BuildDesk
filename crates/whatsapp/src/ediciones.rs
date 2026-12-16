@@ -196,7 +196,8 @@ pub async fn aplicar(pool: &SqlitePool, org: &str) -> Resultado<usize> {
         return Ok(0);
     }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    for (chat, id, tipo, texto, autor, mio, fecha, mensaje, mensaje_mio, remitente, grupo) in &filas {
+    for (chat, id, tipo, texto, autor, mio, fecha, mensaje, mensaje_mio, remitente, grupo) in &filas
+    {
         let del_autor = mio == mensaje_mio && (*mensaje_mio || !grupo || autor == remitente);
         // En un grupo, un administrador también puede borrar para todos lo de otro.
         let vale = del_autor || (tipo == "eliminado" && *grupo);
@@ -228,7 +229,9 @@ pub async fn aplicar(pool: &SqlitePool, org: &str) -> Resultado<usize> {
         .execute(&mut *tx)
         .await?;
         if !vale {
-            tracing::warn!("WhatsApp: llegó un aviso de {tipo} que no hizo el autor del mensaje; no se aplicó");
+            tracing::warn!(
+                "WhatsApp: llegó un aviso de {tipo} que no hizo el autor del mensaje; no se aplicó"
+            );
         }
     }
     tx.commit().await?;

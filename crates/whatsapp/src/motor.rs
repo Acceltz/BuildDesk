@@ -904,7 +904,9 @@ struct Fila {
 /// Texto, medio (con el mensaje para bajarlo después) y mensaje citado. `None`: no es para guardar
 /// (reacciones, avisos del sistema, llamadas…).
 #[allow(clippy::type_complexity)]
-pub(crate) fn contenido(msg: &wa::Message) -> Option<(String, Option<(Medio, Vec<u8>)>, Option<String>)> {
+pub(crate) fn contenido(
+    msg: &wa::Message,
+) -> Option<(String, Option<(Medio, Vec<u8>)>, Option<String>)> {
     let base = msg.get_base_message();
     let mut texto = base
         .text_content()
@@ -2410,7 +2412,11 @@ mod pruebas {
             texto: t.into(),
         };
         assert_eq!(
-            aviso(&protocolo(Some("A1"), Some(Type::MESSAGE_EDIT), Some("nuevo"))),
+            aviso(&protocolo(
+                Some("A1"),
+                Some(Type::MESSAGE_EDIT),
+                Some("nuevo")
+            )),
             Some(editado("A1", "nuevo"))
         );
         // Sin tipo pero con el texto nuevo (así llegan algunos), y envuelto en «editado».
@@ -2423,7 +2429,11 @@ mod pruebas {
             aviso(&protocolo(Some("A3"), Some(Type::REVOKE), None)).map(|a| a.tipo),
             Some(Tipo::Eliminado)
         );
-        assert_eq!(aviso(&protocolo(None, Some(Type::REVOKE), None)), None, "sin a qué mensaje");
+        assert_eq!(
+            aviso(&protocolo(None, Some(Type::REVOKE), None)),
+            None,
+            "sin a qué mensaje"
+        );
         assert_eq!(aviso(&protocolo(Some(""), Some(Type::REVOKE), None)), None);
         assert_eq!(
             aviso(&protocolo(Some("A4"), Some(Type::EPHEMERAL_SETTING), None)),
@@ -2470,7 +2480,7 @@ mod pruebas {
             .unwrap();
         let cliente = bot.client();
         let ana: Jid = "573000000001@s.whatsapp.net".parse().unwrap();
-        let llegado = |id: &str, segundo: u64, m: wa::Message| {
+        let llegado = |id: &str, segundo: i64, m: wa::Message| {
             let info = MessageInfo {
                 source: MessageSource {
                     chat: ana.clone(),
@@ -2559,7 +2569,10 @@ mod pruebas {
         assert_eq!(editado.as_deref(), Some("2026-12-11T14:42:00Z"));
         assert!(eliminado.is_none());
         let (t, _, _, eliminado) = leer("A2").await.unwrap();
-        assert_eq!(t, "Mándeme el acta 7", "borrar un editado conserva lo último que decía");
+        assert_eq!(
+            t, "Mándeme el acta 7",
+            "borrar un editado conserva lo último que decía"
+        );
         assert_eq!(eliminado.as_deref(), Some("2026-12-11T14:42:10Z"));
 
         // La edición vieja que llega tarde queda como versión, sin pisar la nueva; la del mensaje que no estaba se
@@ -2594,11 +2607,14 @@ mod pruebas {
                 "Fundimos el miércoles"
             ]
         );
-        let chat: String = sqlx::query_scalar("SELECT chat_id FROM wa_mensajes WHERE canal_id = 'A1'")
-            .fetch_one(&pool)
+        let chat: String =
+            sqlx::query_scalar("SELECT chat_id FROM wa_mensajes WHERE canal_id = 'A1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let lista = crate::chats::mensajes(&pool, &chat, None, 10)
             .await
             .unwrap();
-        let lista = crate::chats::mensajes(&pool, &chat, None, 10).await.unwrap();
         assert_eq!(lista[0].reacciones.as_deref(), Some("👍"));
 
         // El historial que manda el celular: un borrado (en el lugar del mensaje, con su mismo id) y una reacción.

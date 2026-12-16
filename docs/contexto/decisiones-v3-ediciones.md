@@ -38,8 +38,10 @@ apagado y prohibido). Migración 0022 (`wa_cambios` y tres columnas nuevas en `w
    vista porque es de chats, no de mensajes.
 9. **Reacciones: solo se muestran.** Debajo del globo, la última reacción de cada persona (si la quitó, no sale).
    No se mandan reacciones (eso es la segunda parte del 4.6e, detrás del interruptor).
-10. **El conector viejo no lo sabe.** El conector de WhatsApp anterior guarda solo el texto de cada mensaje y bota
-   los avisos de edición y borrado, así que con él no se marca nada: esto funciona solo con el motor propio.
+10. **Solo con el motor propio.** El conector viejo de WhatsApp guarda solo el texto de cada mensaje: no deja las
+   ediciones (y el Tablero no vuelve a leer un mensaje ya guardado). Su tabla tiene una columna `deleted_at` que
+   podría servir para los borrados, pero no se usa: el conector ya se retiró en este PC y se quita del código en el
+   paso 4.5g, y no hay forma de probar con él qué escribe ahí. Con el conector no se marca nada.
 11. **Para juntar con los otros agentes.** Importar el «Exportar chat» («Se editó este mensaje», «Se eliminó este
    mensaje»), Whisper y el PDF de evidencia pueden usar `wa_mensajes.editado`, `eliminado` y `texto_original` y
    `whatsapp::ediciones::versiones` sin tocar nada de aquí. «Restablecer» o «Borrar» un número o un chat (4.5i)

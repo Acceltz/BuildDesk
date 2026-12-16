@@ -51,20 +51,42 @@ mod pruebas {
         .execute(&d.pool)
         .await
         .unwrap();
-        let cambio = |id: &str, mensaje: &str, tipo, texto: &str, autor: &str, fecha: &str| Cambio {
-            chat: "570000000001@s.whatsapp.net".into(),
-            id: id.into(),
-            mensaje: mensaje.into(),
-            tipo,
-            texto: texto.into(),
-            autor: autor.into(),
-            mio: false,
-            fecha: a_las(fecha),
-        };
+        let cambio =
+            |id: &str, mensaje: &str, tipo, texto: &str, autor: &str, fecha: &str| Cambio {
+                chat: "570000000001@s.whatsapp.net".into(),
+                id: id.into(),
+                mensaje: mensaje.into(),
+                tipo,
+                texto: texto.into(),
+                autor: autor.into(),
+                mio: false,
+                fecha: a_las(fecha),
+            };
         let cambios = [
-            cambio("E1", "A1", Tipo::Editado, "Fundimos el martes", "570000000001", "2026-12-14T10:05:00Z"),
-            cambio("B1", "A2", Tipo::Eliminado, "", "570000000001", "2026-12-14T10:06:00Z"),
-            cambio("R1", "A1", Tipo::Reaccion, "👍", "570000000001", "2026-12-14T10:07:00Z"),
+            cambio(
+                "E1",
+                "A1",
+                Tipo::Editado,
+                "Fundimos el martes",
+                "570000000001",
+                "2026-12-14T10:05:00Z",
+            ),
+            cambio(
+                "B1",
+                "A2",
+                Tipo::Eliminado,
+                "",
+                "570000000001",
+                "2026-12-14T10:06:00Z",
+            ),
+            cambio(
+                "R1",
+                "A1",
+                Tipo::Reaccion,
+                "👍",
+                "570000000001",
+                "2026-12-14T10:07:00Z",
+            ),
         ];
         ediciones::anotar(&d.pool, d.org(), None, &cambios)
             .await
@@ -80,8 +102,14 @@ mod pruebas {
 
         let v = versiones_mensaje(&d, "m1").await.unwrap();
         assert_eq!(v.len(), 2);
-        assert_eq!((v[0].texto.as_str(), v[0].actual), ("Fundimos el lunes", false));
-        assert_eq!((v[1].texto.as_str(), v[1].actual), ("Fundimos el martes", true));
+        assert_eq!(
+            (v[0].texto.as_str(), v[0].actual),
+            ("Fundimos el lunes", false)
+        );
+        assert_eq!(
+            (v[1].texto.as_str(), v[1].actual),
+            ("Fundimos el martes", true)
+        );
         assert_eq!(versiones_mensaje(&d, "m2").await.unwrap().len(), 1);
         assert!(versiones_mensaje(&d, "no-existe").await.is_err());
     }

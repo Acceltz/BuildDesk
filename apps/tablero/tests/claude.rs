@@ -556,3 +556,44 @@ async fn claude_sabe_quien_escribio_y_la_nota_solo_se_propone() {
     let (error, _) = usar(&ctx, "nota", json!({"chat_id": "mixto"})).await;
     assert!(error, "un chat con Personal no se lee");
 }
+
+/// Paso 4.6e: Claude lee siempre la versión nueva de un mensaje editado y sabe que cambió o que lo borraron.
+#[tokio::test]
+async fn claude_lee_la_version_nueva_y_sabe_si_se_edito_o_se_borro() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ctx = banco(tmp.path(), true).await;
+    sql(
+        &ctx,
+        "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+         VALUES ('w5', ?1, 'obra', 'W5', '570000000001', 0, '2026-12-12T10:06:00Z', 'Mañana a las 7', 'texto',
+             '2026-12-12');
+         INSERT INTO wa_cambios (organizacion_id, chat_canal_id, id, mensaje, tipo, texto, autor, mio, fecha, recibido)
+         VALUES (?1, (SELECT canal_id FROM wa_chats WHERE id = 'obra'), 'E1', 'W1', 'editado',
+                 'El acta de vecindad queda para el lunes', '570000000001', 0, '2026-12-12T10:10:00Z', 'x'),
+                (?1, (SELECT canal_id FROM wa_chats WHERE id = 'obra'), 'B1', 'W5', 'eliminado', '',
+                 '570000000001', 0, '2026-12-12T10:11:00Z', 'x')",
+    )
+    .await;
+    whatsapp::ediciones::aplicar(&ctx.pool, &ctx.org)
+        .await
+        .unwrap();
+    let (_, mensajes) = usar(&ctx, "leer_chat", json!({"chat_id": "obra"})).await;
+    let mensajes: Vec<Value> = serde_json::from_str(&mensajes).unwrap();
+    assert!(
+        mensajes[0]["texto"]
+            .as_str()
+            .unwrap()
+            .contains("para el lunes"),
+        "{mensajes:?}"
+    );
+    assert_eq!(mensajes[0]["editado"], "2026-12-12T10:10:00Z");
+    assert!(mensajes[0].get("eliminado").is_none());
+    assert_eq!(mensajes[1]["eliminado"], "2026-12-12T10:11:00Z");
+    assert!(
+        mensajes[1]["texto"]
+            .as_str()
+            .unwrap()
+            .contains("Mañana a las 7")
+    );
+    assert!(mensajes[1].get("editado").is_none());
+}
