@@ -100,13 +100,15 @@ pub async fn correr(
         tokio::select! {
             _ = pulso.tick() => {
                 fuera_de_hora.al_pulso(&s.pool, &s.carpeta, &config).await;
-                if manana.al_pulso(&s.pool, &config, s.carpeta.raiz().join("claude")).await {
-                    avisar("resumen");
-                }
                 correos.lanzar(&s.pool, &s.carpeta, &config).await;
                 chats.lanzar(&s.pool, &s.carpeta, &config, buzon.clone());
                 if let Some(b) = &buzon {
                     motores.al_dia(&s.pool, &s.carpeta, b, &org, &enlace.motor).await;
+                }
+                // Después de traer lo nuevo: el de la mañana espera a que no quede ninguna revisión en curso.
+                let listo = correos.tareas.is_empty() && chats.tareas.is_empty();
+                if manana.al_pulso(&s.pool, &config, s.carpeta.raiz().join("claude"), listo).await {
+                    avisar("resumen");
                 }
             }
             _ = enlace.ahora.notified() => {

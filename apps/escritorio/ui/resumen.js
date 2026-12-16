@@ -44,7 +44,8 @@ async function pintarResumen() {
   else if (!s) cuerpo = `<div class="small faint" style="padding:4px 0">${esHoy ? (v.prendido ? "Todavía no hay resumen de hoy. Se hace solo en la mañana (desde las 6), o ahora con «Actualizar»." : "Claude está apagado: se prende en Configuración → Claude («Dejar que Claude lea»).") : "Ese día no hay resumen."}</div>`;
   else if (s.estado === "fallo") cuerpo = `<div class="error" style="white-space:normal">No se pudo hacer el resumen: ${esc(s.error || "sin detalle")}</div>`;
   else
-    cuerpo = `${s.alerta ? `<div class="nota mb">${ico("alerta")} ${esc(s.alerta)}</div>` : ""}
+    cuerpo = `${v.fallo_despues != null ? `<div class="nota mb">${ico("alerta")} Se intentó uno más nuevo y no se pudo (${esc(v.fallo_despues || "sin detalle")}); este es el último que salió bien.</div>` : ""}
+      ${s.alerta ? `<div class="nota mb">${ico("alerta")} ${esc(s.alerta)}</div>` : ""}
       <p style="white-space:pre-wrap;margin:4px 0">${esc(s.resumen || "")}</p>
       ${tiposResumen.map(grupo).join("")}
       ${s.descartados ? `<p class="small faint">${s.descartados} punto(s) de Claude no se muestran porque no decían de qué correo o chat salieron.</p>` : ""}`;

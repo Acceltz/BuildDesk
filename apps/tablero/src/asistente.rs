@@ -658,12 +658,17 @@ pub async fn decidir_con_claude(
 ) -> Result<Decision> {
     let claude = programa::buscar(&escogido)?;
     let r = programa::correr(&claude, &cwd, &argumentos_regla(), &pedido, ESPERA, &|_| {}).await?;
-    let valor = match &r["structured_output"] {
-        Value::Object(_) => r["structured_output"].clone(),
+    Ok(serde_json::from_value(salida_json(&r)?)?)
+}
+
+/// El JSON que contestó Claude con `--json-schema`: en `structured_output` o, si no, como texto en `result`. Lo usan
+/// las reglas y el resumen del día.
+fn salida_json(r: &Value) -> Result<Value> {
+    match &r["structured_output"] {
+        Value::Object(_) => Ok(r["structured_output"].clone()),
         _ => serde_json::from_str(r["result"].as_str().unwrap_or_default())
-            .context("Claude no contestó con la forma pedida")?,
-    };
-    Ok(serde_json::from_value(valor)?)
+            .context("Claude no contestó con la forma pedida"),
+    }
 }
 
 async fn anotar(

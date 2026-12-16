@@ -18,9 +18,21 @@ Sin número: se numeran al juntarlas con `08-decisiones.md`.
   y su versión), cuántos mensajes, fotos y archivos, y cómo comprobar una huella en Windows (`certutil -hashfile`).
   Nunca el nombre del PC, la cuenta de Windows ni rutas. Cada página lleva «Página N de M» y, desde la segunda, el
   chat y el contrato arriba.
-- **La huella se calcula del archivo tal como está guardado** al sacar el PDF (no se copia la de la base), así prueba
-  lo que hay hoy. Si el archivo ya no está en el PC, va la huella que se guardó al bajarlo, dicho así; si nunca se bajó,
-  se dice.
+- **La huella se saca del archivo de este PC y se compara con la que se guardó cuando llegó** (la que trae
+  WhatsApp o la de los bytes que se bajaron). Si son iguales, lo dice («igual a la de cuando llegó»); si no, pone las
+  dos y avisa que el archivo se cambió en este PC después de llegar (abrirlo con Word o girar una foto lo cambia), y
+  el cierre cuenta cuántos. Si el archivo ya no está, va la de cuando llegó, dicho así; si nunca se bajó, se dice. Así
+  el PDF nunca hace pasar un archivo cambiado por el original. Los audios, videos y documentos se leen por partes
+  para sacar la huella (un video grande no se sube entero a memoria); solo las fotos se leen enteras, porque van
+  dentro.
+- **Quién escribió**: con «+» solo si es un teléfono (WhatsApp lo nombra …@s.whatsapp.net, o es un chat de una
+  persona). En un grupo WhatsApp puede nombrar a alguien por un identificador interno (LID) que no es un teléfono: va
+  sin «+», y el PDF explica la diferencia.
+- **Orden**: por fecha y, en el mismo segundo (un álbum), en el orden en que se guardaron, como en la app.
+- **Tope de 300 fotos por PDF**: más pesaría cientos de MB (no se puede mandar por correo) y tardaría minutos; la app
+  pide sacarlo por partes con las fechas. Las fotos ya puestas se sueltan de la memoria a medida que pasan al PDF.
+- **La pantalla**: mientras se arma se puede cerrar el formulario y seguir trabajando; al terminar avisa (o abre el
+  resultado). Uno a la vez. Una fecha a medio escribir no saca todo el chat: pide completarla.
 - **Fotos reducidas.** Lado más largo de 1.280 píxeles, en JPEG de calidad 75, de hasta 300 puntos (unos 10,6 cm) en
   la hoja: se ven bien impresas y el PDF no pesa de más. Lo transparente queda sobre blanco. Una foto que no se puede
   leer va en la lista con su huella. La huella siempre es la del archivo original, no la de la foto reducida.
@@ -40,28 +52,39 @@ Sin número: se numeran al juntarlas con `08-decisiones.md`.
   Windows» (el visor de la app lo hace otro paso).
 - **El armado va aparte** (`spawn_blocking`): leer los archivos y reducir las fotos ocupa la CPU y no debe frenar al
   servicio. La lectura de la base es una sola (chat y mensajes cuadran aunque el servicio esté guardando).
-- **Sin tope de mensajes**: un chat muy grande con muchas fotos tarda y pesa más; para eso están las fechas.
+- **Sin tope de mensajes de texto** (pesan poco); el tope es de fotos.
 - No marca mensajes editados o borrados ni lleva el texto de los audios: todavía no existen en esta rama (4.6e y
   Whisper); se agregan cuando estén.
 
 ## Paso 4.7b · Resumen del día hecho por Claude, en «Hoy»
 
-- **Qué lee.** Solo por las vistas `claude_correos` y `claude_chats`: correos recibidos de personas sin hacer de los
-  últimos 7 días y los que tienen un plazo que vence en 7 días o ya venció (hasta 60), y chats de trabajo con algo
-  en las últimas 48 horas (hasta 30, con sus últimos 12 mensajes de esas horas). Lo personal no llega a Claude.
+- **Qué lee.** Solo por las vistas `claude_correos` y `claude_chats`, en dos listas para que una no tape a la otra:
+  los correos con un plazo que vence en los próximos 7 días o venció en los últimos 30 (hasta 30; los plazos nacen
+  solos y casi nadie los cierra, y uno vencido hace años ya no es «del día»), y los correos recibidos de personas sin
+  hacer de los últimos 7 días (hasta completar 60). Y los chats de trabajo con algo en las últimas 48 horas (hasta 30,
+  con sus últimos 12 mensajes de esas horas). Lo personal no llega a Claude.
 - **Lo que ya sabe el Tablero va calculado**: prioridad, contrato, plazo en días hábiles (con los festivos de la
   base), si el correo ya tiene respuesta en su conversación, si el chat espera respuesta y si es nuevo. Así Claude no
   inventa fechas ni cuentas.
-- **«Nuevo»** es lo llegado después del último resumen que salió bien (si no hay ninguno, desde hace 24 horas).
+- **«Nuevo»** es lo que llegó al Tablero (su hora de guardado, no la que trae el correo o el mensaje) desde que empezó
+  el último resumen que salió bien (si no hay ninguno, desde hace 24 horas). El día y la hora de un resumen son los de
+  cuando empezó: lo que llega mientras Claude piensa sale como nuevo en el siguiente, y uno de las 11:58 p. m. es de
+  ese día. Un resumen con hora futura (reloj del PC adelantado) no cuenta para esto.
 - **Claude como en las reglas**: `claude -p` sin ninguna herramienta, sin conectores, sin configuración de nadie y
   sin guardar la sesión, con la respuesta de forma fija (`--json-schema`). Todo lo que escribieron otras personas
-  (remitente, asunto, texto, nombre del chat y mensajes) va dentro de `<contenido_no_confiable>`; lo del número propio
-  va como del usuario.
-- **Detector de órdenes a una IA**: cada texto de otros que va a Claude pasa por el detector de `vigilancia`. Si alguno
-  salta, el resumen igual se hace y se ve, con un aviso arriba (cuántos mensajes y por qué) para leerlo con cuidado.
+  (remitente, asunto, texto, nombre del chat, y el nombre de quien escribe con su mensaje) va dentro de
+  `<contenido_no_confiable>`, con `<` y `>` cambiados por `‹` y `›`: así nada de otros (ni con letras parecidas o
+  caracteres invisibles) puede verse como la etiqueta de cierre. Lo del número propio va como del usuario. El
+  cambio de `<` y `>` se hizo solo en el resumen; las reglas (que usan `vigilancia::no_confiable` igual) quedan como
+  estaban, para no tocar lo de otros en esta versión.
+- **Detector de órdenes a una IA**: cada texto de otros que va a Claude pasa por el detector de `vigilancia`, también
+  el nombre de quien escribe (tal como llegó). Si alguno salta, el resumen igual se hace y se ve, con un aviso arriba
+  (cuántos mensajes y por qué) para leerlo con cuidado. Solo cuentan los que de verdad se le mandaron a Claude.
   A Claude se le pide que, si ve una orden así, no la siga y la ponga como punto.
-- **Tope de lo que se manda**: 60.000 letras; lo que no cabe se queda fuera y a Claude se le dice cuántos faltaron.
-  Cada correo va con hasta 700 letras de su texto y cada mensaje con hasta 400.
+- **Tope de lo que se manda**: 60.000 letras. Los correos llegan hasta el 60 % y los chats hasta el final (así
+  WhatsApp siempre entra); lo que sobre lo usan los correos que no cupieron. Uno que no cabe no deja fuera a los que
+  siguen. A Claude se le dice cuántos faltaron. Cada correo va con hasta 700 letras de su texto y cada mensaje con
+  hasta 400.
 - **La respuesta se revisa**: forma exacta (un campo de más o de menos es «no contestó con la forma pedida»), tipos
   conocidos (`pedido`, `vence`, `sin_responder`, `nuevo`), hasta 40 puntos, textos con tope. Cada punto debe traer
   ids de correos o chats que **se le mostraron a Claude** y **siguen siendo de trabajo**; los demás ids se quitan y un
@@ -69,9 +92,10 @@ Sin número: se numeran al juntarlas con `08-decisiones.md`.
   ningún lado.
 - **Si después el correo o el chat se borra o deja de ser de trabajo**, el punto se sigue viendo, sin enlace («ya no
   está»), sin error: las fuentes se miran otra vez al mostrar.
-- **Cuándo.** Solo: la primera vez que el servicio corre en el día desde las 6 de la mañana (hora del PC), si ese día
-  todavía no hay ninguno (ni del botón ni uno fallido): como mucho un intento automático al día, para no gastar
-  consultas. Con el botón «Actualizar», cuando el usuario quiera. Uno a la vez: si ya se está haciendo, el botón lo
+- **Cuándo.** Solo: desde las 6 de la mañana (hora del PC), si ese día todavía no hay ninguno (ni del botón ni uno
+  fallido): como mucho un intento automático al día, para no gastar consultas. Al abrir la app espera a que termine
+  la primera vuelta de correo y WhatsApp (y por lo menos minuto y medio), para que tenga lo que llegó en la noche con
+  el PC apagado. Con el botón «Actualizar», cuando el usuario quiera. Uno a la vez: si ya se está haciendo, el botón lo
   dice. Va aparte del servicio, que sigue atendiendo correo y WhatsApp; al terminar, «Hoy» se pone al día solo.
 - **Si no hay nada de trabajo** que resumir, no se le pregunta a Claude: queda «no hay nada pendiente».
 - **Si Claude no está o falla** (no instalado, sin sesión, se demora más de 5 minutos, JSON roto), queda guardado como
@@ -79,10 +103,15 @@ Sin número: se numeran al juntarlas con `08-decisiones.md`.
 - **Con `[claude] leer = false` no se hace** (ni solo ni con el botón) y «Hoy» dice cómo prenderlo.
 - **Se guarda todo** en `claude_resumenes` (migración 0019): cada resumen con su día, hora, si fue de la mañana o del
   botón, el texto general, los puntos (JSON con sus fuentes ya revisadas), cuántos se descartaron, el aviso y el
-  error. En «Hoy» se ve el último de cada día y una lista para ver los días anteriores. Los puntos van en JSON (no en
+  error. En «Hoy» se ve el último que salió bien de cada día (si después un «Actualizar» falla, se sigue viendo, con
+  un aviso del fallo) y una lista para ver los días anteriores. Los puntos van en JSON (no en
   otra tabla) porque se leen y se muestran siempre juntos; en PostgreSQL pasa a `jsonb`.
 - **La pantalla muestra todo como texto escapado**, nunca HTML de Claude ni de otras personas.
 - **Para probar la ventana sin el Claude real**: solo en la versión de pruebas (`debug`), la variable
   `TABLERO_RESUMEN_FALSO` con la ruta de un archivo JSON hace que «Claude» conteste lo de ese archivo. En la versión
   que se instala esa variable no hace nada.
 - No manda nada: el resumen solo se muestra.
+- **Lo que ya existía se usa, no se copia**: la hora de Colombia (`correo::clasificar::colombia`), la huella
+  (`correo::lectura::huella`), la guarda de rutas (`exportar::dentro_de`, la misma del exportar, con su prueba) y la
+  lectura de la respuesta de Claude (la misma función de las reglas). `sha2` y `hex` siguen en `apps/tablero` solo para
+  sacar la huella por partes (ya estaban en el proyecto; no son librerías nuevas).

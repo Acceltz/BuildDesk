@@ -39,30 +39,10 @@ where
 
 /// La fila de un correo de un punto, para abrirlo en el panel de «Hoy». Solo si sigue siendo de trabajo.
 pub async fn correo_del_resumen(d: &Datos, id: &str) -> R<FilaCorreo> {
-    sqlx::query_as(
-        "SELECT c.id, c.fecha, c.carpeta, cu.direccion AS cuenta, ct.codigo AS contrato, c.contrato_razon,
-                c.prioridad, c.prioridad_razon, c.origen, c.remitente, c.remitente_nombre, c.asunto,
-                SUBSTR(c.texto, 1, 200) AS inicio, p.vence,
-                (SELECT COUNT(*) FROM adjuntos a WHERE a.correo_id = c.id) AS adjuntos,
-                c.enlace_web, c.ruta_eml,
-                (SELECT GROUP_CONCAT(e.nombre, ', ') FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
-                  WHERE x.organizacion_id = c.organizacion_id AND x.objeto_tipo = 'correo'
-                    AND x.objeto_id = c.id) AS etiquetas,
-                (SELECT nombre FROM personas WHERE id = c.a_cargo) AS a_cargo, c.estado,
-                EXISTS (SELECT 1 FROM preguntas q WHERE q.organizacion_id = c.organizacion_id
-                          AND q.objeto_tipo = 'correo' AND q.objeto_id = c.id AND q.estado = 'abierta') AS pregunta
-         FROM claude_correos c
-         JOIN cuentas_correo cu ON cu.id = c.cuenta_id
-         LEFT JOIN contratos ct ON ct.id = c.contrato_id
-         LEFT JOIN plazos p ON p.id = c.plazo_id
-         WHERE c.organizacion_id = ? AND c.id = ?",
-    )
-    .bind(d.org())
-    .bind(id)
-    .fetch_optional(&d.pool)
-    .await
-    .map_err(|e| e.to_string())?
-    .ok_or_else(|| "Ese correo ya no está (o ya no es de trabajo).".to_string())
+    correo::consultas::de_trabajo(&d.pool, d.org(), id)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Ese correo ya no está (o ya no es de trabajo).".to_string())
 }
 
 #[cfg(test)]

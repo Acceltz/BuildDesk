@@ -85,6 +85,12 @@ pub fn limpiar(letra: &mut Letra, texto: &str) -> String {
     let mut faltaba = false;
     for c in texto.chars() {
         let c = if c == '\t' { ' ' } else { c };
+        // El salto de línea se queda (es de control, pero separa los renglones del mensaje); '\r' se va.
+        if c == '\n' {
+            limpio.push('\n');
+            faltaba = false;
+            continue;
+        }
         // Lo que acompaña a un emoji (unión, variación, tono de piel) no se ve solo.
         if c.is_control()
             || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}'
@@ -207,6 +213,20 @@ pub struct Documento {
 }
 
 impl Documento {
+    /// Todo el texto puesto, renglón por renglón (para que las pruebas lean lo que dice el PDF).
+    #[cfg(test)]
+    pub fn texto(&self) -> String {
+        self.paginas
+            .iter()
+            .flatten()
+            .filter_map(|d| match d {
+                Dibujo::Texto { texto, .. } => Some(texto.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     pub fn nuevo(letras: [Letra; 2]) -> Self {
         Self {
             letras,
@@ -465,7 +485,8 @@ impl Documento {
             p.finish();
         }
 
-        for (foto, r) in self.fotos.iter().zip(&fotos) {
+        // Cada foto se suelta apenas pasa al PDF (no quedan dos copias de todas en memoria).
+        for (foto, r) in std::mem::take(&mut self.fotos).into_iter().zip(&fotos) {
             let mut x = pdf.image_xobject(*r, &foto.jpeg);
             x.filter(Filter::DctDecode);
             x.width(foto.ancho as i32);
@@ -582,6 +603,13 @@ mod pruebas {
             "familia [emoji]"
         );
         assert_eq!(limpiar(&mut l, "a\tb\u{0007}c\u{200B}"), "a bc");
+        // Los saltos de línea del mensaje se quedan ("\r\n" pasa a "\n") y cada línea es su renglón.
+        assert_eq!(limpiar(&mut l, "a\r\nb"), "a\nb");
+        let limpio = limpiar(&mut l, "Pendientes:\r\n1. Concreto\n2. Acero");
+        assert_eq!(
+            renglones(&mut l, &limpio, 10.0, 400.0),
+            vec!["Pendientes:", "1. Concreto", "2. Acero"]
+        );
     }
 
     #[test]

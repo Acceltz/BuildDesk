@@ -193,12 +193,20 @@ fn linea<'a>(
 
 /// Copia el archivo a la exportación (una copia, no un enlace: lo que se cambie allá no toca el original). Solo
 /// rutas que se quedan dentro de la carpeta de datos.
-fn llevar(raiz: &Path, archivos: &Path, ruta: &str) -> std::io::Result<()> {
+/// La ruta de un archivo de la base, dentro de la carpeta de datos: solo si no se sale de ella (nada de «..», de
+/// letras de disco ni de rutas completas). La usan el exportar y el PDF de un chat (paso 4.7a).
+pub(crate) fn dentro_de(raiz: &Path, ruta: &str) -> Option<PathBuf> {
     let ruta = Path::new(ruta);
-    if !ruta.components().all(|c| matches!(c, Component::Normal(_))) {
+    ruta.components()
+        .all(|c| matches!(c, Component::Normal(_)))
+        .then(|| raiz.join(ruta))
+}
+
+fn llevar(raiz: &Path, archivos: &Path, ruta: &str) -> std::io::Result<()> {
+    let Some(origen) = dentro_de(raiz, ruta) else {
         return Err(std::io::Error::other("ruta fuera de la carpeta de datos"));
-    }
-    let (origen, copia): (PathBuf, PathBuf) = (raiz.join(ruta), archivos.join(ruta));
+    };
+    let copia = archivos.join(ruta);
     if copia.exists() {
         return Ok(());
     }
@@ -259,6 +267,13 @@ mod pruebas {
         fs::write(datos.join("correo/a.eml"), "hola").unwrap();
         let destino = tmp.path().join("exp");
         assert!(llevar(&datos, &destino, "../secreto.txt").is_err());
+        // La misma guarda la usa el PDF de un chat.
+        assert!(dentro_de(&datos, "correo/../../secreto.txt").is_none());
+        assert!(dentro_de(&datos, "C:/secreto.txt").is_none());
+        assert_eq!(
+            dentro_de(&datos, "correo/a.eml"),
+            Some(datos.join("correo/a.eml"))
+        );
         assert!(llevar(&datos, &destino, "correo/no-esta.eml").is_err());
         llevar(&datos, &destino, "correo/a.eml").unwrap();
         assert_eq!(

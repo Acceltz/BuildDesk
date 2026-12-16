@@ -8,10 +8,11 @@
 mod pdf;
 
 use std::fs;
-use std::path::{Component, Path};
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, Timelike, Utc};
+use correo::clasificar::colombia;
 use nucleo::base::SqlitePool;
 use nucleo::carpeta::Carpeta;
 use serde::Serialize;
@@ -19,10 +20,8 @@ use sha2::{Digest, Sha256};
 
 use pdf::Documento;
 
-/// Colombia no cambia de hora en el año: UTC-5 siempre (America/Bogota).
-fn colombia() -> FixedOffset {
-    FixedOffset::west_opt(5 * 3600).expect("UTC-5 es válido")
-}
+/// Más fotos que esto en un PDF: muy pesado para mandarlo y lento de armar; se pide sacarlo por partes.
+const MAX_FOTOS: usize = 300;
 
 /// Lo que quedó.
 #[derive(Debug, Serialize)]
@@ -33,8 +32,10 @@ pub struct Evidencia {
     pub fotos: usize,
     /// Audios, videos, documentos y fotos que no se pudieron mostrar: van en lista con su huella.
     pub archivos: usize,
-    /// Archivos que la base nombra pero no están en este PC (van con la huella guardada al bajarlos, si la hay).
+    /// Archivos que la base nombra pero no están en este PC (van con la huella guardada al llegar, si la hay).
     pub faltan: usize,
+    /// Archivos cuya huella de hoy no es la que se guardó al llegar (se cambiaron en este PC): el PDF lo dice.
+    pub cambiados: usize,
     pub paginas: usize,
 }
 
@@ -68,6 +69,8 @@ struct Fila {
     tamano: Option<i64>,
     ruta: Option<String>,
     huella: Option<String>,
+    /// Cómo lo nombra WhatsApp (…@s.whatsapp.net es un teléfono; …@lid no), si lo trajo el motor.
+    remitente_jid: Option<String>,
 }
 
 /// Exporta el chat `chat_id` (de trabajo) entre `desde` y `hasta` (días de Colombia, ambos incluidos; sin ellos,
@@ -80,6 +83,29 @@ pub async fn exportar_chat(
     desde: Option<NaiveDate>,
     hasta: Option<NaiveDate>,
 ) -> Result<Evidencia> {
+    let (chat, filas) = leer_chat(pool, org, chat_id, desde, hasta).await?;
+    let raiz = carpeta.raiz().to_path_buf();
+    let nombre_archivo = format!(
+        "{} chat {}.pdf",
+        Utc::now()
+            .with_timezone(&colombia())
+            .format("%Y-%m-%d %H%M%S"),
+        nucleo::carpeta::nombre_seguro(&chat.nombre, "chat")
+    );
+    // Leer los archivos, reducir las fotos y armar el PDF ocupa la CPU: aparte, para no frenar al servicio.
+    tokio::task::spawn_blocking(move || armar(&raiz, &chat, filas, desde, hasta, &nombre_archivo))
+        .await
+        .context("se cayó el armado del PDF")?
+}
+
+/// El chat (solo si es de trabajo) y sus mensajes de esas fechas, con sus archivos.
+async fn leer_chat(
+    pool: &SqlitePool,
+    org: &str,
+    chat_id: &str,
+    desde: Option<NaiveDate>,
+    hasta: Option<NaiveDate>,
+) -> Result<(Chat, Vec<Fila>)> {
     if let (Some(d), Some(h)) = (desde, hasta)
         && d > h
     {
@@ -127,38 +153,42 @@ pub async fn exportar_chat(
                     .to_string()
             })
     };
+    // Mensajes del mismo segundo (un álbum) en el orden en que se guardaron, como en la app.
+    // shortcut: rowid es de SQLite (en PostgreSQL, una columna de orden).
     let filas: Vec<Fila> = sqlx::query_as(
         "SELECT m.id, m.fecha, m.remitente, m.remitente_nombre, m.mio, m.texto, m.tipo,
-                a.nombre AS adjunto, a.tamano, a.ruta, a.huella
+                a.nombre AS adjunto, a.tamano, a.ruta, a.huella,
+                (SELECT mm.remitente_jid FROM wa_motor_mensajes mm
+                  WHERE mm.organizacion_id = m.organizacion_id AND mm.chat_jid = ?5 AND mm.id = m.canal_id
+                    AND mm.remitente_jid IS NOT NULL LIMIT 1) AS remitente_jid
          FROM wa_mensajes m
          LEFT JOIN wa_adjuntos a ON a.mensaje_id = m.id AND a.organizacion_id = m.organizacion_id
          WHERE m.organizacion_id = ?1 AND m.chat_id = ?2
            AND (?3 IS NULL OR m.fecha >= ?3) AND (?4 IS NULL OR m.fecha < ?4)
-         ORDER BY m.fecha, m.id",
+         ORDER BY m.fecha, m.rowid",
     )
     .bind(org)
     .bind(chat_id)
     .bind(desde.and_then(limite))
     .bind(hasta.and_then(|h| h.succ_opt()).and_then(limite))
+    .bind(&canal)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
     if filas.is_empty() {
         bail!("Ese chat no tiene mensajes guardados en esas fechas.");
     }
-
-    let raiz = carpeta.raiz().to_path_buf();
-    let nombre_archivo = format!(
-        "{} chat {}.pdf",
-        Utc::now()
-            .with_timezone(&colombia())
-            .format("%Y-%m-%d %H%M%S"),
-        nucleo::carpeta::nombre_seguro(&chat.nombre, "chat")
-    );
-    // Leer los archivos, reducir las fotos y armar el PDF ocupa la CPU: aparte, para no frenar al servicio.
-    tokio::task::spawn_blocking(move || armar(&raiz, &chat, filas, desde, hasta, &nombre_archivo))
-        .await
-        .context("se cayó el armado del PDF")?
+    let n_fotos = filas
+        .iter()
+        .filter(|f| f.tipo == "image" && f.ruta.is_some())
+        .count();
+    if n_fotos > MAX_FOTOS {
+        bail!(
+            "Esa parte del chat tiene {n_fotos} fotos (más de {MAX_FOTOS}): el PDF quedaría muy pesado para mandarlo \
+             y tardaría mucho. Escoja «desde» y «hasta» para sacarlo por partes."
+        );
+    }
+    Ok((chat, filas))
 }
 
 /// Arma el PDF y lo guarda en `exportes`.
@@ -170,7 +200,41 @@ fn armar(
     hasta: Option<NaiveDate>,
     nombre_archivo: &str,
 ) -> Result<Evidencia> {
-    let programa = format!("Tablero de obras {}", env!("CARGO_PKG_VERSION"));
+    let programa = programa();
+    let (doc, mut e) = documento(raiz, chat, filas, desde, hasta)?;
+    let bytes = doc.terminar(&format!("Chat {} · evidencia", chat.nombre), &programa)?;
+
+    let relativa = Path::new("exportes").join(nombre_archivo);
+    let destino = raiz.join(&relativa);
+    fs::create_dir_all(destino.parent().unwrap_or(raiz))?;
+    // Primero a un temporal: un PDF a medias nunca queda con el nombre bueno.
+    let temporal = destino.with_extension("pdf.tmp");
+    fs::write(&temporal, &bytes).context("no se pudo escribir el PDF")?;
+    fs::rename(&temporal, &destino).context("no se pudo guardar el PDF")?;
+    e.ruta = relativa.display().to_string();
+    Ok(e)
+}
+
+fn programa() -> String {
+    format!("Tablero de obras {}", env!("CARGO_PKG_VERSION"))
+}
+
+/// La huella del archivo leyéndolo por partes (un video grande no se sube entero a memoria).
+fn huella_por_partes(ruta: &Path) -> std::io::Result<String> {
+    let mut h = Sha256::new();
+    std::io::copy(&mut fs::File::open(ruta)?, &mut h)?;
+    Ok(hex::encode(h.finalize()))
+}
+
+/// Arma las páginas (sin escribir nada): lo que va en el PDF y las cuentas (la ruta la pone `armar`).
+fn documento(
+    raiz: &Path,
+    chat: &Chat,
+    filas: Vec<Fila>,
+    desde: Option<NaiveDate>,
+    hasta: Option<NaiveDate>,
+) -> Result<(Documento, Evidencia)> {
+    let programa = programa();
     let mut doc = Documento::nuevo(pdf::letras_de_windows()?);
     let n_mensajes = {
         let mut ids: Vec<&str> = filas.iter().map(|f| f.id.as_str()).collect();
@@ -219,7 +283,7 @@ fn armar(
     );
     doc.linea();
 
-    let (mut fotos, mut archivos, mut faltan) = (0, 0, 0);
+    let (mut fotos, mut archivos, mut faltan, mut cambiados) = (0, 0, 0, 0);
     let mut dia_anterior = None;
     let mut ultimo_id = "";
     for f in &filas {
@@ -261,20 +325,46 @@ fn armar(
             }
             continue;
         };
-        // El archivo tal como está guardado: de ahí sale la huella (y la foto).
-        let bytes = f.ruta.as_deref().and_then(|r| leer(raiz, r));
-        let huella = match (&bytes, &f.huella) {
-            (Some(b), _) => hex::encode(Sha256::digest(b)),
-            (None, Some(h)) => format!("{h} (guardada al bajarlo; el archivo no está en este PC)"),
-            (None, None) => "(no se bajó: sin huella)".into(),
+        // La huella del archivo tal como está hoy en este PC, comparada con la que se guardó cuando llegó (la de
+        // WhatsApp o la de los bytes que se bajaron): si no son iguales, el archivo se cambió aquí y el PDF lo dice.
+        // Solo las fotos se leen enteras (van dentro); lo demás, por partes.
+        let ruta = f
+            .ruta
+            .as_deref()
+            .and_then(|r| crate::exportar::dentro_de(raiz, r));
+        let (bytes, actual) = match &ruta {
+            Some(r) if f.tipo == "image" => match fs::read(r) {
+                Ok(b) => {
+                    let h = correo::lectura::huella(&b);
+                    (Some(b), Some(h))
+                }
+                Err(_) => (None, None),
+            },
+            Some(r) => (None, huella_por_partes(r).ok()),
+            None => (None, None),
         };
-        if bytes.is_none() {
-            faltan += 1;
-        }
-        let foto = (f.tipo == "image")
-            .then_some(bytes.as_deref())
-            .flatten()
-            .and_then(pdf::foto);
+        let huella = match (actual, f.huella.as_deref()) {
+            (Some(a), Some(h)) if a.eq_ignore_ascii_case(h) => {
+                format!("{a} (igual a la de cuando llegó)")
+            }
+            (Some(a), Some(h)) => {
+                cambiados += 1;
+                format!(
+                    "{a} · OJO: cuando llegó era {h}; el archivo se cambió en este PC después de llegar"
+                )
+            }
+            (Some(a), None) => format!("{a} (no hay huella de cuando llegó para comparar)"),
+            (None, Some(h)) => {
+                faltan += 1;
+                format!("{h} (la de cuando llegó; el archivo ya no está en este PC)")
+            }
+            (None, None) => {
+                faltan += 1;
+                "(no se bajó: sin huella)".into()
+            }
+        };
+        let foto = bytes.as_deref().and_then(pdf::foto);
+        drop(bytes);
         let tamano = f.tamano.map(tamano).unwrap_or_default();
         match foto {
             Some(foto) => {
@@ -316,10 +406,13 @@ fn armar(
             cuantos(n_mensajes, "mensaje", "mensajes"),
             cuantos(fotos, "foto", "fotos"),
             cuantos(archivos, "archivo", "archivos"),
-            if faltan > 0 {
-                format!(" ({faltan} no están en este PC)")
-            } else {
-                String::new()
+            match (faltan, cambiados) {
+                (0, 0) => String::new(),
+                (f, 0) => format!(" ({f} no están en este PC)"),
+                (0, c) => format!(" ({c} se cambiaron en este PC después de llegar)"),
+                (f, c) => format!(
+                    " ({f} no están en este PC y {c} se cambiaron en este PC después de llegar)"
+                ),
             }
         ),
         9.0,
@@ -328,9 +421,11 @@ fn armar(
         0.0,
     );
     doc.parrafo(
-        "Las huellas SHA-256 permiten probar que un archivo es el mismo que llegó al chat: en Windows, \
-         «certutil -hashfile archivo SHA256» debe dar la misma huella. Las fotos de este PDF van reducidas; la \
-         huella es la del archivo original.",
+        "Las huellas SHA-256 permiten probar que un archivo es el mismo: en Windows, «certutil -hashfile \
+         archivo SHA256» debe dar la misma huella. Cada huella se sacó del archivo de este PC y se comparó con la \
+         que se guardó cuando llegó al chat; si no son iguales, lo dice al lado. Las fotos de este PDF van \
+         reducidas; la huella es la del archivo completo. Un número con «+» es un teléfono; sin «+», es como \
+         WhatsApp nombra a esa persona en el grupo (puede no ser su teléfono).",
         8.0,
         false,
         0.35,
@@ -358,32 +453,18 @@ fn armar(
         },
     );
     let paginas = doc.paginas();
-    let bytes = doc.terminar(&format!("Chat {} · evidencia", chat.nombre), &programa)?;
-
-    let relativa = Path::new("exportes").join(nombre_archivo);
-    let destino = raiz.join(&relativa);
-    fs::create_dir_all(destino.parent().unwrap_or(raiz))?;
-    // Primero a un temporal: un PDF a medias nunca queda con el nombre bueno.
-    let temporal = destino.with_extension("pdf.tmp");
-    fs::write(&temporal, &bytes).context("no se pudo escribir el PDF")?;
-    fs::rename(&temporal, &destino).context("no se pudo guardar el PDF")?;
-    Ok(Evidencia {
-        ruta: relativa.display().to_string(),
-        mensajes: n_mensajes,
-        fotos,
-        archivos,
-        faltan,
-        paginas,
-    })
-}
-
-/// Lee un archivo de la carpeta de datos (solo rutas que se quedan dentro de ella).
-fn leer(raiz: &Path, ruta: &str) -> Option<Vec<u8>> {
-    let ruta = Path::new(ruta);
-    if !ruta.components().all(|c| matches!(c, Component::Normal(_))) {
-        return None;
-    }
-    fs::read(raiz.join(ruta)).ok()
+    Ok((
+        doc,
+        Evidencia {
+            ruta: String::new(),
+            mensajes: n_mensajes,
+            fotos,
+            archivos,
+            faltan,
+            cambiados,
+            paginas,
+        },
+    ))
 }
 
 fn hora(iso: &str) -> Option<DateTime<FixedOffset>> {
@@ -393,14 +474,27 @@ fn hora(iso: &str) -> Option<DateTime<FixedOffset>> {
 }
 
 fn quien(f: &Fila, chat: &Chat) -> String {
-    let numero = (!f.remitente.is_empty() && f.remitente.chars().all(|c| c.is_ascii_digit()))
-        .then(|| format!("+{}", f.remitente));
+    // Es un teléfono si WhatsApp lo dice (…@s.whatsapp.net) o, sin ese dato, en un chat de una persona. En un grupo
+    // puede ser un identificador interno (LID), que no es un teléfono: va sin «+».
+    let telefono = match f.remitente_jid.as_deref() {
+        Some(j) => j.ends_with("@s.whatsapp.net"),
+        None => !chat.es_grupo,
+    };
+    let digitos = !f.remitente.is_empty() && f.remitente.chars().all(|c| c.is_ascii_digit());
     if f.mio {
-        return match numero.or_else(|| chat.numeros.clone()) {
+        let propio = (digitos && telefono).then(|| format!("+{}", f.remitente));
+        return match propio.or_else(|| chat.numeros.clone()) {
             Some(n) => format!("Número propio ({n})"),
             None => "Número propio".into(),
         };
     }
+    let numero = digitos.then(|| {
+        if telefono {
+            format!("+{}", f.remitente)
+        } else {
+            f.remitente.clone()
+        }
+    });
     match (
         f.remitente_nombre
             .as_deref()
@@ -536,11 +630,30 @@ mod pruebas {
                  ('m4', ?1, 'w1', 'x4', '573000000002', 'Inspectora', 0, '2026-12-15T15:00:00Z', 'Acta', 'document', 'x'),
                  ('m5', ?1, 'w2', 'x5', '570000000009', 'Tía', 0, '2026-12-14T13:00:00Z', 'Hola', 'texto', 'x');
              INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella) VALUES
-                 ('a2', ?1, 'm2', 'frente2.jpg', 'image/jpeg', 300000, 'whatsapp/medios/w1/frente2.jpg', 'h'),
+                 ('a2', ?1, 'm2', 'frente2.jpg', 'image/jpeg', 300000, 'whatsapp/medios/w1/frente2.jpg', ?2),
                  ('a3', ?1, 'm3', 'nota.ogg', 'audio/ogg', 2048, 'whatsapp/medios/w1/nota.ogg', 'h3'),
-                 ('a4', ?1, 'm4', 'Acta 7.pdf', 'application/pdf', 5000, 'whatsapp/medios/w1/no-esta.pdf', 'abc')",
+                 ('a4', ?1, 'm4', 'Acta 7.pdf', 'application/pdf', 5000, 'whatsapp/medios/w1/no-esta.pdf', 'abc');
+             -- Un mensaje con varias líneas y, en el mismo segundo, uno de alguien que WhatsApp nombra por su LID
+             -- (no es un teléfono).
+             INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha,
+                 texto, tipo, creado) VALUES
+                 ('m7', ?1, 'w1', 'x7', '573000000002', 'Inspectora', 0, '2026-12-14T14:00:00Z',
+                     'Pendientes:\r\n1. Concreto\n2. Acero', 'texto', 'x'),
+                 ('m8', ?1, 'w1', 'x8', '99000000000001', 'Ingeniera', 0, '2026-12-14T14:00:00Z', 'Recibido', 'texto', 'x');
+             INSERT INTO wa_motor_mensajes (organizacion_id, chat_jid, id, remitente, mio, fecha, recibido, remitente_jid)
+                 VALUES (?1, '120000000000000001@g.us', 'x8', '99000000000001', 0, '2026-12-14T14:00:00Z', 'x',
+                     '99000000000001@lid');
+             -- De trabajo pero apartado con la etiqueta Personal: tampoco sale.
+             INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
+                 VALUES ('w3', ?1, '570000000008@s.whatsapp.net', 'Mi hermano', 0, 'trabajo', 'x');
+             INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('per', ?1, 'Personal', 'x');
+             INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
+                 VALUES (?1, 'per', 'wa_chat', 'w3', 'manual', 'x');
+             INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+                 VALUES ('m9', ?1, 'w3', 'x9', '570000000008', 0, '2026-12-14T13:00:00Z', 'Hola', 'texto', 'x')",
         )
         .bind(&org)
+        .bind(correo::lectura::huella(&foto_de_prueba()))
         .execute(&pool)
         .await
         .unwrap();
@@ -565,7 +678,10 @@ mod pruebas {
         let e = exportar_chat(&pool, &carpeta, &org, "w1", None, None)
             .await
             .unwrap();
-        assert_eq!((e.mensajes, e.fotos, e.archivos, e.faltan), (5, 1, 2, 1));
+        assert_eq!(
+            (e.mensajes, e.fotos, e.archivos, e.faltan, e.cambiados),
+            (7, 1, 2, 1, 1)
+        );
         assert!(e.paginas >= 2, "el texto largo pasa de página");
         assert!(
             e.ruta.starts_with("exportes") && e.ruta.ends_with("chat Comité de obra 🚧.pdf"),
@@ -584,10 +700,47 @@ mod pruebas {
                 && texto.contains("/FontFile2")
                 && texto.contains("/ToUnicode")
         );
-        // La foto va reducida: el PDF pesa menos que la foto original más la letra completa.
+        // La letra va recortada (la completa pesa cerca de 1 MB).
         assert!(pdf.len() < foto.len() + 400_000, "{} bytes", pdf.len());
-        // Sin rutas del PC.
-        assert!(!texto.contains(&tmp.path().display().to_string()));
+        // La foto va reducida.
+        let reducida = pdf::foto(&foto).unwrap();
+        assert_eq!(reducida.ancho.max(reducida.alto), 1280);
+
+        // Lo que dice el PDF, leído de sus páginas.
+        let (chat, filas) = leer_chat(&pool, &org, "w1", None, None).await.unwrap();
+        let (doc, _) = documento(tmp.path(), &chat, filas, None, None).unwrap();
+        let t = doc.texto();
+        assert!(
+            !t.contains(&tmp.path().display().to_string()),
+            "sin rutas del PC"
+        );
+        assert!(
+            t.contains("Inspectora (573000000002) · 21:30"),
+            "hora de Colombia"
+        );
+        assert!(
+            t.contains("Pendientes:\n1. Concreto\n2. Acero"),
+            "cada línea del mensaje es su renglón"
+        );
+        assert!(
+            t.find("Pendientes:").unwrap() < t.find("Ingeniera").unwrap(),
+            "los del mismo segundo, en el orden en que llegaron"
+        );
+        assert!(
+            t.contains("Ingeniera (99000000000001) · "),
+            "un LID no es un teléfono"
+        );
+        assert!(!t.contains("+99000000000001"));
+        assert!(t.contains("Número propio (+573000000001)"));
+        assert!(t.contains(&format!(
+            "SHA-256: {} (igual a la de cuando llegó)",
+            correo::lectura::huella(&foto)
+        )));
+        assert!(t.contains(&format!(
+            "SHA-256: {} · OJO: cuando llegó era h3",
+            correo::lectura::huella(b"audio inventado")
+        )));
+        assert!(t.contains("SHA-256: abc (la de cuando llegó; el archivo ya no está en este PC)"));
 
         // Solo una parte: del 15 (Colombia) en adelante; el mensaje de las 21:30 del 14 (hora de Colombia) no va.
         let dia = |d: &str| d.parse::<NaiveDate>().ok();
@@ -620,10 +773,37 @@ mod pruebas {
             .is_err()
         );
 
-        // Un chat que no es de trabajo no sale.
-        let e = exportar_chat(&pool, &carpeta, &org, "w2", None, None)
+        // Un chat que no es de trabajo no sale, ni uno de trabajo apartado con la etiqueta Personal.
+        for no in ["w2", "w3"] {
+            let e = exportar_chat(&pool, &carpeta, &org, no, None, None)
+                .await
+                .unwrap_err();
+            assert!(format!("{e}").contains("trabajo"), "{no}");
+        }
+
+        // Con más de 300 fotos se pide sacarlo por partes.
+        for n in 0..=MAX_FOTOS {
+            sqlx::query(
+                "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
+                     creado) VALUES (?1, ?2, 'w1', ?1, '573000000002', 0, '2026-12-16T15:00:00Z', '', 'image', 'x');
+                 INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, ruta)
+                     VALUES (?1, ?2, ?1, 'f.jpg', 'image/jpeg', 'whatsapp/medios/w1/f.jpg')",
+            )
+            .bind(format!("f{n}"))
+            .bind(&org)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let e = exportar_chat(&pool, &carpeta, &org, "w1", None, None)
             .await
             .unwrap_err();
-        assert!(format!("{e}").contains("trabajo"));
+        assert!(format!("{e}").contains("por partes"));
+        assert!(
+            exportar_chat(&pool, &carpeta, &org, "w1", None, dia("2026-12-15"))
+                .await
+                .is_ok(),
+            "por partes sí sale"
+        );
     }
 }
