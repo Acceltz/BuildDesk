@@ -169,7 +169,7 @@ function celularVerAvance() {
         <div class="row mt"><button class="btn" id="c-detener">Detener</button><span class="small muted">Lo que ya entró se queda; después puede seguir sin repetir nada.</span></div>`;
       $("c-detener").addEventListener("click", async (ev) => {
         ev.target.disabled = true;
-        ev.target.textContent = "Deteniendo…";
+        textoFijo(ev.target, "Deteniendo…");
         await pedir("celular_detener").catch(fallo);
       });
     } else if (a.estado === "listo") {

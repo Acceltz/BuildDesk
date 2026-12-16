@@ -183,17 +183,18 @@ pub async fn vigilar(pool: &SqlitePool, org: &str, chat_id: &str, si: bool) -> R
 
 /// Lo que llegó a los chats vigilados desde el último aviso (mensajes de otros, por orden de llegada a la base;
 /// el historial viejo, de hace más de un día, no avisa). Cada aviso se da una sola vez, aunque dos lo pidan a la vez.
+/// Lo nuevo de cada chat vigilado. Corre con cada mensaje que llega: primero los chats vigilados y después solo
+/// el último día de cada uno (`CROSS JOIN` fija ese orden). Sin eso SQLite recorría todos los mensajes recibidos
+/// (versión 3.1, «se nota demasiado lag»: de 0,7 a 2 s por cada mensaje en la base de prueba, ahora 0 ms).
+const SQL_AVISOS: &str = "SELECT w.id, COALESCE(w.nombre, w.canal_id), w.avisado_hasta, COUNT(*), MAX(m.rowid)
+     FROM wa_chats w CROSS JOIN wa_mensajes m ON m.organizacion_id = w.organizacion_id AND m.chat_id = w.id
+     WHERE w.organizacion_id = ? AND w.vigilado = 1 AND m.mio = 0 AND m.rowid > w.avisado_hasta
+       AND m.fecha > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')
+     GROUP BY w.id";
+
 pub async fn avisos(pool: &SqlitePool, org: &str) -> Resultado<Vec<Aviso>> {
-    let nuevos: Vec<(String, String, i64, i64, i64)> = sqlx::query_as(
-        "SELECT w.id, COALESCE(w.nombre, w.canal_id), w.avisado_hasta, COUNT(*), MAX(m.rowid)
-         FROM wa_chats w JOIN wa_mensajes m ON m.organizacion_id = w.organizacion_id AND m.chat_id = w.id
-         WHERE w.organizacion_id = ? AND w.vigilado = 1 AND m.mio = 0 AND m.rowid > w.avisado_hasta
-           AND m.fecha > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')
-         GROUP BY w.id",
-    )
-    .bind(org)
-    .fetch_all(pool)
-    .await?;
+    let nuevos: Vec<(String, String, i64, i64, i64)> =
+        sqlx::query_as(SQL_AVISOS).bind(org).fetch_all(pool).await?;
     let mut avisos = Vec::new();
     for (chat_id, chat, antes, cuantos, hasta) in nuevos {
         let tomado =
@@ -353,5 +354,28 @@ mod pruebas {
             .join(" | ");
         assert!(plan.contains("wa_mensajes_por_chat"), "{plan}");
         assert!(!plan.contains("TEMP B-TREE FOR ORDER BY"), "{plan}");
+    }
+
+    /// Versión 3.1: los avisos de los chats vigilados empiezan por los chats (pocos), no por todos los mensajes.
+    #[tokio::test]
+    async fn los_avisos_empiezan_por_los_chats_vigilados() {
+        let tmp = ::pruebas::carpeta();
+        let pool = nucleo::base::abrir(&tmp.path().join("tablero.db"))
+            .await
+            .unwrap();
+        let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "EXPLAIN QUERY PLAN {}",
+            super::SQL_AVISOS
+        )))
+        .bind("o")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let pasos: Vec<String> = plan.into_iter().map(|f| f.3).collect();
+        assert!(pasos[0].contains(" w "), "{pasos:?}");
+        assert!(
+            pasos[1].contains("wa_mensajes_por_fecha") && pasos[1].contains("fecha>?"),
+            "{pasos:?}"
+        );
     }
 }

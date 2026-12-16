@@ -39,13 +39,16 @@ const ST_avisoEnviado = "Enviado. Aparece en el chat en unos segundos.";
 // Fotos y videos de la carpeta de datos, por su ruta relativa (como cargarImagenes de app.js).
 async function cargarMedios(el) {
   await cargarImagenes(el);
-  for (const v of el.querySelectorAll("video[data-relativa]")) {
-    try {
-      v.src = tauri.core.convertFileSrc(await pedir("ruta", { relativa: v.dataset.relativa }));
-    } catch {
-      v.replaceWith(Object.assign(document.createElement("div"), { className: "small faint", textContent: "(el GIF no está en la carpeta)" }));
-    }
-  }
+  // Todos a la vez (versión 3.1, como las fotos).
+  await Promise.all(
+    [...el.querySelectorAll("video[data-relativa]")].map(async (v) => {
+      try {
+        v.src = tauri.core.convertFileSrc(await pedir("ruta", { relativa: v.dataset.relativa }));
+      } catch {
+        v.replaceWith(Object.assign(document.createElement("div"), { className: "small faint", textContent: "(el GIF no está en la carpeta)" }));
+      }
+    })
+  );
 }
 
 // Un GIF de WhatsApp: en movimiento, en bucle y sin sonido; al tocarlo suena (si tiene) y al tocar otra vez se calla.

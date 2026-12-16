@@ -13,11 +13,40 @@ use std::time::{Duration, Instant};
 use super::*;
 use nucleo::base;
 
-const CORREOS: usize = 150_000;
-const CHATS: usize = 2_000;
-const MENSAJES: usize = 600_000;
-/// Mensajes del chat más grande (abrir un chat de 50.000 mensajes, n.º 145).
-const GRANDE: usize = 50_000;
+/// Cuánto se inventa.
+struct Tamano {
+    correos: usize,
+    chats: usize,
+    mensajes: usize,
+    /// Mensajes del chat más grande.
+    grande: usize,
+    /// Un archivo cada tantos mensajes.
+    cada_adjunto: usize,
+    /// Versión 3.1: los archivos de los chats que no son de trabajo quedan «a pedido» (sin bajar), y algunos de
+    /// trabajo no se pudieron bajar las 5 veces, como en la base del usuario.
+    pendientes: bool,
+}
+
+/// La grande: 150.000 correos, 2.000 chats con 600.000 mensajes (abrir un chat de 50.000 mensajes, n.º 145).
+const GRANDE: Tamano = Tamano {
+    correos: 150_000,
+    chats: 2_000,
+    mensajes: 600_000,
+    grande: 50_000,
+    cada_adjunto: 25,
+    pendientes: false,
+};
+
+/// Versión 3.1 («se nota demasiado lag»): del tamaño de la del usuario (463 chats, 38.000 mensajes), con sus
+/// archivos a pedido.
+const USUARIO: Tamano = Tamano {
+    correos: 30_000,
+    chats: 463,
+    mensajes: 38_000,
+    grande: 4_000,
+    cada_adjunto: 6,
+    pendientes: true,
+};
 const MARCA: &str = "carga.marca";
 
 /// Azar fijo (xorshift): la misma base cada vez.
@@ -84,7 +113,7 @@ fn fecha(az: &mut Azar) -> String {
 }
 
 /// Llena la base con todo inventado. Tarda unos minutos.
-async fn generar(d: &Datos) {
+async fn generar(d: &Datos, t: &Tamano) {
     let org = d.org().to_string();
     let voc = vocabulario();
     let mut az = Azar(0x9E37_79B9_7F4A_7C15);
@@ -120,7 +149,7 @@ async fn generar(d: &Datos) {
         .unwrap();
     }
     let mut tx = d.pool.begin().await.unwrap();
-    for n in 0..CORREOS {
+    for n in 0..t.correos {
         let id = format!("correo{n:06}");
         let cuenta = format!("cuenta{}", n % 3);
         let remitente = format!(
@@ -181,7 +210,7 @@ async fn generar(d: &Datos) {
         .await
         .unwrap();
     let mut tx = d.pool.begin().await.unwrap();
-    for c in 0..CHATS {
+    for c in 0..t.chats {
         let grupo = c % 5 == 0;
         let canal = if grupo {
             format!("12036300000{c:05}@g.us")
@@ -222,8 +251,8 @@ async fn generar(d: &Datos) {
     }
     tx.commit().await.unwrap();
     let mut tx = d.pool.begin().await.unwrap();
-    for n in 0..MENSAJES {
-        let chat = if n < GRANDE { 0 } else { az.sesgado(CHATS) };
+    for n in 0..t.mensajes {
+        let chat = if n < t.grande { 0 } else { az.sesgado(t.chats) };
         let id = format!("msg{n:07}");
         let mio = az.hasta(3) == 0;
         let palabras = 3 + az.hasta(25);
@@ -241,20 +270,36 @@ async fn generar(d: &Datos) {
         .bind(mio)
         .bind(fecha(&mut az))
         .bind(texto(&mut az, &voc, palabras))
-        .bind(if n % 25 == 0 { "image" } else { "texto" })
+        .bind(if n % t.cada_adjunto == 0 {
+            "image"
+        } else {
+            "texto"
+        })
         .execute(&mut *tx)
         .await
         .unwrap();
-        if n % 25 == 0 {
+        if n % t.cada_adjunto == 0 {
+            // Los de trabajo (chat % 7 == 0) se bajan solos; uno de cada 10 no se pudo bajar las 5 veces.
+            let trabajo = chat % 7 == 0;
+            let (huella, a_pedido, intentos, error) = match (t.pendientes, trabajo) {
+                (false, _) => (Some(format!("{n:064}")), 0, 1, None),
+                (true, true) if n % 10 == 0 => (None, 0, 5, Some("vencido en el servidor")),
+                (true, true) => (Some(format!("{n:064}")), 0, 1, None),
+                (true, false) => (None, 1, 0, None),
+            };
             sqlx::query(
-                "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella)
-                 VALUES (?, ?, ?, 'foto.jpg', 'image', 1000, ?, ?)",
+                "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella,
+                     a_pedido, intentos, error)
+                 VALUES (?, ?, ?, 'foto.jpg', 'image', 1000, ?, ?, ?, ?, ?)",
             )
             .bind(format!("adj{n:07}"))
             .bind(&org)
             .bind(&id)
             .bind(format!("whatsapp/medios/carga/{id}.jpg"))
-            .bind(format!("{n:064}"))
+            .bind(huella)
+            .bind(a_pedido)
+            .bind(intentos)
+            .bind(error)
             .execute(&mut *tx)
             .await
             .unwrap();
@@ -273,41 +318,48 @@ async fn generar(d: &Datos) {
     .execute(&d.pool)
     .await
     .unwrap();
-    sqlx::query("ANALYZE").execute(&d.pool).await.unwrap();
+    // La base del usuario nunca ha pasado por ANALYZE: la suya tampoco, para que SQLite escoja igual.
+    if !t.pendientes {
+        sqlx::query("ANALYZE").execute(&d.pool).await.unwrap();
+    }
 }
 
 /// Lo que tarda `f` (la más lenta de dos vueltas: la primera con la base fría).
 async fn medir<T, F: Future<Output = T>>(nombre: &str, mut f: impl FnMut() -> F) -> Duration {
-    let mut peor = Duration::ZERO;
-    for _ in 0..2 {
+    let mut vueltas = [Duration::ZERO; 2];
+    for v in &mut vueltas {
         let t = Instant::now();
         std::hint::black_box(f().await);
-        peor = peor.max(t.elapsed());
+        *v = t.elapsed();
     }
-    eprintln!("{nombre:<48} {:>8.3} s", peor.as_secs_f64());
-    peor
+    eprintln!(
+        "{nombre:<48} {:>8.3} s  (otra vez: {:.3} s)",
+        vueltas[0].as_secs_f64(),
+        vueltas[1].as_secs_f64()
+    );
+    vueltas[0].max(vueltas[1])
 }
 
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "prueba de carga: tarda minutos y ocupa más de 1 GB; se corre a mano"]
-async fn carga_grande() {
-    let tmp = ::pruebas::carpeta();
-    let raiz = match std::env::var_os("TABLERO_CARGA") {
+/// La base inventada en la carpeta de `variable` (vacía, o de una vez anterior: no se genera otra vez) o en `tmp`.
+/// Su config.toml queda guardado (la misma organización la próxima vez), así que la carpeta también sirve de
+/// TABLERO_DATOS para mirar la ventana con estos datos.
+async fn abrir_carga(variable: &str, tamano: &Tamano, tmp: &Path) -> Datos {
+    let raiz = match std::env::var_os(variable) {
         Some(r) => {
             let r = PathBuf::from(r);
             std::fs::create_dir_all(&r).unwrap();
             let vacia = std::fs::read_dir(&r).unwrap().next().is_none();
             assert!(
                 vacia || r.join(MARCA).is_file(),
-                "TABLERO_CARGA debe ser una carpeta vacía o de una prueba de carga anterior"
+                "{variable} debe ser una carpeta vacía o de una prueba de carga anterior"
             );
             r
         }
-        None => tmp.path().to_path_buf(),
+        None => tmp.to_path_buf(),
     };
     let ya_estaba = raiz.join(MARCA).is_file();
     let carpeta = Carpeta::en(&raiz).unwrap();
-    let config = Config::de_fabrica();
+    let config = Config::cargar_o_crear(&carpeta.config()).unwrap();
     let t = Instant::now();
     let pool = base::abrir(&carpeta.base()).await.unwrap();
     eprintln!(
@@ -324,12 +376,21 @@ async fn carga_grande() {
     };
     if !ya_estaba {
         let t = Instant::now();
-        generar(&d).await;
+        generar(&d, tamano).await;
         std::fs::write(raiz.join(MARCA), b"base de la prueba de carga, inventada").unwrap();
         eprintln!("Generada en {:.0} s", t.elapsed().as_secs_f64());
     }
     let tamano = std::fs::metadata(carpeta.base()).unwrap().len();
     eprintln!("Base: {:.2} GB", tamano as f64 / 1e9);
+    d
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "prueba de carga: tarda minutos y ocupa más de 1 GB; se corre a mano"]
+async fn carga_grande() {
+    let tmp = ::pruebas::carpeta();
+    let d = abrir_carga("TABLERO_CARGA", &GRANDE, tmp.path()).await;
+    let carpeta = d.carpeta.clone();
 
     let mut lentas = Vec::new();
     let mut anotar = |nombre: &str, t: Duration| {
@@ -348,7 +409,7 @@ async fn carga_grande() {
         anotar(nombre, t);
     }
     // Revisión: la herramienta «buscar» del conector de Claude (solo lo de trabajo), por el mismo camino rápido.
-    let mut con_claude = Config::de_fabrica();
+    let mut con_claude = d.config.clone();
     con_claude.claude.leer = true;
     con_claude.guardar(&carpeta.config()).unwrap();
     let ctx = tablero::claude::Contexto {
@@ -458,4 +519,86 @@ async fn carga_grande() {
     );
     let _ = std::fs::remove_dir_all(d.carpeta.respaldos());
     eprintln!("Más de 1 s: {lentas:?}");
+}
+
+/// La consulta de la cola de archivos de WhatsApp (`whatsapp::sincronizar::reintentar`), tal cual: corre en cada
+/// revisión de WhatsApp (cada 15 s y con cada mensaje que llega).
+/// La misma consulta del servicio (no una copia, para que la medida no se quede vieja).
+const COLA_ARCHIVOS: &str = whatsapp::sincronizar::SQL_COLA;
+
+/// Versión 3.1 («se nota demasiado lag»): lo que pide la pantalla y lo que hace el servicio cada vez que llega
+/// algo, con una base del tamaño de la del usuario. Se corre a mano:
+///
+/// ```text
+/// cargo test -p escritorio --release carga_usuario -- --ignored --nocapture
+/// ```
+///
+/// Con `TABLERO_CARGA_USUARIO` en una carpeta vacía la base queda ahí (sirve de TABLERO_DATOS para la ventana).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "prueba de carga: se corre a mano"]
+async fn carga_usuario() {
+    let tmp = ::pruebas::carpeta();
+    let d = abrir_carga("TABLERO_CARGA_USUARIO", &USUARIO, tmp.path()).await;
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN {COLA_ARCHIVOS}"
+    )))
+    .bind(d.org())
+    .bind(5)
+    .bind("2026-12-16T00:00:00Z")
+    .bind(50)
+    .fetch_all(&d.pool)
+    .await
+    .unwrap();
+    for (_, _, _, paso) in plan {
+        eprintln!("  plan cola de archivos: {paso}");
+    }
+    let mut t = Vec::new();
+    t.push(
+        medir("Cola de archivos de WhatsApp (cada revisión)", || {
+            sqlx::query(COLA_ARCHIVOS)
+                .bind(d.org())
+                .bind(5)
+                .bind("2026-12-16T00:00:00Z")
+                .bind(50)
+                .fetch_all(&d.pool)
+        })
+        .await,
+    );
+    t.push(medir("Inicio (cada minuto y con cada aviso)", || inicio(&d)).await);
+    t.push(medir("Hoy", || hoy(&d)).await);
+    t.push(medir("Contratos", || contratos(&d)).await);
+    t.push(medir("Etiquetas", || etiquetas(&d)).await);
+    t.push(medir("Equipo", || equipo(&d)).await);
+    t.push(medir("Lista de correos", || correos(&d, FiltroCorreo::default())).await);
+    t.push(medir("Chats de trabajo", || chats(&d, Some("trabajo"), None)).await);
+    t.push(medir("Todos los chats", || chats(&d, None, None)).await);
+    t.push(
+        medir("Abrir el chat más grande (500)", || {
+            mensajes(&d, "chat00000", None)
+        })
+        .await,
+    );
+    t.push(medir("Buscar «obra»", || buscar(&d, "obra", None, Some(200))).await);
+    t.push(medir("Personas", || personas(&d)).await);
+    t.push(medir("Temas", || temas(&d)).await);
+    t.push(medir("Chats vigilados (con cada aviso)", || avisos(&d)).await);
+    t.push(
+        medir("Juntar personas (con cada aviso)", || {
+            nucleo::personas::unir_solas(&d.pool, d.org())
+        })
+        .await,
+    );
+    t.push(
+        medir("Chats propuestos (con cada aviso)", || {
+            nucleo::propuestos::recalcular(
+                &d.pool,
+                d.org(),
+                &d.config.propuestos.palabras_obra,
+                false,
+            )
+        })
+        .await,
+    );
+    let total: Duration = t.iter().sum();
+    eprintln!("Total: {:.3} s", total.as_secs_f64());
 }

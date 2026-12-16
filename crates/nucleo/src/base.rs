@@ -292,8 +292,8 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 26,
-            "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas"
+            ultima, 27,
+            "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla"
         );
         // Lo de antes sigue: lo juntado, la conversación del chat (ahora tipo «chat») y la respuesta de la regla.
         let juntado: String = sqlx::query_scalar("SELECT origen FROM wa_juntados")
@@ -545,6 +545,45 @@ mod pruebas {
             .await
             .unwrap();
         assert_eq!(cuenta("SELECT COUNT(*) FROM busqueda_chats").await, 1);
+    }
+
+    /// 0027 (versión 3.1, «se nota demasiado lag»): «Personas» y la cola de archivos salen de índices que tienen
+    /// todo lo que piden, sin leer cada correo o mensaje (con su texto).
+    #[tokio::test]
+    async fn la_0027_personas_y_la_cola_leen_solo_indices() {
+        let tmp = ::pruebas::carpeta();
+        let pool = abrir(&tmp.path().join("tablero.db")).await.unwrap();
+        for (sql, indice) in [
+            (
+                "SELECT LOWER(remitente), MAX(remitente_nombre), COUNT(*), MAX(fecha)
+                 FROM correos INDEXED BY correos_personas
+                 WHERE organizacion_id = 'o' AND carpeta = 'recibidos' AND origen = 'persona'
+                   AND remitente IS NOT NULL GROUP BY LOWER(remitente)",
+                "COVERING INDEX correos_personas",
+            ),
+            (
+                "SELECT remitente, MAX(remitente_nombre), COUNT(*), MAX(fecha)
+                 FROM wa_mensajes WHERE organizacion_id = 'o' AND mio = 0 AND remitente IS NOT NULL
+                 GROUP BY remitente",
+                "COVERING INDEX wa_mensajes_personas",
+            ),
+            (
+                "SELECT chat_id, fecha, canal_id FROM wa_mensajes INDEXED BY wa_mensajes_cola WHERE id = 'm'",
+                "COVERING INDEX wa_mensajes_cola",
+            ),
+        ] {
+            let filas: Vec<(i64, i64, i64, String)> =
+                sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}")))
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
+            let p = filas
+                .into_iter()
+                .map(|f| f.3)
+                .collect::<Vec<_>>()
+                .join(" | ");
+            assert!(p.contains(indice), "{sql}: {p}");
+        }
     }
 
     #[tokio::test]

@@ -249,19 +249,22 @@ function audioDeChat(m, chat) {
   return `<audio controls preload="metadata" data-sonido="${esc(m.ruta)}" title="${esc(m.adjunto)}"></audio>${debajo}`;
 }
 
+// Todos a la vez (versión 3.1, como las fotos).
 async function cargarSonidos(el) {
-  for (const a of el.querySelectorAll("audio[data-sonido]")) {
-    try {
-      a.src = tauri.core.convertFileSrc(await pedir("ruta", { relativa: a.dataset.sonido }));
-      a.addEventListener("error", () => {
-        const b = Object.assign(document.createElement("button"), { className: "att", textContent: `🎤 ${a.title} (abrir con Windows)` });
-        b.dataset.relativa = a.dataset.sonido;
-        a.replaceWith(b);
-      });
-    } catch {
-      a.replaceWith(Object.assign(document.createElement("div"), { className: "small faint", textContent: `${a.title} (no está en la carpeta)` }));
-    }
-  }
+  await Promise.all(
+    [...el.querySelectorAll("audio[data-sonido]")].map(async (a) => {
+      try {
+        a.src = tauri.core.convertFileSrc(await pedir("ruta", { relativa: a.dataset.sonido }));
+        a.addEventListener("error", () => {
+          const b = Object.assign(document.createElement("button"), { className: "att", textContent: `🎤 ${a.title} (abrir con Windows)` });
+          b.dataset.relativa = a.dataset.sonido;
+          a.replaceWith(b);
+        });
+      } catch {
+        a.replaceWith(Object.assign(document.createElement("div"), { className: "small faint", textContent: `${a.title} (no está en la carpeta)` }));
+      }
+    })
+  );
 }
 
 // Configuración → Audios a texto.

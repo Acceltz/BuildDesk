@@ -61,7 +61,7 @@ async function pintarResumen() {
   });
   $("r-actualizar")?.addEventListener("click", async (e) => {
     e.target.disabled = true;
-    e.target.textContent = "Claude está trabajando…";
+    textoFijo(e.target, "Claude está trabajando…");
     try {
       await pedir("actualizar_resumen");
     } catch (err) {

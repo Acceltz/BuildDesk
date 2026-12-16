@@ -411,7 +411,7 @@ mod pruebas {
     #[test]
     fn limpiar_temporal_borra_solo_lo_viejo() {
         use std::time::{Duration, SystemTime};
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let c = Carpeta::en(tmp.path()).unwrap();
         fs::create_dir_all(c.temporal().join("copia")).unwrap();
         fs::write(c.temporal().join("copia").join("a"), b"x").unwrap();

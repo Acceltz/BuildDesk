@@ -382,11 +382,28 @@ tauri.event.listen("abrir-chat", ({ payload }) => {
   Object.assign(estado.whatsapp, { marca: "", etiqueta: "", buscar: "", sel: payload, hasta: null });
   ir("whatsapp");
 });
+// Versión 3.1: un solo repintado a la vez; los avisos que llegan mientras tanto (un grupo activo manda varios por
+// minuto) se juntan en uno, y entre uno y otro hay un respiro para que la pantalla no se trabe.
+const llegados = new Set();
+let repintando = false;
 tauri.event.listen("datos-nuevos", async ({ payload }) => {
-  await alDia();
-  if (ocupado()) return;
-  if (estado.vista === "hoy") verHoy().catch(() => {});
-  else if (estado.vista === "whatsapp" && payload === "whatsapp") verWhatsapp();
+  llegados.add(payload);
+  if (repintando) return;
+  repintando = true;
+  try {
+    while (llegados.size) {
+      const de = new Set(llegados);
+      llegados.clear();
+      await alDia();
+      if (!ocupado()) {
+        if (estado.vista === "hoy") await verHoy().catch(() => {});
+        else if (estado.vista === "whatsapp" && de.has("whatsapp")) await verWhatsapp().catch(() => {});
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  } finally {
+    repintando = false;
+  }
 });
 
 // ------------------------------------------------------------------ hoy
@@ -708,7 +725,7 @@ async function abrirCorreo(x, op = {}) {
   const recibido = x.carpeta === "recibidos";
   lector.innerHTML = `
     <div class="lector-barra">
-      ${recibido ? `<button class="btn ${x.estado === "hecho" ? "" : "primary"}" id="l-hecho" title="Solo en el Tablero: en su correo no cambia nada (atajo: E)">${x.estado === "hecho" ? "Volver a pendientes" : `${ico("hecho")}Hecho`}</button>` : ""}
+      ${recibido ? `<button class="btn ${x.estado === "hecho" ? "" : "primary"}" id="l-hecho" title="Solo en el Tablero: en su correo no cambia nada (atajo: E)">${ico("hecho")}${pila(["Hecho", "Volver a pendientes"], x.estado === "hecho" ? 1 : 0)}</button>` : ""}
       ${estado.envio ? `<button class="btn" id="l-responder" title="Atajo: R">${ico("responder")}Responder</button>` : ""}
       <span class="grow"></span>
       ${x.enlace_web ? `<button class="btn fantasma" data-enlace="${esc(x.enlace_web)}">${ico("afuera")}Correo web</button>` : ""}
@@ -800,14 +817,18 @@ async function abrirCorreo(x, op = {}) {
 const esImagen = (a) => /\.(jpe?g|png|gif|webp|bmp)$/i.test(a.nombre || "");
 
 // Las fotos guardadas se muestran directo de la carpeta de datos (si falta el archivo, se dice).
+// Versión 3.1: todas a la vez (antes una tras otra: 56 fotos, 7 s) y las que no se ven se cargan al llegar a ellas.
 async function cargarImagenes(el) {
-  for (const img of el.querySelectorAll("img[data-relativa]")) {
-    try {
-      img.src = tauri.core.convertFileSrc(await pedir("ruta", { relativa: img.dataset.relativa }));
-    } catch {
-      img.replaceWith(Object.assign(document.createElement("div"), { className: "small faint", textContent: `${img.alt} (no está en la carpeta)` }));
-    }
-  }
+  await Promise.all(
+    [...el.querySelectorAll("img[data-relativa]")].map(async (img) => {
+      img.loading = "lazy";
+      try {
+        img.src = tauri.core.convertFileSrc(await pedir("ruta", { relativa: img.dataset.relativa }));
+      } catch {
+        img.replaceWith(Object.assign(document.createElement("div"), { className: "small faint", textContent: `${img.alt} (no está en la carpeta)` }));
+      }
+    })
+  );
 }
 
 const tamano = (n) => (n == null ? "" : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
@@ -952,7 +973,7 @@ function formularioCorreo(f) {
   const boton = $("e-enviar");
   conConfirmacion(boton, "Sí, enviarlo ahora", async () => {
     boton.disabled = true;
-    boton.textContent = "Enviando…";
+    textoFijo(boton, "Enviando…");
     try {
       const r = await pedir("enviar_correo", {
         cuenta_id: $("e-de").value,
@@ -965,7 +986,7 @@ function formularioCorreo(f) {
       fallo(e);
       boton.disabled = false;
       boton.classList.remove("seguro");
-      boton.textContent = "Enviar";
+      textoFijo(boton, "Enviar");
     }
   });
   $(f.texto ? "e-texto" : f.para ? "e-texto" : "e-para").focus();
@@ -991,6 +1012,7 @@ async function verWhatsapp() {
   if (w.claude === undefined) w.claude = true;
   await cargarNumeros();
   const lista = (w.marca === "propuestos" ? await pedir("chats_propuestos") : await pedir("chats", { marca: w.marca || null, etiqueta: w.etiqueta || null })).filter((c) => pasaNumero(c, w.numero));
+  w.lista = lista; // menu.js (clic derecho)
   const b = w.buscar.toLowerCase();
   const vistos = lista.filter((c) => !b || (c.nombre || c.canal_id).toLowerCase().includes(b));
   subtitulo(`${lista.length} chat(s)${w.marca ? " " + { trabajo: "de trabajo", personal: "personales", sin_decidir: "sin decidir", propuestos: "propuestos como de trabajo" }[w.marca] : ""}`);
@@ -1068,7 +1090,7 @@ async function abrirChat(c) {
         ${c.marca === "personal" ? "" : `<button class="btn sm" id="w-personal">Es personal</button>`}
         ${estado.whatsapp.motor && !c.es_grupo ? `<button class="btn sm" id="w-auto" title="Un texto que sale solo cuando esta persona le escribe (como mucho una vez cada 12 horas)">Respuesta automática</button>` : ""}
         <button class="btn sm ${estado.whatsapp.claude ? "tonal" : ""}" id="w-claude-ver" title="Hablar con Claude sobre este chat (Ctrl+J)">${ico("propuestas")}Claude</button>
-        <button class="btn sm ${c.vigilado ? "tonal" : ""}" id="w-vigilar" title="Cada mensaje nuevo de otro sale como aviso de Windows, mientras el Tablero esté abierto">${ico("campana")}${c.vigilado ? "Vigilado · dejar de vigilar" : "Vigilar"}</button>
+        <button class="btn sm ${c.vigilado ? "tonal" : ""}" id="w-vigilar" title="Cada mensaje nuevo de otro sale como aviso de Windows, mientras el Tablero esté abierto">${ico("campana")}${pila(["Vigilado · dejar de vigilar", "Vigilar"], c.vigilado ? 0 : 1)}</button>
         <button class="btn sm" data-borrar-que="chat" data-borrar-id="${esc(c.id)}" title="Lo borra del Tablero, con sus mensajes, archivos y lo de Claude (en el celular no cambia nada)">Borrar</button>
       </div>
       <div class="row wrap" style="margin-top:6px" id="w-etiquetas"></div>
@@ -1137,7 +1159,8 @@ async function abrirChat(c) {
     try {
       await pedir("historial_viejo", { chat_id: c.id });
       b.disabled = true;
-      b.textContent = "Pedido al celular: llegan en uno o dos minutos si está prendido y con internet";
+      textoFijo(b, "Pedido al celular");
+      aviso("Pedido al celular: los mensajes llegan en uno o dos minutos si está prendido y con internet.");
     } catch (e) {
       fallo(e);
     }
@@ -1407,6 +1430,7 @@ async function respuestaAutomatica(c) {
 
 async function pintarMensajes(mensajes, chat) {
   const alertas = await alertasChat(chat); // claude.js
+  estado.whatsapp.mensajes = mensajes; // menu.js (clic derecho)
   const conv = $("w-conv");
   if (!mensajes.length) {
     conv.innerHTML = vacio("whatsapp", "Todavía no hay mensajes guardados", "Se traen en unos segundos.");
@@ -1454,7 +1478,7 @@ async function pintarMensajes(mensajes, chat) {
       try {
         await pedir("pedir_archivo", { adjunto_id: b.dataset.pedir });
         b.disabled = true;
-        b.textContent = "Bajando… aparece en unos segundos";
+        textoFijo(b, "Bajando… aparece en unos segundos");
       } catch (e) {
         fallo(e);
       }
@@ -1463,12 +1487,12 @@ async function pintarMensajes(mensajes, chat) {
   conv.querySelectorAll("[data-denuevo]").forEach((b) =>
     conConfirmacion(b, "Sí, pedirlo (sale un aviso técnico a su teléfono)", async () => {
       b.disabled = true;
-      b.textContent = "Pidiéndolo… (hasta un minuto)";
+      textoFijo(b, "Pidiéndolo… (hasta un minuto)");
       try {
         await pedir("pedir_de_nuevo", { adjunto_id: b.dataset.denuevo });
-        b.textContent = "Listo: se baja en unos segundos";
+        textoFijo(b, "Listo: se baja en unos segundos");
       } catch (e) {
-        b.textContent = "No se pudo";
+        textoFijo(b, "No se pudo");
         fallo(e);
       }
     })
@@ -1660,8 +1684,8 @@ async function abrirFicha(quien, gente) {
   $("p-guardar").addEventListener("click", async () => {
     if (f.a_cargo && !$("p-equipo").checked && !quitarConfirmado) {
       quitarConfirmado = true;
-      $("p-aviso").textContent = `Tiene ${f.a_cargo} correo(s) a cargo: al sacarla del equipo quedan sin nadie a cargo.`;
-      $("p-guardar").textContent = "Sí, guardar y quitárselos";
+      $("p-aviso").textContent = `Tiene ${f.a_cargo} correo(s) a cargo: al sacarla del equipo quedan sin nadie a cargo. Toque «Guardar» otra vez para guardar y quitárselos.`;
+      $("p-guardar").classList.add("seguro");
       return;
     }
     try {
@@ -1934,17 +1958,7 @@ async function verConfiguracion() {
   await { cuentas: confCuentas, general: confGeneral, whatsapp: confWhatsapp, audios: confAudios, claude: confClaude, etiquetas: confEtiquetas, reglas: confReglas, espacio: confEspacio, exportar: confExportar, envio: confEnvio, respaldos: confRespaldos }[estado.conf]();
 }
 
-// Un botón que pide un segundo clic antes de hacer algo que no se deshace.
-function conConfirmacion(boton, texto, accion) {
-  boton.addEventListener("click", () => {
-    if (!boton.classList.contains("seguro")) {
-      boton.classList.add("seguro");
-      boton.textContent = texto;
-      return;
-    }
-    accion();
-  });
-}
+// Un botón que pide un segundo clic antes de hacer algo que no se deshace: conConfirmacion, en botones.js.
 
 // El motor propio de WhatsApp: vincularlo con un QR y ver cómo va. Mientras está en pantalla se mira cada 2 s.
 let relojMotor = null;
