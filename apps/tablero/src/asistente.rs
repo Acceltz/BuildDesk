@@ -719,7 +719,10 @@ async fn extras(pool: &SqlitePool, org: &str, jid: &str) -> Result<String> {
         );
         for (id, texto) in suyos {
             let texto = texto.replace("</chat>", "").replace("</instruccion>", "");
-            t.push_str(&format!("[id {}] {texto}\n", vigilancia::nombre_seguro(&id)));
+            t.push_str(&format!(
+                "[id {}] {texto}\n",
+                vigilancia::nombre_seguro(&id)
+            ));
         }
     }
     Ok(t)
@@ -982,11 +985,29 @@ where
         }
         // Corregir un mensaje propio (paso 4.6e): `envio` revisa que sea de Claude y de hace menos de 15 minutos.
         if !corregir.is_empty() {
-            match crate::envio::corregir_por_regla(pool, config, salida, &p.chat_jid, corregir, texto).await {
+            match crate::envio::corregir_por_regla(
+                pool,
+                config,
+                salida,
+                &p.chat_jid,
+                corregir,
+                texto,
+            )
+            .await
+            {
                 Ok(_) => {
                     enviadas += 1;
                     let motivo = format!("Corrigió su mensaje anterior. {}", d.motivo);
-                    anotar_con(pool, org, &p.chat_jid, "enviada", Some(texto), &motivo, Some(corregir)).await;
+                    anotar_con(
+                        pool,
+                        org,
+                        &p.chat_jid,
+                        "enviada",
+                        Some(texto),
+                        &motivo,
+                        Some(corregir),
+                    )
+                    .await;
                 }
                 Err(e) => {
                     let motivo = format!("No se corrigió: {e:#}");
@@ -999,7 +1020,8 @@ where
         if !sticker.is_empty()
             && let Err(e) = crate::envio::sticker_permitido(pool, org, &p.chat_jid, sticker).await
         {
-            let motivo = format!("Claude escogió un sticker que no está permitido: no salió nada ({e:#}).");
+            let motivo =
+                format!("Claude escogió un sticker que no está permitido: no salió nada ({e:#}).");
             anotar(pool, org, &p.chat_jid, "no_responde", Some(texto), &motivo).await;
             continue;
         }
@@ -1012,7 +1034,8 @@ where
             }
         }
         if fallo.is_none() && !sticker.is_empty() {
-            match crate::envio::sticker_por_regla(pool, config, salida, &p.chat_jid, sticker).await {
+            match crate::envio::sticker_por_regla(pool, config, salida, &p.chat_jid, sticker).await
+            {
                 // Si salió texto, queda su id (lo que Claude podría corregir).
                 Ok(s) => {
                     salio.get_or_insert(s);
@@ -1028,11 +1051,23 @@ where
         match (salio, fallo) {
             (Some(s), None) => {
                 enviadas += 1;
-                anotar_con(pool, org, &p.chat_jid, "enviada", Some(&dicho), &d.motivo, Some(&s.id)).await;
+                anotar_con(
+                    pool,
+                    org,
+                    &p.chat_jid,
+                    "enviada",
+                    Some(&dicho),
+                    &d.motivo,
+                    Some(&s.id),
+                )
+                .await;
             }
             (salio, Some(e)) => {
                 // Si el texto alcanzó a salir, queda su id (Claude lo puede corregir).
-                let motivo = format!("No salió{}: {e:#}", if salio.is_some() { " el sticker" } else { "" });
+                let motivo = format!(
+                    "No salió{}: {e:#}",
+                    if salio.is_some() { " el sticker" } else { "" }
+                );
                 let id = salio.as_ref().map(|s| s.id.as_str());
                 let decision = if salio.is_some() { "enviada" } else { "fallo" };
                 if salio.is_some() {
@@ -1788,7 +1823,7 @@ mod pruebas {
             .map(String::from)
             .into();
         let pedidos = Arc::new(Mutex::new(Vec::<String>::new()));
-                let pensar = |p: String| {
+        let pensar = |p: String| {
             let pedidos = pedidos.clone();
             async move {
                 pedidos.lock().unwrap().push(p);
@@ -1895,9 +1930,7 @@ mod pruebas {
         );
         assert_eq!(salidos().len(), 2);
         assert!(
-            salidos()
-                .iter()
-                .all(|(j, _)| j == "obra@s.whatsapp.net"),
+            salidos().iter().all(|(j, _)| j == "obra@s.whatsapp.net"),
             "nunca a otro chat"
         );
 
@@ -1997,5 +2030,167 @@ mod pruebas {
             .await
             .unwrap();
         assert!(regla(&pool, &org, "obra").await.unwrap().regla.is_none());
+    }
+
+    /// Paso 4.6e: Claude responde con un sticker solo si el usuario lo permitió en la regla, y corrige solo lo que él
+    /// mismo mandó por la regla (nunca lo del usuario). Todo por el canal de mentira.
+    #[tokio::test]
+    async fn claude_manda_stickers_permitidos_y_corrige_solo_lo_suyo() {
+        let (_tmp, pool, config) = base().await;
+        let org = config.organizacion.id.clone();
+        chat(&pool, &org, "obra", "trabajo").await;
+        poner_regla(
+            &pool,
+            &org,
+            "obra",
+            "Si mandan el acta, agradece.",
+            10,
+            true,
+        )
+        .await
+        .unwrap();
+        sqlx::query("UPDATE wa_reglas_claude SET creada = ?")
+            .bind((Utc::now() - Duration::minutes(5)).to_rfc3339_opts(SecondsFormat::Secs, true))
+            .execute(&pool)
+            .await
+            .unwrap();
+        let vivos: BTreeSet<String> = ["obra@s.whatsapp.net".to_string()].into();
+        let salida = Mentira::default();
+        let decision = Arc::new(Mutex::new(Decision::default()));
+        let pedidos = Arc::new(Mutex::new(Vec::<String>::new()));
+        let pensar = |p: String| {
+            let (decision, pedidos) = (decision.clone(), pedidos.clone());
+            async move {
+                pedidos.lock().unwrap().push(p);
+                Ok(decision.lock().unwrap().clone())
+            }
+        };
+        let decide = |texto: &str, sticker: &str, corregir: &str| {
+            *decision.lock().unwrap() = Decision {
+                responder: true,
+                texto: texto.into(),
+                motivo: "Mandó el acta".into(),
+                sticker: sticker.into(),
+                corregir: corregir.into(),
+            }
+        };
+        let ultimo = |pool: &SqlitePool| {
+            let pool = pool.clone();
+            async move {
+                let r: (String, Option<String>) = sqlx::query_as(
+                    "SELECT decision, motivo FROM wa_claude_respuestas ORDER BY fecha DESC, rowid DESC LIMIT 1",
+                )
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                r
+            }
+        };
+
+        // Un sticker que no está permitido: no sale nada (ni el texto que iba con él).
+        mensaje(&pool, &org, "obra", "m1", false, 60).await;
+        decide("Gracias", "gracias", "");
+        assert_eq!(
+            responder_por_reglas(&pool, &config, &vivos, pensar, &salida).await,
+            0
+        );
+        assert!(salida.hechos().is_empty());
+        let (d, motivo) = ultimo(&pool).await;
+        assert_eq!(d, "no_responde");
+        assert!(motivo.unwrap().contains("no está permitido"));
+
+        // Permitido: sale el texto y el sticker (su archivo tal cual), y Claude sabe cuáles tiene.
+        let webp = b"RIFF\x0c\0\0\0WEBPVP8L\x01\x02\x03\x04".to_vec();
+        sqlx::query(
+            "INSERT INTO wa_reglas_stickers (organizacion_id, chat_jid, nombre, huella, archivo, creado)
+             VALUES (?, 'obra@s.whatsapp.net', 'gracias', ?, ?, 'x')",
+        )
+        .bind(&org)
+        .bind(crate::stickers::huella(&webp))
+        .bind(&webp)
+        .execute(&pool)
+        .await
+        .unwrap();
+        mensaje(&pool, &org, "obra", "m2", false, 40).await;
+        decide("Recibido", "gracias", "");
+        assert_eq!(
+            responder_por_reglas(&pool, &config, &vivos, pensar, &salida).await,
+            1
+        );
+        assert!(
+            pedidos
+                .lock()
+                .unwrap()
+                .last()
+                .unwrap()
+                .contains("«gracias»")
+        );
+        assert_eq!(
+            salida.hechos(),
+            [
+                Hecho::Texto {
+                    chat: "obra@s.whatsapp.net".into(),
+                    texto: "Recibido".into()
+                },
+                Hecho::Sticker {
+                    chat: "obra@s.whatsapp.net".into(),
+                    webp: webp.clone()
+                },
+            ]
+        );
+        // Lo que mandó Claude llega al buzón como propio (el motor lo anota así).
+        mensaje_con(&pool, &org, "obra", "MENTIRA1", true, "Recibido", 30).await;
+        sqlx::query(
+            "UPDATE wa_motor_mensajes SET remitente = '573000000099' WHERE id = 'MENTIRA1'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        mensaje_con(&pool, &org, "obra", "yo", true, "Lo reviso mañana", 25).await;
+
+        // Corregir lo del usuario: no (ni pasa por el motor).
+        mensaje(&pool, &org, "obra", "m3", false, 20).await;
+        decide("Lo reviso hoy", "", "yo");
+        assert_eq!(
+            responder_por_reglas(&pool, &config, &vivos, pensar, &salida).await,
+            0
+        );
+        assert_eq!(salida.hechos().len(), 2);
+        let (d, motivo) = ultimo(&pool).await;
+        assert_eq!(d, "fallo");
+        assert!(motivo.unwrap().contains("él mismo mandó"));
+
+        // Corregir lo suyo, dentro de los 15 minutos: sí, y queda anotado qué cambió.
+        mensaje(&pool, &org, "obra", "m4", false, 10).await;
+        decide("Recibido, gracias", "", "MENTIRA1");
+        assert_eq!(
+            responder_por_reglas(&pool, &config, &vivos, pensar, &salida).await,
+            1
+        );
+        assert!(
+            pedidos
+                .lock()
+                .unwrap()
+                .last()
+                .unwrap()
+                .contains("[id MENTIRA1] Recibido")
+        );
+        assert_eq!(
+            salida.hechos()[2],
+            Hecho::Editar {
+                chat: "obra@s.whatsapp.net".into(),
+                mensaje: "MENTIRA1".into(),
+                texto: "Recibido, gracias".into()
+            }
+        );
+        let detalle: String = sqlx::query_scalar(
+            "SELECT detalle FROM auditoria WHERE accion = 'correccion_por_regla'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(
+            detalle.contains("antes «Recibido»") && detalle.contains("ahora «Recibido, gracias»")
+        );
     }
 }

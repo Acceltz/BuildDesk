@@ -16,7 +16,9 @@ use anyhow::{Context, Result, bail};
 use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPEncoder;
 use image::imageops::{self, FilterType};
-use image::{AnimationDecoder, DynamicImage, ExtendedColorType, ImageDecoder, ImageReader, RgbaImage};
+use image::{
+    AnimationDecoder, DynamicImage, ExtendedColorType, ImageDecoder, ImageReader, RgbaImage,
+};
 use nucleo::base::{SqlitePool, ahora};
 use nucleo::carpeta::Carpeta;
 use serde::Serialize;
@@ -100,7 +102,15 @@ pub async fn recientes(pool: &SqlitePool, carpeta: &Carpeta, org: &str) -> Resul
         };
         if es_webp(&c) && vistos.insert(h.clone()) {
             let animado = es_animado(&c);
-            todos.push((fecha, Reciente { huella: h, ruta, clase: "sticker".into(), animado }));
+            todos.push((
+                fecha,
+                Reciente {
+                    huella: h,
+                    ruta,
+                    clase: "sticker".into(),
+                    animado,
+                },
+            ));
         }
     }
     for (h, ruta, fecha, proto) in videos {
@@ -108,7 +118,15 @@ pub async fn recientes(pool: &SqlitePool, carpeta: &Carpeta, org: &str) -> Resul
             && carpeta.raiz().join(&ruta).is_file()
             && vistos.insert(h.clone())
         {
-            todos.push((fecha, Reciente { huella: h, ruta, clase: "gif".into(), animado: true }));
+            todos.push((
+                fecha,
+                Reciente {
+                    huella: h,
+                    ruta,
+                    clase: "gif".into(),
+                    animado: true,
+                },
+            ));
         }
     }
     todos.sort_by(|a, b| b.0.cmp(&a.0));
@@ -122,12 +140,7 @@ pub struct Archivo {
 }
 
 /// El archivo de un sticker o GIF que llegó, por su huella.
-pub async fn archivo(
-    pool: &SqlitePool,
-    carpeta: &Carpeta,
-    org: &str,
-    h: &str,
-) -> Result<Archivo> {
+pub async fn archivo(pool: &SqlitePool, carpeta: &Carpeta, org: &str, h: &str) -> Result<Archivo> {
     let filas: Vec<(String, String, Option<Vec<u8>>)> = sqlx::query_as(
         "SELECT a.ruta, m.tipo, mm.medio_proto
          FROM wa_adjuntos a JOIN wa_mensajes m ON m.id = a.mensaje_id JOIN wa_chats w ON w.id = m.chat_id
@@ -158,6 +171,25 @@ pub async fn archivo(
     bail!("Ese sticker ya no está en la carpeta del Tablero.")
 }
 
+/// Los mensajes de un chat (ids del Tablero) que son «GIF» de WhatsApp: la pantalla los muestra en movimiento.
+pub async fn gifs_de_chat(pool: &SqlitePool, org: &str, chat_id: &str) -> Result<Vec<String>> {
+    let filas: Vec<(String, Vec<u8>)> = sqlx::query_as(
+        "SELECT m.id, mm.medio_proto FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id
+         JOIN wa_motor_mensajes mm ON mm.organizacion_id = w.organizacion_id AND mm.chat_jid = w.canal_id
+              AND mm.id = m.canal_id
+         WHERE m.organizacion_id = ? AND m.chat_id = ? AND m.tipo = 'video' AND mm.medio_proto IS NOT NULL",
+    )
+    .bind(org)
+    .bind(chat_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(filas
+        .into_iter()
+        .filter(|(_, p)| gif_de(p).is_some())
+        .map(|(id, _)| id)
+        .collect())
+}
+
 // ---------------------------------------------------------------- un archivo propio
 
 /// Qué es un archivo que escogió el usuario para mandar.
@@ -185,7 +217,9 @@ pub fn revisar_propio(ruta: &Path) -> Result<Propio> {
     };
     let sonido = if clase == "video" {
         let b = std::fs::read(ruta).context("no se pudo leer el archivo")?;
-        video(&b).context("ese video no se entiende (debe ser .mp4)")?.1
+        video(&b)
+            .context("ese video no se entiende (debe ser .mp4)")?
+            .1
     } else {
         false
     };
@@ -254,7 +288,12 @@ fn reducir(img: &RgbaImage, bits: u8) -> RgbaImage {
 
 fn webp(img: &RgbaImage) -> Result<Vec<u8>> {
     let mut b = Vec::new();
-    WebPEncoder::new_lossless(&mut b).encode(img, img.width(), img.height(), ExtendedColorType::Rgba8)?;
+    WebPEncoder::new_lossless(&mut b).encode(
+        img,
+        img.width(),
+        img.height(),
+        ExtendedColorType::Rgba8,
+    )?;
     Ok(b)
 }
 
@@ -309,7 +348,9 @@ fn sticker_animado<'a>(animacion: impl AnimationDecoder<'a>) -> Result<Vec<u8>> 
             return Ok(b);
         }
     }
-    bail!("Ese .gif quedó muy pesado para un sticker (WhatsApp acepta hasta 500 KB): pruebe con uno más corto.")
+    bail!(
+        "Ese .gif quedó muy pesado para un sticker (WhatsApp acepta hasta 500 KB): pruebe con uno más corto."
+    )
 }
 
 fn bloque(salida: &mut Vec<u8>, nombre: &[u8; 4], datos: &[u8]) {
@@ -374,7 +415,8 @@ pub fn video(b: &[u8]) -> Option<(Forma, bool)> {
         let mut v = Vec::new();
         let mut i = 0;
         while i + 8 <= b.len() {
-            let largo = u32::from_be_bytes(b[i..i + 4].try_into().ok().unwrap_or_default()) as usize;
+            let largo =
+                u32::from_be_bytes(b[i..i + 4].try_into().ok().unwrap_or_default()) as usize;
             let (cab, largo) = match largo {
                 1 if i + 16 <= b.len() => (
                     16,
@@ -391,8 +433,12 @@ pub fn video(b: &[u8]) -> Option<(Forma, bool)> {
         }
         v
     }
-    let num = |b: &[u8], i: usize| -> Option<u32> { Some(u32::from_be_bytes(b.get(i..i + 4)?.try_into().ok()?)) };
-    let num8 = |b: &[u8], i: usize| -> Option<u64> { Some(u64::from_be_bytes(b.get(i..i + 8)?.try_into().ok()?)) };
+    let num = |b: &[u8], i: usize| -> Option<u32> {
+        Some(u32::from_be_bytes(b.get(i..i + 4)?.try_into().ok()?))
+    };
+    let num8 = |b: &[u8], i: usize| -> Option<u64> {
+        Some(u64::from_be_bytes(b.get(i..i + 8)?.try_into().ok()?))
+    };
     let moov = cajas(b).into_iter().find(|(t, _)| *t == b"moov")?.1;
     let mut forma = Forma::default();
     let mut sonido = false;
@@ -521,12 +567,14 @@ pub async fn permitir(
 
 pub async fn quitar(pool: &SqlitePool, org: &str, chat_id: &str, nombre: &str) -> Result<()> {
     let jid = jid_de(pool, org, chat_id).await?;
-    sqlx::query("DELETE FROM wa_reglas_stickers WHERE organizacion_id = ? AND chat_jid = ? AND nombre = ?")
-        .bind(org)
-        .bind(&jid)
-        .bind(nombre)
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "DELETE FROM wa_reglas_stickers WHERE organizacion_id = ? AND chat_jid = ? AND nombre = ?",
+    )
+    .bind(org)
+    .bind(&jid)
+    .bind(nombre)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -557,8 +605,13 @@ pub(crate) mod pruebas {
             e.set_repeat(image::codecs::gif::Repeat::Infinite).unwrap();
             for i in 0..n {
                 let img = RgbaImage::from_pixel(40, 30, Rgba([i * 60, 100, 200 - i * 50, 255]));
-                e.encode_frame(Frame::from_parts(img, 0, 0, Delay::from_numer_denom_ms(150, 1)))
-                    .unwrap();
+                e.encode_frame(Frame::from_parts(
+                    img,
+                    0,
+                    0,
+                    Delay::from_numer_denom_ms(150, 1),
+                ))
+                .unwrap();
             }
         }
         b
@@ -580,22 +633,35 @@ pub(crate) mod pruebas {
         let mut mvhd = vec![0u8; 100];
         mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
         mvhd[16..20].copy_from_slice(&3000u32.to_be_bytes());
-        let video = caja(b"trak", &[caja(b"tkhd", &tkhd), caja(b"mdia", &hdlr(b"vide"))].concat());
-        let audio = caja(b"trak", &[caja(b"tkhd", &[0u8; 84]), caja(b"mdia", &hdlr(b"soun"))].concat());
+        let video = caja(
+            b"trak",
+            &[caja(b"tkhd", &tkhd), caja(b"mdia", &hdlr(b"vide"))].concat(),
+        );
+        let audio = caja(
+            b"trak",
+            &[caja(b"tkhd", &[0u8; 84]), caja(b"mdia", &hdlr(b"soun"))].concat(),
+        );
         let mut moov = [caja(b"mvhd", &mvhd), video].concat();
         if sonido {
             moov.extend(audio);
         }
-        [caja(b"ftyp", b"isomiso2"), caja(b"moov", &moov), caja(b"mdat", &[0; 32])].concat()
+        [
+            caja(b"ftyp", b"isomiso2"),
+            caja(b"moov", &moov),
+            caja(b"mdat", &[0; 32]),
+        ]
+        .concat()
     }
 
     #[test]
     fn una_foto_pasa_a_sticker_de_512_y_un_gif_a_sticker_animado() {
         let tmp = tempfile::tempdir().unwrap();
         let foto = tmp.path().join("obra.png");
-        RgbaImage::from_fn(800, 400, |x, y| Rgba([(x % 256) as u8, (y % 256) as u8, 90, 255]))
-            .save(&foto)
-            .unwrap();
+        RgbaImage::from_fn(800, 400, |x, y| {
+            Rgba([(x % 256) as u8, (y % 256) as u8, 90, 255])
+        })
+        .save(&foto)
+        .unwrap();
         let s = sticker_propio(&foto).unwrap();
         assert!(es_webp(&s) && !es_animado(&s) && s.len() <= FIJO_MAXIMO);
         let img = image::load_from_memory(&s).unwrap();
@@ -632,14 +698,24 @@ pub(crate) mod pruebas {
         std::fs::write(&sin, mp4_inventado(false)).unwrap();
         assert_eq!(
             revisar_propio(&con).unwrap(),
-            Propio { clase: "video".into(), sonido: true }
+            Propio {
+                clase: "video".into(),
+                sonido: true
+            }
         );
         assert!(!revisar_propio(&sin).unwrap().sonido);
         let e = sticker_propio(&con).unwrap_err().to_string();
         assert!(e.contains("GIF"), "{e}");
         let (b, forma) = gif_propio(&con).unwrap();
         assert_eq!(b, mp4_inventado(true), "sale tal cual, con su sonido");
-        assert_eq!(forma, Forma { ancho: 480, alto: 270, segundos: 3 });
+        assert_eq!(
+            forma,
+            Forma {
+                ancho: 480,
+                alto: 270,
+                segundos: 3
+            }
+        );
         assert!(video(b"no es un video").is_none());
     }
 }

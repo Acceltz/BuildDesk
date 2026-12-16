@@ -91,6 +91,21 @@ pub fn gif_de(medio_proto: &[u8]) -> Option<Forma> {
     })
 }
 
+/// Lo que el motor guarda para bajar el archivo de un video (un GIF si trae `forma`). Para las pruebas de quien
+/// necesite un GIF o un video inventado en el buzón.
+pub fn proto_video(forma: Option<Forma>) -> Vec<u8> {
+    let mut v = wa::message::VideoMessage::default();
+    if let Some(f) = forma {
+        v.gif_playback = Some(true);
+        v.width = Some(f.ancho);
+        v.height = Some(f.alto);
+        v.seconds = Some(f.segundos);
+    }
+    let mut m = wa::Message::default();
+    m.video_message = MessageField::some(v);
+    m.encode_to_vec()
+}
+
 /// La salida de verdad: el motor del número del chat. Si ese número no está conectado, no sale por otro.
 pub struct PorMotor<'a> {
     pub pool: &'a SqlitePool,
@@ -103,7 +118,11 @@ fn fallo(que: &str, e: impl std::fmt::Display) -> Error {
 }
 
 impl PorMotor<'_> {
-    async fn cliente(&self, chat: &str, desde: Option<&str>) -> Resultado<(String, String, Arc<Client>)> {
+    async fn cliente(
+        &self,
+        chat: &str,
+        desde: Option<&str>,
+    ) -> Resultado<(String, String, Arc<Client>)> {
         let numero = numeros::para_enviar(self.pool, self.org, chat, desde).await?;
         let cuentas = numeros::cuentas_de(self.pool, self.org, &numero).await?;
         let (cuenta, cliente) = self.panel.conectado(&cuentas).ok_or_else(|| {
@@ -147,11 +166,19 @@ impl Salida for PorMotor<'_> {
         s.is_animated = Some(animado(webp));
         let mut msg = wa::Message::default();
         msg.sticker_message = MessageField::some(s);
-        let id = self.mandar_medio(&cliente, &cuenta, chat, jid, msg, "el sticker").await?;
+        let id = self
+            .mandar_medio(&cliente, &cuenta, chat, jid, msg, "el sticker")
+            .await?;
         Ok(Salio { id, numero })
     }
 
-    async fn gif(&self, chat: &str, mp4: &[u8], forma: Forma, desde: Option<&str>) -> Resultado<Salio> {
+    async fn gif(
+        &self,
+        chat: &str,
+        mp4: &[u8],
+        forma: Forma,
+        desde: Option<&str>,
+    ) -> Resultado<Salio> {
         let (numero, cuenta, cliente) = self.cliente(chat, desde).await?;
         let jid = jid_whatsapp(chat)?;
         let subido = cliente
@@ -174,11 +201,19 @@ impl Salida for PorMotor<'_> {
         v.seconds = Some(forma.segundos);
         let mut msg = wa::Message::default();
         msg.video_message = MessageField::some(v);
-        let id = self.mandar_medio(&cliente, &cuenta, chat, jid, msg, "el GIF").await?;
+        let id = self
+            .mandar_medio(&cliente, &cuenta, chat, jid, msg, "el GIF")
+            .await?;
         Ok(Salio { id, numero })
     }
 
-    async fn editar(&self, chat: &str, mensaje: &str, texto: &str, desde: &str) -> Resultado<Salio> {
+    async fn editar(
+        &self,
+        chat: &str,
+        mensaje: &str,
+        texto: &str,
+        desde: &str,
+    ) -> Resultado<Salio> {
         let (numero, _, cliente) = self.cliente(chat, Some(desde)).await?;
         let jid = jid_whatsapp(chat)?;
         let destino = MessageRef::new(&jid, id_de(mensaje)?, None, true)
@@ -303,12 +338,33 @@ fn animado(webp: &[u8]) -> bool {
 /// Lo que «salió» por el canal de mentira de las pruebas.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Hecho {
-    Texto { chat: String, texto: String },
-    Sticker { chat: String, webp: Vec<u8> },
-    Gif { chat: String, mp4: Vec<u8>, forma: Forma },
-    Editar { chat: String, mensaje: String, texto: String },
-    Borrar { chat: String, mensaje: String },
-    Reaccion { chat: String, mensaje: String, emoji: String },
+    Texto {
+        chat: String,
+        texto: String,
+    },
+    Sticker {
+        chat: String,
+        webp: Vec<u8>,
+    },
+    Gif {
+        chat: String,
+        mp4: Vec<u8>,
+        forma: Forma,
+    },
+    Editar {
+        chat: String,
+        mensaje: String,
+        texto: String,
+    },
+    Borrar {
+        chat: String,
+        mensaje: String,
+    },
+    Reaccion {
+        chat: String,
+        mensaje: String,
+        emoji: String,
+    },
 }
 
 /// El canal de mentira para las pruebas: no se conecta a nada, solo anota lo que habría salido. Sale siempre por el
@@ -329,7 +385,10 @@ impl Default for Mentira {
 
 impl Mentira {
     pub fn hechos(&self) -> Vec<Hecho> {
-        self.hechos.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.hechos
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     fn anotar(&self, h: Hecho, desde: Option<&str>) -> Salio {
@@ -359,7 +418,13 @@ impl Salida for Mentira {
         Ok(self.anotar(h, desde))
     }
 
-    async fn gif(&self, chat: &str, mp4: &[u8], forma: Forma, desde: Option<&str>) -> Resultado<Salio> {
+    async fn gif(
+        &self,
+        chat: &str,
+        mp4: &[u8],
+        forma: Forma,
+        desde: Option<&str>,
+    ) -> Resultado<Salio> {
         let h = Hecho::Gif {
             chat: chat.into(),
             mp4: mp4.to_vec(),
@@ -368,7 +433,13 @@ impl Salida for Mentira {
         Ok(self.anotar(h, desde))
     }
 
-    async fn editar(&self, chat: &str, mensaje: &str, texto: &str, desde: &str) -> Resultado<Salio> {
+    async fn editar(
+        &self,
+        chat: &str,
+        mensaje: &str,
+        texto: &str,
+        desde: &str,
+    ) -> Resultado<Salio> {
         let h = Hecho::Editar {
             chat: chat.into(),
             mensaje: mensaje.into(),
@@ -405,6 +476,22 @@ impl Salida for Mentira {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn reconoce_un_gif_de_whatsapp() {
+        let f = Forma {
+            ancho: 480,
+            alto: 270,
+            segundos: 3,
+        };
+        assert_eq!(gif_de(&proto_video(Some(f))), Some(f));
+        assert_eq!(
+            gif_de(&proto_video(None)),
+            None,
+            "un video normal no es GIF"
+        );
+        assert_eq!(gif_de(b"basura"), None);
+    }
 
     #[test]
     fn reconoce_un_sticker_animado() {

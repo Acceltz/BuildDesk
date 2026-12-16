@@ -12,6 +12,7 @@ mod comandos_correo;
 mod comandos_documentos;
 mod comandos_ediciones;
 mod comandos_evidencia;
+mod comandos_stickers;
 mod comandos_visor;
 mod datos;
 #[cfg(windows)]
@@ -313,6 +314,18 @@ fn main() {
             comandos_evidencia::actualizar_resumen,
             comandos_evidencia::correo_del_resumen,
             comandos_ediciones::versiones_mensaje,
+            comandos_stickers::stickers_recientes,
+            comandos_stickers::enviar_reciente,
+            comandos_stickers::elegir_propio,
+            comandos_stickers::revisar_propio,
+            comandos_stickers::enviar_propio,
+            comandos_stickers::editar_mensaje,
+            comandos_stickers::borrar_mensaje,
+            comandos_stickers::reaccionar_mensaje,
+            comandos_stickers::gifs_chat,
+            comandos_stickers::stickers_regla,
+            comandos_stickers::permitir_sticker,
+            comandos_stickers::quitar_sticker,
             importar::importar_elegir,
             importar::importar_revisar,
             importar::importar_chat,
