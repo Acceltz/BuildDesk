@@ -418,3 +418,55 @@ async fn lo_que_nunca_llega_caduca_y_borrar_o_restablecer_un_chat_limpia_sus_avi
         .unwrap();
     assert_eq!(b.contar("SELECT COUNT(*) FROM wa_cambios").await, 0);
 }
+
+#[tokio::test]
+async fn editar_un_mensaje_conserva_en_el_buscador_lo_que_dice_su_audio() {
+    let b = banco().await;
+    let mut c = Falso::default();
+    c.chat(
+        GRUPO,
+        "Obra C001",
+        vec![texto("M1", 0, 2, "Fundida el lunes")],
+    );
+    revisar(&b.destino(), &mut c).await.unwrap();
+    // Whisper deja el texto del audio en la misma fila del buscador (disparador de la migración 0016).
+    sqlx::query(
+        "UPDATE wa_mensajes SET transcripcion = 'formaleta lista', transcripcion_estado = 'hecha'
+         WHERE canal_id = 'M1'",
+    )
+    .execute(&b.pool)
+    .await
+    .unwrap();
+    ediciones::anotar(
+        &b.pool,
+        ORG,
+        None,
+        &[cambio(
+            "E1",
+            "M1",
+            Tipo::Editado,
+            "Fundida el martes",
+            RESIDENTE,
+            hace(0, 1),
+        )],
+    )
+    .await
+    .unwrap();
+    revisar(&b.destino(), &mut c).await.unwrap();
+    assert_eq!(estado(&b, "E1").await, "aplicado");
+    let buscar = async |palabra: &str| {
+        nucleo::busqueda::buscar(&b.pool, ORG, palabra, None, 10)
+            .await
+            .unwrap()
+            .len()
+    };
+    assert_eq!(buscar("martes").await, 1, "el texto nuevo");
+    assert_eq!(buscar("formaleta").await, 1, "lo que dice el audio");
+    assert_eq!(buscar("lunes").await, 0, "el texto viejo ya no");
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM busqueda WHERE tipo = 'wa'")
+            .await,
+        1,
+        "una sola fila por mensaje"
+    );
+}

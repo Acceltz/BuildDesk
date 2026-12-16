@@ -112,9 +112,10 @@ Para numerar y pasar a `08-decisiones.md` al juntar las ramas.
    también lo del audio, sin dejar nada huérfano. Buscarla recorre el buscador (objeto_id no tiene índice), una vez por
    audio y por detrás, como ya hace 0006 al cambiar el nombre de un chat.
    **Al juntar con otras ramas** (para quien junta): cualquier disparador que cambie el texto de esa fila debe
-   conservar la transcripción. En v3-ediciones, 0022 (`UPDATE busqueda SET texto = new.texto ...` al editar un
-   mensaje) debe quedar `SET texto = TRIM(COALESCE(new.texto, '') || ' ' || COALESCE(new.transcripcion, ''))`. Si
-   entra antes v2-borrar-espacio con 0017 (`busqueda_filas`, el índice de filas), el `WHERE tipo = 'wa' AND
+   conservar la transcripción. En v3-ediciones, 0018 (0022 en su rama; `UPDATE busqueda SET texto = new.texto ...` al editar un
+   mensaje) debe quedar `SET texto = TRIM(COALESCE(new.texto, '') || ' ' || COALESCE(new.transcripcion, ''))`
+   (hecho al juntar: ediciones quedó en 0018 sin disparador y lo hace `ediciones::al_buscador`). Si
+   entra v2-borrar-espacio con 0020 (0017 en su rama; `busqueda_filas`, el índice de filas), el `WHERE tipo = 'wa' AND
    objeto_id = new.id` de `busqueda_wa_audio` puede pasar a `WHERE rowid IN (SELECT fila FROM busqueda_filas WHERE
    tipo = 'wa' AND objeto_id = new.id)` en una migración nueva (DROP y CREATE del disparador), para no recorrer el
    buscador; si no, funciona igual, solo más lento.

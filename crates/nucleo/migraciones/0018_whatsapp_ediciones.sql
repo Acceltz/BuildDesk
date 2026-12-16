@@ -1,4 +1,4 @@
--- 0022 · Ediciones, borrados «para todos» y reacciones que llegan por WhatsApp (paso 4.6e, primera parte).
+-- 0018 · Ediciones, borrados «para todos» y reacciones que llegan por WhatsApp (paso 4.6e, primera parte).
 -- NUNCA se edita una vez corrida.
 
 -- La marca en cada mensaje (la usan la pantalla, Claude, el buscador y el PDF de evidencia):

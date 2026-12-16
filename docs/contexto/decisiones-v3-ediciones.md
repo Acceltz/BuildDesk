@@ -1,7 +1,8 @@
 # Decisiones de la versión 3 · ediciones y borrados que llegan (paso 4.6e, primera parte)
 
 Se numeran al juntar. Solo lo que LLEGA: nada se manda, edita, borra ni reacciona desde el Tablero (el envío sigue
-apagado y prohibido). Migración 0022 (`wa_cambios` y cuatro columnas nuevas en `wa_mensajes`).
+apagado y prohibido). Migración 0018 (`wa_cambios` y cuatro columnas nuevas en `wa_mensajes`; era la 0022 en la
+rama).
 
 1. **Cómo llega una edición o un borrado.** WhatsApp no cambia el mensaje: manda un aviso aparte con el id del
    mensaje original. Edición: `protocolMessage` de tipo MESSAGE_EDIT con el texto nuevo (suelto o dentro de
@@ -51,8 +52,10 @@ apagado y prohibido). Migración 0022 (`wa_cambios` y cuatro columnas nuevas en 
    `motor.rs`, tres ediciones en una revisión = una pasada por el buscador. **Al juntar** con borrar-espacio (su
    migración crea `busqueda_filas`, fila del buscador → objeto): cambiar en `al_buscador` el `WHERE` por
    `rowid IN (SELECT fila FROM busqueda_filas WHERE tipo = 'wa' AND objeto_id IN (…))` (y conservar
-   `AND texto = viejo`, o escoger la fila de menor rowid): así deja de recorrer el buscador. Si un día Whisper
-   pone la transcripción en la MISMA fila del mensaje, el texto nuevo es `nuevo || ' ' || transcripcion`.
+   `AND texto = viejo`, o escoger la fila de menor rowid): así deja de recorrer el buscador.
+   **Al juntar con Whisper** (que pone el texto del audio en la MISMA fila del mensaje): `al_buscador` ya no busca
+   la fila por el texto viejo; escribe `TRIM(texto || ' ' || transcripcion)` del mensaje, como el disparador de
+   0016, así editar un mensaje no borra del buscador lo que dice su audio (prueba en `tests/ediciones.rs`).
 8. **Claude, por todos los caminos.** `leer_chat` y `buscar` del conector traen `editado`, `eliminado` y
    `eliminado_por` cuando los hay (este último como dato no confiable), y sus descripciones dicen que lo eliminado
    ya no vale como dicho. Siguen pasando solo por `claude_chats` (lo de trabajo). Las **reglas** (`asistente.rs`,
@@ -81,7 +84,7 @@ apagado y prohibido). Migración 0022 (`wa_cambios` y cuatro columnas nuevas en 
      `transcripcion`, `transcripcion_estado`, `editado`, `eliminado`, `eliminado_por` y `reacciones`. En
      `leer_chat`: `m.transcripcion AS audio_en_texto, m.editado, m.eliminado, m.eliminado_por`,
      `envolver(..., &["texto", "archivo", "audio_en_texto"])`, `marcas(...)` y las frases de las dos descripciones.
-   - **evidencia-resumen**: el PDF de evidencia debe leer `m.editado, m.eliminado, m.eliminado_por,
+   - **evidencia-resumen** (hecho al juntar): el PDF de evidencia debe leer `m.editado, m.eliminado, m.eliminado_por,
      m.texto_original` y escribir «(editado HH:MM; decía: …)» o «(eliminado para todos HH:MM)»; el resumen del
      día, `editado` y `eliminado`. Agregar a la prueba del PDF un mensaje editado y uno borrado.
    - Importar el «Exportar chat» («Se editó este mensaje», «Se eliminó este mensaje») puede usar las mismas

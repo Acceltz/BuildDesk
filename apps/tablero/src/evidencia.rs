@@ -74,6 +74,14 @@ struct Fila {
     huella: Option<String>,
     /// Cómo lo nombra WhatsApp (…@s.whatsapp.net es un teléfono; …@lid no), si lo trajo el motor.
     remitente_jid: Option<String>,
+    /// Paso 4.6e: el texto con que llegó (si se editó), cuándo se editó, cuándo lo borraron para todos y quién (en
+    /// un grupo, si no fue su autor).
+    texto_original: Option<String>,
+    editado: Option<String>,
+    eliminado: Option<String>,
+    eliminado_por: Option<String>,
+    /// Paso 4.5f: lo que dice el audio (Whisper), si ya se pasó a texto.
+    transcripcion: Option<String>,
 }
 
 /// Exporta el chat `chat_id` (de trabajo) entre `desde` y `hasta` (días de Colombia, ambos incluidos; sin ellos,
@@ -163,7 +171,9 @@ async fn leer_chat(
                 a.nombre AS adjunto, a.tamano, a.ruta, a.huella,
                 (SELECT mm.remitente_jid FROM wa_motor_mensajes mm
                   WHERE mm.organizacion_id = m.organizacion_id AND mm.chat_jid = ?5 AND mm.id = m.canal_id
-                    AND mm.remitente_jid IS NOT NULL LIMIT 1) AS remitente_jid
+                    AND mm.remitente_jid IS NOT NULL LIMIT 1) AS remitente_jid,
+                m.texto_original, m.editado, m.eliminado, m.eliminado_por,
+                CASE WHEN m.transcripcion_estado = 'hecha' THEN m.transcripcion END AS transcripcion
          FROM wa_mensajes m
          LEFT JOIN wa_adjuntos a ON a.mensaje_id = m.id AND a.organizacion_id = m.organizacion_id
          WHERE m.organizacion_id = ?1 AND m.chat_id = ?2
@@ -311,6 +321,23 @@ fn documento(
             let texto = f.texto.trim();
             if !texto.is_empty() {
                 doc.parrafo(texto, 10.0, false, 0.0, 10.0);
+            }
+            for marca in marcas_edicion(f) {
+                doc.parrafo(&marca, 9.0, false, 0.3, 10.0);
+            }
+            if let Some(t) = f
+                .transcripcion
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+            {
+                doc.parrafo(
+                    &format!("Audio en texto (Whisper, en este PC; puede tener errores): «{t}»"),
+                    9.5,
+                    false,
+                    0.2,
+                    10.0,
+                );
             }
         }
         let Some(nombre) = &f.adjunto else {
@@ -525,6 +552,40 @@ fn quien(f: &Fila, chat: &Chat) -> String {
         (None, Some(t)) => t,
         (None, None) => f.remitente.clone(),
     }
+}
+
+/// Paso 4.6e: «(editado HH:MM; decía: …)» y «(eliminado para todos HH:MM)». El texto del mensaje ya es el más
+/// nuevo y lo borrado se conserva: la marca dice qué pasó. La hora lleva el día si no es el del mensaje.
+fn marcas_edicion(f: &Fila) -> Vec<String> {
+    let dia = hora(&f.fecha).map(|c| c.date_naive());
+    let cuando = |iso: &str| match hora(iso) {
+        Some(c) if Some(c.date_naive()) == dia => format!("{:02}:{:02}", c.hour(), c.minute()),
+        Some(c) => fecha_hora(&c),
+        None => iso.to_string(),
+    };
+    let mut marcas = Vec::new();
+    if let Some(e) = &f.editado {
+        let decia = f.texto_original.as_deref().map(str::trim).unwrap_or("");
+        let decia = if decia.is_empty() {
+            "(sin texto)"
+        } else {
+            decia
+        };
+        marcas.push(format!("(editado {}; decía: {decia})", cuando(e)));
+    }
+    if let Some(e) = &f.eliminado {
+        // Quién lo borró si no fue su autor: «+» solo delante de un teléfono (el LID de WhatsApp no lo es).
+        let por = match f.eliminado_por.as_deref().map(str::trim) {
+            None => String::new(),
+            Some(n) if (8..=13).contains(&n.len()) && n.chars().all(|c| c.is_ascii_digit()) => {
+                format!(" por +{n}")
+            }
+            Some("") => " por un administrador del grupo".into(),
+            Some(_) => " por otro integrante del grupo".into(),
+        };
+        marcas.push(format!("(eliminado para todos {}{por})", cuando(e)));
+    }
+    marcas
 }
 
 fn cuantos(n: usize, uno: &str, varios: &str) -> String {
@@ -852,5 +913,59 @@ mod pruebas {
             "Foto: f.jpg · SHA-256: {}",
             correo::lectura::huella(&chica)
         )));
+    }
+
+    #[tokio::test]
+    async fn lo_editado_lo_borrado_y_los_audios_en_texto_salen_marcados() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let config = nucleo::config::Config::de_fabrica();
+        let org = config.organizacion.id.clone();
+        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
+        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
+                 VALUES ('w1', ?1, '120000000000000001@g.us', 'Comité', 1, 'trabajo', 'x');
+             INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha,
+                 texto, tipo, creado, texto_original, editado, eliminado, eliminado_por, transcripcion,
+                 transcripcion_estado) VALUES
+                 ('m1', ?1, 'w1', 'x1', '573000000002', 'Inspectora', 0, '2026-12-14T13:05:00Z',
+                     'Fundida el martes', 'texto', 'x', 'Fundida el lunes', '2026-12-14T13:09:00Z', NULL, NULL,
+                     NULL, NULL),
+                 ('m2', ?1, 'w1', 'x2', '573000000002', 'Inspectora', 0, '2026-12-14T13:20:00Z',
+                     'No firmen el acta', 'texto', 'x', NULL, NULL, '2026-12-15T13:21:00Z', NULL, NULL, NULL),
+                 ('m3', ?1, 'w1', 'x3', '573000000003', 'Residente', 0, '2026-12-14T13:30:00Z',
+                     'Otra cosa', 'texto', 'x', NULL, NULL, '2026-12-14T13:31:00Z', '573000000004', NULL, NULL),
+                 ('m4', ?1, 'w1', 'x4', '573000000002', 'Inspectora', 0, '2026-12-14T14:00:00Z', '', 'audio', 'x',
+                     NULL, NULL, NULL, NULL, 'La formaleta está lista', 'hecha'),
+                 ('m5', ?1, 'w1', 'x5', '573000000002', 'Inspectora', 0, '2026-12-14T14:05:00Z', '', 'audio', 'x',
+                     NULL, NULL, NULL, NULL, NULL, 'fallo')",
+        )
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (chat, filas) = leer_chat(&pool, &org, "w1", None, None).await.unwrap();
+        let (doc, _) = documento(tmp.path(), &chat, filas, None, None).unwrap();
+        let plano = doc.texto().replace('\n', " ");
+        assert!(
+            plano.contains("Fundida el martes (editado 08:09; decía: Fundida el lunes)"),
+            "{plano}"
+        );
+        assert!(
+            plano.contains("No firmen el acta (eliminado para todos 15/12/2026 a las 08:21)"),
+            "otro día lleva la fecha: {plano}"
+        );
+        assert!(plano.contains("Otra cosa (eliminado para todos 08:31 por +573000000004)"));
+        assert!(plano.contains(
+            "Audio en texto (Whisper, en este PC; puede tener errores): «La formaleta está lista»"
+        ));
+        assert_eq!(
+            plano.matches("Audio en texto").count(),
+            1,
+            "el que falló no lleva texto"
+        );
     }
 }

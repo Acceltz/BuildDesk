@@ -1,4 +1,4 @@
--- 0019 · Resumen del día hecho por Claude (paso 4.7b). NUNCA se edita una vez corrida.
+-- 0017 · Resumen del día hecho por Claude (paso 4.7b). NUNCA se edita una vez corrida.
 -- Mismas reglas que la 0001: UUID y fechas en texto, organizacion_id en todas las tablas.
 
 -- Cada resumen que se hizo (el de la mañana y los del botón «Actualizar»), para verlo después y comparar días.

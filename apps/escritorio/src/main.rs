@@ -8,9 +8,9 @@
 #[cfg(windows)]
 mod avisos;
 mod comandos_correo;
-mod comandos_visor;
-mod comandos_evidencia;
 mod comandos_ediciones;
+mod comandos_evidencia;
+mod comandos_visor;
 mod datos;
 #[cfg(windows)]
 mod elegir;

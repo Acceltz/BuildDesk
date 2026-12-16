@@ -12,7 +12,7 @@
 //! Si el aviso llega antes que el mensaje (o el mensaje nunca llega) queda «pendiente» y se aplica cuando llegue.
 //! Un aviso que no hizo el autor del mensaje queda «ignorado» (en un grupo, un administrador sí puede borrar).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use nucleo::base::ahora;
@@ -231,8 +231,8 @@ pub async fn aplicar(pool: &SqlitePool, org: &str) -> Resultado<()> {
         }
         let ultima = (filas.len() as i64) < TANDA;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-        // Mensaje → (texto que tenía en el buscador, texto nuevo).
-        let mut cambiados: BTreeMap<String, (String, String)> = BTreeMap::new();
+        // Los mensajes que cambiaron de texto (para el buscador).
+        let mut cambiados: BTreeSet<String> = BTreeSet::new();
         for p in &filas {
             let del_autor = p.mio == p.mensaje_mio
                 && (p.mensaje_mio
@@ -242,11 +242,6 @@ pub async fn aplicar(pool: &SqlitePool, org: &str) -> Resultado<()> {
             // En un grupo, un administrador también puede borrar para todos lo de otro (se muestra quién).
             let vale = del_autor || (p.tipo == "eliminado" && p.es_grupo);
             if vale && p.tipo == "editado" {
-                let antes: String =
-                    sqlx::query_scalar("SELECT texto FROM wa_mensajes WHERE id = ?")
-                        .bind(&p.mensaje_id)
-                        .fetch_one(&mut *tx)
-                        .await?;
                 // Una edición vieja que llega después de una más nueva queda como versión, sin pisar el texto.
                 let hecho = sqlx::query(
                     "UPDATE wa_mensajes SET texto_original = COALESCE(texto_original, texto), texto = ?1,
@@ -260,10 +255,7 @@ pub async fn aplicar(pool: &SqlitePool, org: &str) -> Resultado<()> {
                 .await?
                 .rows_affected();
                 if hecho > 0 {
-                    cambiados
-                        .entry(p.mensaje_id.clone())
-                        .or_insert_with(|| (antes, String::new()))
-                        .1 = p.texto.clone();
+                    cambiados.insert(p.mensaje_id.clone());
                 }
             } else if vale {
                 sqlx::query(
@@ -308,39 +300,30 @@ thread_local! {
 }
 
 /// Pone el texto nuevo de los mensajes editados en el buscador, en UNA sola pasada: en FTS5 la fila no se puede
-/// buscar por `objeto_id` sin recorrer el buscador entero (columna UNINDEXED). Solo cambia la fila que tenía el
-/// texto viejo, así no toca otra fila del mismo mensaje (la del audio en texto de Whisper).
-/// Al juntar con la tabla `busqueda_filas` (fila del buscador → objeto), cambiar el WHERE por `rowid IN (…)`: así
-/// deja de recorrer el buscador. Si un día la fila del mensaje lleva también la transcripción, el texto nuevo es
-/// `nuevo || ' ' || transcripcion` y la fila se escoge por `busqueda_filas`, no por el texto viejo.
-async fn al_buscador(
-    tx: &mut SqliteConnection,
-    cambiados: &BTreeMap<String, (String, String)>,
-) -> Resultado<()> {
+/// buscar por `objeto_id` sin recorrer el buscador entero (columna UNINDEXED). La fila del mensaje lleva también lo
+/// que dice su audio (Whisper, migración 0016): se conserva, igual que en el disparador `busqueda_wa_audio`.
+/// Cuando entre la tabla `busqueda_filas` (fila del buscador → objeto), cambiar el WHERE por `rowid IN (…)`: así
+/// deja de recorrer el buscador.
+async fn al_buscador(tx: &mut SqliteConnection, cambiados: &BTreeSet<String>) -> Resultado<()> {
     if cambiados.is_empty() {
         return Ok(());
     }
-    sqlx::query(
-        "CREATE TEMP TABLE IF NOT EXISTS b_editados (objeto_id TEXT PRIMARY KEY, viejo TEXT NOT NULL,
-             nuevo TEXT NOT NULL)",
-    )
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("CREATE TEMP TABLE IF NOT EXISTS b_editados (objeto_id TEXT PRIMARY KEY)")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM temp.b_editados")
         .execute(&mut *tx)
         .await?;
-    for (id, (viejo, nuevo)) in cambiados {
-        sqlx::query("INSERT INTO temp.b_editados VALUES (?, ?, ?)")
+    for id in cambiados {
+        sqlx::query("INSERT INTO temp.b_editados VALUES (?)")
             .bind(id)
-            .bind(viejo)
-            .bind(nuevo)
             .execute(&mut *tx)
             .await?;
     }
     sqlx::query(
-        "UPDATE busqueda SET texto = (SELECT e.nuevo FROM temp.b_editados e WHERE e.objeto_id = busqueda.objeto_id)
-         WHERE tipo = 'wa' AND objeto_id IN (SELECT objeto_id FROM temp.b_editados)
-           AND texto = (SELECT e.viejo FROM temp.b_editados e WHERE e.objeto_id = busqueda.objeto_id)",
+        "UPDATE busqueda SET texto = (SELECT TRIM(COALESCE(m.texto, '') || ' ' || COALESCE(m.transcripcion, ''))
+                                      FROM wa_mensajes m WHERE m.id = busqueda.objeto_id)
+         WHERE tipo = 'wa' AND objeto_id IN (SELECT objeto_id FROM temp.b_editados)",
     )
     .execute(&mut *tx)
     .await?;

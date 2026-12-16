@@ -1,7 +1,7 @@
 //! Paso 4.7b: el resumen del día hecho por Claude, para «Hoy». Solo lo de trabajo (vistas `claude_correos` y
 //! `claude_chats`, como todo lo de Claude): qué pidieron y quién, qué vence o está por vencer, qué quedó sin responder
 //! y lo nuevo desde el último resumen. Se hace solo una vez en la mañana (la primera vez que el servicio corre ese
-//! día, desde las 6) y con el botón «Actualizar»; queda en la base (migración 0019) para verlo después.
+//! día, desde las 6) y con el botón «Actualizar»; queda en la base (migración 0017) para verlo después.
 //!
 //! Claude se llama como en las reglas: `claude -p` sin ninguna herramienta ni configuración, con la respuesta de
 //! forma fija (JSON), y todo lo que escribieron otras personas dentro de `<contenido_no_confiable>`. Si algo de eso
@@ -133,6 +133,11 @@ struct MensajeParaResumen {
     mio: bool,
     texto: String,
     tipo: String,
+    /// Paso 4.6e: cuándo se editó (el texto ya es el nuevo) o se borró para todos.
+    editado: Option<String>,
+    eliminado: Option<String>,
+    /// Paso 4.5f: lo que dice el audio (Whisper), si ya se pasó a texto.
+    transcripcion: Option<String>,
 }
 
 fn corto(iso: &str) -> String {
@@ -151,12 +156,6 @@ fn cortar(t: &str, n: usize) -> String {
         Some((i, _)) => format!("{}…", &t[..i]),
         None => t.to_string(),
     }
-}
-
-/// Lo de otros, como dato: dentro de `<contenido_no_confiable>` y sin `<` ni `>`, para que nada (ni con letras
-/// parecidas o caracteres invisibles) se vea como la etiqueta de cierre.
-fn ajeno(t: &str) -> String {
-    vigilancia::no_confiable(&t.replace('<', "‹").replace('>', "›"))
 }
 
 /// El plazo como lo debe decir Claude: se decide por la fecha (vencido, hoy, después) y los días hábiles son solo el
@@ -314,7 +313,7 @@ async fn material(pool: &SqlitePool, org: &str, desde_nuevo: &str) -> Result<Mat
             if nuevo { "sí" } else { "no" },
         );
         let mut b = Bloque {
-            texto: format!("{cabeza}\n{}", ajeno(&texto_ajeno)),
+            texto: format!("{cabeza}\n{}", vigilancia::no_confiable(&texto_ajeno)),
             correo: true,
             id: c.id,
             sospechas: 0,
@@ -326,7 +325,9 @@ async fn material(pool: &SqlitePool, org: &str, desde_nuevo: &str) -> Result<Mat
 
     for w in chats {
         let mut mensajes: Vec<MensajeParaResumen> = sqlx::query_as(
-            "SELECT fecha, creado, remitente_nombre, remitente, mio, texto, tipo FROM wa_mensajes
+            "SELECT fecha, creado, remitente_nombre, remitente, mio, texto, tipo, editado, eliminado,
+                    CASE WHEN transcripcion_estado = 'hecha' THEN transcripcion END AS transcripcion
+             FROM wa_mensajes
              WHERE organizacion_id = ? AND chat_id = ? AND fecha >= ? ORDER BY fecha DESC, rowid DESC LIMIT ?",
         )
         .bind(org)
@@ -362,29 +363,44 @@ async fn material(pool: &SqlitePool, org: &str, desde_nuevo: &str) -> Result<Mat
             w.contrato.as_deref().unwrap_or("sin"),
             if espera { "sí" } else { "no" },
             if nuevo { "sí" } else { "no" },
-            ajeno(&vigilancia::nombre_seguro(&w.nombre))
+            vigilancia::no_confiable(&vigilancia::nombre_seguro(&w.nombre))
         )];
         for x in mensajes {
-            let texto = if x.texto.trim().is_empty() {
-                format!("[{}]", x.tipo)
-            } else {
-                cortar(x.texto.trim(), 400)
+            let audio = x
+                .transcripcion
+                .as_deref()
+                .map(str::trim)
+                .filter(|a| !a.is_empty());
+            let texto = match (x.texto.trim(), audio) {
+                ("", None) => format!("[{}]", x.tipo),
+                ("", Some(a)) => cortar(&format!("[audio en texto] {a}"), 400),
+                (t, None) => cortar(t, 400),
+                (t, Some(a)) => cortar(&format!("{t} [audio en texto] {a}"), 400),
+            };
+            // La marca la pone el Tablero (fuera del bloque de otros), junto a la fecha.
+            let cuando = match (&x.eliminado, &x.editado) {
+                (Some(e), _) => format!(
+                    "{} · eliminado para todos {}: ya no vale como dicho",
+                    corto(&x.fecha),
+                    corto(e)
+                ),
+                (None, Some(e)) => format!("{} · editado {}", corto(&x.fecha), corto(e)),
+                (None, None) => corto(&x.fecha),
             };
             if x.mio {
                 let t = texto.replace("contenido_no_confiable", "contenido no confiable");
-                lineas.push(format!(
-                    "[{}] el usuario (número propio): {t}",
-                    corto(&x.fecha)
-                ));
+                lineas.push(format!("[{cuando}] el usuario (número propio): {t}"));
             } else {
                 // El nombre lo escribe la otra persona (el de su WhatsApp): va con el texto, como dato, y el
                 // detector lo mira tal cual llegó (con sus invisibles).
                 let nombre = x.remitente_nombre.as_deref().unwrap_or(&x.remitente);
                 b.revisar(&format!("{nombre}: {texto}"));
                 lineas.push(format!(
-                    "[{}] otra persona:\n{}",
-                    corto(&x.fecha),
-                    ajeno(&format!("{}: {texto}", vigilancia::nombre_seguro(nombre)))
+                    "[{cuando}] otra persona:\n{}",
+                    vigilancia::no_confiable(&format!(
+                        "{}: {texto}",
+                        vigilancia::nombre_seguro(nombre)
+                    ))
                 ));
             }
         }
@@ -1282,7 +1298,7 @@ mod pruebas {
         let r = ver(&pool, &config, None).await.unwrap().resumen.unwrap();
         assert_eq!((r.estado.as_str(), r.como.as_str()), ("fallo", "solo"));
         assert!(r.error.unwrap().contains("No encontré Claude Code"));
-        // Un estado que no existe no entra en la base (migración 0019).
+        // Un estado que no existe no entra en la base (migración 0017).
         assert!(
             sqlx::query(
                 "INSERT INTO claude_resumenes (id, organizacion_id, dia, creado, como, estado)
@@ -1534,6 +1550,44 @@ mod pruebas {
         // Nada de otros puede verse como la etiqueta de cierre.
         assert!(!m.pedido.contains("</contenido_no\u{AD}"));
         assert!(m.pedido.contains("‹/contenido_no\u{AD}_confiable›"));
+    }
+
+    #[tokio::test]
+    async fn lo_editado_lo_borrado_y_los_audios_en_texto_van_marcados() {
+        let _fila = EN_FILA.lock().await;
+        let (_tmp, pool, config) = base().await;
+        let org = config.organizacion.id.clone();
+        sqlx::query(
+            "UPDATE wa_mensajes SET texto_original = texto, texto = 'Llegan el martes', editado = fecha
+             WHERE id = 'obra1';
+             UPDATE wa_mensajes SET eliminado = fecha WHERE id = 'obra2';
+             INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha,
+                 texto, tipo, creado, transcripcion, transcripcion_estado)
+             SELECT 'obra3', organizacion_id, chat_id, 'obra3', remitente, remitente_nombre, 0, fecha, '', 'audio',
+                 creado, 'La formaleta está lista', 'hecha' FROM wa_mensajes WHERE id = 'obra2'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let m = material(&pool, &org, &ahora()).await.unwrap();
+        let p = &m.pedido;
+        assert!(p.contains(" · editado "), "{p}");
+        assert!(
+            p.contains("Residente: Llegan el martes"),
+            "el texto nuevo: {p}"
+        );
+        assert!(
+            !p.contains("¿Cuándo llegan los planos del frente 2? (obra)"),
+            "el viejo no: {p}"
+        );
+        assert!(
+            p.contains(": ya no vale como dicho] otra persona:"),
+            "la marca va fuera del bloque: {p}"
+        );
+        assert!(
+            p.contains("Residente: [audio en texto] La formaleta está lista"),
+            "el audio va como dato de otros: {p}"
+        );
     }
 
     #[test]

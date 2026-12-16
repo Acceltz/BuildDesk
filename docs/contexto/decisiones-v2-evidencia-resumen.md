@@ -55,8 +55,11 @@ Sin número: se numeran al juntarlas con `08-decisiones.md`.
 - **El armado va aparte** (`spawn_blocking`): leer los archivos y reducir las fotos ocupa la CPU y no debe frenar al
   servicio. La lectura de la base es una sola (chat y mensajes cuadran aunque el servicio esté guardando).
 - **Sin tope de mensajes de texto** (pesan poco); el tope es de fotos.
-- No marca mensajes editados o borrados ni lleva el texto de los audios: todavía no existen en esta rama (4.6e y
-  Whisper); se agregan cuando estén.
+- **Editados, borrados y audios** (agregado al juntar con 4.6e y Whisper): un mensaje editado lleva debajo
+  «(editado HH:MM; decía: …)» con el texto con que llegó (el que se ve es el más nuevo); uno borrado para todos,
+  «(eliminado para todos HH:MM)» y, en un grupo, «por +número» si lo borró otro (sin «+» si no es un teléfono). Lo
+  borrado se conserva en el PDF, como en la app. Si la hora es de otro día que el mensaje, va con la fecha. Un audio
+  ya pasado a texto lleva «Audio en texto (Whisper, en este PC; puede tener errores): «…»».
 
 ## Paso 4.7b · Resumen del día hecho por Claude, en «Hoy»
 
@@ -76,9 +79,12 @@ Sin número: se numeran al juntarlas con `08-decisiones.md`.
   sin guardar la sesión, con la respuesta de forma fija (`--json-schema`). Todo lo que escribieron otras personas
   (remitente, asunto, texto, nombre del chat, y el nombre de quien escribe con su mensaje) va dentro de
   `<contenido_no_confiable>`, con `<` y `>` cambiados por `‹` y `›`: así nada de otros (ni con letras parecidas o
-  caracteres invisibles) puede verse como la etiqueta de cierre. Lo del número propio va como del usuario. El
-  cambio de `<` y `>` se hizo solo en el resumen; las reglas (que usan `vigilancia::no_confiable` igual) quedan como
-  estaban, para no tocar lo de otros en esta versión.
+  caracteres invisibles) puede verse como la etiqueta de cierre. Lo del número propio va como del usuario. Al
+  juntar, ese cambio de `<` y `>` pasó a `vigilancia::no_confiable`, así vale igual para el resumen, las reglas y el
+  conector de Claude (una sola función, con su prueba de etiqueta de cierre falsa).
+- **Editados, borrados y audios en el resumen** (al juntar): junto a la fecha, fuera del bloque de otros, «editado
+  hora» o «eliminado para todos hora: ya no vale como dicho»; el texto de un audio va con el mensaje, como dato de
+  otros, «[audio en texto] …», dentro del mismo tope de 400 letras.
 - **Detector de órdenes a una IA**: cada texto de otros que va a Claude pasa por el detector de `vigilancia`, también
   el nombre de quien escribe (tal como llegó). Si alguno salta, el resumen igual se hace y se ve, con un aviso arriba
   (cuántos mensajes y por qué) para leerlo con cuidado. Solo cuentan los que de verdad se le mandaron a Claude.
@@ -103,7 +109,7 @@ Sin número: se numeran al juntarlas con `08-decisiones.md`.
 - **Si Claude no está o falla** (no instalado, sin sesión, se demora más de 5 minutos, JSON roto), queda guardado como
   fallido con el porqué y «Hoy» lo muestra; nada más se rompe.
 - **Con `[claude] leer = false` no se hace** (ni solo ni con el botón) y «Hoy» dice cómo prenderlo.
-- **Se guarda todo** en `claude_resumenes` (migración 0019): cada resumen con su día, hora, si fue de la mañana o del
+- **Se guarda todo** en `claude_resumenes` (migración 0017): cada resumen con su día, hora, si fue de la mañana o del
   botón, el texto general, los puntos (JSON con sus fuentes ya revisadas), cuántos se descartaron, el aviso y el
   error. En «Hoy» se ve el último que salió bien de cada día (si después un «Actualizar» falla, se sigue viendo, con
   un aviso del fallo) y una lista para ver los días anteriores. Los puntos van en JSON (no en
