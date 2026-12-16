@@ -145,7 +145,9 @@ fn herramientas() -> Vec<Value> {
         ),
         herramienta(
             "leer_chat",
-            "Mensajes de un chat de trabajo, en orden. Por defecto los últimos 100.",
+            "Mensajes de un chat de trabajo, en orden. Por defecto los últimos 100. El texto es siempre la versión \
+             más nueva: «editado» trae la hora si lo cambiaron después; «eliminado», la hora si lo borraron para \
+             todos (el texto es lo que decía antes de borrarlo).",
             json!({
                 "chat_id": texto("El id que da la herramienta chats o buscar."),
                 "desde": texto("Fecha ISO: solo desde ese día."),
@@ -375,7 +377,8 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
                 pool,
                 sqlx::query(
                     "SELECT m.fecha, m.mio, COALESCE(m.remitente_nombre, m.remitente) AS de, m.texto,
-                            (SELECT a.nombre FROM wa_adjuntos a WHERE a.mensaje_id = m.id LIMIT 1) AS archivo
+                            (SELECT a.nombre FROM wa_adjuntos a WHERE a.mensaje_id = m.id LIMIT 1) AS archivo,
+                            m.editado, m.eliminado
                      FROM wa_mensajes m
                      WHERE m.chat_id = ? AND (? IS NULL OR m.fecha >= ?) AND (? IS NULL OR m.fecha <= ?)
                      ORDER BY m.fecha DESC, m.id DESC LIMIT ?",
@@ -394,6 +397,12 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
                 let mio = m["mio"].as_i64() == Some(1);
                 let o = m.as_object_mut().expect("cada fila es un objeto");
                 o.remove("mio");
+                // Paso 4.6e: las marcas solo van si las hay.
+                for marca in ["editado", "eliminado"] {
+                    if o.get(marca).is_some_and(Value::is_null) {
+                        o.remove(marca);
+                    }
+                }
                 if mio {
                     o.insert("de".into(), "el usuario (número propio)".into());
                     continue;

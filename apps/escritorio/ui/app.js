@@ -1413,10 +1413,12 @@ async function pintarMensajes(mensajes, chat) {
     // En un grupo con varios de sus números, lo propio dice desde cuál salió (paso 4.5a).
     const quien = !m.mio ? `<div class="q">${esc(m.remitente_nombre || m.remitente)}</div>` : numerosDe(chat).length > 1 ? `<div class="q">desde ${esc(nombreNumero(m.remitente))}</div>` : "";
     const hora = new Date(m.fecha).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
-    partes.push(`<div class="globo ${m.mio ? "mio" : ""}">${chat.es_grupo ? quien : ""}${marcaAlerta(m, alertas)}${medio}${m.texto ? `<div class="t">${esc(m.texto)}</div>` : ""}<div class="h">${hora}</div></div>`);
+    const ed = marcasEdicion(m); // ediciones.js (paso 4.6e)
+    partes.push(`<div class="globo ${m.mio ? "mio" : ""}${ed.clase}">${chat.es_grupo ? quien : ""}${marcaAlerta(m, alertas)}${ed.arriba}${medio}${m.texto ? `<div class="t">${esc(m.texto)}</div>` : ""}<div class="h">${ed.hora}${hora}</div>${ed.abajo}</div>`);
   }
   conv.innerHTML = partes.join("");
   avisoAlertas(conv, chat, alertas);
+  activarEdiciones(conv); // ediciones.js
   // Las fotos crecen al cargar: mientras tanto se sigue mostrando lo último (si no se ha subido a leer).
   const caja = conv.parentElement;
   conv.querySelectorAll("img").forEach((img) =>

@@ -20,6 +20,7 @@ use sqlx::FromRow;
 use tablero::propuestas::{self, Propuesta};
 use whatsapp::chats::{self, FilaChat, FilaMensaje};
 
+pub mod ediciones;
 pub mod propuestos;
 pub mod respaldos;
 pub mod sesion;
