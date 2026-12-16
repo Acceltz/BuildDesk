@@ -625,6 +625,49 @@ mod pruebas {
         assert!(l.iter().all(|c| c.completo && c.con_config && c.tamano > 0));
     }
 
+    /// Paso 4.6a: la copia en caliente queda sana y completa aunque se esté escribiendo en la base al mismo tiempo,
+    /// sin `-wal` (se puede recuperar tal cual); la de antes de borrar guarda solo las dos más recientes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn la_copia_en_caliente_sale_sana_mientras_se_escribe() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let pool = base::abrir(&carpeta.base()).await.unwrap();
+        let org = crate::config::Organizacion {
+            id: "6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5".into(),
+            nombre: "Prueba".into(),
+        };
+        base::asegurar_organizacion(&pool, &org).await.unwrap();
+        let escritor = {
+            let pool = pool.clone();
+            let org = org.id.clone();
+            tokio::spawn(async move {
+                for i in 0..400 {
+                    base::auditar(&pool, &org, "prueba", "escribe", Some(&"x".repeat(2000 + i)))
+                        .await
+                        .unwrap();
+                }
+            })
+        };
+        let mut rutas = Vec::new();
+        for _ in 0..3 {
+            rutas.push(antes_de_borrar(&pool, &carpeta).await.unwrap());
+        }
+        escritor.await.unwrap();
+        for r in &rutas[1..] {
+            assert!(sana(r).await, "{r:?}");
+            assert!(!r.with_file_name("tablero.db-wal").exists());
+        }
+        assert!(!rutas[0].exists(), "solo quedan las dos más recientes");
+        let copia = SqlitePool::connect(&format!("sqlite:{}?mode=ro", rutas[2].display()))
+            .await
+            .unwrap();
+        let modo: String = sqlx::query_scalar("PRAGMA journal_mode")
+            .fetch_one(&copia)
+            .await
+            .unwrap();
+        assert_eq!(modo, "delete");
+    }
+
     #[tokio::test]
     async fn un_respaldo_que_falla_no_cuenta_como_hecho() {
         let tmp = tempfile::tempdir().unwrap();

@@ -366,7 +366,8 @@ async fn carga_grande() {
         .execute(&d.pool)
         .await
         .unwrap();
-    eprintln!("{:<48} {:>8.3} s", "Respaldo como antes (VACUUM INTO)", t.elapsed().as_secs_f64());
+    let antes = t.elapsed();
+    eprintln!("{:<48} {:>8.3} s", "Respaldo como antes (VACUUM INTO)", antes.as_secs_f64());
     std::fs::remove_file(&viejo).unwrap();
     let t = Instant::now();
     nucleo::respaldo::respaldar(&d.pool, &d.carpeta, chrono::Local::now().date_naive(), 14)
@@ -374,8 +375,9 @@ async fn carga_grande() {
         .unwrap();
     let t = t.elapsed();
     eprintln!("{:<48} {:>8.3} s", "Respaldo", t.as_secs_f64());
-    // El respaldo no entra en «menos de 1 s»: se pide que no tarde un minuto.
-    assert!(t < Duration::from_secs(30), "el respaldo tardó {t:?}");
+    // El respaldo no entra en «menos de 1 s» (copia la base entera, al ritmo del disco): se pide que tarde menos de
+    // la mitad que antes.
+    assert!(t < antes / 2, "el respaldo tardó {t:?} (antes {antes:?})");
     let _ = std::fs::remove_dir_all(d.carpeta.respaldos());
     // Paso 4.5i: borrar un correo y un chat sueltos (con el respaldo de antes, que es casi todo el tiempo).
     let uno: String = sqlx::query_scalar("SELECT id FROM correos ORDER BY id DESC LIMIT 1")

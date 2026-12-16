@@ -284,11 +284,13 @@ pub async fn mensajes(
     hasta: Option<&str>,
     limite: i64,
 ) -> Resultado<Vec<FilaMensaje>> {
+    // Con el índice del chat (ya ordenado por fecha). Sin decirlo, SQLite 3.54 escogía el de organización, chat y
+    // fecha saltándose la organización y ordenaba aparte todo el chat: 6 s con 90.000 mensajes (prueba de carga).
     let mut lista: Vec<FilaMensaje> = sqlx::query_as(
         "SELECT m.fecha, m.remitente, m.remitente_nombre, m.mio, m.texto, m.tipo,
                 a.id AS adjunto_id, a.nombre AS adjunto, a.tamano, a.ruta, a.error, a.huella IS NOT NULL AS bajado,
                 COALESCE(a.a_pedido = 1 AND a.huella IS NULL, 0) AS a_pedido
-         FROM wa_mensajes m LEFT JOIN wa_adjuntos a ON a.mensaje_id = m.id
+         FROM wa_mensajes m INDEXED BY wa_mensajes_por_chat LEFT JOIN wa_adjuntos a ON a.mensaje_id = m.id
          WHERE m.chat_id = ? AND (? IS NULL OR m.fecha <= ?) ORDER BY m.fecha DESC LIMIT ?",
     )
     .bind(chat_id)
