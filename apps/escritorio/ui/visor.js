@@ -15,7 +15,7 @@ window.addEventListener(
     if (!el || el.closest(".visor") || /\.eml$/i.test(el.dataset.relativa)) return;
     ev.stopPropagation();
     ev.preventDefault();
-    const caja = el.closest("#w-conv, .lector, #cajon-cuerpo") || document;
+    const caja = el.closest("#w-conv, .lector-cuerpo, #cajon-cuerpo") || document;
     const fotos = el.tagName === "IMG" && !el.classList.contains("sticker") ? [...caja.querySelectorAll("img[data-relativa]:not(.sticker)")] : [el];
     verArchivos(
       fotos.map((x) => x.dataset.relativa),

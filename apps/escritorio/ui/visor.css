@@ -16,3 +16,4 @@
 .globo audio{display:block;width:280px;max-width:100%;height:40px;margin:4px 0}
 .globo .transcripcion{font-size:12.5px;color:var(--muted);border-left:2px solid var(--line);padding-left:8px;margin:2px 0 4px;white-space:pre-wrap;word-break:break-word}
 .globo .transcripcion.faint{color:var(--faint);font-style:italic}
+.visor [hidden]{display:none!important}

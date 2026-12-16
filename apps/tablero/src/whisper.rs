@@ -367,6 +367,20 @@ mod pruebas {
         assert!(opus_a_wav(&TONO[..200]).is_err());
     }
 
+    /// A mano, con el Whisper de verdad y un audio inventado (nunca uno real del usuario):
+    /// `TABLERO_WHISPER=<carpeta de whisper> TABLERO_AUDIO_PRUEBA=<nota.ogg> cargo test -p tablero --lib
+    /// whisper_de_verdad -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "usa el Whisper instalado en el PC; se corre a mano"]
+    async fn whisper_de_verdad() {
+        let w = ubicar().expect("falta TABLERO_WHISPER con whisper-cli y el modelo");
+        let audio = std::env::var_os("TABLERO_AUDIO_PRUEBA").expect("falta TABLERO_AUDIO_PRUEBA");
+        let inicio = Instant::now();
+        let texto = transcribir(&w, Path::new(&audio)).await.unwrap();
+        println!("({:.0} s) {texto}", inicio.elapsed().as_secs_f64());
+        assert!(!texto.is_empty());
+    }
+
     #[test]
     fn lo_que_imprime_whisper_queda_en_un_parrafo() {
         assert_eq!(
