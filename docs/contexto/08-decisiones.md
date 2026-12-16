@@ -1702,3 +1702,21 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     del audio en la misma fila), `busqueda_filas` para encontrarla sin recorrer el buscador (al buscar, al borrar, al
     pasar un audio a texto, al editar y al completar la descripción que llega después) y `busqueda_chats` para los
     nombres de los chats. Lo que se agregue después y cambie una fila del buscador debe ir por `busqueda_filas`.
+294. *2026-12-16, pedido del usuario.* **Versión 3 con cinco agentes** (el usuario dijo «sigue con la versión 3» antes
+    del piloto 4.5g): 4.5h quitar el conector viejo («Ahora el código»: traer una vez lo que falte de su
+    `messages.db` y quitar el código; las carpetas del PC a la papelera y desvincular «Claude PC» del celular quedan
+    para después del piloto, cuando él diga), 4.6b historial de 1 año («Desde lo más viejo»: un año más hacia atrás
+    desde el mensaje más viejo guardado, cada vez que se toque), 4.6d por cable dividido en dos (la conexión ADB
+    dentro del programa, sin `adb.exe`, y abrir la copia cifrada con la clave de 64 dígitos, que nunca se guarda; el
+    celular del usuario es Android y acepta prender esa copia), y la segunda parte de 4.6e (stickers, editar, borrar
+    y reaccionar, detrás del envío apagado; el usuario recordó que «hay stickers que son gif y con sonido»). El
+    contrato entre la conexión y la copia es `crates/whatsapp/src/celular.rs` (trait `Celular`).
+295. *2026-12-16, pedido del usuario.* **Exportar todo junto (paso 4.6f, versión 3).** Configuración → Exportar ya
+    saca el correo y WhatsApp por separado (4.3c, solo lo de trabajo); falta un tercer botón que saque los dos en una
+    sola carpeta, usando lo mismo.
+296. *2026-12-16, pedido del usuario.* **Actualizar el Tablero solo desde GitHub (paso 4.9, versión 4, antes de
+    compartir la app con otros usuarios).** Todo automático para usuarios novatos (buscar, bajar, revisar la firma,
+    poner al cerrar o al abrir, avisar en «Hoy»); la actualización cambia solo los programas, nunca `datos`; respaldo
+    antes; vuelta sola a la versión anterior si la nueva no abre; ningún enlace se pierde (WhatsApp vinculado,
+    cuentas de correo, conector de Claude, acceso directo, avisos de Windows). Falta decidir dónde quedan las
+    versiones públicas (el repositorio hoy es privado) y si se compra un certificado de firma de código.

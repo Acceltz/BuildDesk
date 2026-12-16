@@ -65,10 +65,12 @@ programa\datos\
 | 4.6c | Importar el «Exportar chat» de WhatsApp (.txt o .zip, Android y iPhone) | Adelantado de la versión 3 (2026-12-16, n.º 276-288), espera revisión del usuario |
 | 4.6d | Historial del celular por cable (ADB): copia local cifrada con clave de 64 dígitos y sus archivos | Por hacer; solo Android |
 | 4.6e | Stickers, editar, borrar y reaccionar (también Claude, con límites); primero: que las ediciones y borrados que llegan se vean (n.º 148) | Primera parte (lo que llega: ediciones, borrados y reacciones se ven) adelantada de la versión 3 (2026-12-16, n.º 261-275), espera revisión del usuario; lo demás por hacer, el envío sigue apagado |
+| 4.6f | Exportar todo junto: un tercer botón en Configuración → Exportar que saca correo y WhatsApp en una sola carpeta (n.º 295) | Por hacer; versión 3 |
 | 4.7a | Exportar un chat a PDF como evidencia (quién, fecha y hora, fotos, huella de los archivos) | Hecho en la versión 2 (2026-12-16, n.º 195-213), espera revisión del usuario |
 | 4.7b | Resumen del día hecho por Claude en «Hoy» (solo trabajo; cada punto lleva a su correo o chat) | Hecho en la versión 2 (2026-12-16, n.º 214-231), espera revisión del usuario |
 | 4.7c | Prender el envío: lista de revisión con el usuario y por partes; hasta aquí sigue prohibido | Por hacer; solo con el «sí» del usuario |
 | 4.8 | Inicio de sesión del Tablero: una clave propia que cifra las claves de los correos y sirve desde cualquier cuenta de Windows; seguridad moderada (n.º 150) | Por hacer; de último, el usuario quiere probar antes |
+| 4.9 | Actualizar el Tablero solo desde GitHub, sin preguntar a usuarios novatos, sin perder datos ni enlaces (WhatsApp vinculado, cuentas de correo, conector de Claude), con firma y vuelta atrás si falla (n.º 296) | Por hacer; versión 4, antes de compartir la app |
 
 Detalle de cada paso en el plan del proyecto (fuera del repositorio).
 
