@@ -44,6 +44,12 @@ const MARCA: &str = "copia-cargar.json";
 /// Donde queda lo que había antes de cargar una copia (dentro de `respaldos\`).
 pub const APARTE: &str = "antes-de-cargar-copia-";
 const FORMATO: u32 = 1;
+/// Los archivos de la base: al poner una copia se mueven primero, para que si otro programa los tiene abiertos no se
+/// mueva nada.
+const BASE: [&str; 3] = ["tablero.db", "tablero.db-wal", "tablero.db-shm"];
+/// Lo que se dice si otro programa tiene abierto un archivo del Tablero al poner la copia.
+pub const ABIERTO: &str = "No se pudo poner la copia porque otro programa tiene abierto un archivo del Tablero. \
+     Cierre Claude (y la terminal de Claude) y los archivos del Tablero que tenga abiertos, y vuelva a abrir el Tablero.";
 
 /// Lo de la carpeta de datos que se queda donde está: ni sale en la copia ni se cambia al cargar una. Todo lo que la
 /// copia arma de paso va dentro de la carpeta de datos ([`TEMPORAL`]), nunca en la carpeta temporal de Windows.
@@ -94,6 +100,8 @@ pub struct Avance {
     fase: Mutex<String>,
     hecho: AtomicU64,
     total: AtomicU64,
+    /// Se cerró el Tablero a mitad de la copia: se deja sin terminar (y sin el archivo a medias).
+    cancelada: AtomicBool,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -125,25 +133,10 @@ impl Avance {
     fn sumar(&self, n: u64) {
         self.hecho.fetch_add(n, Ordering::Relaxed);
     }
-}
 
-/// Una copia a la vez (exportar o cargar), en todo el programa.
-static OCUPADA: AtomicBool = AtomicBool::new(false);
-
-struct Turno;
-
-impl Turno {
-    fn tomar() -> Result<Turno> {
-        if OCUPADA.swap(true, Ordering::SeqCst) {
-            bail!("ya se está haciendo una copia completa; espere a que termine");
-        }
-        Ok(Turno)
-    }
-}
-
-impl Drop for Turno {
-    fn drop(&mut self) {
-        OCUPADA.store(false, Ordering::SeqCst);
+    /// Deja la copia sin terminar en cuanto pueda (entre un trozo y otro de lo que copia): borra lo que iba haciendo.
+    pub fn cancelar(&self) {
+        self.cancelada.store(true, Ordering::SeqCst);
     }
 }
 
@@ -273,6 +266,11 @@ fn copiar_contando(
     let mut buf = vec![0u8; 1 << 20];
     let mut total = 0;
     loop {
+        if avance.cancelada.load(Ordering::SeqCst) {
+            return Err(std::io::Error::other(
+                "se cerró el Tablero: la copia se dejó sin terminar",
+            ));
+        }
         let n = de.read(&mut buf)?;
         if n == 0 {
             return Ok(total);
@@ -323,7 +321,7 @@ where
     F: FnOnce() -> Fut,
     Fut: Future<Output = ()>,
 {
-    let _turno = Turno::tomar()?;
+    avance.cancelada.store(false, Ordering::SeqCst);
     let destino = revisar_destino(carpeta, destino)?;
     let parcial = destino.with_extension(format!("{EXTENSION}.parcial"));
     if carpeta.raiz().join(MARCA).exists() {
@@ -730,7 +728,7 @@ pub async fn preparar_carga(
     paquete: &Path,
     avance: Arc<Avance>,
 ) -> Result<Vista> {
-    let _turno = Turno::tomar()?;
+    avance.cancelada.store(false, Ordering::SeqCst);
     if carpeta.raiz().join(MARCA).exists() {
         bail!("ya hay una copia lista para cargarse: cierre el Tablero y vuelva a abrirlo");
     }
@@ -901,6 +899,12 @@ fn rutas_que_faltan(config: &Config) -> Vec<String> {
     avisos
 }
 
+/// ¿Windows no deja moverlo porque otro programa lo tiene abierto? (sin compartir, bloqueado, o una carpeta con algo
+/// abierto adentro)
+fn tomado(e: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33))
+}
+
 /// ¿Es una carpeta sin ningún archivo (solo carpetas vacías adentro)?
 fn sin_archivos(ruta: &Path) -> bool {
     fs::read_dir(ruta).is_ok_and(|entradas| {
@@ -953,10 +957,36 @@ fn cambiar(carpeta: &Carpeta, cortar_en: Option<usize>) -> Result<Option<String>
             bail!("corte de prueba");
         }
         pasos += 1;
-        fs::rename(de, a)
-            .with_context(|| format!("no se pudo mover {} a {}", de.display(), a.display()))
+        fs::rename(de, a).map_err(|e| {
+            let detalle = format!("no se pudo mover {} a {}: {e}", de.display(), a.display());
+            if tomado(&e) {
+                tracing::warn!("{detalle}");
+                anyhow::anyhow!(ABIERTO)
+            } else {
+                anyhow::anyhow!(detalle)
+            }
+        })
     };
-    // 1. Lo de antes, aparte (lo que ya es de la copia se deja).
+    // 1. Primero la base (lo que más suele estar abierto, por el conector de Claude): si otro programa la tiene
+    // abierta, se deja todo como estaba.
+    let mut movidos: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for nombre in BASE {
+        let (de, hasta) = (raiz.join(nombre), aparte.join(nombre));
+        let ya_es_de_la_copia =
+            marca.nombres.iter().any(|n| n == nombre) && !armada.join(nombre).exists();
+        if !de.is_file() || hasta.exists() || ya_es_de_la_copia {
+            continue;
+        }
+        if let Err(e) = paso(&de, &hasta) {
+            for (de, hasta) in movidos.iter().rev() {
+                let _ = fs::rename(hasta, de);
+            }
+            let _ = fs::remove_dir(&aparte);
+            return Err(e);
+        }
+        movidos.push((de, hasta));
+    }
+    // 2. Lo demás de antes, aparte (lo que ya es de la copia se deja).
     let de_antes: Vec<fs::DirEntry> = fs::read_dir(raiz)?.flatten().collect();
     for e in de_antes {
         let nombre = e.file_name().to_string_lossy().into_owned();
@@ -981,14 +1011,14 @@ fn cambiar(carpeta: &Carpeta, cortar_en: Option<usize>) -> Result<Option<String>
         }
         paso(&e.path(), &hasta)?;
     }
-    // 2. Lo de la copia, en su lugar.
+    // 3. Lo de la copia, en su lugar.
     for nombre in &marca.nombres {
         let de = armada.join(nombre);
         if de.exists() {
             paso(&de, &raiz.join(nombre))?;
         }
     }
-    // 3. Si en este PC ya estaba la sesión de ese mismo número y se usó después de hacer la copia, la de aquí es la
+    // 4. Si en este PC ya estaba la sesión de ese mismo número y se usó después de hacer la copia, la de aquí es la
     // buena (la de la copia quedó atrás): se queda la de aquí.
     let hecha = DateTime::parse_from_rfc3339(&marca.fecha)
         .ok()

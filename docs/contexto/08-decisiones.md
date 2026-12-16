@@ -2169,3 +2169,43 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
 378. *Versión 3.1, al juntar.* **Las pruebas nuevas de las cinco ramas usan `::pruebas::carpeta()`**; `tempfile` queda
     solo en `crates/pruebas` y en `apps/escritorio` para un archivo suelto de una prueba (`NamedTempFile`, que sí se
     borra).
+
+### Revisión de la versión 3.1
+
+379. *Versión 3.1, revisión.* **Al poner una copia completa, la base se mueve primero.** `tablero.exe mcp` (el conector
+    de Claude) no toma el candado y deja `tablero.db` abierto; también un PDF de los adjuntos o la terminal de Claude
+    en `claude-fijas` pueden tener algo abierto. Antes se movía en orden alfabético y fallaba a mitad con «os error
+    32». Ahora se mueven primero `tablero.db`, `-wal` y `-shm` (si uno falla, se devuelven los ya movidos y no queda
+    nada aparte) y, si Windows no deja mover algo porque otro programa lo tiene abierto, se dice: «No se pudo poner la
+    copia porque otro programa tiene abierto un archivo del Tablero. Cierre Claude (y la terminal de Claude) y los
+    archivos del Tablero que tenga abiertos, y vuelva a abrir el Tablero.» (`copia::ABIERTO`). Si lo abierto es otra
+    cosa (un PDF), ya se movió la base y la copia se termina de poner la próxima vez que se abra (cada paso se puede
+    repetir). La pantalla lo dice antes del botón «Cargar esta copia».
+380. *Versión 3.1, revisión.* **Al borrar una cuenta de correo se paran las lecturas de todas las cuentas**, no solo la
+    de esa: un adjunto igual se guarda una sola vez (por su huella) y otra cuenta que estuviera leyendo podía tomar la
+    ruta del archivo que se estaba borrando y quedarse sin él. Las cortadas vuelven a leer en la próxima vuelta del
+    servicio (sin contar un error; cada lote se guarda con su cursor). Borrar una cuenta es raro y la lectura de las
+    otras se atrasa unos segundos.
+381. *Versión 3.1, revisión.* **«Reintentar» solo cuenta el servicio como andando si su tarea no terminó**: si se cayó
+    al arrancar otra vez, su tarea quedaba guardada y «Reintentar» decía «Listo» sin arrancarlo.
+382. *Versión 3.1, revisión.* **Claude no lee `datos\copia-temporal`** (la base, las sesiones de WhatsApp y las claves
+    de una copia a medio armar): va con las carpetas privadas de `programa::permisos`. Se revisó `*.db*`: solo tapa la
+    raíz de `datos`, pero todas las otras bases están en carpetas ya tapadas (`whatsapp\motor`, `respaldos`,
+    `temporal`, `copia-temporal`, `whatsapp\.conector-viejo`); en `claude-fijas` y `registro` no hay bases.
+383. *Versión 3.1, revisión.* **Lo que se anota durante la pausa de «Exportar todo» llega al registro.** Al pausar, el
+    servicio soltaba su escritor del registro y lo anotado hasta volver a arrancar se perdía. Ahora
+    `registro::en_pausa` deja ese escritor andando hasta que el servicio arranque otra vez y ponga el suyo. Además,
+    si el servicio no vuelve a arrancar (o «Reintentar» falla), se anota también en `registro\app.log`.
+384. *Versión 3.1, revisión.* **Un solo candado para la copia completa**: se quitó el de `copia.rs` (`OCUPADA`); lo
+    cubre `Estado::tomar` en la app, y ningún comando de consola exporta ni carga una copia completa.
+385. *Versión 3.1, revisión.* **Cerrar el Tablero mientras exporta la copia completa la deja sin terminar**, en vez de
+    esperarla (podría tardar media hora con la ventana ya cerrada y el Tablero no se podría volver a abrir mientras
+    tanto). Al cerrar, `detener_servicio` pide cancelar (la copia se corta entre un trozo y otro, borra el
+    `.parcial` y `copia-temporal`), espera a que «Exportar todo» suelte (si estaba en la pausa, el servicio arranca
+    otra vez) y luego hace el cierre de siempre, con respaldo final y `cerrado_bien`. Exportar usa su propio turno
+    («Se está exportando la copia completa») para no confundirlo con cargar una copia, que ya cierra el servicio por
+    su cuenta.
+386. *Versión 3.1, revisión.* **La copia completa sirve para más de 4 GB y más de 65.535 archivos** (zip64): cada
+    archivo de más de 2 GB va con `large_file` (el crate zip exige esa opción para pasar de 4 GB en un archivo); las
+    posiciones de más de 4 GB y el número de archivos los marca el crate zip solo. Se prueba que se pide `large_file`
+    a los grandes y una copia de 70.000 archivos; no se crea un archivo real de 4 GB en las pruebas.

@@ -1,8 +1,8 @@
 //! Versión 3.1: borrar una cuenta de correo, un número de WhatsApp o todo WhatsApp **sin reiniciar la app**. La
-//! pantalla le pide al servicio que corre ([`Ordenes::borrar`]); el servicio para solo lo de esa cuenta (la lectura
-//! de esa cuenta de correo, o la revisión de WhatsApp y el motor de ese número), borra con `crate::borrar` y sigue.
-//! Lo demás (las otras cuentas, los otros números) no se detiene: a lo sumo una revisión de WhatsApp que estaba
-//! leyendo se corta y vuelve a empezar en la próxima vuelta (cada lote se guarda con su cursor).
+//! pantalla le pide al servicio que corre ([`Ordenes::borrar`]); el servicio para lo que se pisaría con el borrado
+//! (las lecturas de correo de todas las cuentas, porque los adjuntos iguales se comparten; o la revisión de WhatsApp
+//! y el motor de ese número), borra con `crate::borrar` y sigue. Lo cortado vuelve a empezar en la próxima vuelta
+//! (cada lote se guarda con su cursor); los otros números de WhatsApp no se detienen.
 
 use std::time::Duration;
 
@@ -77,7 +77,8 @@ pub(super) async fn atender(
 ) -> &'static str {
     let org = s.org().to_string();
     match &o.que {
-        Entera::CuentaCorreo(id) => correos.parar(id, &s.pool, &s.config).await,
+        // Todas las lecturas de correo, no solo las de esa cuenta (los adjuntos iguales se comparten).
+        Entera::CuentaCorreo(_) => correos.parar(&s.pool, &s.config).await,
         Entera::Numero { id, .. } => {
             chats.parar().await;
             motores.parar(Some(id), panel).await;

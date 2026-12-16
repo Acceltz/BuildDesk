@@ -7,6 +7,7 @@ const textoCopia = {
   claves: "Este archivo trae sus sesiones de WhatsApp y las claves de sus correos: guárdelo como guarda sus claves.",
   whatsapp: "No abra el Tablero viejo con este WhatsApp: WhatsApp no deja usar la misma sesión en dos lugares y cerraría uno de los dos.",
   reabre: "El Tablero se cerrará y se abrirá solo para poner la copia.",
+  cerrar: "Antes de cargarla, cierre Claude (y la terminal de Claude) y los archivos del Tablero que tenga abiertos (por ejemplo un PDF de los adjuntos): si otro programa tiene abierto un archivo del Tablero, la copia no se puede poner.",
 };
 
 // Si después de la copia el Tablero no pudo volver a traer correo y WhatsApp: el porqué y «Reintentar» (sin cerrar
@@ -102,6 +103,7 @@ async function pintarCopia() {
         ${v.problema ? `<div class="error mt">${esc(v.problema)}</div>` : `
           ${v.sesiones ? `<div class="info mt"><b>${esc(textoCopia.whatsapp)}</b> Lo que le llegue al Tablero viejo después del ${esc(v.hecha)} no estará aquí. Si un número queda en «Volver a vincular», se vincula con el QR y lo guardado se queda.</div>` : ""}
           <div class="small mt">${esc(textoCopia.reabre)}</div>
+          <div class="info mt"><b>${esc(textoCopia.cerrar)}</b></div>
           <div class="row mt"><button class="btn primary" id="c-cargar">Cargar esta copia</button></div>
           <div id="c-avance" class="mt"></div>`}
       </div>`;

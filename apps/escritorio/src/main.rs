@@ -447,7 +447,8 @@ fn main() {
             code: None,
             ..
         } = evento
-            && app.state::<Estado>().servicio.lock().unwrap().is_some()
+            && (app.state::<Estado>().servicio.lock().unwrap().is_some()
+                || comandos_copia::exportando(&app.state::<Estado>()))
         {
             vida::anotar("Cerraron la ventana: se detiene el servicio con su respaldo final.");
             api.prevent_exit();
@@ -460,7 +461,7 @@ fn main() {
             // El último momento: llega también cuando Windows cierra la sesión o se apaga (sin pasar por lo de
             // arriba). Si el servicio sigue, se espera su respaldo final aquí (punto 15).
             let e = app.state::<Estado>();
-            if e.servicio.lock().unwrap().is_some() {
+            if e.servicio.lock().unwrap().is_some() || comandos_copia::exportando(&e) {
                 vida::anotar(
                     "La app se cierra con el servicio andando: se espera el respaldo final.",
                 );
@@ -512,6 +513,8 @@ fn salud(e: Pedido<'_>) -> Salud {
 
 /// Detiene el servicio (con su respaldo) y espera a que suelte la base.
 async fn detener_servicio(e: &Estado) {
+    // Versión 3.1: si está exportando la copia completa, se deja sin terminar y se espera a que suelte.
+    comandos_copia::dejar_exportar(e).await;
     let pendiente = e.servicio.lock().unwrap().take();
     if let Some((cerrar, tarea)) = pendiente {
         // Si ya se había caído, no hay a quién avisar (o queda anotado en `caido`): no es un cierre bien hecho.

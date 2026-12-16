@@ -9,9 +9,6 @@ const CLAVE: &str = "correo-obra_ejemplo.example";
 const SECRETO: &str = "clave-inventada ñandú 123";
 const LLAVE_SESION: &str = "llave-de-sesion-inventada-777";
 
-/// Una copia a la vez en todo el programa: las pruebas van de a una.
-static DE_A_UNA: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 /// Una carpeta de datos con algo de todo, como la de un usuario.
 async fn llena(raiz: &Path) -> Carpeta {
     let carpeta = Carpeta::en(raiz).unwrap();
@@ -158,7 +155,6 @@ fn nombres_del_zip(paquete: &Path) -> Vec<String> {
 
 #[tokio::test]
 async fn exportar_y_cargar_en_otra_carpeta_deja_todo_igual_y_enlazado() {
-    let _una = DE_A_UNA.lock().await;
     let tmp = ::pruebas::carpeta();
     let origen = llena(&tmp.path().join("pc1").join("datos")).await;
     let usb = tmp.path().join("usb");
@@ -293,7 +289,6 @@ async fn exportar_y_cargar_en_otra_carpeta_deja_todo_igual_y_enlazado() {
 
 #[tokio::test]
 async fn una_copia_vieja_se_pone_al_dia_y_una_mas_nueva_no_se_carga() {
-    let _una = DE_A_UNA.lock().await;
     let tmp = ::pruebas::carpeta();
     // Una base de una versión anterior: con solo 20 migraciones.
     let origen = Carpeta::en(tmp.path().join("viejo")).unwrap();
@@ -355,7 +350,6 @@ async fn una_copia_vieja_se_pone_al_dia_y_una_mas_nueva_no_se_carga() {
 
 #[tokio::test]
 async fn un_corte_a_mitad_no_dana_la_carpeta() {
-    let _una = DE_A_UNA.lock().await;
     let tmp = ::pruebas::carpeta();
     let origen = llena(&tmp.path().join("pc1")).await;
     let paquete = tmp.path().join("copia.tablero");
@@ -395,7 +389,6 @@ async fn un_corte_a_mitad_no_dana_la_carpeta() {
 
 #[tokio::test]
 async fn la_sesion_de_whatsapp_mas_nueva_de_este_pc_se_queda() {
-    let _una = DE_A_UNA.lock().await;
     let tmp = ::pruebas::carpeta();
     let origen = llena(&tmp.path().join("pc1")).await;
     let paquete = tmp.path().join("copia.tablero");
@@ -421,7 +414,6 @@ async fn la_sesion_de_whatsapp_mas_nueva_de_este_pc_se_queda() {
 
 #[tokio::test]
 async fn no_se_exporta_dentro_de_la_carpeta_ni_a_un_disco_que_no_esta() {
-    let _una = DE_A_UNA.lock().await;
     let tmp = ::pruebas::carpeta();
     let origen = Carpeta::en(tmp.path().join("datos")).unwrap();
     let a = Arc::new(Avance::default());
@@ -441,4 +433,104 @@ async fn no_se_exporta_dentro_de_la_carpeta_ni_a_un_disco_que_no_esta() {
     )
     .await;
     assert!(format!("{:#}", falta.unwrap_err()).contains("no existe"));
+}
+
+/// Al poner la copia, si otro programa tiene abierta la base (el conector de Claude), no se mueve nada y se dice
+/// en español qué cerrar.
+#[cfg(windows)]
+#[tokio::test]
+async fn con_la_base_abierta_por_otro_programa_no_se_mueve_nada() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let tmp = ::pruebas::carpeta();
+    let origen = llena(&tmp.path().join("pc1")).await;
+    let paquete = tmp.path().join("copia.tablero");
+    exportar_a(&origen, &paquete).await;
+    let destino = Carpeta::en(tmp.path().join("pc2")).unwrap();
+    let s = crate::sesion::abrir(destino.clone(), "prueba")
+        .await
+        .unwrap();
+    s.pool.close().await;
+    drop(s);
+    destino
+        .escribir("correo/otra/viejo.eml", b"de antes")
+        .unwrap();
+    preparar_carga(&destino, &paquete, Arc::new(Avance::default()))
+        .await
+        .unwrap();
+    let antes = huellas(destino.raiz());
+    let base_antes = fs::read(destino.base()).unwrap();
+    // Abierta como la abre SQLite: deja leer y escribir a otros, pero no borrarla ni moverla.
+    let abierta = File::options()
+        .read(true)
+        .share_mode(1 | 2) // FILE_SHARE_READ | FILE_SHARE_WRITE
+        .open(destino.base())
+        .unwrap();
+    let error = terminar_pendiente(&destino).unwrap_err();
+    assert_eq!(error.to_string(), ABIERTO);
+    // No se movió nada: todo en su lugar, la copia sigue esperando y no quedó nada aparte.
+    assert_eq!(huellas(destino.raiz()), antes);
+    assert_eq!(fs::read(destino.base()).unwrap(), base_antes);
+    assert!(destino.raiz().join(MARCA).exists());
+    let aparte = fs::read_dir(destino.respaldos())
+        .map(|d| {
+            d.flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with(APARTE))
+                .count()
+        })
+        .unwrap_or(0);
+    assert_eq!(aparte, 0);
+    // Cerrado el otro programa, al volver a abrir se pone.
+    drop(abierta);
+    assert!(terminar_pendiente(&destino).unwrap().is_some());
+    assert_eq!(huellas(destino.raiz()), huellas(origen.raiz()));
+}
+
+/// Si se cierra el Tablero a mitad de «Exportar todo», la copia se deja sin terminar: ni el archivo a medias ni los
+/// temporales quedan.
+#[tokio::test]
+async fn cerrar_a_mitad_de_exportar_no_deja_nada() {
+    let tmp = ::pruebas::carpeta();
+    let origen = llena(&tmp.path().join("pc1")).await;
+    let usb = tmp.path().join("usb");
+    fs::create_dir(&usb).unwrap();
+    let a = Arc::new(Avance::default());
+    let b = a.clone();
+    // Se cierra justo cuando el servicio se pone en pausa (el tramo final).
+    let error = exportar(
+        &origen,
+        &usb.join("copia"),
+        a,
+        || async move { b.cancelar() },
+    )
+    .await
+    .unwrap_err();
+    assert!(format!("{error:#}").contains("sin terminar"), "{error:#}");
+    assert_eq!(fs::read_dir(&usb).unwrap().count(), 0, "nada en el destino");
+    assert!(!origen.raiz().join(TEMPORAL).exists());
+}
+
+/// Zip64: un archivo grande (más de 2 GB) se escribe con `large_file`, que lo deja pasar de 4 GB; los chicos no.
+/// (Las posiciones de más de 4 GB y más de 65.535 archivos los pone el crate zip solo.)
+#[test]
+fn los_archivos_grandes_van_con_zip64() {
+    for nombre in ["datos/tablero.db", "datos/whatsapp/medios/video.mp4"] {
+        let grande = opciones(nombre, 5 * 1024 * 1024 * 1024);
+        assert_eq!(grande, grande.large_file(true), "{nombre}");
+        let chico = opciones(nombre, 1024);
+        assert_ne!(chico, chico.large_file(true), "{nombre}");
+    }
+}
+
+/// Más de 65.535 archivos en una copia (correos y fotos de años): se escribe y se vuelve a leer completa.
+#[test]
+fn mas_de_65535_archivos_caben_en_la_copia() {
+    let tmp = ::pruebas::carpeta();
+    let ruta = tmp.path().join("muchos.zip");
+    let mut zip = ZipWriter::new(BufWriter::new(File::create(&ruta).unwrap()));
+    let n = 70_000;
+    for i in 0..n {
+        agregar_texto(&mut zip, &format!("{DATOS}/correo/c{i}.eml"), b"").unwrap();
+    }
+    zip.finish().unwrap();
+    assert_eq!(abrir_zip(&ruta).unwrap().len(), n);
 }

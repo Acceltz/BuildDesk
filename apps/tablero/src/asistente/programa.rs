@@ -389,6 +389,8 @@ pub fn permisos(programa: &Path, datos: &Path, config: &Config) -> Value {
         "listas/**",
         // Lo temporal del Tablero (la copia del celular abierta, lo de SQLite): pedido del 2026-12-16.
         "temporal/**",
+        // Versión 3.1: la copia completa a medio armar (la base, las sesiones de WhatsApp y las claves de la copia).
+        "copia-temporal/**",
     ]
     .iter()
     .map(|x| format!("{d}/{x}"))
@@ -700,6 +702,7 @@ mod pruebas {
             format!("Read({d}/exportes/**)"),
             format!("Read({d}/listas/**)"),
             format!("Read({d}/temporal/**)"),
+            format!("Read({d}/copia-temporal/**)"),
             "Read(//e/USB/Tablero/**)".to_string(),
             "Read(//c/conector/store/**)".to_string(),
         ] {

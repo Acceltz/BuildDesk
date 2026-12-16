@@ -10,7 +10,7 @@ use correo::sincronizar::{Entorno, abrir, espera, revisar};
 use nucleo::base::SqlitePool;
 use nucleo::carpeta::Carpeta;
 use nucleo::config::Config;
-use tokio::task::{AbortHandle, Id, JoinError, JoinSet};
+use tokio::task::{Id, JoinError, JoinSet};
 use tokio::time::Instant;
 use tracing::error;
 
@@ -19,8 +19,6 @@ pub struct Turnos {
     proxima: HashMap<String, Instant>,
     /// Tarea → cuenta: si una tarea se cae (pánico), se sabe de qué cuenta era.
     en_curso: HashMap<Id, String>,
-    /// Para cortar la lectura de una cuenta que se va a borrar.
-    cortar: HashMap<Id, AbortHandle>,
     pub tareas: JoinSet<bool>,
 }
 
@@ -62,28 +60,16 @@ impl Turnos {
                 }
             });
             self.en_curso.insert(tarea.id(), cuenta_id);
-            self.cortar.insert(tarea.id(), tarea);
         }
     }
 
-    /// Corta la lectura de una cuenta (si está leyendo) y espera a que termine, antes de borrarla. Las otras cuentas
-    /// siguen; si alguna termina mientras tanto, se anota como siempre.
-    pub async fn parar(&mut self, cuenta_id: &str, pool: &SqlitePool, config: &Config) {
-        let suyas: Vec<Id> = self
-            .en_curso
-            .iter()
-            .filter(|(_, c)| *c == cuenta_id)
-            .map(|(id, _)| *id)
-            .collect();
-        for id in &suyas {
-            if let Some(h) = self.cortar.get(id) {
-                h.abort();
-            }
-        }
-        while suyas.iter().any(|id| self.en_curso.contains_key(id)) {
-            let Some(hecha) = self.tareas.join_next_with_id().await else {
-                break;
-            };
+    /// Corta la lectura de **todas** las cuentas y espera a que terminen, antes de borrar una. No basta con la de esa
+    /// cuenta: un adjunto igual se guarda una sola vez (por su huella) y otra cuenta que estuviera leyendo podría
+    /// apuntar al archivo que se está borrando. Las cortadas vuelven a leer en la próxima vuelta (cada lote se
+    /// guarda con su cursor).
+    pub async fn parar(&mut self, pool: &SqlitePool, config: &Config) {
+        self.tareas.abort_all();
+        while let Some(hecha) = self.tareas.join_next_with_id().await {
             self.terminada(hecha, pool, config).await;
         }
     }
@@ -109,11 +95,15 @@ impl Turnos {
             Ok((id, bien)) => (id, bien, None),
             Err(e) => (e.id(), false, Some(e)),
         };
-        self.cortar.remove(&id);
         let Some(cuenta_id) = self.en_curso.remove(&id) else {
             return false;
         };
-        if let Some(e) = caida.filter(|e| !e.is_cancelled()) {
+        if caida.as_ref().is_some_and(JoinError::is_cancelled) {
+            // Se cortó para borrar una cuenta: le toca otra vez en la próxima vuelta.
+            self.proxima.remove(&cuenta_id);
+            return false;
+        }
+        if let Some(e) = caida {
             error!("la revisión de una cuenta se cayó: {e}");
             let _ =
                 cuentas::marcar_error(pool, &cuenta_id, "falla interna al leer la cuenta").await;
@@ -132,5 +122,36 @@ impl Turnos {
             Instant::now() + espera(errores, config.correo.minutos_entre_revisiones),
         );
         bien
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// Borrar una cuenta corta la lectura de todas (los adjuntos iguales se comparten entre cuentas) y espera a que
+    /// paren; las cortadas leen otra vez en la próxima vuelta, sin contar un error.
+    #[tokio::test]
+    async fn parar_corta_todas_las_cuentas_y_vuelven_en_la_proxima_vuelta() {
+        let tmp = ::pruebas::carpeta();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
+        let config = Config::de_fabrica();
+        let mut t = Turnos::default();
+        for cuenta in ["cuenta-a", "cuenta-b"] {
+            let tarea = t.tareas.spawn(std::future::pending::<bool>());
+            t.en_curso.insert(tarea.id(), cuenta.to_string());
+            t.proxima.insert(
+                cuenta.to_string(),
+                Instant::now() + std::time::Duration::from_secs(3600),
+            );
+        }
+        t.parar(&pool, &config).await;
+        assert!(t.tareas.is_empty() && t.en_curso.is_empty());
+        assert!(
+            t.proxima.is_empty(),
+            "las dos leen otra vez en la próxima vuelta"
+        );
+        pool.close().await;
     }
 }

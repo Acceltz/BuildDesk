@@ -213,6 +213,7 @@ async fn terminar(s: &Escritor, org: &str, senal: &str) -> Result<()> {
     base::auditar(&s.pool, org, "servicio", "cierre", None).await?;
     if senal == PAUSA {
         info!("Servicio en pausa");
+        registro::en_pausa();
         return Ok(());
     }
     if tokio::time::timeout(Duration::from_secs(10), s.pool.close())

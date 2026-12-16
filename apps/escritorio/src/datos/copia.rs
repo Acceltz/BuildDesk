@@ -15,6 +15,15 @@ pub fn avance() -> VistaAvance {
     AVANCE.vista()
 }
 
+/// Se cierra el Tablero: la copia que se está haciendo se deja sin terminar (y sin el archivo a medias).
+pub fn cancelar() {
+    AVANCE.cancelar();
+}
+
+/// Las pruebas que exportan o cancelan van de a una (el avance es uno solo para todo el programa).
+#[cfg(test)]
+pub static UNA_COPIA: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// El nombre que se propone al guardar: «Tablero AAAA-MM-DD.tablero».
 pub fn nombre_sugerido() -> String {
     format!(
@@ -76,6 +85,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn exportar_revisar_y_preparar_desde_la_pantalla() {
+        let _una = UNA_COPIA.lock().await;
         let tmp = ::pruebas::carpeta();
         let d = datos(&tmp.path().join("pc1")).await;
         assert!(nombre_sugerido().ends_with(".tablero"));

@@ -42,8 +42,31 @@ pub async fn copia_elegir() -> R<Option<String>> {
     Err("solo en Windows".into())
 }
 
-/// Lo que dice «Borrar» si se pide mientras se hace la copia completa.
+/// Lo que dice «Borrar» si se pide mientras se carga una copia completa.
 pub const COPIANDO: &str = "Se está haciendo la copia completa";
+/// Lo mismo mientras se exporta (aparte, para que al cerrar el Tablero se sepa que es una exportación: [`dejar_exportar`]).
+pub const EXPORTANDO: &str = "Se está exportando la copia completa";
+
+/// ¿Se está exportando la copia completa?
+pub fn exportando(e: &Estado) -> bool {
+    *e.ocupado.lock().unwrap_or_else(|x| x.into_inner()) == Some(EXPORTANDO)
+}
+
+/// Al cerrar el Tablero mientras exporta: la copia se deja sin terminar (se borra el archivo a medias) y se espera a
+/// que «Exportar todo» suelte. Si el servicio estaba en la pausa del final, para entonces ya volvió a arrancar, y el
+/// cierre sigue como siempre (respaldo final y `cerrado_bien`).
+pub async fn dejar_exportar(e: &Estado) {
+    if !exportando(e) {
+        return;
+    }
+    crate::vida::anotar(
+        "Se cierra el Tablero mientras exporta la copia completa: se deja sin terminar.",
+    );
+    while exportando(e) {
+        datos::copia::cancelar();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
 
 #[tauri::command(rename_all = "snake_case")]
 pub fn copia_avance() -> tablero::copia::VistaAvance {
@@ -65,7 +88,7 @@ pub struct Exportado {
 #[tauri::command(rename_all = "snake_case")]
 pub async fn copia_exportar(app: AppHandle, e: Pedido<'_>, destino: String) -> R<Exportado> {
     let d = e.datos()?;
-    let _turno = e.tomar(COPIANDO)?;
+    let _turno = e.tomar(EXPORTANDO)?;
     exportar_sin_cerrar(&e, &destino, || {
         reanudar(&e, |e, s| crate::lanzar(&app, e, s, d))
     })
@@ -76,7 +99,13 @@ pub async fn copia_exportar(app: AppHandle, e: Pedido<'_>, destino: String) -> R
 #[tauri::command(rename_all = "snake_case")]
 pub async fn copia_reanudar(app: AppHandle, e: Pedido<'_>) -> R<()> {
     let d = e.datos()?;
-    reanudar(&e, |e, s| crate::lanzar(&app, e, s, d)).await
+    let r = reanudar(&e, |e, s| crate::lanzar(&app, e, s, d)).await;
+    if let Err(error) = &r {
+        crate::vida::anotar(&format!(
+            "«Reintentar» no pudo arrancar el servicio otra vez: {error}"
+        ));
+    }
+    r
 }
 
 /// «Exportar todo» sin la ventana (lo que prueban las pruebas): no puede cerrar ni reabrir el Tablero. Si el
@@ -100,7 +129,10 @@ where
         None
     };
     if let Some(error) = &servicio {
-        tracing::error!("El servicio no volvió a arrancar después de la copia completa: {error}");
+        // También en app.log: el registro del servicio puede no estar escribiendo si no arrancó.
+        crate::vida::anotar(&format!(
+            "El servicio no volvió a arrancar después de la copia completa: {error}"
+        ));
     }
     let (copia, error) = match hecho {
         Ok(x) => (Some(x), None),
@@ -126,8 +158,13 @@ async fn pausar(e: &Estado) {
 /// Vuelve a arrancar el servicio con la base que la pantalla ya tiene abierta y la copia del candado de la app.
 /// `lanzar` lo corre (en la app, `crate::lanzar`). Si se cae enseguida, se dice.
 async fn reanudar(e: &Estado, lanzar: impl FnOnce(&Estado, Escritor)) -> R<()> {
-    if e.servicio.lock().unwrap().is_some() {
-        return Ok(());
+    {
+        // Andando es solo si su tarea no terminó: una que se cayó sigue guardada aquí y hay que arrancarla otra vez.
+        let mut s = e.servicio.lock().unwrap();
+        if s.as_ref().is_some_and(|(_, t)| !t.inner().is_finished()) {
+            return Ok(());
+        }
+        *s = None;
     }
     let d = e.datos()?;
     let candado = e
@@ -199,39 +236,46 @@ mod pruebas {
             .unwrap()
     }
 
+    /// Lo que tiene la app abierta, sin la ventana: la carpeta de datos (con un correo) y el servicio andando.
+    async fn con_servicio(raiz: &std::path::Path) -> Estado {
+        let carpeta = nucleo::carpeta::Carpeta::en(raiz).unwrap();
+        let escritor = tablero::sesion::abrir(carpeta.clone(), "servicio")
+            .await
+            .unwrap();
+        let e = Estado {
+            datos: OnceLock::new(),
+            registro: None,
+            caido: Arc::default(),
+            anterior: Mutex::new(None),
+            servicio: Mutex::new(None),
+            candado: Mutex::new(Some(escritor.candado().unwrap())),
+            cerrado_bien: Default::default(),
+            ahora: Arc::new(Notify::new()),
+            motor: Arc::default(),
+            ordenes: Mutex::new(None),
+            ocupado: Mutex::new(None),
+        };
+        let _ = e.datos.set(Ok(Datos {
+            carpeta: escritor.carpeta.clone(),
+            config: escritor.config.clone(),
+            pool: escritor.pool.clone(),
+        }));
+        escribir_correo(&carpeta.raiz().join("correo/inventado/uno.eml"));
+        correr_aqui(&e, escritor);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        e
+    }
+
     /// Exportar todo no cierra el Tablero: `exportar_sin_cerrar` no recibe la app (no puede pedir
     /// `request_restart`), el servicio se pone en pausa solo para el tramo final y después sigue corriendo con la
     /// misma base que usa la pantalla.
     #[test]
     fn exportar_no_cierra_el_tablero_y_el_servicio_sigue() {
         tauri::async_runtime::block_on(async {
+            let _una = datos::copia::UNA_COPIA.lock().await;
             let tmp = ::pruebas::carpeta();
-            let carpeta = nucleo::carpeta::Carpeta::en(tmp.path().join("datos")).unwrap();
-            let escritor = tablero::sesion::abrir(carpeta.clone(), "servicio")
-                .await
-                .unwrap();
-            let e = Estado {
-                datos: OnceLock::new(),
-                registro: None,
-                caido: Arc::default(),
-                anterior: Mutex::new(None),
-                servicio: Mutex::new(None),
-                candado: Mutex::new(Some(escritor.candado().unwrap())),
-                cerrado_bien: Default::default(),
-                ahora: Arc::new(Notify::new()),
-                motor: Arc::default(),
-                ordenes: Mutex::new(None),
-                ocupado: Mutex::new(None),
-            };
-            let _ = e.datos.set(Ok(Datos {
-                carpeta: escritor.carpeta.clone(),
-                config: escritor.config.clone(),
-                pool: escritor.pool.clone(),
-            }));
+            let e = con_servicio(&tmp.path().join("datos")).await;
             let d = e.datos().unwrap();
-            escribir_correo(&carpeta.raiz().join("correo/inventado/uno.eml"));
-            correr_aqui(&e, escritor);
-            tokio::time::sleep(Duration::from_millis(500)).await;
 
             // Borrar una cuenta y la copia completa no van a la vez: el segundo se niega y dice por qué.
             {
@@ -274,8 +318,66 @@ mod pruebas {
                 .await
                 .unwrap();
 
+            // «Reintentar» con un servicio cuya tarea ya terminó (se cayó) sí lo arranca otra vez.
+            pausar(&e).await;
+            let (muerto, _) = oneshot::channel::<&'static str>();
+            let terminada = tauri::async_runtime::spawn(async {});
+            while !terminada.inner().is_finished() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            *e.servicio.lock().unwrap() = Some((muerto, terminada));
+            reanudar(&e, correr_aqui).await.unwrap();
+            assert!(
+                e.servicio
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .is_some_and(|(_, t)| !t.inner().is_finished())
+            );
+            assert_eq!(auditadas(d, "inicio").await, 3);
+
             // Al cerrar la app, el cierre de siempre: respaldo final y la base se cierra.
             detener_servicio(&e).await;
+            assert!(e.cerrado_bien.load(Ordering::SeqCst));
+            assert!(d.pool.is_closed());
+        });
+    }
+
+    /// Cerrar el Tablero mientras exporta: la copia se deja sin terminar (no queda el archivo a medias) y el cierre
+    /// es el de siempre (respaldo final, `cerrado_bien`), aunque el servicio estuviera en la pausa del final.
+    #[test]
+    fn cerrar_mientras_exporta_deja_la_copia_sin_terminar_y_cierra_bien() {
+        tauri::async_runtime::block_on(async {
+            let _una = datos::copia::UNA_COPIA.lock().await;
+            let tmp = ::pruebas::carpeta();
+            let e = con_servicio(&tmp.path().join("datos")).await;
+            let d = e.datos().unwrap();
+            let usb = tmp.path().join("usb");
+            std::fs::create_dir_all(&usb).unwrap();
+            let destino = usb.join("copia");
+            // Lo que hace `copia_exportar`: toma el turno y exporta; mientras tanto cierran la ventana.
+            let turno = e.tomar(EXPORTANDO).unwrap();
+            assert!(exportando(&e));
+            let exportar = async {
+                let r = exportar_sin_cerrar(&e, destino.to_str().unwrap(), || {
+                    reanudar(&e, correr_aqui)
+                })
+                .await
+                .unwrap();
+                drop(turno);
+                r
+            };
+            let (hecho, ()) = tokio::join!(exportar, detener_servicio(&e));
+            assert!(
+                hecho
+                    .error
+                    .as_deref()
+                    .is_some_and(|x| x.contains("sin terminar")),
+                "{hecho:?}"
+            );
+            assert_eq!(std::fs::read_dir(&usb).unwrap().count(), 0, "nada a medias");
+            assert!(!exportando(&e));
+            assert!(e.servicio.lock().unwrap().is_none());
             assert!(e.cerrado_bien.load(Ordering::SeqCst));
             assert!(d.pool.is_closed());
         });
