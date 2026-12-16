@@ -634,7 +634,7 @@ fn la_extension_no_manda_el_contenido_si() {
         "a.docx", "a.doc", "a.xlsx", "a.xls", "a.pptx", "a.ppt", "a.rtf", "a.zip", "a.heic",
         "a.png", "a.jpg",
     ] {
-        match ver_bytes(pagina, nombre, true) {
+        match ver_bytes(pagina, nombre, false) {
             Documento::NoSePuede { razon } => {
                 assert!(razon.contains("otra cosa"), "{nombre}: {razon}")
             }
