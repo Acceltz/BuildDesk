@@ -42,7 +42,7 @@ enum Comando {
     Regla(Regla),
     /// Lo que la app no pudo decidir sola (de qué contrato es un correo).
     Preguntas,
-    /// WhatsApp: qué chats son de trabajo y sus mensajes (se leen del conector del PC).
+    /// WhatsApp: qué chats son de trabajo y sus mensajes (llegan por el motor propio).
     #[command(subcommand)]
     Whatsapp(Whatsapp),
     /// El conector MCP para Claude (Claude Desktop o Claude Code lo arrancan solos; no es para usarlo a mano).
@@ -81,7 +81,7 @@ enum Whatsapp {
         #[arg(long, requires = "trabajo")]
         contrato: Option<String>,
     },
-    /// Lee ahora el conector una vez (con el servicio cerrado).
+    /// Guarda ahora lo que el motor dejó en su buzón (con el servicio cerrado).
     Revisar,
     /// Muestra los últimos mensajes guardados de un chat.
     Mensajes {

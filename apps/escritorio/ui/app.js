@@ -258,12 +258,12 @@ async function pintarEstado() {
   else if (malas.length) linea("est-correo", "mal", `${malas.length} con error`, malas.map((c) => `${c.direccion}: ${c.ultimo_error || "error"}`).join("\n"));
   else linea("est-correo", "ok", hace(ultima) || "Al día", `${i.cuentas.length} cuenta(s); última revisión: ${fechaLarga(ultima)}`);
   if (!i.whatsapp) linea("est-wa", "", "Apagado");
-  else if (i.whatsapp.motor) {
+  else {
     const numeros = (estado.numerosWa = await pedir("motor_whatsapp"));
     const peor = ["desvinculado", "reemplazado", "qr", "desconectado", "arrancando", "conectado", "apagado"].find((f) => numeros.some((m) => m.fase === f));
     const [punto, texto] = numeros.length ? fasesCortas[peor] || ["", peor || "—"] : ["medio", "Sin número"];
     linea("est-wa", punto, texto, numeros.map((m) => `${m.nombre}: ${(fasesMotor[m.fase] || ["", m.fase])[1]}`).join("\n") || "Agregue un número en Configuración → WhatsApp");
-  } else linea("est-wa", "ok", "Conector", "Se lee del conector del PC");
+  }
   linea("est-envio", i.envio ? "azul" : "", i.envio ? "Prendido" : "Apagado", i.envio ? "El Tablero puede enviar en su nombre" : "No sale nada del Tablero (Configuración → Envío)");
   window.pintarSalud?.(); // vida.js: si el servicio se cayó, nada dice «Conectado»
 }
@@ -454,7 +454,7 @@ async function verHoy() {
   $("vista").innerHTML = `
     ${nadaQueHacer ? `<div class="info mb">Para empezar, agregue una cuenta de correo o vincule WhatsApp en <b>Configuración</b>. <button class="btn sm primary" id="h-empezar">Ir a Configuración</button></div>` : ""}
     ${malas.length ? `<div class="error mb row" style="white-space:normal">${ico("alerta")}<span class="grow">${malas.length === 1 ? "Una cuenta de correo no se pudo leer" : `${malas.length} cuentas de correo no se pudieron leer`}: ${malas.map((c) => `<b title="${esc(c.ultimo_error || "")}">${esc(c.direccion)}</b>`).join(", ")}. Lo nuevo de esas cuentas no está llegando.</span><button class="btn sm" data-ir="configuracion">Ver el error</button></div>` : ""}
-    ${avisoNumeros()}${await avisoEspacio()}
+    ${avisoNumeros()}${await avisoEspacio()}${await avisoConectorViejo()}
     <div class="kpis">
       ${tile("P1", cuenta.P1, "Urgentes", "var(--p1)", "alerta")}
       ${tile("P2", cuenta.P2, "Piden algo", "var(--p2)", "correo")}
@@ -1963,11 +1963,11 @@ async function confWhatsapp() {
     $("conf").innerHTML = `
       <div class="card" style="max-width:760px">
         <h2>Motor propio de WhatsApp</h2>
-        <p>Hoy WhatsApp se lee del conector que corre en este PC${c.whatsapp.carpeta_conector ? "" : " (no está configurado: WhatsApp está apagado)"}. El Tablero puede, en cambio, vincularse él mismo como un dispositivo más de su celular, igual que WhatsApp Web: los mensajes llegan al momento y no depende de otro programa.</p>
+        <p>WhatsApp está apagado. El Tablero puede vincularse él mismo como un dispositivo más de su celular, igual que WhatsApp Web: los mensajes llegan al momento y no depende de otro programa.</p>
         <ul class="small">
           <li>En el celular aparece en <b>Dispositivos vinculados</b>; se puede quitar desde allí cuando quiera.</li>
           <li>El Tablero no marca leído, no reacciona y no aparece «en línea» (el celular sigue avisando los mensajes). Solo escribe si usted prende el envío (Configuración → Envío).</li>
-          <li>No es un programa oficial de WhatsApp: Meta podría suspender la cuenta por usarlo. Es el mismo riesgo del conector.</li>
+          <li>No es un programa oficial de WhatsApp: Meta podría suspender la cuenta por usarlo.</li>
           <li>Lo ya guardado se queda; lo nuevo llega por el motor y no se repite.</li>
         </ul>
         <div class="row mt"><span class="grow"></span><button class="btn primary" id="m-usar">Usar el motor propio</button></div>
@@ -2273,11 +2273,6 @@ async function confGeneral() {
           <label for="g-inq">Cuentas que se pueden agregar</label>
           <select id="g-inq">${opciones([["organizations", "De trabajo o colegio (cualquier empresa)"], ["common", "De trabajo y personales (Outlook, Hotmail)"], ["consumers", "Solo personales (Outlook, Hotmail)"]], c.correo.microsoft.inquilino)}</select>
         </div>
-        <h2 style="margin-top:18px">WhatsApp</h2>
-        <div class="form">
-          <label for="g-wcar">Carpeta del conector («store»)</label><input id="g-wcar" placeholder="Vacía: WhatsApp apagado" value="${esc(c.whatsapp.carpeta_conector)}">
-          <label for="g-wurl">Dirección del conector</label><input id="g-wurl" value="${esc(c.whatsapp.url_conector)}">
-        </div>
         <h2 style="margin-top:18px">General</h2>
         <div class="form">
           <label for="g-org">Nombre de la organización</label><input id="g-org" value="${esc(c.organizacion.nombre)}">
@@ -2301,8 +2296,6 @@ async function confGeneral() {
     c.correo.palabras_p2 = deLineas($("g-p2").value);
     c.correo.microsoft.client_id = $("g-cid").value.trim();
     c.correo.microsoft.inquilino = $("g-inq").value;
-    c.whatsapp.carpeta_conector = $("g-wcar").value.trim();
-    c.whatsapp.url_conector = $("g-wurl").value.trim();
     c.organizacion.nombre = $("g-org").value.trim();
     c.respaldo.hora = n("g-hora");
     c.respaldo.conservar = n("g-res");

@@ -1,5 +1,6 @@
-//! Una carpeta `store` de mentira con las mismas tablas que deja el conector real y chats inventados.
-//! La comparten las pruebas del conector y las del ejecutable.
+//! Una carpeta `store` de mentira del conector viejo (whatsapp-mcp), con las mismas tablas que deja el conector real
+//! (las que leía `conector.rs` hasta el paso 4.5h) y chats, números y archivos inventados. La comparten las pruebas
+//! del paso 4.5h (traer lo que faltaba del conector viejo) y las del ejecutable.
 #![allow(dead_code)]
 
 use std::path::Path;
@@ -7,15 +8,37 @@ use std::path::Path;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection};
 
-/// `reciente` y `viejo`: días «AAAA-MM-DD» de los mensajes (hora de Colombia).
-pub async fn store(carpeta: &Path, reciente: &str, viejo: &str) {
+/// Un grupo, con un chat de una persona.
+pub const GRUPO: &str = "120000000000000001@g.us";
+pub const PERSONA: &str = "573000000002@s.whatsapp.net";
+/// El número propio (el del celular vinculado al conector).
+pub const PROPIO: &str = "573000000001";
+/// Lo que trae la foto G2 y el acta G4 en la carpeta del conector.
+pub const FOTO_G2: &[u8] = b"foto-G2 inventada";
+pub const ACTA_G4: &[u8] = b"%PDF-acta inventada";
+
+/// Los mensajes: (id, chat, quien, texto, hora local, mío, tipo, nombre de archivo).
+pub const MENSAJES: &[(&str, &str, &str, &str, &str, bool, &str, Option<&str>)] = &[
+    ("3EB0G1000000000001", GRUPO, "573000000002", "Buenos días", "2026-12-01 08:00:00-05:00", false, "", None),
+    // De alguien que WhatsApp muestra por su LID (en la tabla del conector es el 573000000003).
+    ("3EB0G2000000000002", GRUPO, "99000000000001", "", "2026-12-01 08:10:00-05:00", false, "image", None),
+    ("3EB0G3000000000003", GRUPO, "99000000000001", "Ya llegó el concreto", "2026-12-01 08:20:00-05:00", false, "", None),
+    ("3EB0G4000000000004", GRUPO, PROPIO, "", "2026-12-01 08:30:00-05:00", true, "document", Some("Acta 7.pdf")),
+    ("3EB0G5000000000005", GRUPO, "573000000002", "👍", "2026-12-01 08:31:00-05:00", false, "reaction", None),
+    ("3EB0P1000000000001", PERSONA, "573000000002", "Hola ingeniero", "2026-12-02 09:00:00-05:00", false, "", None),
+    ("3EB0P2000000000002", PERSONA, PROPIO, "Voy para allá", "2026-12-02 09:05:00-05:00", true, "", None),
+    ("3EB0P3000000000003", PERSONA, "573000000002", "Listo, lo espero", "2026-12-02 09:06:00-05:00", false, "", None),
+];
+
+/// Arma la carpeta `store`: `messages.db`, `whatsapp.db`, el token y los archivos que el conector alcanzó a bajar
+/// (`store\<chat>\<archivo>`, con el id del mensaje en el nombre, como los deja el conector).
+pub async fn store(carpeta: &Path) {
+    std::fs::create_dir_all(carpeta).unwrap();
     let crear = |archivo: &str| {
         SqliteConnectOptions::new()
             .filename(carpeta.join(archivo))
             .create_if_missing(true)
     };
-    let hora = |dia: &str, h: &str| format!("{dia} {h}-05:00");
-
     let mut m = crear("messages.db").connect().await.unwrap();
     for sql in [
         "CREATE TABLE chats (jid TEXT PRIMARY KEY, name TEXT, last_message_time TIMESTAMP,
@@ -25,36 +48,35 @@ pub async fn store(carpeta: &Path, reciente: &str, viejo: &str) {
             is_from_me BOOLEAN, media_type TEXT, filename TEXT, url TEXT, media_key BLOB, file_sha256 BLOB,
             file_enc_sha256 BLOB, file_length INTEGER, deleted_at TIMESTAMP, quoted_message_id TEXT,
             PRIMARY KEY (id, chat_jid))",
+        "INSERT INTO chats (jid, name, last_message_time) VALUES
+            ('120000000000000001@g.us', 'Obra C001', '2026-12-01 08:31:00-05:00'),
+            ('573000000002@s.whatsapp.net', NULL, '2026-12-02 09:06:00-05:00'),
+            ('status@broadcast', NULL, NULL),
+            ('120000000000000009@newsletter', 'Noticias', NULL)",
+        // Un estado y un canal: no son chats, no se traen.
+        "INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me) VALUES
+            ('3EB0S1000000000001', 'status@broadcast', '573000000002', 'mi estado', '2026-12-01 07:00:00-05:00', 0),
+            ('3EB0N1000000000001', '120000000000000009@newsletter', '', 'noticia', '2026-12-01 07:00:00-05:00', 0)",
     ] {
         sqlx::query(sql).execute(&mut m).await.unwrap();
     }
-    sqlx::query(
-        "INSERT INTO chats (jid, name, last_message_time) VALUES
-            ('120000000000000001@g.us', 'Obra C001', ?),
-            ('570000000002@s.whatsapp.net', NULL, ?),
-            ('status@broadcast', NULL, NULL),
-            ('120000000000000009@newsletter', 'Noticias', NULL)",
-    )
-    .bind(hora(reciente, "09:30:00"))
-    .bind(hora(viejo, "08:00:00"))
-    .execute(&mut m)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me, media_type, filename,
-            file_length, quoted_message_id) VALUES
-            ('A1', '120000000000000001@g.us', '570000000002', 'viejo', ?, 0, '', NULL, NULL, NULL),
-            ('A2', '120000000000000001@g.us', '99000000000001', 'Buenos días', ?, 0, '', NULL, NULL, NULL),
-            ('A3', '120000000000000001@g.us', '570000000001', '', ?, 1, 'document', 'Acta 7.pdf', 1234, 'A2'),
-            ('A4', '120000000000000001@g.us', '570000000002', '👍', ?, 0, 'reaction', NULL, NULL, NULL)",
-    )
-    .bind(hora(viejo, "10:00:00"))
-    .bind(hora(reciente, "09:00:00"))
-    .bind(hora(reciente, "09:20:00"))
-    .bind(hora(reciente, "09:30:00"))
-    .execute(&mut m)
-    .await
-    .unwrap();
+    for (id, chat, quien, texto, hora, mio, tipo, archivo) in MENSAJES {
+        sqlx::query(
+            "INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me, media_type, filename)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(chat)
+        .bind(quien)
+        .bind(texto)
+        .bind(hora)
+        .bind(mio)
+        .bind(tipo)
+        .bind(archivo)
+        .execute(&mut m)
+        .await
+        .unwrap();
+    }
     m.close().await.unwrap();
 
     let mut w = crear("whatsapp.db").connect().await.unwrap();
@@ -63,12 +85,21 @@ pub async fn store(carpeta: &Path, reciente: &str, viejo: &str) {
             push_name TEXT, business_name TEXT, redacted_phone TEXT, PRIMARY KEY (our_jid, their_jid))",
         "CREATE TABLE whatsmeow_lid_map (lid TEXT PRIMARY KEY, pn TEXT UNIQUE NOT NULL)",
         "INSERT INTO whatsmeow_contacts (our_jid, their_jid, full_name, push_name) VALUES
-            ('570000000001@s.whatsapp.net', '570000000002@s.whatsapp.net', 'Residente de obra', 'Resi'),
-            ('570000000001@s.whatsapp.net', '570000000003@s.whatsapp.net', '', 'Ingeniera')",
-        "INSERT INTO whatsmeow_lid_map (lid, pn) VALUES ('99000000000001', '570000000003')",
+            ('573000000001@s.whatsapp.net', '573000000002@s.whatsapp.net', 'Residente de obra', 'Resi'),
+            ('573000000001@s.whatsapp.net', '573000000003@s.whatsapp.net', '', 'Ingeniera')",
+        "INSERT INTO whatsmeow_lid_map (lid, pn) VALUES ('99000000000001', '573000000003')",
     ] {
         sqlx::query(sql).execute(&mut w).await.unwrap();
     }
     w.close().await.unwrap();
     std::fs::write(carpeta.join(".bridge-token"), "token-de-prueba\n").unwrap();
+
+    let grupo = carpeta.join(GRUPO);
+    std::fs::create_dir_all(&grupo).unwrap();
+    std::fs::write(
+        grupo.join("image_20261201_081000_3EB0G2000000000002.jpg"),
+        FOTO_G2,
+    )
+    .unwrap();
+    std::fs::write(grupo.join("document_20261201_083000_3EB0G4000000000004"), ACTA_G4).unwrap();
 }

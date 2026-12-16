@@ -25,13 +25,26 @@ use crate::{Mensaje, Resultado};
 pub enum Origen {
     Exportacion,
     Cable,
+    /// El conector viejo (paso 4.5h): lo que le faltaba al Tablero, traído una sola vez.
+    Conector,
 }
 
 impl Origen {
+    /// Como queda en `wa_juntados.origen`.
     pub fn como_texto(self) -> &'static str {
         match self {
             Origen::Exportacion => "exportacion",
             Origen::Cable => "cable",
+            Origen::Conector => "conector",
+        }
+    }
+
+    /// Como queda en `wa_mensajes.origen`: lo del conector viejo, como todo lo que trajo antes, es «motor» (tiene su
+    /// id de WhatsApp de verdad; migraciones 0019 y 0022).
+    fn del_mensaje(self) -> &'static str {
+        match self {
+            Origen::Conector => "motor",
+            otro => otro.como_texto(),
         }
     }
 }
@@ -545,7 +558,7 @@ async fn guardar(
     .bind(&e.texto)
     .bind(&e.tipo)
     .bind(ahora())
-    .bind(origen.como_texto())
+    .bind(origen.del_mensaje())
     .bind(e.editado.then(|| iso(e.fecha)))
     .execute(&mut *con)
     .await?;

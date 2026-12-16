@@ -206,6 +206,58 @@ mod pruebas {
         assert_eq!(abiertas, vec!["qp".to_string()]);
     }
 
+    /// La 0022 (paso 4.5h) conserva lo juntado y deja anotar lo que trae el conector viejo; un origen inventado sigue
+    /// sin entrar, y borrar el mensaje sigue borrando lo suyo.
+    #[tokio::test]
+    async fn la_0022_conserva_lo_juntado_y_acepta_el_conector_viejo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(21, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, es_grupo, creado) VALUES ('w', ?1, 'g@g.us', 1, 'x')",
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+             VALUES ('m', ?1, 'w', 'M', '57', 0, '2026-01-03', 'hola', 'texto', 'x')",
+            "INSERT INTO wa_juntados VALUES (?1, 'w', 'exportacion', 'k1', 'm', 'x')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        sqlx::query("INSERT INTO wa_juntados VALUES (?1, 'w', 'conector', 'M', 'm', 'x')")
+            .bind(&o)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let malo = sqlx::query("INSERT INTO wa_juntados VALUES (?1, 'w', 'otro', 'z', 'm', 'x')")
+            .bind(&o)
+            .execute(&pool)
+            .await;
+        assert!(malo.is_err(), "solo los orígenes conocidos");
+        let filas: Vec<String> =
+            sqlx::query_scalar("SELECT origen FROM wa_juntados ORDER BY origen")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(filas, ["conector", "exportacion"]);
+        sqlx::query("DELETE FROM wa_mensajes WHERE id = 'm'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let quedan: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM wa_juntados")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(quedan, 0);
+    }
+
     /// La 0015 sobre una base con propuestas: las conserva, acepta las de la nota de cada chat y deja una sola
     /// conversación abierta de Claude por chat.
     #[tokio::test]

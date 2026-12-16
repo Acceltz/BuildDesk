@@ -58,7 +58,7 @@ programa\datos\
 | 4.5e+ | Visor de documentos de oficina: Word, Excel, PowerPoint, .zip, .doc/.ppt viejos, .rtf, .eml y fotos de iPhone, dentro del mismo visor | Hecho en la versión 2 (2026-12-16, n.º 177-194), espera revisión del usuario |
 | 4.5f | Whisper: audios de trabajo a texto en este PC (whisper.cpp dentro del programa; solo el modelo en `programa\whisper\`); Claude también lee ese texto | Hecho en la versión 2 (2026-12-16, n.º 165, 170-176), espera revisión del usuario |
 | 4.5g | Piloto real: su número (envío apagado) y sus cuentas de correo; empieza tras 4.5c y cierra antes de 4.6 | Por hacer; lo hace el usuario |
-| 4.5h | Quitar el conector viejo de WhatsApp (`whatsapp-mcp`, su bandeja, el borrador, el módulo `conector`) y su dispositivo vinculado del celular | Por hacer; después del piloto |
+| 4.5h | Quitar el conector viejo de WhatsApp (`whatsapp-mcp`, su bandeja, el borrador, el módulo `conector`) y su dispositivo vinculado del celular | Código hecho en la versión 3: el Tablero ya no lee el conector; al arrancar trae una sola vez lo que le faltaba (`whatsapp::conector_viejo`) y quita sus líneas de config.toml. Falta (cuando el usuario lo diga, después del piloto): las carpetas del PC a la papelera, quitar «Claude PC» en el celular y borrar `conector_viejo.rs` |
 | 4.5i | Restablecer o borrar una cuenta de correo, un número de WhatsApp o correos y chats sueltos, con lo de Claude de ellos (n.º 155) | Hecho en la versión 2 (2026-12-16, n.º 232-246), espera revisión del usuario |
 | 4.6a | Espacio en disco y velocidad (búsqueda, renombrar chats, respaldo grande) antes de traer años de historial | Hecho en la versión 2 (2026-12-16, n.º 247-260), espera revisión del usuario |
 | 4.6b | Historial de 1 año en los chats que el usuario escoja (pedido al celular por tandas); juntar sin repetir | Por hacer; necesita el número vinculado |
@@ -95,8 +95,8 @@ cargo run -p tablero -- correo lista --prioridad P1 --limite 20
 cargo run -p tablero -- preguntas                  # correos sin contrato claro
 cargo run -p tablero -- regla lista
 
-# WhatsApp: primero poner en config.toml, sección [whatsapp], la carpeta «store» del conector y su dirección.
-cargo run -p tablero -- whatsapp revisar           # trae la lista de chats (servicio cerrado)
+# WhatsApp: llega por el motor propio (vincularlo en la app, Configuración → WhatsApp).
+cargo run -p tablero -- whatsapp revisar           # guarda lo que el motor dejó en su buzón (servicio cerrado)
 cargo run -p tablero -- whatsapp chats             # sin decidir y de trabajo, del más reciente al más viejo
 cargo run -p tablero -- whatsapp marcar --chat "comité obra" --trabajo --contrato C001
 cargo run -p tablero -- whatsapp marcar --chat "mamá" --personal

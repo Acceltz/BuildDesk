@@ -54,7 +54,7 @@ pub async fn estado() -> Result<()> {
     );
     if !l.config.whatsapp.prendido() {
         println!(
-            "WhatsApp: apagado (falta whatsapp.carpeta_conector o whatsapp.motor en config.toml)"
+            "WhatsApp: apagado (falta whatsapp.motor = true en config.toml)"
         );
     } else {
         let chats = ::whatsapp::chats::lista(&l.pool, l.org(), None, None).await?;

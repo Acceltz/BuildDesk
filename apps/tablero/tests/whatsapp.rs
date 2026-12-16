@@ -1,16 +1,14 @@
-//! Los comandos de WhatsApp de punta a punta: TABLERO_DATOS en una carpeta temporal y un conector de
-//! mentira (sus bases con chats inventados y su API de descargas con wiremock). Nada real.
+//! Los comandos de WhatsApp de punta a punta: TABLERO_DATOS en una carpeta temporal y una carpeta del conector viejo
+//! inventada, de la que el servicio trae lo que falta al arrancar (paso 4.5h). Nada real.
 
 #[path = "../../../crates/whatsapp/tests/comun/store.rs"]
 mod store;
 
+use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
-
-use chrono::{Days, Local};
-use serde_json::json;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use std::sync::mpsc;
+use std::time::Duration;
 
 fn tablero(datos: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_tablero"))
@@ -35,25 +33,36 @@ fn bien(o: Output) -> String {
     t
 }
 
+/// Arranca `tablero servicio`, espera «Servicio listo» (lo del conector viejo se trae antes) y lo cierra.
+fn arrancar_y_cerrar_el_servicio(datos: &Path) {
+    let mut hijo = Command::new(env!("CARGO_BIN_EXE_tablero"))
+        .env("TABLERO_DATOS", datos)
+        .arg("servicio")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let salida = hijo.stdout.take().unwrap();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for linea in BufReader::new(salida).lines().map_while(Result::ok) {
+            if linea.contains("Servicio listo") {
+                let _ = tx.send(());
+            }
+        }
+    });
+    let listo = rx.recv_timeout(Duration::from_secs(120)).is_ok();
+    let _ = hijo.kill();
+    let _ = hijo.wait();
+    assert!(listo, "el servicio no arrancó");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn marcar_un_grupo_de_trabajo_y_leer_sus_mensajes() {
+async fn lo_del_conector_viejo_llega_al_arrancar_y_se_marca_de_trabajo() {
     let tmp = tempfile::tempdir().unwrap();
     let carpeta_conector = tmp.path().join("conector").join("store");
-    std::fs::create_dir_all(&carpeta_conector).unwrap();
-    let hoy = Local::now().date_naive();
-    let viejo = hoy.checked_sub_days(Days::new(13)).unwrap();
-    store::store(&carpeta_conector, &hoy.to_string(), &viejo.to_string()).await;
-    std::fs::write(carpeta_conector.join("acta.pdf"), b"%PDF-acta").unwrap();
-
-    let s = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/api/download"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "success": true, "path": carpeta_conector.join("acta.pdf")
-        })))
-        .mount(&s)
-        .await;
-    let url = format!("{}/api", s.uri());
+    store::store(&carpeta_conector).await;
     let datos = tmp.path().join("TableroObras");
 
     tokio::task::spawn_blocking(move || {
@@ -74,28 +83,32 @@ async fn marcar_un_grupo_de_trabajo_y_leer_sus_mensajes() {
         );
         let apagado = tablero(&datos, &["whatsapp", "revisar"]);
         assert!(
-            texto(&apagado).contains("carpeta_conector"),
+            !apagado.status.success() && texto(&apagado).contains("whatsapp.motor"),
             "{}",
             texto(&apagado)
         );
 
-        // Se le dice al Tablero dónde está el conector (en config.toml, como lo haría el usuario).
+        // config.toml como lo tenía el usuario: con las dos líneas del conector viejo.
         let config = datos.join("config.toml");
         let texto_config = std::fs::read_to_string(&config).unwrap();
         let carpeta_toml = carpeta_conector.display().to_string().replace('\\', "\\\\");
         std::fs::write(
             &config,
-            texto_config
-                .replace(
-                    "carpeta_conector = \"\"",
-                    &format!("carpeta_conector = \"{carpeta_toml}\""),
-                )
-                .replace("http://127.0.0.1:8080/api", &url),
+            texto_config.replace(
+                "[whatsapp]\n",
+                &format!(
+                    "[whatsapp]\ncarpeta_conector = \"{carpeta_toml}\"\nurl_conector = \"http://127.0.0.1:8080/api\"\n"
+                ),
+            ),
         )
         .unwrap();
 
-        let r = bien(tablero(&datos, &["whatsapp", "revisar"]));
-        assert!(r.contains("2 chats nuevos, 3 mensajes, 0 archivos"), "{r}");
+        arrancar_y_cerrar_el_servicio(&datos);
+        let texto_config = std::fs::read_to_string(&config).unwrap();
+        assert!(
+            !texto_config.contains("carpeta_conector") && !texto_config.contains("url_conector"),
+            "{texto_config}"
+        );
         let lista = bien(tablero(&datos, &["whatsapp", "chats"]));
         assert!(
             lista.contains("sin decidir") && lista.contains("Obra C001 [grupo]"),
@@ -122,30 +135,25 @@ async fn marcar_un_grupo_de_trabajo_y_leer_sus_mensajes() {
         ));
         assert!(r.contains("es personal"), "{r}");
 
-        let r = bien(tablero(&datos, &["whatsapp", "revisar"]));
-        assert!(r.contains("0 chats nuevos, 0 mensajes, 1 archivos"), "{r}");
         let m = bien(tablero(
             &datos,
             &["whatsapp", "mensajes", "--chat", "obra c001"],
         ));
-        assert!(m.contains("Ingeniera: Buenos días"), "{m}");
+        assert!(m.contains("Ingeniera: Ya llegó el concreto"), "{m}");
         assert!(
-            m.contains("yo: ") && m.contains("[document] Acta 7.pdf"),
+            m.contains("yo: ") && m.contains("[document] Acta 7.pdf →"),
             "{m}"
         );
-        assert!(bien(tablero(&datos, &["whatsapp", "chats"])).contains("trabajo C001"));
-        assert!(
-            bien(tablero(
-                &datos,
-                &["whatsapp", "chats", "--marca", "personal"]
-            ))
-            .contains("Residente")
-        );
         let estado = bien(tablero(&datos, &["estado"]));
-        assert!(
-            estado.contains("WhatsApp: 1 chats de trabajo, 1 personales, 0 sin decidir"),
-            "{estado}"
-        );
+        assert!(estado.contains("WhatsApp: apagado"), "{estado}");
+
+        // Otra arrancada no trae nada otra vez.
+        arrancar_y_cerrar_el_servicio(&datos);
+        let m2 = bien(tablero(
+            &datos,
+            &["whatsapp", "mensajes", "--chat", "obra c001"],
+        ));
+        assert_eq!(m, m2);
     })
     .await
     .unwrap();

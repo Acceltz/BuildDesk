@@ -21,6 +21,7 @@ use tablero::propuestas::{self, Propuesta};
 use whatsapp::chats::{self, FilaChat, FilaMensaje};
 
 pub mod borrar;
+pub mod conector_viejo;
 #[cfg(test)]
 mod carga;
 pub mod documentos;
@@ -1220,7 +1221,7 @@ mod pruebas {
         assert!(i.cuentas.is_empty());
         assert!(
             i.whatsapp.is_none(),
-            "sin carpeta del conector, WhatsApp apagado"
+            "sin el motor, WhatsApp apagado"
         );
         assert_eq!((i.contratos, i.preguntas), (0, 0));
         assert_eq!(i.ultimo_respaldo, None);
