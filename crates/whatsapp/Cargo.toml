@@ -8,9 +8,11 @@ publish.workspace = true
 [dependencies]
 nucleo.workspace = true
 chrono.workspace = true
+futures.workspace = true
 hex.workspace = true
 regex.workspace = true
 reqwest.workspace = true
+rsadb.workspace = true
 serde.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
