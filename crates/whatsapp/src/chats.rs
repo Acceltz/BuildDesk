@@ -273,6 +273,9 @@ pub struct FilaMensaje {
     pub bajado: bool,
     /// No se baja solo (chat que no es de trabajo): se baja si el usuario lo pide.
     pub a_pedido: bool,
+    /// Paso 4.5f: lo que dice el audio (Whisper) y si ya se pasó ('hecha') o no se pudo ('fallo').
+    pub transcripcion: Option<String>,
+    pub transcripcion_estado: Option<String>,
 }
 
 /// Los últimos mensajes guardados de un chat, del más viejo al más nuevo.
@@ -287,7 +290,7 @@ pub async fn mensajes(
     let mut lista: Vec<FilaMensaje> = sqlx::query_as(
         "SELECT m.fecha, m.remitente, m.remitente_nombre, m.mio, m.texto, m.tipo,
                 a.id AS adjunto_id, a.nombre AS adjunto, a.tamano, a.ruta, a.error, a.huella IS NOT NULL AS bajado,
-                COALESCE(a.a_pedido = 1 AND a.huella IS NULL, 0) AS a_pedido
+                COALESCE(a.a_pedido = 1 AND a.huella IS NULL, 0) AS a_pedido, m.transcripcion, m.transcripcion_estado
          FROM wa_mensajes m LEFT JOIN wa_adjuntos a ON a.mensaje_id = m.id
          WHERE m.chat_id = ? AND (? IS NULL OR m.fecha <= ?) ORDER BY m.fecha DESC LIMIT ?",
     )

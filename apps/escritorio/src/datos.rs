@@ -23,6 +23,7 @@ use whatsapp::chats::{self, FilaChat, FilaMensaje};
 pub mod propuestos;
 pub mod respaldos;
 pub mod sesion;
+pub mod visor;
 
 /// Error para mostrar en pantalla.
 pub type R<T> = Result<T, String>;

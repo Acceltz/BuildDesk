@@ -19,9 +19,15 @@ serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 uuid.workspace = true
+ogg.workspace = true
+opus-decoder.workspace = true
+whisper-rs.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true
+
+[build-dependencies]
+static_vcruntime = "3.0.0"
 
 [dev-dependencies]
 tempfile.workspace = true

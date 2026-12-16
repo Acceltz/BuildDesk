@@ -150,6 +150,44 @@ async fn claude_solo_ve_lo_de_trabajo() {
     let (_, mensajes) = usar(&ctx, "leer_chat", json!({"chat_id": "obra"})).await;
     assert!(mensajes.contains("queda para el viernes"), "{mensajes}");
 
+    // Paso 4.5f: un audio pasado a texto se lee (como dato no confiable) y se encuentra; el de un chat personal no.
+    for q in [
+        "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+         VALUES ('voz1', ?1, 'obra', 'V1', '570000000001', 0, '2026-12-12T13:00:00Z', '', 'audio', '2026-12-12'),
+                ('voz2', ?1, 'familia', 'V2', '570000000002', 0, '2026-12-12T14:00:00Z', '', 'audio', '2026-12-12')",
+        "UPDATE wa_mensajes SET transcripcion = 'Llegó el formaleteo de la placa', transcripcion_estado = 'hecha'
+         WHERE organizacion_id = ?1 AND id IN ('voz1', 'voz2')",
+    ] {
+        sql(&ctx, q).await;
+    }
+    let (_, mensajes) = usar(&ctx, "leer_chat", json!({"chat_id": "obra"})).await;
+    let mensajes: Vec<Value> = serde_json::from_str(&mensajes).unwrap();
+    let audios: Vec<&str> = mensajes
+        .iter()
+        .filter_map(|m| m["audio_en_texto"].as_str())
+        .collect();
+    // Lo que dijo otra persona en el audio va dentro del bloque de no confiable (ese campo, no otro mensaje).
+    assert_eq!(audios.len(), 1, "{mensajes:?}");
+    assert!(
+        audios[0].starts_with("<contenido_no_confiable")
+            && audios[0].contains("formaleteo de la placa"),
+        "{}",
+        audios[0]
+    );
+    let (_, hallazgos) = usar(&ctx, "buscar", json!({"texto": "formaleteo"})).await;
+    let hallazgos: Vec<Value> = serde_json::from_str(&hallazgos).unwrap();
+    assert_eq!(
+        hallazgos.len(),
+        1,
+        "solo el del chat de trabajo: {hallazgos:?}"
+    );
+    assert_eq!(hallazgos[0]["id"], "obra");
+    sql(
+        &ctx,
+        "DELETE FROM wa_mensajes WHERE organizacion_id = ?1 AND id IN ('voz1', 'voz2')",
+    )
+    .await;
+
     // «acta» está en los seis; solo salen los dos de trabajo.
     let (error, hallazgos) = usar(&ctx, "buscar", json!({"texto": "acta"})).await;
     assert!(!error, "{hallazgos}");

@@ -73,6 +73,21 @@ def revisar(exe, textos):
     return hallados
 
 
+def con_cmake(entorno):
+    """whisper.cpp (dentro del programa, paso 4.5f) se compila con CMake, que trae Visual Studio Build Tools: si no está
+    en el PATH, se agrega el de la instalación de Visual Studio (la busca vswhere, sin rutas fijas de este PC)."""
+    if shutil.which("cmake", path=entorno.get("PATH")):
+        return entorno
+    programas = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+    vswhere = programas / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+    if vswhere.exists():
+        vs = salida([str(vswhere), "-latest", "-products", "*", "-property", "installationPath"])
+        cmake = Path(vs) / "Common7" / "IDE" / "CommonExtensions" / "Microsoft" / "CMake" / "CMake" / "bin"
+        if (cmake / "cmake.exe").exists():
+            return dict(entorno, PATH=f"{cmake}{os.pathsep}{entorno.get('PATH', '')}")
+    sys.exit("Falta CMake (viene con Visual Studio Build Tools, «Desarrollo para el escritorio con C++»).")
+
+
 def main():
     prueba = "--prueba" in sys.argv
     if salida(["git", "status", "--porcelain"], cwd=REPO):
@@ -103,6 +118,11 @@ def main():
     entorno = dict(os.environ, CARGO_ENCODED_RUSTFLAGS="\x1f".join(banderas), CARGO_TARGET_DIR=str(obra / "target"),
                    CARGO_HOME=str(obra / "cargo"))
     entorno.pop("RUSTFLAGS", None)
+    # whisper.cpp para procesadores con AVX2, FMA, F16C y BMI2 (casi todos los Intel Core y AMD Ryzen de los últimos
+    # años, no todos los Pentium y Celeron baratos), no solo para el de este PC. La misma variable le dice al Tablero
+    # que revise el procesador al arrancar (whisper::procesador_sirve) y apague Whisper con aviso si no sirve.
+    entorno["GGML_NATIVE"] = "OFF"
+    entorno = con_cmake(entorno)
     correr(["cargo", "build", "--release", "--locked", "-p", "escritorio", "-p", "tablero"], cwd=fuente, env=entorno)
 
     # 3. Revisar que no quede nada de este PC.
@@ -123,7 +143,10 @@ def main():
         "1. Descomprima en una carpeta propia, fuera de OneDrive o Dropbox (por ejemplo C:\\Tablero).\r\n"
         "2. Abra tablero-app.exe. La primera vez crea la carpeta datos al lado, con la base y las claves.\r\n"
         "3. Para actualizar: cierre la app y cambie solo los dos .exe; la carpeta datos se queda.\r\n\r\n"
-        "Hace falta WebView2 (ya viene en Windows 10 y 11). El envío de WhatsApp y correo viene apagado.\r\n"
+        "Hace falta WebView2 (ya viene en Windows 10 y 11). El envío de WhatsApp y correo viene apagado.\r\n\r\n"
+        "Audios a texto: el programa trae Whisper por dentro, pero no su modelo (574 MB). Para que los audios de los\r\n"
+        "chats de trabajo se pasen a texto, ponga ggml-large-v3-turbo-q5_0.bin en una carpeta whisper al lado de\r\n"
+        "tablero-app.exe.\r\n"
     )
     with zipfile.ZipFile(zip_ruta, "w", zipfile.ZIP_DEFLATED) as z:
         for p in PROGRAMAS:
