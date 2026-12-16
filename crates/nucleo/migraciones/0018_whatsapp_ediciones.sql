@@ -35,4 +35,4 @@ CREATE INDEX wa_cambios_por_mensaje ON wa_cambios (organizacion_id, chat_canal_i
 CREATE INDEX wa_cambios_pendientes ON wa_cambios (organizacion_id, fecha) WHERE estado = 'pendiente';
 
 -- El buscador no tiene disparador aquí: buscar la fila por objeto_id recorre todo el buscador (columnas UNINDEXED
--- de FTS5). `whatsapp::ediciones::aplicar` lo pone al día una vez por tanda (decisiones-v3-ediciones).
+-- de FTS5). `whatsapp::ediciones::aplicar` lo pone al día una vez por tanda (decisión 268).

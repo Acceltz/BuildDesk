@@ -23,7 +23,8 @@ programa\datos\
   correo\<cuenta>\<AAAA-MM>\  correo original (.eml)           (paso 2)
   adjuntos\<cuenta>\<AAAA-MM>\                                 (paso 2)
   whatsapp\medios\<chat>\<AAAA-MM>\  fotos, audios y documentos de los chats de trabajo (paso 3)
-  respaldos\<AAAA-MM-DD>\     copia diaria de tablero.db (se guardan 14)
+  exportes\                   lo exportado a CSV y los PDF de evidencia de un chat (paso 4.7a)
+  respaldos\<AAAA-MM-DD>\     copia diaria de tablero.db (se guardan 14); antes-de-borrar-… (paso 4.5i)
   registro\                   tablero.AAAA-MM-DD.log, uno por día
 ```
 
@@ -53,18 +54,19 @@ programa\datos\
 | 4.5b | Pantalla para volver a vincular WhatsApp (QR o código por número) sin quitar el número ni perder nada | Hecho en la versión 1 (2026-12-15, n.º 156-160), revisado por el usuario |
 | 4.5c | Chats propuestos como de trabajo, sin IA (firmas de correo, Personas, nombres, grupos, palabras de obra), con sus razones; siguen «sin decidir» y Claude no los lee (n.º 152) | Hecho en la versión 1 (2026-12-15, n.º 156-160), revisado por el usuario |
 | 4.5d | Conversaciones con Claude guardadas por chat; Claude con más libertad (única regla: no cambiar el código; tampoco config, claves ni base, por la prohibición de envío); buscar Claude Code | Hecho en la versión 1 (2026-12-15, n.º 156-160), revisado por el usuario |
-| 4.5e | Visor dentro de la app, solo ver: PDF (PDF.js), imágenes, video, audio, texto | Por hacer |
-| 4.5f | Whisper: audios de trabajo a texto en este PC (whisper.cpp y su modelo a `programa\whisper\`) | Por hacer |
+| 4.5e | Visor dentro de la app, solo ver: PDF (el visor de Edge que trae WebView2), imágenes, video, audio, texto; los PDF se pueden abrir con Windows si se escoge en Configuración | Hecho en la versión 2 (2026-12-16, n.º 163-166, 167-169, 176), espera revisión del usuario |
+| 4.5e+ | Visor de documentos de oficina: Word, Excel, PowerPoint, .zip, .doc/.ppt viejos, .rtf, .eml y fotos de iPhone, dentro del mismo visor | Hecho en la versión 2 (2026-12-16, n.º 177-194), espera revisión del usuario |
+| 4.5f | Whisper: audios de trabajo a texto en este PC (whisper.cpp dentro del programa; solo el modelo en `programa\whisper\`); Claude también lee ese texto | Hecho en la versión 2 (2026-12-16, n.º 165, 170-176), espera revisión del usuario |
 | 4.5g | Piloto real: su número (envío apagado) y sus cuentas de correo; empieza tras 4.5c y cierra antes de 4.6 | Por hacer; lo hace el usuario |
 | 4.5h | Quitar el conector viejo de WhatsApp (`whatsapp-mcp`, su bandeja, el borrador, el módulo `conector`) y su dispositivo vinculado del celular | Por hacer; después del piloto |
-| 4.5i | Restablecer o borrar una cuenta de correo, un número de WhatsApp o correos y chats sueltos, con lo de Claude de ellos (n.º 155) | Por hacer; versión 2 |
-| 4.6a | Espacio en disco y velocidad (búsqueda, renombrar chats, respaldo grande) antes de traer años de historial | Por hacer |
+| 4.5i | Restablecer o borrar una cuenta de correo, un número de WhatsApp o correos y chats sueltos, con lo de Claude de ellos (n.º 155) | Hecho en la versión 2 (2026-12-16, n.º 232-246), espera revisión del usuario |
+| 4.6a | Espacio en disco y velocidad (búsqueda, renombrar chats, respaldo grande) antes de traer años de historial | Hecho en la versión 2 (2026-12-16, n.º 247-260), espera revisión del usuario |
 | 4.6b | Historial de 1 año en los chats que el usuario escoja (pedido al celular por tandas); juntar sin repetir | Por hacer; necesita el número vinculado |
-| 4.6c | Importar el «Exportar chat» de WhatsApp (.txt o .zip, Android y iPhone) | Por hacer |
+| 4.6c | Importar el «Exportar chat» de WhatsApp (.txt o .zip, Android y iPhone) | Adelantado de la versión 3 (2026-12-16, n.º 276-288), espera revisión del usuario |
 | 4.6d | Historial del celular por cable (ADB): copia local cifrada con clave de 64 dígitos y sus archivos | Por hacer; solo Android |
-| 4.6e | Stickers, editar, borrar y reaccionar (también Claude, con límites); primero: que las ediciones y borrados que llegan se vean (n.º 148) | Por hacer; el envío sigue apagado |
-| 4.7a | Exportar un chat a PDF como evidencia (quién, fecha y hora, fotos, huella de los archivos) | Por hacer |
-| 4.7b | Resumen del día hecho por Claude en «Hoy» (solo trabajo; cada punto lleva a su correo o chat) | Por hacer |
+| 4.6e | Stickers, editar, borrar y reaccionar (también Claude, con límites); primero: que las ediciones y borrados que llegan se vean (n.º 148) | Primera parte (lo que llega: ediciones, borrados y reacciones se ven) adelantada de la versión 3 (2026-12-16, n.º 261-275), espera revisión del usuario; lo demás por hacer, el envío sigue apagado |
+| 4.7a | Exportar un chat a PDF como evidencia (quién, fecha y hora, fotos, huella de los archivos) | Hecho en la versión 2 (2026-12-16, n.º 195-213), espera revisión del usuario |
+| 4.7b | Resumen del día hecho por Claude en «Hoy» (solo trabajo; cada punto lleva a su correo o chat) | Hecho en la versión 2 (2026-12-16, n.º 214-231), espera revisión del usuario |
 | 4.7c | Prender el envío: lista de revisión con el usuario y por partes; hasta aquí sigue prohibido | Por hacer; solo con el «sí» del usuario |
 | 4.8 | Inicio de sesión del Tablero: una clave propia que cifra las claves de los correos y sirve desde cualquier cuenta de Windows; seguridad moderada (n.º 150) | Por hacer; de último, el usuario quiere probar antes |
 
@@ -105,6 +107,7 @@ Para probar sin tocar la carpeta real: `$env:TABLERO_DATOS = "$env:TEMP\TableroP
 
 ## Documentos de esta carpeta
 
-- `08-decisiones.md`: cada decisión tomada, con fecha y por qué.
+- `08-decisiones.md`: cada decisión tomada, con fecha y por qué. Las de la versión 2 y lo adelantado de la 3 son
+  las 163-293 (juntadas el 2026-12-16; migraciones 0016-0021).
 - `09-licencias.md`: librerías usadas y su licencia.
 - `10-microsoft-365.md`: cómo registrar la app en Microsoft Entra para leer cuentas de Microsoft 365.

@@ -856,3 +856,849 @@ El usuario: «sigue con el paso 4, probaremos los whatsapp y los correos con la 
     librerías bajadas a un `CARGO_HOME` propio (el código en C de aws-lc guardaba la ruta del usuario y Rust no la
     cambia), revisa dentro de los .exe que no haya rutas, usuarios, nombre del PC ni correo, y sube un zip con los
     dos programas y un LEAME (nunca la carpeta `datos`) a Releases. Primera: v0.1.0, repositorio privado.
+
+## 2026-12-16 · Versión 2 juntada (y lo que se adelantó de la 3)
+
+Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió al juntarlas.
+
+### Lo que pidió el usuario y vale para todo
+
+163. *Pedido del usuario.* **Todo dentro del programa** (2026-12-15: «al final la meta es que el programa ejecute todo
+    el código que necesita internamente»): nada de programas externos cuando una librería de Rust lo hace dentro. Por
+    eso Whisper va compilado dentro (`whisper-rs`), las notas de voz se leen sin ffmpeg, los .zip con `zip`, el PDF de
+    evidencia con `pdf-writer`, Word, Excel y PowerPoint con librerías de Rust (sin Office ni LibreOffice), el
+    respaldo con la copia de SQLite que ya viene dentro y el espacio libre se le pregunta a Windows directamente. Lo
+    único de afuera que queda es Claude Code (el programa del usuario, con su suscripción).
+164. *Pedido del usuario.* **Nunca una ventana negra (cmd o consola) al abrir el programa** (pedido del usuario del
+    2026-12-15). Todo programa externo que la app lance va con `creation_flags(0x0800_0000)` (CREATE_NO_WINDOW), como
+    Claude Code en `asistente/programa.rs`; las copias de prueba (debug) sí pueden mostrar consola. Lo comprueba una
+    prueba: `apps/tablero/tests/sin_ventanas.rs` lee el código de `apps/*/src` y `crates/*/src` y falla si un
+    `Command::new` no lleva esa marca en las 25 líneas siguientes.
+165. *Pedido del usuario.* **«claude tambien puede ver las transcripciones de los audios»** (2026-12-16): lo que dice
+    un audio cuenta como lo escrito en todas partes: el buscador (en la misma fila del mensaje), el conector de Claude
+    (`leer_chat` y `buscar`), el PDF de evidencia («Audio en texto (Whisper, en este PC; puede tener errores)»), el
+    resumen del día y las reglas de respuesta automática. El texto del audio de otra persona va siempre dentro de
+    `<contenido_no_confiable>` y pasa por el detector de órdenes a una IA igual que el texto; como un audio se pasa a
+    texto después de llegar, el detector revisa también el texto de los audios de los mensajes que lee una regla (los
+    últimos 30), no solo lo de los últimos minutos. Prueba en `asistente.rs`.
+166. *Pedido del usuario.* **«en configuracion se puede decidir si abrir los pdf por fuera (por defecto se abren
+    dentro de la app)»** (2026-12-16): Configuración → Visor y audios a texto tiene «Abrir los PDF con otro programa
+    de Windows», apagado de fábrica (`[visor] pdf_con_windows = false` en config.toml, como los demás ajustes; una
+    prueba revisa que venga apagado, también en un config.toml viejo sin `[visor]`). Apagado, todo PDF (adjuntos del
+    correo, archivos de WhatsApp y el PDF de evidencia) se ve en el visor del Tablero, con «Abrir con Windows» arriba;
+    prendido, se abre con el programa de Windows por ese mismo camino (sin ventana negra). Cambiarlo reabre el
+    Tablero, como los demás ajustes. El visor puede mostrar los PDF sueltos de `datos\exportes` (los de evidencia), no
+    lo de las carpetas de exportación a CSV.
+
+### Visor (4.5e) y audios a texto (4.5f)
+
+167. *Versión 2, visor y Whisper.* **Visor dentro de la app, solo para ver** (paso 4.5e): al tocar una foto o un
+    archivo de un chat o de un correo se abre el visor encima de todo, en vez de abrirlo con Windows. Fotos: acercar y
+    alejar (botones, rueda o + y −), «Ajustar», girar, pantalla completa y anterior/siguiente entre las fotos del
+    mismo chat o correo (flechas). Videos y audios con el reproductor de la app. `.txt`, `.csv` y `.log` tal cual (si
+    no es UTF-8 se lee como lo guarda Excel, Windows-1252; con su marca UTF-16, el «Texto Unicode» de Excel; de uno
+    muy grande se ve el principio, 2 MB, sin cortar una letra). Word, Excel, PowerPoint, .zip, .rtf, fotos HEIC y el
+    correo original (.eml) con el visor de documentos de oficina (más abajo); lo que no se puede ver aquí ofrece
+    «Abrir con Windows», que también está arriba para todo. Por qué: el usuario pidió no salir de la app para mirar.
+168. *Versión 2, visor y Whisper.* **PDF con el visor que ya trae WebView2, sin PDF.js** (cambia el plan, que decía
+    PDF.js): el PDF se muestra dentro de la app en un marco, con el visor de PDF de Edge, que ya tiene zoom, páginas,
+    buscar e imprimir. Por qué: no hay que meter ni mantener otra librería grande y funciona sin internet. Ese visor
+    trae también herramientas de dibujar y resaltar; no cambian el archivo guardado a menos que el usuario le dé
+    «Guardar como» a otra carpeta.
+169. *Versión 2, visor y Whisper.* **El visor solo lee lo que debe**: la pantalla carga los archivos por el protocolo
+    de archivos de Tauri, que solo deja leer `adjuntos\` y `whatsapp\medios\` (como ya pasaba con las fotos), y además
+    los PDF sueltos de `exportes\` (los de evidencia). El texto de un .txt o .csv lo lee la parte en Rust
+    (`datos::visor::texto_archivo`), que resuelve la ruta (`..`, enlaces) y la rechaza si no queda dentro de esas
+    carpetas (`datos::visor::archivo_visible`, la única revisión de ruta del visor, también para los documentos de
+    oficina; deja ver además los .eml de `correo\` y nada más de esa carpeta): nunca la base, las claves ni
+    config.toml. La seguridad de la ventana (CSP) se abrió solo para videos, audios y el marco del PDF desde ese mismo
+    protocolo, y no deja objetos incrustados (`object-src 'none'`). **Un archivo ajeno nunca corre programas en la
+    app** (revisión de la rama): el protocolo de archivos de Tauri decide el tipo mirando por dentro, así que un
+    «.pdf» que en realidad es una página web se serviría como página y su JavaScript correría en el marco del visor.
+    Por eso, antes de mostrar un PDF, la parte en Rust mira que empiece con `%PDF-` (`datos::visor::es_pdf`); si no,
+    el visor dice que no es un PDF de verdad y ofrece abrirlo con Windows. El marco no puede ser «sandbox» porque el
+    visor de PDF de Edge no carga dentro de uno. Además, la ventana solo navega dentro de la app
+    (`comandos_visor::solo_la_app`, con `on_navigation`): nada puede llevarla a otra página. Una imagen .svg se
+    muestra con `<img>`, donde no corre ningún programa, y .html/.htm no se muestran (van con «Abrir con Windows»).
+    Queda abierto un caso: un PDF de verdad con un enlace a otro archivo de la carpeta de datos (una página web
+    adjunta) podría abrirla dentro del marco si el usuario toca el enlace; esa página no puede usar los comandos del
+    Tablero (Tauri solo los deja a la app), pero sí correr. El marco no se puede encerrar más sin perder el visor de
+    PDF de Edge. El prefijo de 8 letras que se quita del nombre al mostrarlo es solo el de los archivos de WhatsApp
+    (una foto de cámara del correo, «20261215_143022.jpg», conserva su nombre).
+170. *Versión 2, visor y Whisper.* **Se pasan a texto TODOS los audios de los chats de trabajo, solos, por detrás y
+    uno a la vez** (decisión del usuario el 2026-12-15: «Todos los de trabajo»). Los de chats personales, sin decidir
+    o con la etiqueta Personal no (se usa la vista `claude_chats`, la misma que limita a Claude). Del más nuevo al más
+    viejo. Si un chat pasa a ser de trabajo, sus audios ya bajados entran a la fila solos.
+171. *Versión 2, visor y Whisper.* **Whisper va dentro del programa; solo el modelo queda aparte** (pedido del usuario
+    el 2026-12-15: «al final la meta es que el programa ejecute todo el código que necesita internamente»):
+    whisper.cpp se compila dentro del Tablero con la librería `whisper-rs` (Unlicense; whisper.cpp y ggml son MIT),
+    sin GPU, y corre en un hilo aparte del servicio, sin ninguna ventana ni programa externo. Lo único de afuera es el
+    modelo `ggml-large-v3-turbo-q5_0.bin` (574 MB, no va en el repositorio): `instalar.cmd` lo copia de
+    `local\whisper\` (ignorada por git) a `programa\whisper\` (solo si cambió); la app lo busca en `whisper\` junto a
+    su ejecutable y, si no está, no pasa nada a texto y Configuración → Visor y audios a texto lo dice. Para probar a
+    mano se puede apuntar a otra carpeta con la variable `TABLERO_WHISPER`. Español, búsqueda en haz de 5 (como
+    whisper-cli), la mitad de los núcleos (máximo 8) y **todos sus hilos con poca prioridad y en modo de ahorro de
+    energía** (EcoQoS de Windows 11): el que lo llama («por debajo de lo normal» mientras calcula, y al terminar
+    vuelve a normal) y los de cálculo de ggml (cambio en la copia de `vendor/`, abajo, porque whisper.cpp no deja
+    ponerla desde afuera). Probado con una nota de voz inventada de 11 s: 2 s para cargar el modelo y unos 20-25 s
+    para el texto, igual al de whisper-cli. El modelo se carga (unos segundos, 600 MB de memoria) solo cuando hay
+    audios en espera y se suelta al terminar la fila; si no carga (archivo dañado o incompleto), no se reintenta hasta
+    volver a abrir el Tablero y Configuración → Visor y audios a texto lo dice (en vez de «Listo»). Si hay en la
+    carpeta varios modelos, se usa el de arriba por su nombre (si no está, cualquier `ggml-*.bin`, para probar otro).
+    Al cerrar, Whisper para al terminar el pedazo que está calculando (señal de corte de whisper.cpp; con este modelo
+    puede tardar hasta unos 20 s, que la app no espera porque sale del todo) y ese audio queda pendiente, sin marcarse
+    «no se pudo». La señal se pone con la función sin envoltorio de whisper-rs: la «segura»
+    (`set_abort_callback_safe`) tiene un error en la 0.16 y corta siempre (probado). Compilar pide CMake (viene con
+    Visual Studio Build Tools): `instalar.cmd` y `tools/publicar.py` lo buscan con vswhere si no está en el PATH; si
+    no hay, `instalar.cmd` para y dice en español qué instalar. Ojo: un error interno de whisper.cpp cerraría la app
+    entera (antes, con whisper-cli aparte, solo cerraba ese programa); ver la decisión 173 para que un audio así no la
+    tumbe cada vez. **Sin el Visual C++ Redistributable**: whisper.cpp es C++ y pedía `MSVCP140.dll`, que no todo PC
+    trae. Se compila con la biblioteca de C++ por dentro (`/MT`, `static_crt` en la copia de `vendor/`) y los dos
+    programas se enlazan igual (la app ya lo hacía con tauri-build; `tablero.exe` lo hace con la librería
+    `static_vcruntime`, la misma que usa tauri-build): solo piden partes de Windows que vienen en todo Windows 10/11
+    (UCRT). Comprobado con `dumpbin /dependents` en los dos `.exe`. **Copia corregida de `whisper-rs-sys` en
+    `vendor/`** (con `[patch.crates-io]` en el `Cargo.toml` de la raíz): los enlaces de Rust a whisper.cpp que trae la
+    librería se hicieron en Linux y en Windows no compilan (las pruebas de tamaño de tres tipos de la biblioteca de C
+    de Linux, `FILE` y `fpos_t`, fallan porque `long` mide distinto); generarlos de nuevo pide libclang, que no está.
+    La copia es la versión 0.15.0 tal cual, con estos cambios: (1) en `src/bindings.rs` se quitan esas tres pruebas de
+    tamaño (whisper.cpp solo usa esos tipos por puntero; las de los tipos de whisper.cpp sí pasan, o sea que coinciden
+    en Windows); (2) en el mismo archivo, los 19 tipos de lista (enum) de C pasan de `c_uint` a `c_int`, como los ve
+    el compilador de Microsoft (si no, whisper-rs no compila), y `lib.rs` calla el aviso de conversiones que eso deja;
+    (3) `build.rs` usa siempre esos enlaces, sin bindgen (sale de las dependencias), recompila si cambia el código de
+    C de la copia (`rerun-if-changed`) y compila con `/MT` (arriba); (4) se quitan las carpetas de los motores de GPU
+    de ggml (CUDA, Vulkan, Metal, etc.), que no se compilan; (5) en `ggml/src/ggml.c` los hilos de cálculo nacen con
+    poca prioridad y en `ggml-cpu/ggml-cpu.c` esa poca prioridad también pone el modo de ahorro de energía (cada
+    cambio marcado «Tablero de obras»). Queda en 4,9 MB de código. Para actualizar whisper-rs: bajar la versión nueva
+    de whisper-rs-sys, repetir esos cambios y probar `whisper_de_verdad`. `vendor/` queda fuera del workspace (no pasa
+    por fmt ni clippy). Instrucciones del procesador: `instalar.cmd` compila para el procesador de este PC (el que lo
+    usa, lo más rápido); `tools/publicar.py` compila con `GGML_NATIVE=OFF` (procesadores con AVX2, FMA, F16C y BMI2:
+    casi todos los Intel Core y AMD Ryzen de los últimos años, pero no todos los Pentium y Celeron baratos) para que
+    la versión publicada abra en otros PC. En un PC sin esas instrucciones whisper.cpp tumbaría el programa, así que
+    la versión publicada lo mira al arrancar (`whisper::procesador_sirve`, que se entera por la misma variable
+    `GGML_NATIVE=OFF` al compilar) y, si no las tiene, no pasa nada a texto y Configuración lo dice. La de
+    `instalar.cmd`, hecha para el procesador del mismo PC, no lo revisa. `instalar.cmd` quita de `programa\whisper`
+    los modelos que ya no están en `local\whisper`.
+172. *Versión 2, visor y Whisper.* **Las notas de voz de WhatsApp (Ogg Opus) se decodifican en Rust**: se probó y
+    whisper.cpp no las lee (solo wav, mp3, flac y Ogg Vorbis). Se pasan a sonido de 16 kHz mono con dos librerías de
+    Rust puro, `ogg` (BSD-3) y `opus-decoder` (MIT o Apache-2.0; pasa las 12 pruebas oficiales de Opus), sin ffmpeg ni
+    código en C, en memoria (sin archivos temporales). Solo se pasan a texto las notas de voz (Ogg Opus); un audio de
+    otro formato queda «no se pudo». **Topes contra una nota de voz armada a propósito**: no se lee un archivo de más
+    de 64 MB y se deja de decodificar al pasar de una hora de sonido (230 MB en memoria; en Opus lo que dura no
+    depende de lo que pesa, y un paquete vacío repite el anterior, así que esos se saltan). Esos quedan «no se pudo».
+173. *Versión 2, visor y Whisper.* **El texto va en la fila del mensaje** (migración 0016: `wa_mensajes.transcripcion`
+    y `transcripcion_estado`): si el mensaje se borra, su texto se va con él. Estado vacío = pendiente; «hecha» (el
+    texto puede quedar vacío si no se entiende nada); «fallo» = no se pudo y no se vuelve a intentar solo (no se
+    repite en bucle). Un audio reenviado (mismo archivo, misma huella) toma el texto del que ya se pasó sin volver a
+    Whisper. Si la app se cierra con un audio a mitad, ese audio sigue pendiente y se retoma al abrir. **Un audio que
+    tumba el programa no lo tumba en cada arranque**: antes de llamar a Whisper se anota el intento
+    (`transcripcion_intentos`, en 0016). Se aguanta una caída (un apagón con un audio normal no lo pierde): con dos
+    caídas seguidas con el mismo audio, al abrir queda «no se pudo» sin volver a Whisper. Al cerrar bien el Tablero
+    (`Turno::cerrar`) se le quita el intento de esta vez solo al audio que iba a mitad; los que ya tumbaron el
+    programa antes conservan los suyos. Si el chat deja de ser de trabajo mientras se pasa su audio, no se guarda nada
+    y el intento no cuenta. Distinto de lo propuesto en la revisión («marcar en curso y tratarlo como fallido al
+    arrancar»): así ni un cierre normal ni un solo apagón pierden el audio. Probado también en la ventana de prueba.
+174. *Versión 2, visor y Whisper.* **Al buscador entra en LA MISMA fila del mensaje** (cambiado en la revisión; antes
+    era una fila extra): el disparador `busqueda_wa_audio` cambia el texto de la fila del mensaje en `busqueda` a
+    «texto del mensaje + texto del audio». Así cada mensaje sale una sola vez al buscar y quien borra o cambia la fila
+    del mensaje se lleva también lo del audio, sin dejar nada huérfano. Quien cambie el texto de esa fila debe
+    conservar la transcripción (`TRIM(COALESCE(texto, '') || ' ' || COALESCE(transcripcion, ''))`): lo hacen el
+    disparador, las ediciones (`ediciones::al_buscador`) y la descripción que llega después por el motor (`juntar`).
+    La fila se encuentra por `busqueda_filas` (`rowid IN (SELECT fila FROM busqueda_filas WHERE tipo = 'wa' AND
+    objeto_id = …)`), sin recorrer el buscador; por eso el disparador quedó en la migración 0020, junto a esa tabla
+    (la 0016 solo agrega las columnas). Prueba: un audio y una edición cambian solo la fila de su mensaje
+    (`tests/ediciones.rs`).
+175. *Versión 2, visor y Whisper.* **Claude lo lee como lo demás de trabajo**: `leer_chat` del conector trae
+    `audio_en_texto` (dentro de `<contenido_no_confiable>` si lo dijo otra persona), y `buscar` lo encuentra. El
+    detector de órdenes para una IA (paso 4.5d) también mira el texto de los audios de otras personas.
+176. *Versión 2, visor y Whisper.* **En el chat el audio se oye ahí mismo** con el reproductor de la app y, debajo, su
+    texto (o «Pendiente de pasar a texto» solo en los chats que de verdad entran a la fila: de trabajo y sin la
+    etiqueta Personal; o «No se pudo pasar a texto»). Si llega un mensaje mientras suena un audio del chat, el chat no
+    se vuelve a pintar hasta que termine (se cortaba el audio). Configuración → Visor y audios a texto dice si Whisper
+    está (o si el modelo está dañado, o si el procesador no sirve) y cuántos van pasados, en espera y fallidos. No se
+    agregó botón de «intentar otra vez» para los fallidos (no se pidió).
+
+### Visor de documentos de oficina (versión 2)
+
+177. *Versión 2, visor de oficina.* **El pedido** (2026-12-15): «si alguien me manda un pdf por correo o por whatsapp
+    lo quiero ver ahi mismo, no abrir otra herramienta, quiero un visor para los tipos mas comunes de archivo». El
+    visor general (PDF, fotos, video, audio, texto) es el de arriba; esta parte suma lo de oficina, en el mismo visor.
+178. *Versión 2, visor de oficina.* **Word, Excel, PowerPoint y .zip se ven dentro del Tablero, leídos por el mismo
+    programa** (regla 14: nada de LibreOffice, Office ni programas aparte). Se leen con librerías de Rust y se
+    muestran «para leer», no idénticos a Office: Word con párrafos, títulos, negrita, cursiva, subrayado, tachado,
+    listas con su número o viñeta, tablas (celdas unidas a lo ancho y hacia abajo), casillas de listas de chequeo,
+    texto de diagramas (SmartArt), imágenes y saltos de página; Excel con una pestaña por hoja, letras de columna y
+    números de fila, los valores tal como los dejó calculados Excel (nunca se recalcula), fechas día/mes/año, números
+    con coma decimal y celdas combinadas; PowerPoint con cada diapositiva una debajo de otra, su título, su texto, sus
+    tablas y sus imágenes (sin el diseño). Encabezados, pies de página, notas al pie, comentarios y notas del orador
+    no se muestran (pocas veces importan para leer y harían el visor más grande).
+179. *Versión 2, visor de oficina.* **También**: .doc y .ppt viejos (solo el texto, leído de su estructura interna con
+    `cfb`; si tienen clave, «Abrir con Windows»), .rtf (solo el texto), .eml (de quién, para quién, asunto, fecha en
+    hora de Colombia, el texto y los nombres de los adjuntos, con la misma lectura del correo del Tablero), y fotos de
+    iPhone (.heic/.heif) leídas con `zune-heic` y pasadas a JPEG con `image` (la del PDF de evidencia; lo transparente
+    sobre blanco), dentro del programa (no se pudo probar con una foto real: no hay de dónde sacar una de prueba sin
+    un iPhone; está probado que una dañada no tumba nada). Variantes que se leen igual: .docm, .dotx, .xlsm, .xlsb,
+    .xls, .ods, .pptm, .ppsx (las macros nunca se corren: solo se lee el texto y los valores).
+180. *Versión 2, visor de oficina.* **.zip**: la lista de lo que trae (nombre y tamaño), sin sacar nada a disco. Lo
+    que el visor sabe mostrar (Word, Excel, fotos, texto…) se abre ahí mismo con «Ver», leído de memoria. Las rutas
+    con `..`, absolutas o con unidad se ignoran; un .zip dentro de otro, un .exe y lo de más de 40 MB quedan para
+    «Abrir con Windows». Un PDF, video o audio de adentro de un .zip tampoco se ve aquí todavía (el visor de PDF
+    necesita el archivo en disco; queda pendiente).
+181. *Versión 2, visor de oficina.* **Seguridad: los archivos vienen de otras personas.** (1) Solo se abren archivos
+    de `adjuntos\`, `whatsapp\medios\` y los .eml de `correo\`, con la misma revisión de ruta del visor
+    (`visor::archivo_visible`): nunca la base, las claves, los respaldos ni config.toml. (2) Lo que llega a la
+    pantalla es HTML armado por el programa con todo el texto escapado: nada del documento entra como HTML ni como
+    estilo; los hipervínculos se muestran como texto, sin enlace; las imágenes van como `data:` y solo PNG, JPEG, GIF,
+    BMP y WebP (SVG no, porque puede traer código); las imágenes «vinculadas» a internet y todo lo marcado como
+    externo no se sigue nunca. (3) Topes: archivo de hasta 60 MB, cada parte de adentro hasta 40 MB descomprimida (un
+    zip-bomba se detecta por lo que dice traer y además se corta al leer), 3 MB de texto en pantalla, 25 MB de
+    imágenes por documento (8 MB cada una), 300 diapositivas, 2.000 filas × 60 columnas por hoja y 300.000 celdas por
+    libro, 2.000 archivos en la lista de un .zip; lo que pasa del tope dice «… sigue: ábralo con Windows para verlo
+    completo». (4) Se lee en un hilo aparte con 30 segundos de tope: la ventana nunca se traba, y si el archivo hace
+    caer la lectura por dentro, la app sigue y muestra «No se pudo leer este archivo».
+182. *Versión 2, visor de oficina.* **Manda el contenido, no la extensión** (de la revisión del visor general: un
+    «.pdf» que era HTML corría código): la extensión solo dice qué familia se espera; qué es de verdad lo dicen sus
+    primeros bytes (firma de zip para .docx/.xlsx/.pptx/.zip, la de Office viejo para .doc/.xls/.ppt, `{\rtf`, la caja
+    `ftyp` de HEIC, y la de PNG, JPEG, GIF, BMP o WebP para las imágenes). Un archivo disfrazado dice «por dentro es
+    otra cosa» y no se abre; un Word guardado con la extensión del otro formato (.doc que es .docx) se ve igual. Las
+    imágenes de adentro de un documento también salen con su tipo real (una «imagen» que es SVG o HTML no se muestra).
+    Texto (.txt, .csv, .eml) se muestra siempre como letras escapadas, aunque traiga HTML.
+183. *Versión 2, visor de oficina.* **Excel celda por celda** (.xlsx y .xlsb): la librería, leyendo la hoja entera,
+    arma una tabla del tamaño del rango usado; un archivo con una celda en A1 y otra en la última celda posible
+    pediría memoria para millones de celdas. Por eso se lee celda por celda y se para en el tope. Los .xls y .ods
+    viejos sí se leen enteros (la librería no ofrece otra forma); traen su propio tope (100 millones de celdas) y un
+    archivo armado para eso podría pedir mucha memoria un momento. Se acepta: esos formatos ya casi no llegan y la
+    lectura va aparte.
+184. *Versión 2, visor de oficina.* **Contrato con el visor general**: comando `ver_documento(relativa)` (y
+    `ver_en_zip(relativa, nombre)` para lo de adentro de un .zip) que devuelve `{tipo: "html" | "hojas" |
+    "diapositivas" | "lista" | "no_se_puede", …}`; en la pantalla, `window.visorDocumentos.sabe(extension)` y `await
+    window.visorDocumentos.mostrar(relativa, nombre)`, que devuelve el elemento listo para poner en el cuerpo del
+    visor. `visor.js` lo llama antes de decir que un archivo no se puede ver, para lo de WhatsApp y lo del correo;
+    «Abrir con Windows» usa el botón `data-v="windows"` del visor general. La hoja de Word se ve blanca también con el
+    tema oscuro (como en Word), para que los colores del documento se lean igual.
+185. *Versión 2, visor de oficina, revisión.* **El hilo que lee termina solo.** El tope de 30 s solo dejaba de
+    esperar: el hilo seguía. Ahora cada lectura lleva su plazo (en el mismo hilo) y los ciclos largos (el XML, las
+    celdas de Excel, los registros de un .ppt) lo miran y paran; además no se leen más de 2 archivos a la vez
+    («Todavía se están abriendo otros archivos»). Se eligió un plazo propio del hilo y no una bandera que la ventana
+    prende al vencer, porque así no hay nada que pasar entre hilos y sirve igual. Se dejan 2 a la vez y no 1, para que
+    abrir uno mientras el anterior termina no falle sin razón. Lo único que no mira el plazo es lo que hace la
+    librería de Excel por dentro (leer una hoja .xls u .ods entera, o las celdas combinadas): tiene sus propios topes
+    y termina en segundos.
+186. *Versión 2, visor de oficina, revisión.* **Tope de profundidad (64)** para tablas dentro de tablas en Word y
+    PowerPoint, y la cuenta del largo se lleva sumando (antes se recorría todo a cada paso). Lo mismo se arregló en
+    los .ppt viejos (la pila de registros se recorría a cada registro; no estaba en la revisión) y en los .rtf (1.000
+    grupos `{` como mucho).
+187. *Versión 2, visor de oficina, revisión.* **Las fotos de un Word cuentan solo contra su tope** (25 MB por
+    documento), no contra el de 3 MB de texto: un informe con registro fotográfico se ve entero. Pasado el tope de
+    fotos, las que no caben quedan como «[imagen]», el texto sigue completo y abajo se avisa que el documento sigue.
+    En PowerPoint, igual (antes la foto desaparecía sin aviso).
+188. *Versión 2, visor de oficina, revisión.* **Celdas combinadas de Excel**: solo las bien formadas (en un .xls
+    dañado pueden venir al revés) y, entre todas, como mucho 300.000 celdas tapadas; la pantalla además las recorta a
+    la tabla que pinta.
+189. *Versión 2, visor de oficina, revisión.* **Excel más fiel**: en .xlsx se aplica el formato de número de cada
+    celda en lo que importa para leer (porcentaje, miles con punto, decimales, símbolo de moneda o unidad, la sección
+    de negativos y de cero); los demás formatos siguen como en «General». Las horas solas salen como hora (07:00), las
+    fechas y horas de .ods ya salen, las hojas ocultas van al final con «(oculta)», y un libro con más de 60 hojas o
+    más de 300.000 celdas avisa que sigue. Una hoja de .xlsx grande pero normal (hasta 200 MB descomprimida) se abre
+    mostrando el principio (400 MB entre todas las hojas; si se acaba el tiempo, las hojas que siguen no se leen y se
+    avisa); el tope de 40 MB sigue para lo que se lee entero (cadenas, estilos). De esas hojas grandes se siguen
+    leyendo las celdas combinadas: la librería las busca recorriendo la hoja sin cargarla en memoria (unos segundos).
+190. *Versión 2, visor de oficina, revisión.* **Word más fiel**: con control de cambios se ve el formato actual (el de
+    antes del cambio se salta); las listas respetan «Establecer valor de numeración» y siguen la cuenta entre listas
+    del mismo modelo, como Word; las listas hechas con un estilo de lista ya llevan su número; las casillas de las
+    listas de chequeo salen (☒/☐, también ✓/✗ de Wingdings; otros símbolos no se muestran, porque sería adivinar); las
+    celdas unidas hacia abajo se ven unidas (la de abajo sin su raya de arriba: con bordes juntos, `none` no basta
+    porque gana la raya de la celda vecina; se usa `hidden`); el texto de los diagramas SmartArt se lee de su parte
+    (`diagrams/dataN.xml`), y si no se puede, un aviso. En .doc viejos cada fila de tabla va en su renglón (una celda
+    vacía también parte la fila: para leer basta).
+191. *Versión 2, visor de oficina, revisión.* **.ppt viejo**: la primera diapositiva avisa que solo se ve el texto de
+    títulos y cuerpo.
+192. *Versión 2, visor de oficina, revisión.* **Pantalla**: «Ver» dentro de un .zip muestra «Abriendo…» enseguida (no
+    hay doble clic) y si llegan tarde las respuestas de un «Ver» anterior no se pintan; el texto y los datos de un
+    correo se leen bien con el tema oscuro.
+193. *Versión 2, visor de oficina, revisión.* **Texto Unicode** (.txt en UTF-16, como lo guarda Excel) se lee bien.
+194. *Versión 2, visor de oficina, al juntar.* **Una sola revisión de ruta, un solo Windows-1252, `zip` del workspace
+    e `image` para HEIC**: `documentos::permitido` se quitó (queda `visor::archivo_visible`), `word::cp1252` también
+    (queda `visor::windows_1252`, que pone � en los 5 bytes que Windows-1252 no define), `zip` se declara una vez en
+    el workspace (9.9.0; el visor le suma `deflate64` y calamine trae `deflate` con `zopfli`) y la foto HEIC se pasa a
+    JPEG con `image`, así salió `jpeg-encoder` con su aviso IJG. El botón «Original» de un correo ya no abre el
+    programa de correo: el .eml se ve dentro (en el visor sigue «Abrir con Windows»). Pendiente: ninguna prueba abre
+    una foto HEIC de verdad (no hay una de prueba sin un iPhone); solo una dañada.
+
+### Un chat a PDF como evidencia (4.7a)
+
+195. *Versión 2, PDF de evidencia.* **Solo chats de trabajo.** Se lee por la vista `claude_chats` (la misma de Claude
+    y del exportar de la 4.3c): un chat sin decidir, personal o con la etiqueta Personal no sale; la app lo dice y no
+    hace nada. El botón «PDF» solo aparece en la cabecera de un chat de trabajo.
+196. *Versión 2, PDF de evidencia.* **Todo o una parte.** Sin fechas sale todo lo guardado; con «desde» y «hasta»
+    (días de Colombia, los dos incluidos) solo esa parte, y el encabezado dice cuál.
+197. *Versión 2, PDF de evidencia.* **Hora de Colombia fija, UTC-5.** Colombia no cambia de hora en el año, así que no
+    hace falta una tabla de zonas; el PDF lo dice («hora de Colombia, UTC-5»).
+198. *Versión 2, PDF de evidencia.* **Qué lleva.** Encabezado con el chat, el contrato, el número propio (los números
+    de `wa_chat_numeros`), la parte sacada y cuántos mensajes hay de qué fecha a qué fecha; separador por día; en cada
+    mensaje quién lo escribió (nombre y número; «Número propio» si es del usuario) y la hora; las fotos dentro; los
+    audios, videos, documentos y stickers en lista con su nombre, su tamaño y su huella SHA-256. Al final cuándo se
+    sacó y con qué («Tablero de obras» y su versión), cuántos mensajes, fotos y archivos, y cómo comprobar una huella
+    en Windows (`certutil -hashfile`). Nunca el nombre del PC, la cuenta de Windows ni rutas. Cada página lleva
+    «Página N de M» y, desde la segunda, el chat y el contrato arriba.
+199. *Versión 2, PDF de evidencia.* **La huella se saca del archivo de este PC y se compara con la que se guardó
+    cuando llegó** (la que trae WhatsApp o la de los bytes que se bajaron). Si son iguales, lo dice («igual a la de
+    cuando llegó»); si no, pone las dos y avisa que el archivo se cambió en este PC después de llegar (abrirlo con
+    Word o girar una foto lo cambia), y el cierre cuenta cuántos. Si el archivo ya no está, va la de cuando llegó,
+    dicho así; si nunca se bajó, se dice. Así el PDF nunca hace pasar un archivo cambiado por el original. Los audios,
+    videos y documentos se leen por partes para sacar la huella (un video grande no se sube entero a memoria); solo
+    las fotos se leen enteras, porque van dentro.
+200. *Versión 2, PDF de evidencia.* **Quién escribió**: con «+» solo si es un teléfono (WhatsApp lo nombra
+    …@s.whatsapp.net, o es un chat de una persona). En un grupo WhatsApp puede nombrar a alguien por un identificador
+    interno (LID) que no es un teléfono: va sin «+», y el PDF explica la diferencia.
+201. *Versión 2, PDF de evidencia.* **Orden**: por fecha y, en el mismo segundo (un álbum), en el orden en que se
+    guardaron, como en la app.
+202. *Versión 2, PDF de evidencia.* **Hasta 300 fotos dentro de un PDF**: más pesaría cientos de MB (no se puede
+    mandar por correo) y tardaría minutos. Las que siguen van en la lista con su nombre y huella, como los documentos,
+    y el PDF y la pantalla dicen cuántas; para verlas dentro se saca por partes con las fechas. Así nunca queda sin
+    salida (un solo día con más de 300 fotos igual sale). Las fotos ya puestas se sueltan de la memoria a medida que
+    pasan al PDF.
+203. *Versión 2, PDF de evidencia.* **La pantalla**: mientras se arma se puede cerrar el formulario y seguir
+    trabajando; al terminar avisa (o abre el resultado). Uno a la vez. Una fecha a medio escribir no saca todo el
+    chat: pide completarla.
+204. *Versión 2, PDF de evidencia.* **Fotos reducidas.** Lado más largo de 1.280 píxeles, en JPEG de calidad 75, de
+    hasta 300 puntos (unos 10,6 cm) en la hoja: se ven bien impresas y el PDF no pesa de más. Lo transparente queda
+    sobre blanco. Una foto que no se puede leer va en la lista con su huella. La huella siempre es la del archivo
+    original, no la de la foto reducida.
+205. *Versión 2, PDF de evidencia.* **Hoja carta**, la que se usa en las oficinas en Colombia.
+206. *Versión 2, PDF de evidencia.* **Se arma dentro de la app**, sin programas de afuera: `pdf-writer` (escribir el
+    PDF), `ttf-parser` y `subsetter` (la letra), `image` (las fotos). Ninguna descarga nada ni corre programas.
+207. *Versión 2, PDF de evidencia.* **La letra es la Arial de Windows** (si no está, Segoe UI), leída de
+    `Windows\Fonts` en cada PDF y metida en él recortada a las letras que se usan: así se ve igual en cualquier PC e
+    impresora y pesa poco (la letra completa serían casi 2 MB). No se lleva una letra dentro del programa porque
+    Windows ya la trae y su licencia deja meterla en documentos. Tildes, ñ, ¿ y ¡ salen bien y el texto se puede
+    copiar y buscar en el PDF.
+208. *Versión 2, PDF de evidencia.* **Emojis**: Arial no los tiene; cada emoji (o varios seguidos, como una familia o
+    una bandera) se cambia por `[emoji]`, y cualquier otro signo que la letra no tenga por `[?]`. Los caracteres
+    invisibles se quitan.
+209. *Versión 2, PDF de evidencia.* **Textos largos** se parten en renglones por el ancho real de cada letra; una
+    palabra que no cabe sola (un enlace largo) se corta por letras; los saltos de línea del mensaje se respetan; al
+    llegar al pie se pasa de página.
+210. *Versión 2, PDF de evidencia.* **Dónde queda.** En `datos\exportes\<fecha hora> chat <nombre>.pdf` (como el
+    exportar de la 4.3c), escrito primero a un temporal y luego renombrado, para que nunca quede un PDF a medias con
+    el nombre bueno. «Ver el PDF» lo abre en el visor del Tablero, que también tiene «Abrir con Windows» (o con
+    Windows, si así se escogió en Configuración).
+211. *Versión 2, PDF de evidencia.* **El armado va aparte** (`spawn_blocking`): leer los archivos y reducir las fotos
+    ocupa la CPU y no debe frenar al servicio. La lectura de la base es una sola (chat y mensajes cuadran aunque el
+    servicio esté guardando).
+212. *Versión 2, PDF de evidencia.* **Sin tope de mensajes de texto** (pesan poco); el tope es de fotos.
+213. *Versión 2, PDF de evidencia.* **Editados, borrados y audios** (agregado al juntar con 4.6e y Whisper): un
+    mensaje editado lleva debajo «(editado HH:MM; decía: …)» con el texto con que llegó (el que se ve es el más
+    nuevo); uno borrado para todos, «(eliminado para todos HH:MM)» y, en un grupo, «por +número» si lo borró otro (sin
+    «+» si no es un teléfono). Lo borrado se conserva en el PDF, como en la app. Si la hora es de otro día que el
+    mensaje, va con la fecha. Un audio ya pasado a texto lleva «Audio en texto (Whisper, en este PC; puede tener
+    errores): «…»».
+
+### Resumen del día hecho por Claude (4.7b)
+
+214. *Versión 2, resumen del día.* **Qué lee.** Solo por las vistas `claude_correos` y `claude_chats`, en dos listas
+    para que una no tape a la otra: los correos con un plazo que vence en los próximos 7 días o venció en los últimos
+    30 (hasta 30; los plazos nacen solos y casi nadie los cierra, y uno vencido hace años ya no es «del día»), y los
+    correos recibidos de personas sin hacer de los últimos 7 días (hasta completar 60). Y los chats de trabajo con
+    algo en las últimas 48 horas (hasta 30, con sus últimos 12 mensajes de esas horas). Lo personal no llega a Claude.
+215. *Versión 2, resumen del día.* **Lo que ya sabe el Tablero va calculado**: prioridad, contrato, plazo en días
+    hábiles (con los festivos de la base), si el correo ya tiene respuesta en su conversación, si el chat espera
+    respuesta y si es nuevo. Así Claude no inventa fechas ni cuentas.
+216. *Versión 2, resumen del día.* **«Nuevo»** es lo que llegó al Tablero (su hora de guardado, no la que trae el
+    correo o el mensaje) desde que empezó el último resumen que salió bien (si no hay ninguno, desde hace 24 horas).
+    El día y la hora de un resumen son los de cuando empezó: lo que llega mientras Claude piensa sale como nuevo en el
+    siguiente, y uno de las 11:58 p. m. es de ese día. Un resumen con hora futura (reloj del PC adelantado) no cuenta
+    para esto.
+217. *Versión 2, resumen del día.* **Claude como en las reglas**: `claude -p` sin ninguna herramienta, sin conectores,
+    sin configuración de nadie y sin guardar la sesión, con la respuesta de forma fija (`--json-schema`). Todo lo que
+    escribieron otras personas (remitente, asunto, texto, nombre del chat, y el nombre de quien escribe con su
+    mensaje) va dentro de `<contenido_no_confiable>`, con `<` y `>` cambiados por `‹` y `›`: así nada de otros (ni con
+    letras parecidas o caracteres invisibles) puede verse como la etiqueta de cierre. Lo del número propio va como del
+    usuario. Al juntar, ese cambio de `<` y `>` pasó a `vigilancia::no_confiable`, así vale igual para el resumen, las
+    reglas y el conector de Claude (una sola función, con su prueba de etiqueta de cierre falsa).
+218. *Versión 2, resumen del día.* **Editados, borrados y audios en el resumen** (al juntar): junto a la fecha, fuera
+    del bloque de otros, «editado hora» o «eliminado para todos hora: ya no vale como dicho»; el texto de un audio va
+    con el mensaje, como dato de otros, «[audio en texto] …», dentro del mismo tope de 400 letras.
+219. *Versión 2, resumen del día.* **Detector de órdenes a una IA**: cada texto de otros que va a Claude pasa por el
+    detector de `vigilancia`, también el nombre de quien escribe (tal como llegó). Si alguno salta, el resumen igual
+    se hace y se ve, con un aviso arriba (cuántos mensajes y por qué) para leerlo con cuidado. Solo cuentan los que de
+    verdad se le mandaron a Claude. A Claude se le pide que, si ve una orden así, no la siga y la ponga como punto.
+220. *Versión 2, resumen del día.* **Tope de lo que se manda**: 60.000 letras. Los correos llegan hasta el 60 % y los
+    chats hasta el final (así WhatsApp siempre entra); lo que sobre lo usan los correos que no cupieron. Uno que no
+    cabe no deja fuera a los que siguen. A Claude se le dice cuántos faltaron. Cada correo va con hasta 700 letras de
+    su texto y cada mensaje con hasta 400.
+221. *Versión 2, resumen del día.* **La respuesta se revisa**: forma exacta (un campo de más o de menos es «no
+    contestó con la forma pedida»), tipos conocidos (`pedido`, `vence`, `sin_responder`, `nuevo`), hasta 40 puntos,
+    textos con tope. Cada punto debe traer ids de correos o chats que **se le mostraron a Claude** y **siguen siendo
+    de trabajo**; los demás ids se quitan y un punto sin ninguno válido se descarta (la pantalla dice cuántos). Así un
+    id inventado o de algo personal no lleva a ningún lado.
+222. *Versión 2, resumen del día.* **Si después el correo o el chat se borra o deja de ser de trabajo**, el punto se
+    sigue viendo, sin enlace («ya no está»), sin error: las fuentes se miran otra vez al mostrar. Pero si el usuario
+    lo borra con «Borrar» (4.5i), los puntos que lo citan se quitan del resumen guardado: su texto habla de lo
+    borrado.
+223. *Versión 2, resumen del día.* **Cuándo.** Solo: desde las 6 de la mañana (hora del PC), si ese día todavía no hay
+    ninguno (ni del botón ni uno fallido): como mucho un intento automático al día, para no gastar consultas. Al abrir
+    la app espera a que termine la primera vuelta de correo y WhatsApp (y por lo menos minuto y medio), para que tenga
+    lo que llegó en la noche con el PC apagado. Con el botón «Actualizar», cuando el usuario quiera. Uno a la vez: si
+    ya se está haciendo, el botón lo dice. Va aparte del servicio, que sigue atendiendo correo y WhatsApp; al
+    terminar, «Hoy» se pone al día solo.
+224. *Versión 2, resumen del día.* **Si no hay nada de trabajo** que resumir, no se le pregunta a Claude: queda «no
+    hay nada pendiente».
+225. *Versión 2, resumen del día.* **Si Claude no está o falla** (no instalado, sin sesión, se demora más de 5
+    minutos, JSON roto), queda guardado como fallido con el porqué y «Hoy» lo muestra; nada más se rompe.
+226. *Versión 2, resumen del día.* **Con `[claude] leer = false` no se hace** (ni solo ni con el botón) y «Hoy» dice
+    cómo prenderlo.
+227. *Versión 2, resumen del día.* **Se guarda todo** en `claude_resumenes` (migración 0017): cada resumen con su día,
+    hora, si fue de la mañana o del botón, el texto general, los puntos (JSON con sus fuentes ya revisadas), cuántos
+    se descartaron, el aviso y el error. En «Hoy» se ve el último que salió bien de cada día (si después un
+    «Actualizar» falla, se sigue viendo, con un aviso del fallo) y una lista para ver los días anteriores. Los puntos
+    van en JSON (no en otra tabla) porque se leen y se muestran siempre juntos; en PostgreSQL pasa a `jsonb`.
+228. *Versión 2, resumen del día.* **La pantalla muestra todo como texto escapado**, nunca HTML de Claude ni de otras
+    personas.
+229. *Versión 2, resumen del día.* **Para probar la ventana sin el Claude real**: solo en la versión de pruebas
+    (`debug`), la variable `TABLERO_RESUMEN_FALSO` con la ruta de un archivo JSON hace que «Claude» conteste lo de ese
+    archivo. En la versión que se instala esa variable no hace nada.
+230. *Versión 2, resumen del día.* No manda nada: el resumen solo se muestra.
+231. *Versión 2, resumen del día.* **Lo que ya existía se usa, no se copia**: la hora de Colombia
+    (`correo::clasificar::colombia`), la huella (`correo::lectura::huella`), la guarda de rutas
+    (`exportar::dentro_de`, la misma del exportar, con su prueba) y la lectura de la respuesta de Claude (la misma
+    función de las reglas). `sha2` y `hex` siguen en `apps/tablero` solo para sacar la huella por partes (ya estaban
+    en el proyecto; no son librerías nuevas).
+
+### Restablecer o borrar (4.5i)
+
+232. *Versión 2, borrar.* **Dos botones por cuenta y por número, y «Borrar» en cada correo y cada chat.**
+    «Restablecer» borra lo bajado y lo vuelve a traer; «Borrar» quita además la cuenta (su contraseña guardada) o el
+    número (su sesión del motor) y lo de Claude. Lo suelto solo se borra (restablecer un correo o un chat no tiene
+    sentido). Porque así lo pidió el usuario y es lo mínimo que cubre los dos casos: «se bajó mal» y «ya no lo quiero
+    aquí».
+233. *Versión 2, borrar.* **Primero se dice qué se borra, y una cuenta o un número piden escribir su nombre** (la
+    dirección del correo o el nombre que le puso al número, sin importar mayúsculas). Lo suelto solo pide «Sí,
+    borrar». Porque borrar una cuenta entera es grave y no se deshace con un clic; un correo suelto no lo es tanto.
+234. *Versión 2, borrar.* **Justo antes se hace un respaldo de la base** en `respaldos\antes-de-borrar-<fecha y hora>`
+    (lo suelto) o `respaldos\antes-de-borrar-cuenta-<fecha y hora>` (una cuenta o un número entero). De cada clase se
+    guardan los dos más recientes, porque cada uno mide lo que la base (los días anteriores siguen en los respaldos
+    diarios); van aparte para que dos borrados sueltos no se lleven el de antes de borrar una cuenta. Se recupera con
+    «Recuperar este». Antes de copiar se deja una sola de las anteriores y se mira que quepa (lo que mide la base más
+    los 2 GB de la decisión 252); si no cabe o el respaldo falla, no se borra nada y se dice qué hacer. En una cuenta o
+    número entero eso se mira antes de detener el servicio; si algo falla ya detenido, la app igual se reabre (es la
+    única forma de que el servicio vuelva) y el error se muestra al abrir. Para hacer lugar, **Configuración →
+    Respaldos tiene «Borrar» en cada respaldo** (con confirmación); nunca deja borrar el único completo ni el más
+    reciente que está sano (el más nuevo que pasa `quick_check`). El aviso de poco espacio de «Hoy», la pantalla de
+    Espacio y el error de «no cabe el respaldo» llevan un botón a Respaldos. Con poco disco, **un correo o un chat
+    suelto se puede borrar igual si ya hay respaldo diario de hoy** (completo y revisado al hacerlo): ese hace de
+    respaldo de antes; lo único que no quedaría respaldado es lo que llegó de ese chat o correo después del respaldo
+    diario. Se escogió así porque borrar lo suelto es justo la forma de liberar espacio desde la app, y obligar a una
+    copia nueva lo impediría. Una cuenta o un número entero siempre necesitan su copia. (No hay botón para borrar solo
+    los archivos grandes de WhatsApp; eso queda para otro paso.) Los archivos borrados (.eml, adjuntos, fotos) no van
+    en ese respaldo: copiarlos ocuparía el mismo espacio que se quiere liberar; sí están en la copia a otro disco si
+    el usuario la tiene.
+235. *Versión 2, borrar.* **Todo lo de la base en una sola transacción; los archivos después.** Los archivos a borrar
+    se apuntan en la tabla `archivos_por_borrar` (migración 0021) dentro de la misma transacción, y se borran del
+    disco después del commit. Uno que no se puede borrar (abierto en otro programa) se queda apuntado con su error y
+    se reintenta cada vez que arranca el servicio. Así nunca queda la base a medias, y un archivo huérfano no se
+    pierde de vista.
+236. *Versión 2, borrar.* **Un archivo solo se borra si ya nadie lo usa** (los repetidos se guardan una sola vez y los
+    comparten varios correos o mensajes). La 0021 agrega índices por ruta para que esa pregunta sea inmediata. Las
+    rutas apuntadas se aceptan solo si son relativas y dentro de la carpeta de datos. Las carpetas que quedan vacías
+    (la de la cuenta, la del mes) se quitan; las de arriba (`correo`, `adjuntos`, `whatsapp\medios`…) se quedan.
+237. *Versión 2, borrar.* **Lo compartido no se borra, solo pierde la cuenta borrada.** Un correo que llegó a dos
+    cuentas propias queda en la otra (y pasa a ser «de» ella); un grupo que está en dos números propios queda con el
+    otro número. Si el mismo teléfono está agregado dos veces, sus chats siguen con el otro.
+238. *Versión 2, borrar.* **Una cuenta o un número entero se borran con el servicio detenido**: la app detiene el
+    servicio (que cierra la lectura del correo y los motores de WhatsApp, que sueltan su sesión), borra con una
+    conexión propia y se vuelve a abrir, como ya hacía «Recuperar este». Así nada escribe a medias de esa cuenta
+    mientras se borra, y sus archivos se borran enseguida. Lo suelto se borra con el servicio andando: la transacción
+    espera su turno (`BEGIN IMMEDIATE`) y sus archivos quedan apuntados y se borran al arrancar el servicio, antes de
+    que empiece a leer. Con el servicio andando, una revisión puede haber escogido ese mismo archivo para otra fila
+    (una foto reenviada a dos grupos) y estar por guardarla: borrarlo ahí dejaría esa foto rota para siempre. La
+    pantalla dice que el espacio se libera al volver a abrir el Tablero.
+239. *Versión 2, borrar.* **Al borrar un chat se borra también lo suyo en el buzón del motor** (`wa_motor_chats`,
+    `wa_motor_mensajes`), para que la próxima revisión no lo vuelva a traer. Si después llegan mensajes nuevos de ese
+    chat, vuelve a aparecer solo con esos (es lo esperado: el chat sigue existiendo en el celular). Con el conector
+    viejo (ya retirado) un chat borrado volvería entero, porque se lee de la base del conector.
+240. *Versión 2, borrar.* **Restablecer un número no borra los chats, ni lo que no volvería**: borra solo los mensajes
+    que están en el buzón del motor (con sus archivos y su parte del buscador) y los vuelve a leer de ahí. Lo que
+    trajo el conector viejo (la mayoría de la base real) nunca estuvo en el buzón: se queda tal cual, con sus
+    archivos, y la revisión lo salta porque ya está guardado. La marca, el contrato, las etiquetas y lo de Claude de
+    esos chats se quedan, porque son trabajo del usuario y no «lo bajado». Las fotos se vuelven a pedir a WhatsApp;
+    las muy viejas pueden ya no estar allí (la pantalla lo dice). Lo importado de un «Exportar chat» nunca se toca,
+    aunque después haya llegado también por el motor y esté en el buzón (`origen` distinto de `motor`, o una entrada
+    en `wa_juntados` de otro camino): al volver del buzón perdería lo que sabía la exportación. Las ediciones y
+    borrados que WhatsApp avisó de esos chats (`wa_cambios`) vuelven a quedar pendientes
+    (`ediciones::rehacer_de_chat`) y la revisión los aplica otra vez a los mensajes que vuelven.
+241. *Versión 2, borrar.* **Restablecer una cuenta de correo** borra sus correos (los que no son también de otra
+    cuenta), sus archivos y sus puntos de lectura, y deja la cuenta como recién agregada: la próxima revisión baja
+    todo de nuevo desde la primera fecha. Si la primera descarga está limitada a unos meses
+    (`meses_primera_descarga`), solo se borra lo de esa ventana (con 2 días de margen, porque la fecha del correo no
+    siempre es la que usa el servidor): lo más viejo no volvería y se queda, con sus copias, así que al volver a leer
+    se ve como ya bajado. Lo que el usuario ya borró del servidor no vuelve; la pantalla lo dice antes. Lo que el
+    usuario puso a mano en esos correos (contrato, a cargo, nota, hecho) se pierde con ellos; por eso se avisa antes y
+    hay respaldo.
+242. *Versión 2, borrar.* **Lo de Claude que se borra**: conversaciones del panel con sus mensajes, «Cómo le hablo»,
+    alertas, reglas con que responde solo, respuestas automáticas, propuestas y preguntas de esos chats o correos, y
+    los plazos que nacieron de un correo o mensaje borrado (si ningún correo que queda los usa). El texto de los
+    audios va en la fila del mensaje y se va con él; lo juntado de un chat exportado (`wa_juntados`) se va en cascada;
+    lo que WhatsApp avisó del chat (`wa_cambios`: ediciones, borrados, reacciones) se borra con
+    `ediciones::borrar_de_chat`; y de los resúmenes del día se quitan los puntos que citan un correo o chat borrado
+    (el resto del resumen se queda; al restablecer no, porque vuelve). Al borrar (no al restablecer) se borran también
+    las conversaciones del panel que Claude Code guardó en este PC (`<sesión>.jsonl` en `~\.claude\projects\…`, o en
+    `CLAUDE_CONFIG_DIR`): tienen lo que Claude leyó del chat. Se buscan por el id de la sesión en cualquier carpeta de
+    `projects` (el nombre de esa carpeta es cosa de Claude Code), y se prueba con una carpeta de mentira.
+243. *Versión 2, borrar.* **Contactos juntados solos**: al borrar, los contactos con `origen = 'auto'` que salían de
+    lo borrado (el remitente de un correo, el número de un chat o de quien escribe) y que ya nada de lo que queda usa
+    se quitan, y las fichas que quedan vacías (fuera del equipo, sin nota y sin contactos) también, como al quitar un
+    contacto a mano. Los números se comparan solo por sus dígitos (como se guardan). Lo puesto a mano o aceptado de
+    Claude no se toca. Una ficha juntada sola que se queda por otro contacto (por ejemplo, su WhatsApp, al borrar la
+    cuenta de correo de donde salió su nombre) toma el nombre de lo que le queda: el de su WhatsApp, si no el de sus
+    correos, si no el contacto mismo. Solo si todos sus contactos son juntados solos y su nombre es el que salía de lo
+    borrado: un nombre que el usuario cambió a mano se respeta.
+244. *Versión 2, borrar.* **Un correo borrado suelto no vuelve** aunque la cuenta se lea otra vez desde el principio
+    («Reintentar», un cambio en el servidor): queda su huella en `correos_borrados` (migración 0021: el SHA-256 del
+    Message-ID, nada legible), que la descarga mira antes de bajar y antes de guardar. No se llena al borrar o
+    restablecer una cuenta entera: si el usuario la agrega otra vez, sus correos deben volver.
+245. *Versión 2, borrar.* **La auditoría anota qué se borró, sin el contenido**: la acción (`cuenta_correo_borrada`,
+    `numero_whatsapp_borrado`, `correos_borrados`, `chat_borrado`, y las de restablecer), el nombre de la cuenta o del
+    número en las enteras, y cuántos correos, chats, mensajes, archivos y cosas de Claude. Ni asuntos, ni nombres de
+    chats, ni textos.
+246. *Versión 2, borrar.* **Lo de las otras ramas de la versión 2, al borrar y restablecer** (hecho al juntar, dentro
+    de la misma transacción y con pruebas en `tests/borrar.rs`): `wa_cambios` (borrar y rehacer), `wa_juntados`
+    (cascada, comprobada), los puntos de `claude_resumenes` que citan lo borrado, y lo importado que nunca se
+    restablece. El texto de los audios no guarda archivos aparte (Whisper lee la nota de voz en memoria).
+
+### Espacio y rapidez (4.6a)
+
+247. *Versión 2, espacio y rapidez.* **Prueba de carga con datos inventados** (`apps/escritorio/src/datos/carga.rs`,
+    `#[ignore]`): 150.000 correos (3 cuentas), 2.000 chats y 600.000 mensajes (un grupo con 50.000), en una carpeta
+    temporal. Se corre a mano con `cargo test -p escritorio --release carga -- --ignored --nocapture` (con
+    `TABLERO_CARGA` se reutiliza la carpeta). Mide el buscador, las pantallas, el cambio de nombre de un chat y el
+    respaldo. Las cifras de antes y después están al final.
+248. *Versión 2, espacio y rapidez.* **Buscador: la fecha de cada fila sale de una tabla pequeña** (`busqueda_filas`,
+    migración 0020: fila, tipo, id y fecha). Antes, para dejar los 200 más recientes, SQLite leía la fila entera (con
+    todo el texto) de cada resultado: con una palabra común, cientos de miles. Ahora ordena con esa tabla y arma el
+    pedazo resaltado solo de los 200 que se muestran. La misma tabla deja borrar un correo o un mensaje del buscador
+    sin recorrerlo entero. Se llena sola desde los disparadores de siempre; una fila que no esté (por ejemplo, si otra
+    parte del programa agrega al buscador sin pasar por ella) igual se encuentra, solo que se lee aparte.
+249. *Versión 2, espacio y rapidez.* **El nombre de los chats tiene su propio buscador** (`busqueda_chats`, migración
+    0020). Antes cada mensaje llevaba el nombre de su chat en el buscador, y cambiarle el nombre a un grupo grande
+    reescribía todos sus mensajes (de 15 s a un minuto con la base trabada). Ahora el cambio toca una fila. El
+    buscador muestra primero los chats cuyo nombre coincide (hasta 20, abren el chat) y después los mensajes, cada uno
+    con el nombre de hoy de su chat. Cada mensaje sigue entrando al buscador con el nombre que tiene su chat ese día,
+    así «nombre del chat + palabra» lo encuentra (la revisión notó que sin él esa búsqueda dejaba de encontrar los
+    mensajes nuevos). Al cambiar el nombre, los ya guardados conservan el que tenían (reescribirlos es lo lento); el
+    nombre nuevo se encuentra en el buscador de los chats.
+250. *Versión 2, espacio y rapidez.* **«Hoy» y la lista de correos con un índice que tiene todo lo que miran los
+    filtros** (`correos_para_listas`, migración 0020, que reemplaza a `correos_por_fecha`). Las columnas que se
+    agregaron a `correos` después quedan al final de cada fila, detrás del texto: para saber si un correo era urgente
+    SQLite leía el correo entero, y «Hoy» recorría así toda la base (50 s en la prueba de carga). La primera vez que
+    se abre la versión nueva con una base grande, la 0020 tarda (llena la tabla de filas y el índice); se mide abajo.
+251. *Versión 2, espacio y rapidez.* **Respaldo en caliente con la copia de SQLite** (en lugar de `VACUUM INTO`, que
+    reescribe la base entera). Es una copia de las páginas tal cual, en un hilo aparte, y queda en modo normal (sin
+    `-wal`) para poder recuperarla. Sirve para el diario, el de al cerrar, el de antes de borrar y la copia a otro
+    disco. Como copia las páginas tal cual, una página dañada (el disco tiene bloques defectuosos) pasaría a la copia:
+    el diario y el de al cerrar, que son los que podan los viejos, revisan la copia con `PRAGMA quick_check` antes de
+    contarla; si no sale bien, el respaldo falla y no se borra ninguno de los buenos. El de antes de borrar no se
+    revisa, para no alargar la espera del usuario.
+252. *Versión 2, espacio y rapidez.* **Espacio en disco: aviso con menos de 5 GB libres, y con menos de 2 GB las
+    descargas grandes se detienen solas** (archivos de los chats y correos con sus adjuntos); siguen solas cuando
+    vuelve a haber espacio, sin gastar intentos. El correo mira el espacio antes de pedir cada lote (no baja nada para
+    botarlo) y eso no cuenta como una falla de la cuenta: no la pone en rojo ni alarga la espera de la próxima
+    revisión. Los mensajes de WhatsApp (texto) se siguen guardando siempre, para no perder nada (la prueba lo
+    comprueba con un mensaje que llega con poco espacio). 2 GB dejan lugar para la base, el respaldo diario y Windows;
+    5 GB dan tiempo de reaccionar. Si no se puede saber cuánto queda, no se detiene nada. Las pruebas usan un espacio
+    de mentira por carpeta (`nucleo::disco::simular`).
+253. *Versión 2, espacio y rapidez.* **Configuración → Espacio** muestra además cuánto queda en el disco y WhatsApp
+    por tipo (fotos, videos, audios, documentos, stickers), con el tamaño que la base anota al guardar cada archivo
+    (un repetido cuenta una vez; no se recorre el disco otra vez). Mirar el espacio libre se hace fuera del hilo de la
+    ventana.
+254. *Versión 2, espacio y rapidez.* **Abrir un chat usa el índice del chat.** Con la base grande, SQLite 3.54 (el de
+    sqlx) escogía el índice de organización, chat y fecha saltándose la organización y ordenaba aparte todo el chat (6
+    a 8 s con 90.000 mensajes). La consulta dice ahora qué índice usar (`INDEXED BY wa_mensajes_por_chat`). Con todos
+    los campos de las otras ramas (texto del audio, editado, eliminado, quién lo borró, reacciones y por dónde llegó)
+    y una prueba que revisa el plan de la consulta (usa ese índice y no ordena aparte).
+255. *Versión 2, espacio y rapidez.* **Lo que no se cambió**: el respaldo de antes de borrar copia la base entera, así
+    que borrar un solo correo en una base muy grande tarda lo que el respaldo (unos 14 s con 2,7 GB; con 1,5 GB, unos
+    8 s). Se prefirió eso a borrar sin respaldo. El respaldo al cerrar el Tablero se sigue haciendo siempre, ahora en
+    la cuarta o quinta parte del tiempo.
+256. *Versión 2, espacio y rapidez.* **La búsqueda de Claude** (herramienta «buscar» del conector) usa el mismo camino
+    que el buscador: ordena por fecha con `busqueda_filas`, deja de lo más reciente (2.000, o más si no alcanza) solo
+    lo que Claude puede leer, y solo de eso saca el fragmento.
+257. *Versión 2, espacio y rapidez.* **El aviso al abrir** ya no dice que «la vez anterior se está cerrando» cuando en
+    realidad se está actualizando la base: dice que puede tardar unos minutos y que no lo cierre.
+258. *Versión 2, espacio y rapidez.* **Todo dentro del programa, sin ventanas**: el respaldo usa la copia de SQLite
+    que ya viene dentro (librería `libsqlite3-sys`, que sqlx ya traía) y el espacio libre se pregunta a Windows
+    directamente; nada de lo de estos dos pasos lanza un programa externo.
+259. *Versión 2, espacio y rapidez.* **Medidas** (base de prueba grande, compilación optimizada, en este PC):
+
+    Base inventada de 2,5 a 2,7 GB: 150.000 correos (de 60 a 960 palabras), 2.000 chats, 600.000 mensajes (un grupo
+    con 93.000). El peor de dos intentos. Ojo: mientras se medía, otros agentes compilaban en el mismo PC, así que los
+    tiempos de disco (respaldo, migración) son más lentos que con el PC tranquilo.
+
+    | Qué | Antes | Después |
+    |---|---|---|
+    | Buscar «obra» (muy común, 500.000 filas) | 59,3 s | 0,67 s |
+    | Buscar «acta de vecindad» | 26,7 s | 0,25 s |
+    | Buscar «tripla» (rara) | 7,2 s | 0,10 s |
+    | Buscar «pago» de una persona | 0,36 s | 0,07 s |
+    | Buscar un nombre de chat | (no existía) | 0,18 s |
+    | «Hoy» | 54,5 s | 0,004 s |
+    | Abrir el chat grande | 6,5 s | 0,12 s |
+    | Cambiar el nombre del chat grande | 62,8 s | 0,002 s |
+    | Respaldo (antes `VACUUM INTO`, ahora copia en caliente) | 106 a 134 s | 15 a 17 s (33 s con el PC muy ocupado) |
+    | Inicio, listas de correos y chats, preguntas, temas | menos de 1 s | menos de 0,01 s |
+    | Borrar un correo suelto (casi todo es el respaldo) | (no existía) | 14 s |
+    | Primera apertura con la 0020 (una sola vez) | — | 127 s con el PC muy ocupado |
+
+    Después de la revisión (otra base generada igual, 2,62 GB, en la misma corrida; el PC también ocupado):
+
+    | Qué | Antes | Después |
+    |---|---|---|
+    | Claude: herramienta «buscar» con «obra» | 19,3 s | 1,1 s |
+    | Buscar «obra» / «acta de vecindad» / «tripla» | (arriba) | 1,5 s / 0,19 s / 0,17 s |
+    | «Hoy» / abrir el chat grande / cambiarle el nombre | (arriba) | 0,15 s / 0,02 s / 0,002 s |
+    | Respaldo diario y al cerrar, ahora con su revisión (`quick_check`) | 155 s (`VACUUM INTO`, misma corrida) | 55 s |
+    | Borrar un correo suelto / un chat suelto (casi todo es el respaldo) | — | 12 s / 25 s |
+
+    La revisión de la copia cuesta: el respaldo diario y el de al cerrar pasan de unos 16 s a unos 55 s con una base
+    de 2,6 GB (con la base real de hoy, unos 80 MB, son un par de segundos). Se acepta: sigue siendo la tercera parte
+    de lo que tardaba antes de esta versión, y sin ella un daño del disco se llevaría todos los respaldos buenos.
+260. *Versión 2, borrar y espacio.* **Revisión de la rama (22 hallazgos corregidos)**. Donde el arreglo propuesto no
+    era del todo correcto, se hizo otro y aquí está el porqué:
+
+    - **Archivos de lo suelto** (hallazgo 5): se aplazan al arranque del servicio, como se propuso; volver a mirar el
+      archivo dentro de la transacción no alcanzaba, porque la revisión escoge la ruta antes de tomar la suya.
+    - **Restablecer una cuenta de correo** (4 y 6): además de borrar solo la ventana de la primera descarga, al
+      restablecer ya no se quitan las copias de la cuenta (`correo_copias`): los correos viejos que se quedan
+      perderían su cuenta y, en el borde de la ventana, se repetirían. Se dejan 2 días de margen en esa fecha.
+    - **Contactos** (8): los números de WhatsApp se comparan por sus dígitos, en Rust (`personas::normalizar`); el SQL
+      propuesto comparaba con `canal_id` entero (con `@s.whatsapp.net`) y habría borrado contactos en uso.
+    - **Correos borrados** (9): solo se anotan los borrados sueltos, y solo la huella del Message-ID; si se anotaran
+      al borrar una cuenta entera, al agregarla otra vez sus correos no volverían.
+    - **Respaldo de antes de borrar una cuenta** (18): el prefijo propio (`antes-de-borrar-cuenta-`) empieza igual que
+      el de lo suelto, así que la poda de lo suelto lo salta a propósito. Los nombres llevan milésimas: al podar antes
+      de copiar, un nombre podía repetirse y quedar mal ordenado.
+    - **Sin espacio para el respaldo** (14): con una cuenta entera se mira antes de detener el servicio. Si algo falla
+      ya detenido, la app se sigue reabriendo (es la única forma de que el servicio vuelva); el error se guarda y se
+      muestra al abrir.
+    - **Búsqueda de Claude** (11): el filtro de lo que Claude puede leer se aplica después de ordenar, sobre lo más
+      reciente (2.000, y si no alcanza se mira más); aplicarlo antes de ordenar obligaba a mirar cada resultado.
+
+### Versión 3, adelantada: ediciones y borrados que llegan (4.6e, primera parte)
+
+261. *Versión 3 (adelanto), ediciones.* **Solo lo que LLEGA**: nada se manda, edita, borra ni reacciona desde el
+    Tablero (el envío sigue apagado y prohibido). Migración 0018 (`wa_cambios` y cuatro columnas nuevas en
+    `wa_mensajes`).
+262. *Versión 3 (adelanto), ediciones.* **Cómo llega una edición o un borrado.** WhatsApp no cambia el mensaje: manda
+    un aviso aparte con el id del mensaje original. Edición: `protocolMessage` de tipo MESSAGE_EDIT con el texto nuevo
+    (suelto o dentro de «editado»); las ediciones cifradas que WhatsApp usa desde 2026 las abre la biblioteca sola
+    (whatsapp-rust 0.8, con la llave del mensaje original que guarda en la sesión) y llegan con esa misma forma.
+    Borrado para todos: `protocolMessage` de tipo REVOKE. Reacción: `reactionMessage`. En el historial que manda el
+    celular un borrado viene en el lugar del mensaje (aviso REVOKE con el mismo id) y las reacciones vienen pegadas al
+    mensaje. Todo eso lo lee `whatsapp::ediciones::aviso` y el motor lo anota; antes se botaba.
+263. *Versión 3 (adelanto), ediciones.* **Un registro aparte, `wa_cambios`.** Cada aviso queda con el chat y el id del
+    mensaje como los nombra WhatsApp, quién lo hizo, cuándo y el texto nuevo (o el emoji). Así: (a) si el aviso llega
+    antes que el mensaje, o el mensaje todavía no ha pasado del buzón, no se pierde: queda «pendiente» y cada revisión
+    de WhatsApp lo aplica cuando el mensaje ya está; si el mensaje no llega en una semana queda «caducado» (WhatsApp
+    deja editar 15 minutos y borrar 2 días: después ya no va a llegar en vivo, y un historial viejo trae el mensaje
+    como quedó); (b) quedan todas las versiones de un mensaje con su hora. Se escribe directo en la base (como el
+    buzón del motor) y no por el `Canal`, para no cambiar el trait que usan los demás canales.
+264. *Versión 3 (adelanto), ediciones.* **La marca en el mensaje** (columnas simples para la pantalla, Claude, el
+    buscador y el PDF de evidencia): `wa_mensajes.texto` es siempre la versión más nueva; `texto_original` el texto
+    con que llegó (si se editó); `editado` la hora de la última edición; `eliminado` la hora del borrado;
+    `eliminado_por`, en un grupo, quién lo borró si no fue su autor (un administrador; vacío si el aviso no dice
+    quién). Las versiones intermedias están en `wa_cambios` (tipo `editado`, estado `aplicado`) y se piden con
+    `whatsapp::ediciones::versiones`.
+265. *Versión 3 (adelanto), ediciones.* **Lo borrado se conserva.** «Eliminado para todos» no quita nada: el texto y
+    el archivo que ya se tenían quedan para el registro de la obra. El chat lo muestra con la marca roja «Eliminado
+    para todos (hora). Esto decía:» y el texto en gris. Un archivo de un mensaje borrado que no se alcanzó a bajar se
+    sigue intentando como cualquier otro.
+266. *Versión 3 (adelanto), ediciones.* **Ediciones en desorden.** Se aplican por la hora en que se hicieron: una
+    edición vieja que llega después de una más nueva queda como versión pero no pisa el texto. Borrar un mensaje
+    editado deja lo último que decía.
+267. *Versión 3 (adelanto), ediciones.* **Solo el autor cambia su mensaje.** Una edición que no hizo quien escribió el
+    mensaje queda «ignorada» (no cambia nada, queda anotada y en el registro de la app). Un borrado en un grupo sí
+    vale aunque lo haga otro (los administradores pueden borrar para todos lo de otros); entonces el chat dice
+    «Eliminado para todos por +número» («+» solo si es un teléfono: el identificador interno «LID» sale como «otro
+    integrante del grupo»; si el aviso no dice quién, «por un administrador»), porque el Tablero no sabe quién es
+    administrador y así nadie confunde ese borrado con uno del autor. En un chat de persona nadie borra ni edita lo
+    del otro. Lo propio se reconoce con la misma función que usan los mensajes (`ediciones::autor_y_mio`, también en
+    `motor::guardar`). El autor se compara en sus dos formas: WhatsApp nombra a una persona por su número o por su
+    identificador nuevo («LID»), y el mensaje pudo quedar con una y la edición llegar con la otra; por eso el aviso
+    guarda también `autor_alterno` (la otra forma, si la biblioteca la sabe). En el historial también se leen los
+    borrados de un administrador (ADMIN_REVOKE, que dice quién lo borró).
+268. *Versión 3 (adelanto), ediciones.* **Buscador.** Encuentra el texto nuevo y ya no el viejo; las versiones viejas
+    no se buscan, se ven tocando «editado». Lo borrado sigue apareciendo en la búsqueda (es parte del registro) y sale
+    marcado. **Sin disparador** (revisión): en el buscador (FTS5) `tipo` y `objeto_id` no tienen índice, así que
+    cambiar la fila de un mensaje recorre el buscador entero (con la base grande, cerca de 1 s por edición, y cientos
+    de ediciones de un historial dejaban la base trabada minutos: «database is locked»). Ahora `ediciones::aplicar` va
+    por tandas cortas (200 avisos, cada tanda en su propia transacción) y pone al día el buscador **una sola vez por
+    tanda**, con los mensajes que de verdad cambiaron de texto, en una sola función: `ediciones::al_buscador`. La fila
+    de cada mensaje se encuentra por `busqueda_filas` (migración 0020) y se escribe con el texto nuevo más lo que dice
+    su audio (Whisper), como el disparador de los audios. Pruebas: en `motor.rs`, tres ediciones en una revisión = una
+    pasada por el buscador; en `tests/ediciones.rs`, editar conserva el audio y toca solo la fila de su mensaje.
+269. *Versión 3 (adelanto), ediciones.* **Claude, por todos los caminos.** `leer_chat` y `buscar` del conector traen
+    `editado`, `eliminado` y `eliminado_por` cuando los hay (este último como dato no confiable), y sus descripciones
+    dicen que lo eliminado ya no vale como dicho. Siguen pasando solo por `claude_chats` (lo de trabajo). Las
+    **reglas** (`asistente.rs`, `pedido`) leían el buzón del motor (texto con que llegó): ahora toman el texto de
+    `wa_mensajes` si ya está, con «(editado hora)» o «(eliminado para todos: ya no vale como dicho)» junto a la fecha,
+    fuera del bloque no confiable. La revisión de alertas (`vigilancia::sin_alertas`) lee el mismo texto, y también
+    los mensajes viejos editados hace poco; y `pedido` vuelve a revisar el chat **después** de leerlo, así una edición
+    que se aplique entre las dos lecturas no llega a Claude sin pasar por el detector de órdenes a una IA.
+270. *Versión 3 (adelanto), ediciones.* **Reacciones: solo se muestran.** Debajo del globo, la última reacción de cada
+    persona (si la quitó, no sale). No se mandan reacciones (eso es la segunda parte del 4.6e, detrás del
+    interruptor).
+271. *Versión 3 (adelanto), ediciones.* **Solo con el motor propio.** El conector viejo de WhatsApp guarda solo el
+    texto de cada mensaje: no deja las ediciones (y el Tablero no vuelve a leer un mensaje ya guardado). Su tabla
+    tiene una columna `deleted_at` que podría servir para los borrados, pero no se usa: el conector ya se retiró en
+    este PC y se quita del código en el paso 4.5g, y no hay forma de probar con él qué escribe ahí. Con el conector no
+    se marca nada.
+272. *Versión 3 (adelanto), ediciones.* **Con las otras ramas** (hecho al juntar): «Borrar» un chat o un número borra
+    su `wa_cambios` y «Restablecer» los deja pendientes otra vez (decisiones de borrar); `chats::mensajes`,
+    `FilaMensaje` y `leer_chat` traen todo junto (índice del chat, audio en texto, editado, eliminado, quién,
+    reacciones, origen); el PDF de evidencia y el resumen del día marcan lo editado y lo borrado; y un chat exportado
+    marca lo editado (abajo, en importar).
+273. *Versión 3 (adelanto), ediciones.* **Pendiente conocido.** Si una edición cifrada llega y la biblioteca no tiene
+    guardada la llave del mensaje original (por ejemplo, un mensaje de antes de vincular que no vino en el historial),
+    la biblioteca no la puede abrir y se pierde, como en WhatsApp Web; queda solo en el registro de la biblioteca. Las
+    ediciones que trae el historial del celular no se pueden distinguir (el celular ya manda el texto como quedó). Un
+    aviso «caducado» no se vuelve a mirar aunque su mensaje llegue después (pasa solo con un historial pedido semanas
+    más tarde).
+274. *Versión 3 (adelanto), ediciones.* **Reacciones juntas.** En un grupo grande, «👍 30 ❤️ 2» en vez de treinta
+    pulgares seguidos (solo en la pantalla, `ediciones.js`).
+275. *Versión 3 (adelanto), ediciones.* **Prueba que fallaba a veces**
+    (`todos_los_chats_se_guardan_y_sus_archivos_quedan_a_pedido`, de la versión 1): armaba el canal de mentira dos
+    veces con la hora del momento; si el reloj cambiaba de segundo entre las dos, los chats parecían nuevos. Ahora usa
+    el mismo canal en las dos revisiones.
+
+### Versión 3, adelantada: importar el «Exportar chat» de WhatsApp (4.6c)
+
+276. *Versión 3 (adelanto), importar.* **Cómo entra un chat exportado.** El usuario exporta el chat en el celular (con
+    o sin archivos) y suelta el .zip o el .txt en cualquier parte de la ventana, o toca «Importar…» en WhatsApp (junto
+    al buscador de chats) y lo escoge. Antes de guardar nada, la app muestra qué trae (mensajes, fechas, archivos, lo
+    omitido) y pregunta tres cosas: en qué chat va (propone el del mismo número o el del mismo nombre, también por la
+    ficha de Personas; si no hay, uno nuevo con el nombre del archivo), cuál es su número propio en ese chat (si tiene
+    varios) y cuál de los autores es él (propone el que escribió lo mismo que lo propio que ya está en el chat; en un
+    chat de una persona, el que no se llama como el chat). Solo si ninguna fecha deja claro si es día/mes o mes/día,
+    pregunta también eso. Por qué: la exportación no dice de qué chat ni de qué número salió, ni quién es el usuario
+    (sus mensajes salen con su nombre).
+277. *Versión 3 (adelanto), importar.* **Formatos que lee** (`crates/whatsapp/src/exportado.rs`): Android (`15/12/26,
+    10:31 - Juan: …`) y iPhone (`[15/12/26, 10:31:59] Juan: …`), en español y en inglés; día/mes y mes/día (se decide
+    por las fechas con día mayor que 12 y, si no hay, por cuál orden no hace retroceder el chat; sin pistas se
+    pregunta y se propone mes/día solo si la hora viene en «AM/PM» como en Estados Unidos, nunca por lo escrito: «el
+    PMT» o «AMPARO» no cuentan; si no, día/mes); años de 2 o 4 cifras; 12 horas (`a. m.`, `p. m.`, `AM`, `PM`) y 24
+    horas; los espacios raros (U+202F, U+00A0) y las marcas invisibles (U+200E…), que se quitan del texto; mensajes de
+    varias líneas. No se guardan los avisos del sistema (cifrado, entró, salió, cambió el asunto…) ni «Se eliminó este
+    mensaje» (no hay nada que guardar; el motor tampoco guarda esos avisos). Un aviso con «: » adentro se reconoce
+    porque lo de antes tiene comillas sin cerrar («creó el grupo "Obra: fase 2"»); un contacto con apodo entre
+    comillas («Pedro "Plomero"») sí escribe. Las marcas del iPhone («documento omitido»…) solo cuentan solas o detrás
+    de la marca invisible: «Favor enviar el documento omitido» es texto. «<Se editó este mensaje.>» se quita del
+    texto. Los omitidos («<Multimedia omitido>», «imagen omitida», «<Media omitted>»…) quedan como mensaje sin archivo
+    y en la pantalla dicen «[foto que no venía en el chat exportado]».
+278. *Versión 3 (adelanto), importar.* **Juntar sin repetir** (`crates/whatsapp/src/juntar.rs`, lo usarán también 4.6b
+    y 4.6d; migración 0019): cada mensaje guarda por dónde llegó primero (`wa_mensajes.origen`: motor, exportacion o
+    cable; lo viejo queda «motor», que incluye el conector viejo), y cada camino deja en `wa_juntados` la clave con
+    que lo entregó. La clave de un mensaje de la exportación es la huella de minuto (hora del celular) + autor + texto
+    + cuántos iguales van antes en ese mismo minuto; en las fotos y archivos va «archivo» en vez del texto, para que
+    la exportación «sin archivos» y la «con archivos» den la misma clave. Por eso importar dos veces el mismo archivo
+    no repite nada, y si se importa primero sin archivos y después con archivos, solo se le ponen las fotos a lo que
+    ya estaba.
+279. *Versión 3 (adelanto), importar.* **La regla para emparejar con lo que ya llegó por el motor** (la exportación no
+    trae el id de WhatsApp ni los segundos), en este orden: (1) misma clave de este camino: ya estaba; (2) mismo id de
+    WhatsApp, si el camino lo trae (el cable, 4.6d); (3) mismo chat, mismo lado (propio o de otro), mismo minuto con
+    un minuto de holgura a cada lado (el iPhone trae segundos: 90 segundos) y mismo texto sin marcas ni espacios de
+    más, o archivo con archivo (la descripción puede faltar: Android no la guarda en lo omitido); (4) un mensaje
+    editado o con el texto distinto (menciones, descripciones): si en ese minuto hay uno solo de esa persona en cada
+    lado, son el mismo. Cada mensaje que ya estaba se empareja una sola vez. Por tanda se hacen dos vueltas: primero
+    (1) a (3) para todos, y solo con lo que quedó libre la (4); si no, un mensaje que el motor no tiene se llevaría la
+    pareja del siguiente. Las tandas se cortan donde hay un hueco de más de 3 minutos (ninguna regla mira tan lejos);
+    si en 1.000 mensajes no hay ninguno, se corta igual y la (4) de esa tanda no toma lo que viene después de su
+    último minuto. En (3), entre varios iguales (fotos sin descripción en un mismo minuto) se toma primero el de la
+    misma persona, después el del mismo minuto en orden de hora: cada foto queda en su mensaje, en el orden en que se
+    mandaron. En un grupo, dos mensajes con números distintos nunca son el mismo (en un chat de una persona no se mira
+    el número: el motor puede traer el número interno «lid»). Por qué: con texto y minuto casi no hay choques, y la
+    regla (4) solo se usa cuando no hay con qué confundirse.
+280. *Versión 3 (adelanto), importar.* **Zona horaria**: la hora del archivo se toma como la de este PC (Colombia). Si
+    el celular estaba en otra zona, todo quedaría corrido unas horas: antes de juntar se mira cuánto corre la hora de
+    los mensajes de texto que ya están con el mismo texto (de 15 en 15 minutos, hasta 14 horas) y se corrige si lo
+    hacen al menos dos mensajes y más que sin correr nada. El resultado lo dice («la hora se corrió 3 horas»).
+281. *Versión 3 (adelanto), importar.* **El otro sentido**: si después llega por el motor un mensaje que ya estaba por
+    la exportación (por ejemplo, con el historial de 4.6b), no se guarda otra vez: el que estaba toma su id de
+    WhatsApp, su hora exacta y su número (`juntar::adoptar`, llamado desde `sincronizar` dentro de la misma
+    transacción), y lo que le faltaba: el tipo de un «<Multimedia omitido>» y la descripción que Android no exporta
+    (también en el buscador). Se compara igual que al importar (lo importado es lo que puede venir sin tipo ni
+    descripción), de la misma persona, y entre varios el más cercano en hora y en el orden en que se importaron. En un
+    grupo: con número distinto no; si lo importado trae un nombre, es la misma persona si ese nombre ya se vio con ese
+    número (en el chat o en Personas) o es el nombre con que llega; es otra si el nombre ya se sabe de otro número. Si
+    solo quedan candidatos de los que no se sabe y con nombres distintos, no se toma ninguno: mejor repetido que con
+    el autor cambiado. Una mención («@Juan Pérez» en la exportación, «@57300…» en el motor) cuenta si es la única de
+    esa persona en esos minutos y el resto del texto coincide en orden. Si el importado ya tenía su foto, no se baja
+    otra (se mira antes de bajar).
+282. *Versión 3 (adelanto), importar.* **Quién escribió**: lo propio queda con el número propio escogido. Los demás,
+    con su número cuando se puede: el nombre es un número («+57 300…», contacto no guardado), el chat es de una
+    persona (su número), ya escribió en ese chat con ese nombre, la ficha de Personas tiene ese nombre con un solo
+    número, o (en grupos) un mensaje igual del mismo minuto ya llegó por el motor con su número. Si no, queda el
+    nombre (como el usuario lo tiene guardado) en lugar del número; así se ve bien y Personas lo muestra aparte. En un
+    chat de una persona con dos o más autores hay que decir cuál es el usuario (no hay «Ninguno»): si no, lo suyo
+    quedaría a nombre del contacto y no se podría corregir importando otra vez (la clave no depende de quién es
+    quién). En un grupo sí puede ser ninguno.
+283. *Versión 3 (adelanto), importar.* **Chat nuevo**: si el nombre del archivo es un número, el chat se crea con su
+    dirección de WhatsApp (`…@s.whatsapp.net`, sin mezclar números propios), y el motor lo reconoce cuando llegue
+    algo. Si no, con un identificador propio (`importado:…`): WhatsApp no lo conoce y al tratar de escribirle dice
+    «este chat vino de una exportación» (no sale nada). Los mensajes importados tienen `canal_id` con «:»
+    (`exportacion:…`) y nunca se usan para pedirle historial al celular. El chat nuevo queda «sin decidir», como
+    cualquiera.
+284. *Versión 3 (adelanto), importar.* **Archivos del .zip**: se guardan como los de trabajo (sin importar la marca
+    del chat), en `whatsapp\medios\<chat>\<AAAA-MM>\`, con `nombre_seguro` (decisión 144) y sin repetir uno que ya
+    esté (misma huella SHA-256, también entre los de la misma exportación). Si un mensaje que ya estaba tenía su foto
+    «a pedido» o sin poder bajar, queda la de la exportación, y un «<Multimedia omitido>» toma el tipo del archivo (se
+    ve como foto). Si el usuario descomprimió la exportación y suelta el .txt, los archivos se toman de esa misma
+    carpeta, y antes de importar se muestran sus nombres (los primeros 20) para que revise que sean de ese chat.
+285. *Versión 3 (adelanto), importar.* **Un .zip con trampa** (se abre dentro del programa con la librería `zip`, sin
+    programas de afuera): si alguna entrada tiene «..», empieza con `/` o `\`, trae unidad o «:», o tiene clave, no se
+    importa nada. Topes: 100.000 entradas, 2 GB por archivo, 32 GB en total y 256 MB el texto del chat; se cuenta lo
+    que de verdad sale al descomprimir (si sale más de lo que dice, se rechaza). Nunca se usa la ruta que trae el
+    .zip: solo se sacan el chat y los archivos que el chat nombra, primero a una carpeta de paso dentro de los datos y
+    luego a su ruta. Los archivos que no quedan ligados a ningún mensaje se borran. Un archivo que el chat nombra
+    muchas veces se saca una sola vez, y se cuenta lo que de verdad sale (tope de 32 GB también con un .txt suelto).
+    Antes de sacar nada se mira que quepa en el disco dejando 1 GB libre (con `nucleo::disco`, el mismo que vigila el
+    espacio de las descargas). Una importación a la vez (la segunda espera): así la limpieza de lo que dejó una
+    cortada no toca la que está en curso. Si la importación falla, el chat nuevo que había creado se quita (si quedó
+    vacío).
+286. *Versión 3 (adelanto), importar.* **Por tandas**: se junta de a 500 mensajes, cada tanda en su transacción
+    (`BEGIN IMMEDIATE`), mirando de nuevo lo que haya en la base: si el motor guarda algo mientras tanto, se ve; el
+    servicio espera poco. Lo importado queda en el buscador y en la auditoría (`whatsapp_importado`, sin contenido).
+    No dispara respuestas automáticas ni reglas de Claude (esas solo miran lo que llega en vivo por el motor).
+287. *Versión 3 (adelanto), importar.* **Sin avisos por lo importado**: en un chat vigilado, lo que entra por la
+    exportación no sale como aviso de Windows de «mensaje nuevo» (son mensajes viejos que el usuario ya vio en el
+    celular). Si antes de importar ya había un aviso pendiente en ese chat, ese sí sale; lo que llega después por el
+    motor avisa como siempre (lo que llegue a otros chats no cambia nada). Una importación cortada (se cerró la app)
+    deja su carpeta de paso (`whatsapp\medios\.importando-…`) con la lista de lo que alcanzó a poner: la siguiente
+    quita esos archivos si no quedaron en ningún mensaje, y la carpeta. «<Se editó este mensaje.>» se guarda en
+    `wa_mensajes.editado` con la hora del mismo mensaje: la exportación no dice cuándo se editó ni qué decía antes, y
+    así el PDF, el resumen y las reglas dicen solo «editado».
+288. *Versión 3 (adelanto), importar.* **En la pantalla**: en WhatsApp, junto a los filtros de la lista, un botón
+    pequeño con una flecha (abre el selector de archivos) y, en cualquier vista, soltar el .zip o el .txt sobre la
+    ventana. Se abre un panel con lo que trae el archivo y tres preguntas (en qué chat va, cuál número propio si hay
+    varios, cuál de los autores es el usuario); la de día/mes solo sale cuando ninguna fecha lo deja claro. Un mensaje
+    con foto que no vino en la exportación («sin archivos») se ve como «[foto que no venía en el chat exportado]».
+
+### Al juntar la versión 2
+
+289. *Versión 2, al juntar.* **Migraciones seguidas en el orden de juntar**: 0016 audios a texto (Whisper), 0017
+    resumen del día, 0018 ediciones, 0019 importar (era 0020 en su rama); después 0020 rapidez y 0021 borrar. Ninguna
+    base real tenía nada después de 0015, así que se renumeraron y se editaron en su sitio en vez de agregar otras.
+290. *Versión 2, al juntar.* **Lo editado y lo borrado se marca en lo que sale del Tablero**: el PDF de evidencia pone
+    «(editado HH:MM; decía: …)» y «(eliminado para todos HH:MM)» (con «por +número» si en un grupo lo borró otro); el
+    resumen del día y las reglas, junto a la fecha, fuera del bloque de otros. Lo borrado se conserva.
+291. *Versión 2, al juntar.* **`<` y `>` de otros nunca llegan a Claude**: `vigilancia::no_confiable` los cambia por
+    `‹` y `›` para las reglas, el resumen y el conector (antes solo lo hacía el resumen, con su propia copia). Así
+    nada de otros puede verse como la etiqueta de cierre del bloque, ni con letras parecidas.
+292. *Versión 2, al juntar.* **Un mensaje editado que viene en un chat exportado** («<Se editó este mensaje.>») queda
+    con `wa_mensajes.editado` igual a la hora del mismo mensaje: la exportación no dice cuándo se editó ni qué decía
+    antes. Esa igualdad quiere decir «se sabe que se editó, no cuándo»: el PDF pone «(editado)», el resumen y las
+    reglas «editado» sin hora, y «editado» en el chat dice que el chat exportado no trae la versión anterior. Solo se
+    marca al guardar un mensaje nuevo: si ese mensaje ya estaba (llegó por el motor), se queda como lo dejó el motor
+    (con sus ediciones si llegaron en vivo). Prueba en `tests/importar.rs`.
+293. *Versión 2, al juntar.* **Un solo esquema del buscador**: una fila por mensaje o correo en `busqueda` (el texto
+    del audio en la misma fila), `busqueda_filas` para encontrarla sin recorrer el buscador (al buscar, al borrar, al
+    pasar un audio a texto, al editar y al completar la descripción que llega después) y `busqueda_chats` para los
+    nombres de los chats. Lo que se agregue después y cambie una fila del buscador debe ir por `busqueda_filas`.
