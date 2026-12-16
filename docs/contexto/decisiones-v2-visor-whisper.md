@@ -28,7 +28,10 @@ Para numerar y pasar a `08-decisiones.md` al juntar las ramas.
    marco no puede ser «sandbox» porque el visor de PDF de Edge no carga dentro de uno. Además, la ventana solo navega
    dentro de la app (`comandos_visor::solo_la_app`, con `on_navigation`): nada puede llevarla a otra página. Una imagen
    .svg se muestra con `<img>`, donde no corre ningún programa, y .html/.htm no se muestran (van con «Abrir con
-   Windows»). El prefijo de 8 letras que se quita del nombre al mostrarlo es solo el de los archivos de WhatsApp (una
+   Windows»). Queda un caso que no se cierra desde aquí: un PDF de verdad con un enlace a otro archivo de la carpeta
+   de datos (una página web adjunta) podría abrirla dentro del marco si el usuario toca el enlace; esa página no puede
+   usar los comandos del Tablero (Tauri solo los deja a la app), pero sí correr. El marco no se puede encerrar más sin
+   perder el visor de PDF de Edge. El prefijo de 8 letras que se quita del nombre al mostrarlo es solo el de los archivos de WhatsApp (una
    foto de cámara del correo, «20261215_143022.jpg», conserva su nombre).
 4. **Se pasan a texto TODOS los audios de los chats de trabajo, solos, por detrás y uno a la vez** (decisión del
    usuario el 2026-12-15: «Todos los de trabajo»). Los de chats personales, sin decidir o con la etiqueta Personal no
@@ -97,7 +100,9 @@ Para numerar y pasar a `08-decisiones.md` al juntar las ramas.
    (`transcripcion_intentos`, en 0016). Al cerrar bien el Tablero (`Turno::cerrar`) los intentos sin terminar vuelven
    a 0 y el audio queda pendiente; si el programa se cayó con ese audio, el intento sigue anotado y al abrir otra vez
    queda «no se pudo» sin volver a Whisper. Distinto de lo propuesto en la revisión («marcar en curso y tratarlo como
-   fallido al arrancar»): así un cierre normal a mitad no pierde el audio, solo una caída de verdad.
+   fallido al arrancar»): así un cierre normal a mitad no pierde el audio, solo una caída de verdad. Lo que se pierde:
+   si Windows mata el programa a la fuerza justo mientras pasa un audio (apagar sin cerrar), ese audio también queda
+   «no se pudo». Probado en la ventana de prueba: cierre normal → pendiente; matarlo → «no se pudo» al abrir.
 8. **Al buscador entra en LA MISMA fila del mensaje** (cambiado en la revisión; antes era una fila extra): el
    disparador `busqueda_wa_audio` de 0016 cambia el texto de la fila del mensaje en `busqueda` a «texto del mensaje +
    texto del audio». Así cada mensaje sale una sola vez al buscar y quien borra o cambia la fila del mensaje se lleva
