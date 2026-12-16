@@ -72,6 +72,8 @@ pub async fn correr(
     let mut proponiendo = None;
     // Paso 4.5f: los audios de trabajo a texto, por detrás y uno a la vez (si Whisper está junto al programa).
     let mut audios = crate::whisper::Turno::default();
+    // Paso 4.7b: el resumen del día de Claude, una vez en la mañana.
+    let mut manana = crate::asistente::resumen::Manana::default();
     if let Some(b) = &buzon {
         if ::whatsapp::cuentas::lista(&s.pool, &org).await?.is_empty() {
             ::whatsapp::cuentas::agregar(&s.pool, &org, "Mi WhatsApp").await?;
@@ -105,6 +107,11 @@ pub async fn correr(
                 chats.lanzar(&s.pool, &s.carpeta, &config, buzon.clone());
                 if let Some(b) = &buzon {
                     motores.al_dia(&s.pool, &s.carpeta, b, &org, &enlace.motor).await;
+                }
+                // Después de traer lo nuevo: el de la mañana espera a que no quede ninguna revisión en curso.
+                let listo = correos.tareas.is_empty() && chats.tareas.is_empty();
+                if manana.al_pulso(&s.pool, &config, s.carpeta.raiz().join("claude"), listo).await {
+                    avisar("resumen");
                 }
             }
             _ = enlace.ahora.notified() => {

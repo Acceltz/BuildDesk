@@ -5,6 +5,7 @@
 pub mod asistente;
 pub mod claude;
 pub mod envio;
+pub mod evidencia;
 pub mod exportar;
 pub mod propuestas;
 pub mod servicio;

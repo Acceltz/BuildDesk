@@ -463,6 +463,7 @@ async function verHoy() {
       ${tile("", i.preguntas, "Sin contrato", "var(--faint)", "preguntas", "preguntas")}
       ${tile("", i.propuestas, "Propuestas de Claude", "#7C3AED", "propuestas", "propuestas")}
     </div>
+    <div id="h-resumen"></div>
     <div class="hoy">
       <div class="card sinpad">
         <div class="card-cab"><h2>Para atender</h2><span class="faint small">${vistos.length} de ${items.length}</span><span class="grow"></span>
@@ -510,6 +511,7 @@ async function verHoy() {
     verHoy();
   });
   engancharArreglos($("vista"));
+  window.pintarResumen?.(); // resumen.js (paso 4.7b)
   const abrirItem = (t) => {
     if (!t) return;
     if (t.tipo === "wa") {
@@ -1110,6 +1112,7 @@ async function abrirChat(c) {
   $("w-trabajo")?.addEventListener("click", () => marcarChat(c, "trabajo", $("w-contrato").value));
   $("w-personal")?.addEventListener("click", () => marcarChat(c, "personal"));
   cajaPropuesto(c);
+  window.botonPdf?.(c); // pdf.js (paso 4.7a)
   $("w-vigilar").addEventListener("click", async () => {
     try {
       await pedir("vigilar_chat", { id: c.id, si: !c.vigilado });

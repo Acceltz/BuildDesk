@@ -45,6 +45,11 @@ whatsapp-rust = "0.8.0"
 whisper-rs = { version = "0.16.0", default-features = false }
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 uuid = { version = "1.29.3", features = ["v4"] }
+# Paso 4.7a: el PDF de evidencia de un chat (letra de Windows recortada, fotos reducidas).
+pdf-writer = "0.16.0"
+ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
+subsetter = { version = "0.2.6", default-features = false }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 windows = { version = "0.101.0", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Shutdown", "Win32_System_Threading", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [workspace.lints.rust]

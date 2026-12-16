@@ -54,8 +54,49 @@ pub struct Filtro {
     pub limite: i64,
 }
 
+/// Las columnas de una `FilaCorreo` (el correo es `c`); van con `uniones_correo!`. Una sola copia para la lista y
+/// para abrir uno desde el resumen del día.
+macro_rules! fila_correo {
+    () => {
+        "SELECT c.id, c.fecha, c.carpeta, cu.direccion AS cuenta, ct.codigo AS contrato, c.contrato_razon,
+                c.prioridad, c.prioridad_razon, c.origen, c.remitente, c.remitente_nombre, c.asunto,
+                SUBSTR(c.texto, 1, 200) AS inicio, p.vence,
+                (SELECT COUNT(*) FROM adjuntos a WHERE a.correo_id = c.id) AS adjuntos,
+                c.enlace_web, c.ruta_eml,
+                (SELECT GROUP_CONCAT(e.nombre, ', ') FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
+                  WHERE x.organizacion_id = c.organizacion_id AND x.objeto_tipo = 'correo'
+                    AND x.objeto_id = c.id) AS etiquetas,
+                (SELECT nombre FROM personas WHERE id = c.a_cargo) AS a_cargo, c.estado,
+                EXISTS (SELECT 1 FROM preguntas q WHERE q.organizacion_id = c.organizacion_id
+                          AND q.objeto_tipo = 'correo' AND q.objeto_id = c.id AND q.estado = 'abierta') AS pregunta"
+    };
+}
+
+macro_rules! uniones_correo {
+    () => {
+        " JOIN cuentas_correo cu ON cu.id = c.cuenta_id
+         LEFT JOIN contratos ct ON ct.id = c.contrato_id
+         LEFT JOIN plazos p ON p.id = c.plazo_id "
+    };
+}
+
+/// Un correo de trabajo (por la vista de Claude: sin la etiqueta Personal), como fila de la lista. Para abrir el de
+/// un punto del resumen del día (paso 4.7b); `None` si ya no está o ya no es de trabajo.
+pub async fn de_trabajo(pool: &SqlitePool, org: &str, id: &str) -> Resultado<Option<FilaCorreo>> {
+    Ok(sqlx::query_as(concat!(
+        fila_correo!(),
+        " FROM claude_correos c ",
+        uniones_correo!(),
+        " WHERE c.organizacion_id = ? AND c.id = ?"
+    ))
+    .bind(org)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?)
+}
+
 pub async fn correos(pool: &SqlitePool, org: &str, f: &Filtro) -> Resultado<Vec<FilaCorreo>> {
-    Ok(sqlx::query_as(
+    Ok(sqlx::query_as(concat!(
         // Primero se escogen los correos (solo con el índice por fecha) y después se arman sus filas: así las
         // columnas de cada fila no se calculan para toda la tabla (prueba de carga, n.º 145).
         "WITH sel AS (
@@ -79,23 +120,12 @@ pub async fn correos(pool: &SqlitePool, org: &str, f: &Filtro) -> Resultado<Vec<
                         ELSE c.carpeta <> 'recibidos' OR c.estado <> 'hecho' END)
          ORDER BY c.fecha DESC
          LIMIT ?)
-         SELECT c.id, c.fecha, c.carpeta, cu.direccion AS cuenta, ct.codigo AS contrato, c.contrato_razon,
-                c.prioridad, c.prioridad_razon, c.origen, c.remitente, c.remitente_nombre, c.asunto,
-                SUBSTR(c.texto, 1, 200) AS inicio, p.vence,
-                (SELECT COUNT(*) FROM adjuntos a WHERE a.correo_id = c.id) AS adjuntos,
-                c.enlace_web, c.ruta_eml,
-                (SELECT GROUP_CONCAT(e.nombre, ', ') FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
-                  WHERE x.organizacion_id = c.organizacion_id AND x.objeto_tipo = 'correo'
-                    AND x.objeto_id = c.id) AS etiquetas,
-                (SELECT nombre FROM personas WHERE id = c.a_cargo) AS a_cargo, c.estado,
-                EXISTS (SELECT 1 FROM preguntas q WHERE q.organizacion_id = c.organizacion_id
-                          AND q.objeto_tipo = 'correo' AND q.objeto_id = c.id AND q.estado = 'abierta') AS pregunta
-         FROM sel JOIN correos c ON c.id = sel.id
-         JOIN cuentas_correo cu ON cu.id = c.cuenta_id
-         LEFT JOIN contratos ct ON ct.id = c.contrato_id
-         LEFT JOIN plazos p ON p.id = c.plazo_id
-         ORDER BY c.fecha DESC",
-    )
+         ",
+        fila_correo!(),
+        " FROM sel JOIN correos c ON c.id = sel.id ",
+        uniones_correo!(),
+        " ORDER BY c.fecha DESC"
+    ))
     .bind(org)
     .bind(&f.contrato)
     .bind(&f.contrato)
