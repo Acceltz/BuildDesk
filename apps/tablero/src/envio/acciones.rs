@@ -98,6 +98,19 @@ fn puede_editar(o: &Objetivo) -> Result<()> {
     Ok(())
 }
 
+/// El porqué de [`puede_editar`] en pocas palabras fijas, para la auditoría.
+fn por_que_no_edita(o: &Objetivo) -> &'static str {
+    if !o.mio {
+        "no es suyo"
+    } else if o.eliminado {
+        "ya se borró"
+    } else if o.tipo != "texto" {
+        "no es texto"
+    } else {
+        "pasaron 15 min"
+    }
+}
+
 fn texto_nuevo<'a>(o: &Objetivo, texto: &'a str) -> Result<&'a str> {
     let texto = texto.trim();
     if texto.is_empty() {
@@ -344,7 +357,7 @@ pub async fn sticker_por_regla<S: Salida>(
                 org,
                 "claude",
                 "rechazado_por_envio",
-                &format!("{jid} sticker: {e}"),
+                &format!("{jid} sticker no permitido"),
             )
             .await;
             return Err(e);
@@ -363,7 +376,9 @@ pub async fn sticker_por_regla<S: Salida>(
 }
 
 /// Claude corrige un mensaje que él mismo mandó por la regla de ese chat, dentro de los 15 minutos. Nunca lo que
-/// escribió el usuario ni lo de otros. La auditoría guarda qué decía y qué dice ahora. Devuelve lo que salió.
+/// escribió el usuario ni lo de otros. La auditoría (que no se borra) guarda solo el chat y el id del mensaje, nunca
+/// el texto: lo de antes y lo de ahora queda en `wa_cambios` y `wa_claude_respuestas`, que se borran con el chat.
+/// Devuelve lo que salió.
 pub async fn corregir_por_regla<S: Salida>(
     pool: &SqlitePool,
     config: &Config,
@@ -374,6 +389,7 @@ pub async fn corregir_por_regla<S: Salida>(
 ) -> Result<Salio> {
     listo_para_salir(config)?;
     let org = config.organizacion.id.as_str();
+    // Cada rechazo con su tipo fijo: a la auditoría no va nada que haya escrito Claude (ni el id que dio).
     let revisar = async {
         let suyo: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM wa_claude_respuestas
@@ -383,24 +399,32 @@ pub async fn corregir_por_regla<S: Salida>(
         .bind(jid)
         .bind(canal_id)
         .fetch_one(pool)
-        .await?;
+        .await
+        .map_err(|e| ("no se pudo revisar", e.into()))?;
         if !suyo {
-            bail!("Claude solo puede corregir lo que él mismo mandó por esta regla");
+            return Err((
+                "no es suyo",
+                anyhow::anyhow!("Claude solo puede corregir lo que él mismo mandó por esta regla"),
+            ));
         }
-        let o = objetivo(pool, org, jid, canal_id).await?;
-        puede_editar(&o)?;
-        let nuevo = texto_nuevo(&o, texto)?.to_string();
-        Ok((o, nuevo))
+        let o = objetivo(pool, org, jid, canal_id)
+            .await
+            .map_err(|e| ("no se encontró", e))?;
+        puede_editar(&o).map_err(|e| (por_que_no_edita(&o), e))?;
+        let nuevo = texto_nuevo(&o, texto)
+            .map_err(|e| ("texto nuevo no sirve", e))?
+            .to_string();
+        Ok::<_, (&str, anyhow::Error)>((o, nuevo))
     };
     let (o, nuevo) = match revisar.await {
         Ok(x) => x,
-        Err(e) => {
+        Err((tipo, e)) => {
             anotar(
                 pool,
                 org,
                 "claude",
                 "rechazado_por_envio",
-                &format!("{jid} {canal_id} corregir: {e}"),
+                &format!("{jid} corregir: {tipo}"),
             )
             .await;
             return Err(e);
@@ -413,10 +437,7 @@ pub async fn corregir_por_regla<S: Salida>(
         org,
         "claude",
         "correccion_por_regla",
-        &format!(
-            "{jid} {canal_id}: antes «{}» → ahora «{nuevo}»",
-            o.texto.trim()
-        ),
+        &format!("{jid} {canal_id}"),
     )
     .await;
     Ok(s)
@@ -760,12 +781,40 @@ mod pruebas {
         assert_eq!(a.iter().filter(|x| x.1 == "rechazado_por_envio").count(), 6);
         assert!(a.iter().all(|x| x.0 == "claude"));
         let correccion = a.iter().find(|x| x.1 == "correccion_por_regla").unwrap();
-        assert!(
-            correccion.2.contains("antes «El acta va el viernes.»")
-                && correccion.2.contains("ahora «El acta va el jueves.»"),
-            "{}",
-            correccion.2
+        assert_eq!(correccion.2, format!("{CHAT} Wcl"));
+        // La auditoría no se borra nunca: no lleva texto de mensajes ni nada que haya escrito Claude (el nombre del
+        // sticker o el id que dio). Lo de antes y lo de ahora queda en wa_cambios, que se borra con el chat.
+        for x in &a {
+            for prohibido in [
+                "acta",
+                "Otra cosa",
+                "gracias",
+                "Wm14",
+                "Wotro",
+                "Wm16",
+                "antes",
+            ] {
+                assert!(!x.2.contains(prohibido), "{}: {}", x.1, x.2);
+            }
+        }
+        let rechazos: Vec<&str> = a
+            .iter()
+            .filter(|x| x.1 == "rechazado_por_envio")
+            .map(|x| x.2.as_str())
+            .collect();
+        assert_eq!(
+            rechazos
+                .iter()
+                .filter(|d| d.ends_with("corregir: no es suyo"))
+                .count(),
+            3
         );
+        assert!(
+            rechazos
+                .iter()
+                .any(|d| d.ends_with("corregir: pasaron 15 min"))
+        );
+        assert!(rechazos.iter().any(|d| d.ends_with("sticker no permitido")));
         assert!(a.iter().any(|x| x.1 == "sticker_por_regla"));
     }
 }

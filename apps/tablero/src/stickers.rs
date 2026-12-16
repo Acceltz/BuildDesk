@@ -216,7 +216,7 @@ pub fn revisar_propio(ruta: &Path) -> Result<Propio> {
         _ => bail!("Escoja una foto (.jpg, .png, .webp), un .gif o un video corto (.mp4)."),
     };
     let sonido = if clase == "video" {
-        let b = std::fs::read(ruta).context("no se pudo leer el archivo")?;
+        let b = leer_video(ruta)?;
         video(&b)
             .context("ese video no se entiende (debe ser .mp4)")?
             .1
@@ -243,12 +243,20 @@ pub fn sticker_propio(ruta: &Path) -> Result<Vec<u8>> {
     }
 }
 
-/// Un video propio para mandar como GIF (con su sonido si lo tiene).
-pub fn gif_propio(ruta: &Path) -> Result<(Vec<u8>, Forma)> {
-    let b = std::fs::read(ruta).context("no se pudo leer el archivo")?;
-    if b.len() > GIF_MAXIMO {
+/// Un video propio, leído solo si no pasa de lo que WhatsApp deja mandar como GIF: uno grande no se carga entero.
+fn leer_video(ruta: &Path) -> Result<Vec<u8>> {
+    let largo = std::fs::metadata(ruta)
+        .context("no se pudo leer el archivo")?
+        .len();
+    if largo > GIF_MAXIMO as u64 {
         bail!("El video es muy pesado para mandarlo como GIF (hasta 16 MB).");
     }
+    std::fs::read(ruta).context("no se pudo leer el archivo")
+}
+
+/// Un video propio para mandar como GIF (con su sonido si lo tiene).
+pub fn gif_propio(ruta: &Path) -> Result<(Vec<u8>, Forma)> {
+    let b = leer_video(ruta)?;
     let (forma, _) = video(&b).context("ese video no se entiende (debe ser .mp4)")?;
     Ok((b, forma))
 }
@@ -425,7 +433,8 @@ pub fn video(b: &[u8]) -> Option<(Forma, bool)> {
                 0 => (8, b.len() - i),
                 n => (8, n),
             };
-            if largo < cab || i + largo > b.len() {
+            // Sin sumar: un largo enorme (archivo dañado o hecho a mala fe) no se desborda.
+            if largo < cab || largo > b.len() - i {
                 break;
             }
             v.push((&b[i + 4..i + 8], &b[i + cab..i + largo]));
@@ -717,5 +726,50 @@ pub(crate) mod pruebas {
             }
         );
         assert!(video(b"no es un video").is_none());
+    }
+
+    #[test]
+    fn un_video_grande_no_se_lee_y_uno_danado_no_cierra_el_programa() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Más de 16 MB: se rechaza mirando solo el tamaño, antes de leerlo.
+        let grande = tmp.path().join("grande.mp4");
+        std::fs::File::create(&grande)
+            .unwrap()
+            .set_len(GIF_MAXIMO as u64 + 1)
+            .unwrap();
+        for e in [
+            revisar_propio(&grande).unwrap_err().to_string(),
+            gif_propio(&grande).unwrap_err().to_string(),
+        ] {
+            assert!(e.contains("muy pesado"), "{e}");
+        }
+        // Cajas con un largo enorme (de 64 bits y de 32) después de otra caja, afuera y dentro de «moov»: antes,
+        // «posición + largo» se desbordaba y cerraba el programa.
+        let mut enorme = vec![0, 0, 0, 8];
+        enorme.extend(b"free");
+        enorme.extend([0, 0, 0, 1]);
+        enorme.extend(b"moov");
+        enorme.extend([0xFF; 8]);
+        enorme.extend([0; 16]);
+        let mut adentro = Vec::new();
+        adentro.extend(40u32.to_be_bytes());
+        adentro.extend(b"moov");
+        adentro.extend([0, 0, 0, 8]);
+        adentro.extend(b"free");
+        adentro.extend([0, 0, 0, 1]);
+        adentro.extend(b"trak");
+        adentro.extend(u64::MAX.to_be_bytes());
+        adentro.extend([0; 8]);
+        let mut grande32 = vec![0, 0, 0, 8];
+        grande32.extend(b"free");
+        grande32.extend([0xFF, 0xFF, 0xFF, 0xFF]);
+        grande32.extend(b"moov");
+        for (n, b) in [enorme, adentro, grande32].into_iter().enumerate() {
+            assert!(video(&b).is_none(), "{n}");
+            let f = tmp.path().join(format!("danado{n}.mp4"));
+            std::fs::write(&f, &b).unwrap();
+            let e = revisar_propio(&f).unwrap_err().to_string();
+            assert!(e.contains("no se entiende"), "{e}");
+        }
     }
 }

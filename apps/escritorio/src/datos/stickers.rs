@@ -65,8 +65,13 @@ pub async fn enviar_reciente<S: Salida>(
 }
 
 /// Qué es el archivo que escogió el usuario (foto, .gif o video, y si el video trae sonido).
-pub fn revisar_propio(ruta: &str) -> R<Propio> {
-    stickers::revisar_propio(Path::new(ruta)).map_err(texto)
+/// Aparte del hilo de la ventana: un video se lee para ver si trae sonido.
+pub async fn revisar_propio(ruta: &str) -> R<Propio> {
+    let ruta = Path::new(ruta).to_path_buf();
+    tokio::task::spawn_blocking(move || stickers::revisar_propio(&ruta))
+        .await
+        .map_err(texto)?
+        .map_err(texto)
 }
 
 /// Manda una foto o un .gif propio como sticker (`como` = «sticker»), o un video como GIF (`como` = «gif»).
@@ -353,7 +358,12 @@ mod pruebas {
         std::fs::write(&gif, tablero_gif()).unwrap();
         let video = tmp.path().join("obra.mp4");
         std::fs::write(&video, &mp4).unwrap();
-        assert!(revisar_propio(video.to_str().unwrap()).unwrap().sonido);
+        assert!(
+            revisar_propio(video.to_str().unwrap())
+                .await
+                .unwrap()
+                .sonido
+        );
         enviar_propio(&d, &s, "c1", gif.to_str().unwrap(), "sticker", None)
             .await
             .unwrap();

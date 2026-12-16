@@ -48,8 +48,8 @@ pub async fn elegir_propio() -> R<Option<String>> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn revisar_propio(ruta: String) -> R<Propio> {
-    datos::stickers::revisar_propio(&ruta)
+pub async fn revisar_propio(ruta: String) -> R<Propio> {
+    datos::stickers::revisar_propio(&ruta).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

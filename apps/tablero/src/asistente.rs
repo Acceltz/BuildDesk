@@ -2189,8 +2189,14 @@ mod pruebas {
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert!(
-            detalle.contains("antes «Recibido»") && detalle.contains("ahora «Recibido, gracias»")
-        );
+        assert_eq!(detalle, "obra@s.whatsapp.net MENTIRA1");
+        // La auditoría (que no se borra) no guarda texto de mensajes.
+        let con_texto: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM auditoria WHERE detalle LIKE '%Recibido%' OR detalle LIKE '%gracias%'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(con_texto, 0);
     }
 }

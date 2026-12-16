@@ -56,14 +56,21 @@ llega: ediciones, borrados y reacciones) ya estaba hecha. Todo esto sigue detrá
     migración 0025). En el pedido Claude ve, aparte, los mensajes que él mandó por esa regla hace menos de 15
     minutos, con su id, y puede corregir uno (`corregir` = el id, `texto` = el texto corregido). `envio` revisa que
     ese id sea de Claude por esa regla y del mismo chat, que sea texto, no borrado y de hace menos de 15 minutos;
-    nunca edita ni borra lo que escribió el usuario ni lo de otros, y Claude nunca borra. La auditoría guarda qué decía
-    y qué dice ahora (`correccion_por_regla`, «antes «…» → ahora «…»»; es texto que escribió Claude, no de otras
-    personas). Cada intento rechazado también queda en la auditoría (`rechazado_por_envio`).
+    nunca edita ni borra lo que escribió el usuario ni lo de otros, y Claude nunca borra. La auditoría guarda solo el
+    chat y el id del mensaje (`correccion_por_regla`); qué decía y qué dice ahora queda en `wa_cambios` y
+    `wa_claude_respuestas`, que se borran con el chat. Cada intento rechazado también queda en la auditoría
+    (`rechazado_por_envio`) con el chat y un tipo fijo («sticker no permitido», «corregir: no es suyo», «corregir:
+    pasaron 15 min»…), nunca lo que escribió Claude (ni el nombre del sticker ni el id que dio).
 11. **Auditoría** (actor y acción): usuario `sticker_enviado`, `gif_enviado` (chat y huella), `mensaje_editado`,
     `mensaje_borrado_para_todos`, `reaccion_enviada` (id del mensaje); claude `respuesta_por_regla`,
-    `sticker_por_regla`, `correccion_por_regla`, `rechazado_por_envio`. El texto de lo que escribe el usuario no va a
-    la auditoría.
+    `sticker_por_regla`, `correccion_por_regla`, `rechazado_por_envio`. La auditoría no se borra nunca, así que no
+    lleva texto de mensajes (ni del usuario, ni de otros, ni de Claude): solo chat, id del mensaje o huella del
+    archivo (corregido tras la revisión de la rama).
 12. **Pantalla.** Junto a la caja de escribir, «😊 Sticker» abre «Recientes» y «Uno suyo» (con el envío apagado lo
     dice arriba). Cada globo, al pasar el ratón: 😊 (reaccionar), «Editar» (lo propio, 15 min) y «Borrar para todos»
     (lo propio, 2 días, pide confirmar). En la regla de Claude: «Stickers que Claude puede mandar aquí». Todo en
     `ui/stickers.js`; en `app.js` solo tres llamadas y el id del mensaje en cada globo.
+13. **Archivos propios pesados o dañados** (tras la revisión). Un video de más de 16 MB se rechaza mirando solo su
+    tamaño, antes de leerlo («El video es muy pesado para mandarlo como GIF (hasta 16 MB)»), y la revisión del archivo
+    escogido corre aparte del hilo de la ventana, para que no se congele. Un .mp4 dañado (cajas con un largo enorme)
+    ya no puede cerrar el programa: dice «ese video no se entiende».
