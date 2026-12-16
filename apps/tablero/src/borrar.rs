@@ -591,6 +591,7 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, modo: Modo) 
             "DELETE FROM wa_propuestos WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats)",
             "DELETE FROM claude_alertas WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
             "DELETE FROM wa_reglas_claude WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
+            "DELETE FROM wa_reglas_stickers WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
             "DELETE FROM wa_claude_respuestas WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
             "DELETE FROM wa_respuestas_auto WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",
             "DELETE FROM wa_motor_mensajes WHERE organizacion_id = ?1 AND chat_jid IN (SELECT jid FROM temp.b_jids)",

@@ -11,4 +11,5 @@ pub mod exportar;
 pub mod propuestas;
 pub mod servicio;
 pub mod sesion;
+pub mod stickers;
 pub mod whisper;

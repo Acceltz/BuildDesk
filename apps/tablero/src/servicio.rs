@@ -144,11 +144,8 @@ pub async fn correr(
                         crate::envio::respuestas_auto(&pool, &config, &org, &panel, &vivos).await;
                         let escogido = config.claude.programa.clone();
                         let pensar = |pedido| crate::asistente::decidir_con_claude(cwd.clone(), escogido.clone(), pedido);
-                        let enviar = |jid: String, texto: String| {
-                            let (pool, config, panel) = (&pool, &config, &panel);
-                            async move { crate::envio::por_regla(pool, config, panel, &jid, &texto).await }
-                        };
-                        crate::asistente::responder_por_reglas(&pool, &config, &vivos, pensar, enviar).await;
+                        let salida = ::whatsapp::motor::salida::PorMotor { pool: &pool, org: &org, panel: &panel };
+                        crate::asistente::responder_por_reglas(&pool, &config, &vivos, pensar, &salida).await;
                     });
                 }
             }

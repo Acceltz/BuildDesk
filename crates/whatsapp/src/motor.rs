@@ -31,6 +31,8 @@ use crate::ediciones::{self, Cambio};
 use crate::numeros;
 use crate::{Canal, Chat, Error, Medio, Mensaje, Resultado};
 
+pub mod salida;
+
 /// Lo que comparten los motores (uno por número), el servicio y la pantalla.
 #[derive(Default)]
 pub struct Panel {
