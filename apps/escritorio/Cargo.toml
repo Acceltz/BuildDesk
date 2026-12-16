@@ -36,9 +36,13 @@ image.workspace = true
 base64.workspace = true
 # Paso 4.6d: borrar de la memoria la clave de la copia del celular.
 zeroize = "1.9"
+lopdf = { version = "0.48", default-features = false }
+flate2 = "1"
+uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+pdf-writer.workspace = true
 
 [lints]
 workspace = true

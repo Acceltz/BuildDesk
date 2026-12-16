@@ -95,6 +95,9 @@ Agregadas en la versión 2 (y en lo que se adelantó de la 3), revisado el 2026-
 | flate2 (con `zlib-rs`, ya estaba por zip) | 1.1.11 | MIT o Apache-2.0 | descomprimir la base que va dentro de la copia del celular (4.6d) |
 | zeroize | 1.9.2 | Apache-2.0 o MIT | borrar de la memoria la clave de 64 dígitos apenas se usa (4.6d) |
 | aes-gcm (solo en las pruebas) | 0.11.1 | Apache-2.0 o MIT | comprobar que el descifrado por partes da lo mismo que la librería de referencia (4.6d) |
+| lopdf (sin sus partes por defecto) | 0.48.0 | MIT | sacar el texto de los PDF de una lista, y las fotos de las páginas de un PDF escaneado (4.7d) |
+| rangemap, weezl, ecb | 1.9.0 / 0.2.1 / 0.2.1 | MIT o Apache-2.0 | partes pequeñas que trae lopdf |
+| brotli-decompressor, alloc-no-stdlib, alloc-stdlib | 5.0.3 / 2.0.4 / 0.2.4 | BSD-3-Clause (brotli-decompressor también MIT) | descomprimir PDF con Brotli (lo trae lopdf; la parte BSD solo pide conservar su aviso de copyright) |
 
 Indirectas de estas: `fast-float2`, `debug_unsafe`, `multiversion_no_op` y `core_detect` (MIT o Apache-2.0, las
 trae calamine), `zopfli` (Apache-2.0; la trae calamine con la parte `deflate` de zip) y `encoding_rs` ((Apache-2.0 o

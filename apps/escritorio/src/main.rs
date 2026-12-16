@@ -18,6 +18,7 @@ mod comandos_ediciones;
 mod comandos_evidencia;
 mod comandos_historial;
 mod comandos_stickers;
+mod comandos_listas;
 mod comandos_visor;
 mod datos;
 #[cfg(windows)]
@@ -360,6 +361,32 @@ fn main() {
             comandos_claude::claude_anterior,
             comandos_claude::claude_pendientes,
             comandos_claude::claude_terminal,
+            comandos_listas::modelos_lista,
+            comandos_listas::listas,
+            comandos_listas::crear_lista,
+            comandos_listas::ver_lista,
+            comandos_listas::agregar_a_lista,
+            comandos_listas::agregar_etiqueta_lista,
+            comandos_listas::buscar_adjuntos_lista,
+            comandos_listas::leer_lista,
+            comandos_listas::guardar_fila_lista,
+            comandos_listas::quitar_fila_lista,
+            comandos_listas::juntar_filas_lista,
+            comandos_listas::escoger_fila_lista,
+            comandos_listas::revisada_lista,
+            comandos_listas::buscar_otra_vez_lista,
+            comandos_listas::caminos_lista,
+            comandos_listas::camino_fila_lista,
+            comandos_listas::mensaje_base_lista,
+            comandos_listas::base_claude_lista,
+            comandos_listas::adaptar_lista,
+            comandos_listas::editar_mensaje_lista,
+            comandos_listas::aprobar_lista,
+            comandos_listas::enviar_fila_lista,
+            comandos_listas::enviado_lista,
+            comandos_listas::respuestas_lista,
+            comandos_listas::cuadro_lista,
+            comandos_listas::borrar_lista,
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo abrir la ventana del Tablero");

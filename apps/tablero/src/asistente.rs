@@ -15,6 +15,7 @@
 
 pub mod consultas;
 pub mod fijas;
+pub mod listas;
 mod nota;
 pub mod pendientes;
 mod programa;

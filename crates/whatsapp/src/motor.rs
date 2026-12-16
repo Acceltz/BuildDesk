@@ -340,6 +340,33 @@ fn camino_y_llave(m: &mut wa::Message) -> Option<(&mut Option<String>, Option<Ve
     None
 }
 
+/// Paso 4.7d: cuáles de estos números (solo dígitos, con indicativo) tienen WhatsApp. Solo se le pregunta a WhatsApp,
+/// como hace el celular al guardar un contacto: a esas personas no les llega nada. Se pregunta de a 50. `None` si
+/// ningún número propio está conectado (quedan «sin revisar»).
+pub async fn tiene_whatsapp(
+    panel: &Panel,
+    numeros: &[String],
+) -> Resultado<Option<BTreeMap<String, bool>>> {
+    let Some(cliente) = panel.cualquiera() else {
+        return Ok(None);
+    };
+    let mut hallados = BTreeMap::new();
+    for tanda in numeros.chunks(50) {
+        let jids: Vec<Jid> = tanda.iter().map(|n| Jid::pn(n.as_str())).collect();
+        let r = cliente
+            .contacts()
+            .is_on_whatsapp(&jids)
+            .await
+            .map_err(|e| Error::Canal(format!("WhatsApp no contestó: {e}")))?;
+        hallados.extend(tanda.iter().map(|n| (n.clone(), false)));
+        for x in r.into_iter().filter(|x| x.is_registered) {
+            let jid = x.pn_jid.unwrap_or(x.jid);
+            hallados.insert(jid.user.to_string(), true);
+        }
+    }
+    Ok(Some(hallados))
+}
+
 /// Paso 4.2b, solo cuando el usuario toca «Pedir a quien lo envió» en un archivo que ya no está en WhatsApp:
 /// WhatsApp le pide al teléfono de quien lo envió que lo vuelva a subir (un aviso técnico; a esa persona no le
 /// llega ningún mensaje). Lo autorizó el usuario (decisión n.º 116). Si se pudo, el mensaje queda con su
