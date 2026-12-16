@@ -59,6 +59,7 @@ programa\datos\
 | 4.5f | Whisper: audios de trabajo a texto en este PC (whisper.cpp dentro del programa; solo el modelo en `programa\whisper\`); Claude también lee ese texto | Hecho en la versión 2 (2026-12-16, n.º 165, 170-176), espera revisión del usuario |
 | 4.5g | Piloto real: su número (envío apagado) y sus cuentas de correo; empieza tras 4.5c y cierra antes de 4.6 | Por hacer; lo hace el usuario |
 | 4.5h | Quitar el conector viejo de WhatsApp (`whatsapp-mcp`, su bandeja, el borrador, el módulo `conector`) y su dispositivo vinculado del celular | Por hacer; después del piloto |
+| 4.5i | Claude principal (lo pendiente en todo), un Claude por etiqueta, tope diario común, «Abrir en terminal» y verlas desde Claude Desktop (n.º 299) | Por hacer; versión 3 |
 | 4.5i | Restablecer o borrar una cuenta de correo, un número de WhatsApp o correos y chats sueltos, con lo de Claude de ellos (n.º 155) | Hecho en la versión 2 (2026-12-16, n.º 232-246), espera revisión del usuario |
 | 4.6a | Espacio en disco y velocidad (búsqueda, renombrar chats, respaldo grande) antes de traer años de historial | Hecho en la versión 2 (2026-12-16, n.º 247-260), espera revisión del usuario |
 | 4.6b | Historial de 1 año en los chats que el usuario escoja (pedido al celular por tandas); juntar sin repetir | Por hacer; necesita el número vinculado |

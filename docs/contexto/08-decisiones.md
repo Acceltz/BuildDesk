@@ -1737,3 +1737,14 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     que solo lee y propone. El envío (4.7e) va por una cola con horario laboral, pausas al azar, tope de chats
     nuevos por día y por número (10 la primera semana, luego 20-30), freno automático y el mismo interruptor de
     envío. WhatsApp no publica un límite seguro: se recomienda un número aparte para estas listas.
+299. *2026-12-16, pedido del usuario.* **Claude principal, Claude por etiqueta y abrir en terminal (paso 4.5i, versión
+    3).** Para que no haya «muchísimas conversaciones con Claude que no se puedan controlar»: una conversación
+    principal que mira lo pendiente en todo lo que Claude puede leer, y una por cada etiqueta a la que el usuario le
+    prenda Claude (las etiquetas las crea solo el usuario; el Claude de una etiqueta solo ve lo de esa etiqueta y
+    nunca lo Personal). En un chat, el botón de Claude abre la conversación de su etiqueta (o la principal); ya no
+    hay una por chat (las de antes quedan para leer). Las listas del 4.7d usan el Claude de su etiqueta. Tope diario
+    común para todo Claude (150, con contador; las reglas siguen con su tope de 60 dentro). Botón «Abrir en
+    terminal»: la misma conversación de Claude Code en una terminal de Windows con los permisos del panel; es la
+    única ventana que el programa abre y solo al tocar el botón. Las conversaciones se guardan como sesiones de
+    Claude Code en `datos\claude` para verlas y seguirlas desde Claude Desktop (pestaña Code), con las mismas
+    prohibiciones en `datos\claude\.claude\settings.json`; falta comprobar que Claude Desktop las muestre.
