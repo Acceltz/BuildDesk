@@ -9,8 +9,8 @@
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -33,14 +33,22 @@ const MAS_LARGO: usize = TASA as usize * 60 * 60;
 /// Lo más pesado que se lee: una hora de nota de voz pesa unos 8 MB.
 const MAS_PESADO: u64 = 64 * 1024 * 1024;
 
+/// Veces seguidas que un audio puede estar pasándose cuando el programa se cae (o se va la luz) antes de quedar «no se
+/// pudo»: con una sola, un apagón haría perder un audio normal; con dos, uno que tumba a whisper.cpp no lo tumba más.
+const CAIDAS: i64 = 2;
+
 /// El modelo no cargó (dañado o incompleto). Lo ve también la pantalla (el servicio corre en el mismo programa) y no
 /// se vuelve a intentar hasta abrir otra vez el Tablero.
 pub static MODELO_MALO: AtomicBool = AtomicBool::new(false);
 
 /// Si este procesador puede correr el Whisper que trae el programa. La versión publicada se compila para
-/// procesadores con AVX2 (`tools/publicar.py`); en uno sin esas instrucciones whisper.cpp tumbaría el programa entero,
-/// así que ni se intenta y Configuración lo dice.
+/// procesadores con AVX2 (`tools/publicar.py` pone `GGML_NATIVE=OFF`); en uno sin esas instrucciones whisper.cpp
+/// tumbaría el programa entero, así que ni se intenta y Configuración lo dice. La que compila `instalar.cmd` es para
+/// el procesador del mismo PC (sin `GGML_NATIVE`): esa siempre sirve.
 pub fn procesador_sirve() -> bool {
+    if option_env!("GGML_NATIVE").is_none_or(|v| !v.eq_ignore_ascii_case("OFF")) {
+        return true;
+    }
     #[cfg(target_arch = "x86_64")]
     {
         std::arch::is_x86_feature_detected!("avx")
@@ -100,6 +108,8 @@ pub struct Turno {
     mirado: Option<Instant>,
     /// Avisa a Whisper (que trabaja en su propio hilo) que pare ya.
     parar: Arc<AtomicBool>,
+    /// El mensaje cuyo audio se está pasando ahora (para que un cierre bueno no lo cuente como caída).
+    en_curso: Arc<Mutex<Option<String>>>,
 }
 
 impl Turno {
@@ -117,7 +127,7 @@ impl Turno {
         self.mirado = Some(Instant::now());
         let Some(w) = ubicar() else { return };
         let (pool, carpeta, org) = (pool.clone(), carpeta.clone(), org.to_string());
-        let parar = self.parar.clone();
+        let (parar, en_curso) = (self.parar.clone(), self.en_curso.clone());
         self.tarea = Some(tokio::spawn(async move {
             match siguiente(&pool, &org).await {
                 Ok(Some(_)) => {}
@@ -147,7 +157,7 @@ impl Turno {
                     r
                 }
             };
-            match pasar_pendientes(&pool, &carpeta, &org, transcribir).await {
+            match pasar_pendientes(&pool, &carpeta, &org, &en_curso, transcribir).await {
                 Ok(0) => {}
                 Ok(n) => info!("Audios: {n} pasados a texto"),
                 Err(e) => error!("No se pudieron pasar audios a texto: {e:#}"),
@@ -163,13 +173,23 @@ impl Turno {
         }
     }
 
-    /// Al cerrar bien el Tablero: se para y el audio que iba a mitad queda pendiente otra vez (no como «se cayó»).
+    /// Al cerrar bien el Tablero: se para y al audio que iba a mitad se le quita el intento de esta vez (no fue una
+    /// caída). Solo a ese: los que tumbaron el programa antes conservan sus intentos.
     pub async fn cerrar(&mut self, pool: &SqlitePool) {
         self.parar();
+        let Some(id) = self
+            .en_curso
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        else {
+            return;
+        };
         if let Err(e) = sqlx::query(
-            "UPDATE wa_mensajes SET transcripcion_intentos = 0
-             WHERE tipo = 'audio' AND transcripcion_estado IS NULL AND transcripcion_intentos > 0",
+            "UPDATE wa_mensajes SET transcripcion_intentos = MAX(transcripcion_intentos - 1, 0)
+             WHERE id = ? AND transcripcion_estado IS NULL",
         )
+        .bind(&id)
         .execute(pool)
         .await
         {
@@ -209,6 +229,7 @@ pub async fn pasar_pendientes<F, Fut>(
     pool: &SqlitePool,
     carpeta: &Carpeta,
     org: &str,
+    en_curso: &Mutex<Option<String>>,
     transcribir: F,
 ) -> Result<usize>
 where
@@ -229,8 +250,8 @@ where
         let archivo = carpeta.raiz().join(&ruta);
         let resultado = match ya {
             Some(texto) => Ok(texto),
-            None if intentos > 0 => Err(anyhow::anyhow!(
-                "el programa se cerró solo mientras lo pasaba a texto"
+            None if intentos >= CAIDAS => Err(anyhow::anyhow!(
+                "el programa se cerró solo {intentos} veces mientras lo pasaba a texto"
             )),
             None if !archivo.is_file() => {
                 Err(anyhow::anyhow!("el archivo ya no está en la carpeta"))
@@ -244,7 +265,10 @@ where
                 .bind(&id)
                 .execute(pool)
                 .await?;
-                transcribir(archivo).await
+                *en_curso.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.clone());
+                let r = transcribir(archivo).await;
+                en_curso.lock().unwrap_or_else(|e| e.into_inner()).take();
+                r
             }
         };
         let (texto, estado) = match resultado {
@@ -255,8 +279,9 @@ where
                 (None, "fallo")
             }
         };
-        // Si mientras tanto el chat dejó de ser de trabajo no se guarda nada; siguiente() ya no lo devuelve.
-        sqlx::query(
+        // Si mientras tanto el chat dejó de ser de trabajo no se guarda nada (siguiente() ya no lo devuelve) y el
+        // intento no cuenta: si vuelve a ser de trabajo, entra limpio a la fila.
+        let guardado = sqlx::query(
             "UPDATE wa_mensajes SET transcripcion = ?1, transcripcion_estado = ?2, transcripcion_intentos = 0
              WHERE organizacion_id = ?3 AND id = ?4 AND transcripcion_estado IS NULL
                AND chat_id IN (SELECT id FROM claude_chats WHERE organizacion_id = ?3)",
@@ -267,6 +292,17 @@ where
         .bind(&id)
         .execute(pool)
         .await?;
+        if guardado.rows_affected() == 0 {
+            sqlx::query(
+                "UPDATE wa_mensajes SET transcripcion_intentos = 0
+                 WHERE organizacion_id = ? AND id = ? AND transcripcion_estado IS NULL",
+            )
+            .bind(org)
+            .bind(&id)
+            .execute(pool)
+            .await?;
+            continue;
+        }
         if texto.is_some() {
             hechos += 1;
         }
@@ -667,7 +703,7 @@ mod pruebas {
                 }
             }
         };
-        let hechos = pasar_pendientes(&pool, &carpeta, ORG, transcriptor)
+        let hechos = pasar_pendientes(&pool, &carpeta, ORG, &Mutex::default(), transcriptor)
             .await
             .unwrap();
         // a5 (el más nuevo) se pasa; a2 es el mismo archivo y toma su texto sin volver a Whisper; a3 no está; a1
@@ -692,7 +728,7 @@ mod pruebas {
 
         // Otra vuelta: nada se repite (ni lo que falló).
         pedidos.lock().unwrap().clear();
-        let otra = pasar_pendientes(&pool, &carpeta, ORG, transcriptor)
+        let otra = pasar_pendientes(&pool, &carpeta, ORG, &Mutex::default(), transcriptor)
             .await
             .unwrap();
         assert_eq!(otra, 0);
@@ -781,61 +817,56 @@ mod pruebas {
         assert_eq!(alertas[0].mensaje, "A5");
     }
 
-    /// Si el programa se cae pasando un audio (un error de whisper.cpp), al abrir otra vez ese audio queda «fallo» y
-    /// no tumba el programa en cada arranque. Un cierre normal a mitad, en cambio, lo deja pendiente.
+    async fn intentos(pool: &SqlitePool, id: &str) -> i64 {
+        sqlx::query_scalar("SELECT transcripcion_intentos FROM wa_mensajes WHERE id = ?")
+            .bind(id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    /// Si el programa se cae pasando un audio (un error de whisper.cpp o un apagón), se aguanta una caída: a la segunda
+    /// seguida ese audio queda «no se pudo» y no tumba el programa en cada arranque.
     #[tokio::test]
-    async fn un_audio_que_tumba_el_programa_no_se_repite() {
+    async fn un_audio_que_tumba_el_programa_dos_veces_no_se_repite() {
         let tmp = tempfile::tempdir().unwrap();
         let (pool, carpeta) = base_con_audios(tmp.path()).await;
         sqlx::query("UPDATE wa_mensajes SET transcripcion_estado = 'fallo' WHERE id <> 'a1'")
             .execute(&pool)
             .await
             .unwrap();
-        // Mientras Whisper trabaja, el intento ya está anotado en la base.
-        let visto = std::sync::Mutex::new(None);
-        let anotado = |_: PathBuf| {
-            let pool = pool.clone();
-            let visto = &visto;
-            async move {
-                let n: i64 = sqlx::query_scalar(
-                    "SELECT transcripcion_intentos FROM wa_mensajes WHERE id = 'a1'",
-                )
-                .fetch_one(&pool)
-                .await?;
-                *visto.lock().unwrap() = Some(n);
-                bail!("se cortó")
-            }
-        };
-        // Se simula la caída: el intento queda anotado y el estado sin guardar.
+        // Una caída (o un apagón) con a1: se vuelve a intentar, con el intento anotado mientras Whisper trabaja.
         sqlx::query("UPDATE wa_mensajes SET transcripcion_intentos = 1 WHERE id = 'a1'")
             .execute(&pool)
             .await
             .unwrap();
-        // Un cierre normal deja el audio pendiente otra vez.
-        let mut turno = Turno::default();
-        turno.cerrar(&pool).await;
-        let n: i64 =
-            sqlx::query_scalar("SELECT transcripcion_intentos FROM wa_mensajes WHERE id = 'a1'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(n, 0);
-        assert_eq!(
-            pasar_pendientes(&pool, &carpeta, ORG, anotado)
-                .await
-                .unwrap(),
-            0
-        );
-        assert_eq!(*visto.lock().unwrap(), Some(1));
+        let en_curso = Mutex::default();
+        let visto = Mutex::new(None);
+        let hechos = pasar_pendientes(&pool, &carpeta, ORG, &en_curso, |_| async {
+            *visto.lock().unwrap() = Some((
+                intentos(&pool, "a1").await,
+                en_curso.lock().unwrap().clone(),
+            ));
+            Ok("El vaciado es el viernes".to_string())
+        })
+        .await
+        .unwrap();
+        assert_eq!(hechos, 1);
+        assert_eq!(*visto.lock().unwrap(), Some((2, Some("a1".to_string()))));
+        assert_eq!(estado(&pool, "a1").await.1.as_deref(), Some("hecha"));
+        assert_eq!(intentos(&pool, "a1").await, 0);
+        assert!(en_curso.lock().unwrap().is_none());
+
+        // Dos caídas seguidas: no se llama a Whisper y queda «no se pudo».
         sqlx::query(
-            "UPDATE wa_mensajes SET transcripcion_estado = NULL, transcripcion_intentos = 1 WHERE id = 'a1'",
+            "UPDATE wa_mensajes SET transcripcion = NULL, transcripcion_estado = NULL, transcripcion_intentos = 2
+             WHERE id = 'a1'",
         )
         .execute(&pool)
         .await
         .unwrap();
-        // Después de una caída: no se llama a Whisper y queda «fallo».
-        let llamado = std::sync::atomic::AtomicBool::new(false);
-        let hechos = pasar_pendientes(&pool, &carpeta, ORG, |_| {
+        let llamado = AtomicBool::new(false);
+        let hechos = pasar_pendientes(&pool, &carpeta, ORG, &Mutex::default(), |_| {
             llamado.store(true, Ordering::Relaxed);
             async { Ok::<_, anyhow::Error>("no".into()) }
         })
@@ -844,6 +875,61 @@ mod pruebas {
         assert_eq!(hechos, 0);
         assert!(!llamado.load(Ordering::Relaxed));
         assert_eq!(estado(&pool, "a1").await, (None, Some("fallo".into())));
+    }
+
+    /// Un cierre bueno a mitad de un audio le quita solo a ese el intento de esta vez; los que ya tumbaron el programa
+    /// antes conservan los suyos.
+    #[tokio::test]
+    async fn cerrar_bien_solo_perdona_el_audio_que_iba_a_mitad() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (pool, _carpeta) = base_con_audios(tmp.path()).await;
+        sqlx::query("UPDATE wa_mensajes SET transcripcion_intentos = 1 WHERE id IN ('a1', 'a2')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        // a2 se estaba pasando (su segundo intento) cuando se cerró bien el Tablero.
+        sqlx::query("UPDATE wa_mensajes SET transcripcion_intentos = 2 WHERE id = 'a2'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut turno = Turno::default();
+        *turno.en_curso.lock().unwrap() = Some("a2".into());
+        turno.cerrar(&pool).await;
+        assert_eq!(
+            intentos(&pool, "a2").await,
+            1,
+            "la caída de antes sigue contando"
+        );
+        assert_eq!(
+            intentos(&pool, "a1").await,
+            1,
+            "el que tumbó el programa no recupera su oportunidad"
+        );
+        // Cerrar sin nada a mitad no cambia nada.
+        Turno::default().cerrar(&pool).await;
+        assert_eq!(intentos(&pool, "a2").await, 1);
+    }
+
+    /// Si el chat deja de ser de trabajo mientras se pasa su audio, no se guarda nada y el intento no cuenta.
+    #[tokio::test]
+    async fn un_chat_que_deja_de_ser_de_trabajo_a_mitad_no_cuenta_el_intento() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (pool, carpeta) = base_con_audios(tmp.path()).await;
+        sqlx::query("UPDATE wa_mensajes SET transcripcion_estado = 'fallo' WHERE id <> 'a1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let hechos = pasar_pendientes(&pool, &carpeta, ORG, &Mutex::default(), |_| async {
+            sqlx::query("UPDATE wa_chats SET marca = 'sin_decidir' WHERE id = 'obra'")
+                .execute(&pool)
+                .await?;
+            Ok("Lo de la casa".to_string())
+        })
+        .await
+        .unwrap();
+        assert_eq!(hechos, 0);
+        assert_eq!(estado(&pool, "a1").await, (None, None));
+        assert_eq!(intentos(&pool, "a1").await, 0);
     }
 
     /// Un chat que pasa a ser de trabajo: sus audios ya bajados entran a la fila sin hacer nada más.
@@ -859,7 +945,7 @@ mod pruebas {
             .execute(&pool)
             .await
             .unwrap();
-        let hechos = pasar_pendientes(&pool, &carpeta, ORG, |_| async {
+        let hechos = pasar_pendientes(&pool, &carpeta, ORG, &Mutex::default(), |_| async {
             Ok::<_, anyhow::Error>(String::new())
         })
         .await

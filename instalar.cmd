@@ -15,6 +15,8 @@ rem repositorio por su tamano. Se copia de local\whisper si esta (y solo si camb
 if exist "%~dp0local\whisper\ggml-*.bin" (
   if not exist programa\whisper mkdir programa\whisper
   xcopy /d /y /q "%~dp0local\whisper\ggml-*.bin" programa\whisper\ >nul || echo Aviso: no se pudo copiar el modelo de Whisper; los audios no se pasaran a texto
+  rem Los modelos viejos, que ya no estan en local\whisper, se quitan: solo dentro de programa\whisper.
+  for %%f in (programa\whisper\ggml-*.bin) do if not exist "%~dp0local\whisper\%%~nxf" del /q "%%f"
 ) else (
   echo Aviso: no esta el modelo de Whisper en local\whisper; el Tablero funciona igual, pero sin pasar los audios a texto
 )

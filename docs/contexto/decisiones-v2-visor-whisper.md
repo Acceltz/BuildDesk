@@ -82,8 +82,11 @@ Para numerar y pasar a `08-decisiones.md` al juntar las ramas.
    Instrucciones del procesador: `instalar.cmd` compila para el procesador de este PC (el que lo usa, lo más rápido);
    `tools/publicar.py` compila con `GGML_NATIVE=OFF` (procesadores con AVX2, FMA, F16C y BMI2: casi todos los Intel
    Core y AMD Ryzen de los últimos años, pero no todos los Pentium y Celeron baratos) para que la versión publicada
-   abra en otros PC. En un PC sin esas instrucciones whisper.cpp tumbaría el programa, así que el Tablero lo mira al
-   arrancar (`whisper::procesador_sirve`) y, si no las tiene, no pasa nada a texto y Configuración lo dice.
+   abra en otros PC. En un PC sin esas instrucciones whisper.cpp tumbaría el programa, así que la versión publicada
+   lo mira al arrancar (`whisper::procesador_sirve`, que se entera por la misma variable `GGML_NATIVE=OFF` al
+   compilar) y, si no las tiene, no pasa nada a texto y Configuración lo dice. La de `instalar.cmd`, hecha para el
+   procesador del mismo PC, no lo revisa. `instalar.cmd` quita de `programa\whisper` los modelos que ya no están en
+   `local\whisper`.
 6. **Las notas de voz de WhatsApp (Ogg Opus) se decodifican en Rust**: se probó y whisper.cpp no las lee (solo wav,
    mp3, flac y Ogg Vorbis). Se pasan a sonido de 16 kHz mono con dos librerías de Rust puro, `ogg` (BSD-3) y
    `opus-decoder` (MIT o Apache-2.0; pasa las 12 pruebas oficiales de Opus), sin ffmpeg ni código en C, en memoria (sin
@@ -97,12 +100,12 @@ Para numerar y pasar a `08-decisiones.md` al juntar las ramas.
    (mismo archivo, misma huella) toma el texto del que ya se pasó sin volver a Whisper. Si la app se cierra con un
    audio a mitad, ese audio sigue pendiente y se retoma al abrir.
    **Un audio que tumba el programa no lo tumba en cada arranque**: antes de llamar a Whisper se anota el intento
-   (`transcripcion_intentos`, en 0016). Al cerrar bien el Tablero (`Turno::cerrar`) los intentos sin terminar vuelven
-   a 0 y el audio queda pendiente; si el programa se cayó con ese audio, el intento sigue anotado y al abrir otra vez
-   queda «no se pudo» sin volver a Whisper. Distinto de lo propuesto en la revisión («marcar en curso y tratarlo como
-   fallido al arrancar»): así un cierre normal a mitad no pierde el audio, solo una caída de verdad. Lo que se pierde:
-   si Windows mata el programa a la fuerza justo mientras pasa un audio (apagar sin cerrar), ese audio también queda
-   «no se pudo». Probado en la ventana de prueba: cierre normal → pendiente; matarlo → «no se pudo» al abrir.
+   (`transcripcion_intentos`, en 0016). Se aguanta una caída (un apagón con un audio normal no lo pierde): con dos
+   caídas seguidas con el mismo audio, al abrir queda «no se pudo» sin volver a Whisper. Al cerrar bien el Tablero
+   (`Turno::cerrar`) se le quita el intento de esta vez solo al audio que iba a mitad; los que ya tumbaron el programa
+   antes conservan los suyos. Si el chat deja de ser de trabajo mientras se pasa su audio, no se guarda nada y el
+   intento no cuenta. Distinto de lo propuesto en la revisión («marcar en curso y tratarlo como fallido al
+   arrancar»): así ni un cierre normal ni un solo apagón pierden el audio. Probado también en la ventana de prueba.
 8. **Al buscador entra en LA MISMA fila del mensaje** (cambiado en la revisión; antes era una fila extra): el
    disparador `busqueda_wa_audio` de 0016 cambia el texto de la fila del mensaje en `busqueda` a «texto del mensaje +
    texto del audio». Así cada mensaje sale una sola vez al buscar y quien borra o cambia la fila del mensaje se lleva

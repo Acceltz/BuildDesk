@@ -118,7 +118,9 @@ def main():
     entorno = dict(os.environ, CARGO_ENCODED_RUSTFLAGS="\x1f".join(banderas), CARGO_TARGET_DIR=str(obra / "target"),
                    CARGO_HOME=str(obra / "cargo"))
     entorno.pop("RUSTFLAGS", None)
-    # whisper.cpp para cualquier procesador con AVX2 (de 2013 en adelante), no solo para el de este PC.
+    # whisper.cpp para procesadores con AVX2, FMA, F16C y BMI2 (casi todos los Intel Core y AMD Ryzen de los últimos
+    # años, no todos los Pentium y Celeron baratos), no solo para el de este PC. La misma variable le dice al Tablero
+    # que revise el procesador al arrancar (whisper::procesador_sirve) y apague Whisper con aviso si no sirve.
     entorno["GGML_NATIVE"] = "OFF"
     entorno = con_cmake(entorno)
     correr(["cargo", "build", "--release", "--locked", "-p", "escritorio", "-p", "tablero"], cwd=fuente, env=entorno)
