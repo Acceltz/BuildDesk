@@ -20,6 +20,7 @@ crates/
   whatsapp/     motor propio (whatsapp-rust), chats y números, sincronización
 docs/contexto/  cómo está armado, decisiones (08-decisiones.md) y licencias (09-licencias.md)
 instalar.cmd    compila y deja la app en programa\
+tools/          publicar.py: publica una versión (zip con los dos programas, sin rutas del PC) en GitHub
 ```
 
 ## Compilar e instalar
