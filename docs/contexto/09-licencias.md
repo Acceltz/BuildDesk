@@ -64,3 +64,9 @@ SQLite es de dominio público. Entre las dependencias indirectas hay licencias M
 y una MPL-2.0 (`option-ext`, que trae `directories`): MPL solo obliga a publicar cambios hechos a ese mismo
 archivo, y no se modifica. Dos indirectas ofrecen GPL o LGPL *como alternativa* (`self_cell`, `r-efi`): se
 usan con su otra licencia (Apache-2.0 o MIT), que no obliga a nada.
+
+Versión 2, pasos 4.5i y 4.6a:
+
+| Librería | Versión | Licencia | Para qué |
+|---|---|---|---|
+| libsqlite3-sys (ya venía con sqlx; ahora se usa directo) | 0.40.0 | MIT | el respaldo en caliente con la función de copia de SQLite (sin `VACUUM INTO`) |

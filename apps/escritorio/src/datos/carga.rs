@@ -325,6 +325,7 @@ async fn carga_grande() {
         ("Buscar «acta de vecindad»", "acta de vecindad", None),
         ("Buscar «tripla» (raro)", "tripla", None),
         ("Buscar «pago» de una persona", "pago", Some("persona1@")),
+        ("Buscar «comité» (nombre de chats)", "comité", None),
     ] {
         let t = medir(nombre, || buscar(&d, texto, quien, Some(200))).await;
         anotar(nombre, t);
@@ -375,6 +376,26 @@ async fn carga_grande() {
     eprintln!("{:<48} {:>8.3} s", "Respaldo", t.as_secs_f64());
     // El respaldo no entra en «menos de 1 s»: se pide que no tarde un minuto.
     assert!(t < Duration::from_secs(30), "el respaldo tardó {t:?}");
+    let _ = std::fs::remove_dir_all(d.carpeta.respaldos());
+    // Paso 4.5i: borrar un correo y un chat sueltos (con el respaldo de antes, que es casi todo el tiempo).
+    let uno: String = sqlx::query_scalar("SELECT id FROM correos ORDER BY id DESC LIMIT 1")
+        .fetch_one(&d.pool)
+        .await
+        .unwrap();
+    let t = Instant::now();
+    borrar::borrar_suelto(&d, "correo", &uno).await.unwrap();
+    eprintln!("{:<48} {:>8.3} s", "Borrar un correo (con su respaldo)", t.elapsed().as_secs_f64());
+    let chat: String = sqlx::query_scalar("SELECT id FROM wa_chats WHERE id <> 'chat00000' ORDER BY id DESC LIMIT 1")
+        .fetch_one(&d.pool)
+        .await
+        .unwrap();
+    let t = Instant::now();
+    let hecho = borrar::borrar_suelto(&d, "chat", &chat).await.unwrap();
+    eprintln!(
+        "{:<48} {:>8.3} s",
+        format!("Borrar un chat de {} mensajes (con su respaldo)", hecho.mensajes),
+        t.elapsed().as_secs_f64()
+    );
     let _ = std::fs::remove_dir_all(d.carpeta.respaldos());
     eprintln!("Más de 1 s: {lentas:?}");
 }

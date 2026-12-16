@@ -453,7 +453,7 @@ async function verHoy() {
   $("vista").innerHTML = `
     ${nadaQueHacer ? `<div class="info mb">Para empezar, agregue una cuenta de correo o vincule WhatsApp en <b>Configuración</b>. <button class="btn sm primary" id="h-empezar">Ir a Configuración</button></div>` : ""}
     ${malas.length ? `<div class="error mb row" style="white-space:normal">${ico("alerta")}<span class="grow">${malas.length === 1 ? "Una cuenta de correo no se pudo leer" : `${malas.length} cuentas de correo no se pudieron leer`}: ${malas.map((c) => `<b title="${esc(c.ultimo_error || "")}">${esc(c.direccion)}</b>`).join(", ")}. Lo nuevo de esas cuentas no está llegando.</span><button class="btn sm" data-ir="configuracion">Ver el error</button></div>` : ""}
-    ${avisoNumeros()}
+    ${avisoNumeros()}${await avisoEspacio()}
     <div class="kpis">
       ${tile("P1", cuenta.P1, "Urgentes", "var(--p1)", "alerta")}
       ${tile("P2", cuenta.P2, "Piden algo", "var(--p2)", "correo")}
@@ -564,6 +564,7 @@ async function confCuentas() {
         <td class="small">${esc(hace(c.ultima_sincronizacion) || "—")}</td>
         <td class="small" style="max-width:320px">${c.ultimo_error ? `<span style="color:var(--p1)">${esc(c.ultimo_error)}</span>` : ""}</td>
         ${celdaReentrar(c)}
+        <td><div class="row">${botonesBorrar("cuenta_correo", c.id)}</div></td>
       </tr>`
     )
     .join("");
@@ -571,7 +572,7 @@ async function confCuentas() {
   $("conf").innerHTML = `
     <div class="card sinpad mb">
       <div class="card-cab"><h2>Cuentas de correo</h2><span class="faint small">${i.cuentas.length} cuenta(s) · ${total.toLocaleString("es-CO")} correos guardados</span><span class="grow"></span><button class="btn primary" id="nueva-cuenta">${ico("correo")}Agregar cuenta</button></div>
-      ${i.cuentas.length ? `<table><thead><tr><th>Cuenta</th><th>Tipo</th><th>Estado</th><th>Correos</th><th>Última lectura</th><th>Último error</th><th></th></tr></thead><tbody>${filas}</tbody></table>`
+      ${i.cuentas.length ? `<table><thead><tr><th>Cuenta</th><th>Tipo</th><th>Estado</th><th>Correos</th><th>Última lectura</th><th>Último error</th><th></th><th></th></tr></thead><tbody>${filas}</tbody></table>`
         : vacio("correo", "Todavía no hay cuentas", "Agregue la primera: el Tablero baja su historial y después revisa cada pocos minutos.")}
     </div>
     <p class="small faint">El Tablero lee el correo y WhatsApp solo mientras su ventana está abierta; al cerrarla hace un respaldo. Sus datos están en <b>${esc(i.carpeta)}</b> y no salen de este PC.</p>`;
@@ -706,6 +707,7 @@ async function abrirCorreo(x, op = {}) {
       <span class="grow"></span>
       ${x.enlace_web ? `<button class="btn fantasma" data-enlace="${esc(x.enlace_web)}">${ico("afuera")}Correo web</button>` : ""}
       <button class="btn fantasma" data-relativa="${esc(x.ruta_eml)}" title="Abre el correo original (.eml) con el programa de correo de Windows">${ico("archivo")}Original</button>
+      <button class="btn fantasma" data-borrar-que="correo" data-borrar-id="${esc(x.id)}" title="Lo borra del Tablero, con sus adjuntos (en su correo no cambia nada)">Borrar</button>
     </div>
     <div class="lector-cuerpo">
       <div class="row wrap">
@@ -1059,6 +1061,7 @@ async function abrirChat(c) {
         ${estado.whatsapp.motor && !c.es_grupo ? `<button class="btn sm" id="w-auto" title="Un texto que sale solo cuando esta persona le escribe (como mucho una vez cada 12 horas)">Respuesta automática</button>` : ""}
         <button class="btn sm ${estado.whatsapp.claude ? "tonal" : ""}" id="w-claude-ver" title="Hablar con Claude sobre este chat (Ctrl+J)">${ico("propuestas")}Claude</button>
         <button class="btn sm ${c.vigilado ? "tonal" : ""}" id="w-vigilar" title="Cada mensaje nuevo de otro sale como aviso de Windows, mientras el Tablero esté abierto">${ico("campana")}${c.vigilado ? "Vigilado · dejar de vigilar" : "Vigilar"}</button>
+        <button class="btn sm" data-borrar-que="chat" data-borrar-id="${esc(c.id)}" title="Lo borra del Tablero, con sus mensajes, archivos y lo de Claude (en el celular no cambia nada)">Borrar</button>
       </div>
       <div class="row wrap" style="margin-top:6px" id="w-etiquetas"></div>
     </div>
@@ -2003,7 +2006,7 @@ async function confWhatsapp() {
             if (conPasos(m)) extra += pasosVinculo(m);
             return `<div class="card mt" style="max-width:760px">
                 <div class="row wrap"><h2 style="margin:0">${esc(m.nombre)}</h2><span class="muted">${esc(m.numero ? "+" + m.numero : "sin vincular")}</span><span class="grow"></span>
-                  ${botonesNumero(m)}<button class="btn sm" data-quitar="${esc(m.id)}">Quitar</button></div>
+                  ${botonesNumero(m)}<button class="btn sm" data-quitar="${esc(m.id)}">Quitar</button>${botonesBorrar("numero", m.id)}</div>
                 <p><span class="pill ${color}">${esc(texto)}</span> ${m.detalle ? `<span class="small muted">${esc(m.detalle)}</span>` : ""}</p>
                 ${extra}
               </div>`;
@@ -2202,19 +2205,6 @@ async function confReglas() {
       }
     })
   );
-}
-
-async function confEspacio() {
-  $("conf").innerHTML = `<div class="empty">Midiendo la carpeta…</div>`;
-  const e = await pedir("espacio");
-  const partes = [["Correos (.eml)", e.correos], ["Adjuntos del correo", e.adjuntos], ["Fotos y archivos de WhatsApp", e.whatsapp], ["Base de datos", e.base], ["Respaldos", e.respaldos], ["Registros", e.registro]];
-  const total = partes.reduce((n, [, v]) => n + v, 0);
-  const mayor = Math.max(1, ...partes.map(([, v]) => v));
-  $("conf").innerHTML = `
-    <div class="card mb"><h2>Total: ${tamano(total)}</h2>
-      <table><tbody>${partes.map(([n, v]) => `<tr><td style="width:220px">${n}</td><td style="width:90px">${tamano(v)}</td><td><div class="barra" style="width:${Math.round((100 * v) / mayor)}%"></div></td></tr>`).join("")}</tbody></table>
-    </div>
-    <div class="info">Para ocupar menos: un archivo que llega repetido (el mismo formato en varios correos, la misma foto reenviada a varios grupos) se guarda una sola vez. De los chats que no son de trabajo se guardan los mensajes, pero sus fotos y archivos se bajan solo si usted los pide.</div>`;
 }
 
 async function confExportar() {

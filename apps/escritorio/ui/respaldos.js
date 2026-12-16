@@ -3,7 +3,7 @@
 "use strict";
 
 const nombreRespaldo = (n) =>
-  n.startsWith("antes-de-actualizar") ? "Antes de actualizar el programa" : n.startsWith("antes-de-recuperar") ? "La base que había antes de recuperar" : `Respaldo diario del ${n}`;
+  n.startsWith("antes-de-actualizar") ? "Antes de actualizar el programa" : n.startsWith("antes-de-recuperar") ? "La base que había antes de recuperar" : n.startsWith("antes-de-borrar") ? "Antes de borrar o restablecer" : `Respaldo diario del ${n}`;
 
 async function confRespaldos() {
   const [lista, copia, c] = await Promise.all([pedir("respaldos"), pedir("copia_externa"), pedir("config")]);

@@ -414,9 +414,12 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
                 sqlx::query(
                     "SELECT busqueda.tipo, CASE busqueda.tipo WHEN 'wa' THEN m.chat_id ELSE busqueda.objeto_id END
                                 AS id,
-                            busqueda.fecha, busqueda.quien, busqueda.titulo,
+                            busqueda.fecha, busqueda.quien,
+                            CASE busqueda.tipo WHEN 'wa' THEN COALESCE(w.nombre, w.canal_id, busqueda.titulo)
+                                 ELSE busqueda.titulo END AS titulo,
                             snippet(busqueda, 6, '**', '**', '…', 16) AS fragmento
                      FROM busqueda LEFT JOIN wa_mensajes m ON busqueda.tipo = 'wa' AND m.id = busqueda.objeto_id
+                     LEFT JOIN wa_chats w ON w.id = m.chat_id
                      WHERE busqueda MATCH ?1 AND busqueda.organizacion_id = ?2
                        AND ((busqueda.tipo = 'correo'
                              AND busqueda.objeto_id IN (SELECT id FROM claude_correos WHERE organizacion_id = ?2))

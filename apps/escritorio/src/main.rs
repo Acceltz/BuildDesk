@@ -7,6 +7,7 @@
 
 #[cfg(windows)]
 mod avisos;
+mod comandos_borrar;
 mod comandos_correo;
 mod datos;
 #[cfg(windows)]
@@ -274,6 +275,11 @@ fn main() {
             para_responder,
             con_respuesta,
             autorizar_envio,
+            comandos_borrar::cuanto_borrar,
+            comandos_borrar::borrar_suelto,
+            comandos_borrar::borrar_cuenta,
+            comandos_borrar::espacio_whatsapp,
+            comandos_borrar::disco,
             comandos_correo::respaldos,
             comandos_correo::recuperar_respaldo,
             comandos_correo::copia_externa,

@@ -19,6 +19,9 @@ const FORMATO: &str = "%Y-%m-%d";
 const ANTES_DE_ACTUALIZAR: &str = "antes-de-actualizar-";
 /// Carpeta donde queda la base que se cambió al recuperar un respaldo (por si acaso).
 const ANTES_DE_RECUPERAR: &str = "antes-de-recuperar-";
+/// Carpeta del respaldo que se hace justo antes de borrar o restablecer algo (paso 4.5i); se guardan las dos más
+/// recientes (las de días anteriores siguen en los respaldos diarios).
+const ANTES_DE_BORRAR: &str = "antes-de-borrar-";
 /// Lo que la copia a otro disco anota de su última vez (en `respaldos\`).
 const ESTADO_COPIA: &str = "copia-externa.txt";
 
@@ -238,6 +241,33 @@ pub async fn antes_de_actualizar(carpeta: &Carpeta) -> Resultado<Option<PathBuf>
         podar_nombres(&carpeta.respaldos(), ANTES_DE_ACTUALIZAR, 2)?;
     }
     Ok(hecho)
+}
+
+/// Paso 4.5i: un respaldo justo antes de borrar o restablecer algo, en `respaldos\antes-de-borrar-<fecha y hora>`.
+/// Se recupera como cualquier otro, con «Recuperar este». Si falla, no se borra nada.
+pub async fn antes_de_borrar(pool: &SqlitePool, carpeta: &Carpeta) -> Resultado<PathBuf> {
+    let mut dir = carpeta.respaldos().join(format!(
+        "{ANTES_DE_BORRAR}{}",
+        Local::now().format("%Y-%m-%d-%H%M%S")
+    ));
+    // Dos en el mismo segundo (borrar dos correos seguidos): el segundo lleva un número.
+    let mut n = 2;
+    while dir.exists() {
+        dir = dir.with_file_name(format!(
+            "{ANTES_DE_BORRAR}{}-{n}",
+            Local::now().format("%Y-%m-%d-%H%M%S")
+        ));
+        n += 1;
+    }
+    let r = copiar_base(pool, carpeta, &dir).await;
+    if r.is_err() {
+        let _ = fs::remove_dir_all(&dir);
+    }
+    r?;
+    if let Err(e) = podar_nombres(&carpeta.respaldos(), ANTES_DE_BORRAR, 2) {
+        tracing::warn!("No se pudieron borrar respaldos de antes de borrar viejos: {e}");
+    }
+    Ok(dir.join("tablero.db"))
 }
 
 /// Deja las `conservar` carpetas más recientes (por nombre) que empiezan con `prefijo`.
