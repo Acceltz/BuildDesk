@@ -1507,6 +1507,7 @@ dependencies = [
  "tracing",
  "whatsapp",
  "windows 0.101.0",
+ "zeroize",
  "zip",
  "zune-heic",
 ]
@@ -6322,9 +6323,18 @@ dependencies = [
 name = "whatsapp"
 version = "0.2.0"
 dependencies = [
+ "aes",
+ "aes-gcm",
+ "base64 0.22.1",
  "chrono",
+ "ctr",
+ "flate2",
  "futures",
+ "ghash",
  "hex",
+ "hkdf",
+ "hmac",
+ "md-5",
  "nucleo",
  "regex",
  "rsadb",
@@ -6339,6 +6349,7 @@ dependencies = [
  "tracing",
  "uuid",
  "whatsapp-rust",
+ "zeroize",
  "zip",
 ]
 

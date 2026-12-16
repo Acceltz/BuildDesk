@@ -805,7 +805,7 @@ async fn numeros_por_nombre(d: &Destino<'_>, chat_id: &str) -> Resultado<HashMap
 }
 
 /// La lista de lo que una importación puso en su lugar, dentro de su carpeta de paso.
-const PUESTOS: &str = "puestos.txt";
+pub(crate) const PUESTOS: &str = "puestos.txt";
 
 /// Quita los archivos puestos que no quedaron ligados a ningún mensaje.
 pub(crate) async fn quitar_sueltos(d: &Destino<'_>, puestos: &[String]) {

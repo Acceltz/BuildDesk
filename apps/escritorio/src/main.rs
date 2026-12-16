@@ -10,6 +10,7 @@ mod avisos;
 mod comandos_borrar;
 mod comandos_conector_viejo;
 mod comandos_cable;
+mod comandos_celular;
 mod comandos_correo;
 mod comandos_documentos;
 mod comandos_ediciones;
@@ -70,6 +71,8 @@ impl Estado {
 /// termine (paso 4.4b, punto 14). Al final avisa a la pantalla (`listo`).
 async fn arrancar(app: AppHandle) {
     let e = app.state::<Estado>();
+    // Paso 4.6d: si la app se cerró con la copia del celular abierta, su base descifrada no se queda.
+    datos::celular::limpiar_restos();
     let hecho = match nucleo::carpeta::Carpeta::preparar() {
         Ok(carpeta) => vida::esperar_candado(
             || tablero::sesion::abrir(carpeta.clone(), "servicio"),
@@ -322,6 +325,12 @@ fn main() {
             importar::importar_elegir,
             importar::importar_revisar,
             importar::importar_chat,
+            comandos_celular::celular_elegir,
+            comandos_celular::celular_abrir,
+            comandos_celular::celular_traer,
+            comandos_celular::celular_avance,
+            comandos_celular::celular_detener,
+            comandos_celular::celular_cerrar,
             comandos_documentos::ver_documento,
             comandos_documentos::ver_en_zip,
             comandos_conector_viejo::aviso_conector_viejo,
@@ -368,6 +377,10 @@ fn main() {
                     vida::anotar("El servicio no terminó en 90 segundos: la app se cierra igual.");
                 }
             }
+            // La copia del celular abierta: su base descifrada no puede quedar en la carpeta temporal.
+            tauri::async_runtime::block_on(datos::celular::cerrar_al_salir(
+                &datos::celular::ESTADO,
+            ));
             if let Some(r) = &e.registro
                 && e.cerrado_bien.load(std::sync::atomic::Ordering::SeqCst)
             {

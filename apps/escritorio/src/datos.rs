@@ -25,6 +25,7 @@ pub mod cable;
 #[cfg(test)]
 mod carga;
 pub mod conector_viejo;
+pub mod celular;
 pub mod documentos;
 pub mod ediciones;
 pub mod espacio;
