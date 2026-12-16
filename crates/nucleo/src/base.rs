@@ -368,9 +368,10 @@ mod pruebas {
             cuenta("SELECT COUNT(*) FROM busqueda_chats WHERE busqueda_chats MATCH 'c002'").await,
             1
         );
+        // Un mensaje nuevo entra con el nombre de su chat: «nombre del chat + palabra» lo encuentra.
         assert_eq!(
             cuenta("SELECT COUNT(*) FROM busqueda WHERE busqueda MATCH 'residente'").await,
-            0
+            1
         );
         // Lo nuevo entra también en la tabla de filas, con la fila que le tocó en el buscador.
         assert_eq!(
@@ -394,6 +395,26 @@ mod pruebas {
             .await
             .unwrap();
         assert_eq!(r[0].titulo, "Obra C002", "el nombre de hoy del chat");
+        sqlx::query(
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+             VALUES ('m3', ?1, 'w', 'M3', '57', 0, '2026-01-05', 'acta lista', 'texto', '2026-01-01')",
+        )
+        .bind(&o)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let r = crate::busqueda::buscar(&pool, &o, "obra acta", None, 50)
+            .await
+            .unwrap();
+        assert_eq!(
+            r.iter().map(|h| h.objeto_id.as_str()).collect::<Vec<_>>(),
+            ["m3"],
+            "el nombre del chat y una palabra del mensaje"
+        );
+        sqlx::query("DELETE FROM wa_mensajes WHERE id = 'm3'")
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::query("DELETE FROM wa_mensajes WHERE chat_id = 'w2'")
             .execute(&pool)
             .await

@@ -20,8 +20,11 @@ const ANTES_DE_ACTUALIZAR: &str = "antes-de-actualizar-";
 /// Carpeta donde queda la base que se cambió al recuperar un respaldo (por si acaso).
 const ANTES_DE_RECUPERAR: &str = "antes-de-recuperar-";
 /// Carpeta del respaldo que se hace justo antes de borrar o restablecer algo (paso 4.5i); se guardan las dos más
-/// recientes (las de días anteriores siguen en los respaldos diarios).
+/// recientes de cada clase (las de días anteriores siguen en los respaldos diarios): las de un correo o chat suelto
+/// (`antes-de-borrar-<fecha>`) y, aparte, las de una cuenta o número entero (`antes-de-borrar-cuenta-<fecha>`), para
+/// que dos borrados sueltos no se lleven la de antes de borrar una cuenta.
 const ANTES_DE_BORRAR: &str = "antes-de-borrar-";
+const ANTES_DE_BORRAR_CUENTA: &str = "antes-de-borrar-cuenta-";
 /// Lo que la copia a otro disco anota de su última vez (en `respaldos\`).
 const ESTADO_COPIA: &str = "copia-externa.txt";
 
@@ -66,7 +69,9 @@ pub async fn respaldar(
         .parent()
         .expect("tiene carpeta del día")
         .to_path_buf();
-    let r = copiar_base(pool, carpeta, &dir).await;
+    // Revisada antes de contarla: la copia página por página pasa tal cual una página dañada, y la poda de
+    // después borraría los respaldos buenos de antes.
+    let r = copiar_base(pool, carpeta, &dir, true).await;
     if r.is_err() && !completo(&dir) {
         let _ = fs::remove_dir_all(&dir);
     }
@@ -75,8 +80,33 @@ pub async fn respaldar(
     Ok(destino)
 }
 
-/// Copia la base a `dir\tablero.db` (por un temporal), con config.toml al lado.
-async fn copiar_base(pool: &SqlitePool, carpeta: &Carpeta, dir: &Path) -> Resultado<()> {
+/// ¿La copia pasa `PRAGMA quick_check`? (la estructura de cada tabla e índice, sin comparar índices con tablas)
+async fn revisada(ruta: &Path) -> Resultado<()> {
+    let pool = base::abrir_solo_lectura(ruta).await?;
+    let r: Result<Vec<String>, _> = sqlx::query_scalar("PRAGMA quick_check")
+        .fetch_all(&pool)
+        .await;
+    pool.close().await;
+    match r {
+        Ok(l) if l.len() == 1 && l[0] == "ok" => Ok(()),
+        Ok(l) => Err(Error::Datos(format!(
+            "la copia de la base salió dañada (la base tiene un daño: {})",
+            l.first().map(String::as_str).unwrap_or("sin detalle")
+        ))),
+        Err(e) => Err(Error::Datos(format!(
+            "la copia de la base salió dañada (la base tiene un daño: {e})"
+        ))),
+    }
+}
+
+/// Copia la base a `dir\tablero.db` (por un temporal), con config.toml al lado. Con `revisar`, la copia tiene que
+/// pasar `quick_check` antes de quedar como `tablero.db`.
+async fn copiar_base(
+    pool: &SqlitePool,
+    carpeta: &Carpeta,
+    dir: &Path,
+    revisar: bool,
+) -> Resultado<()> {
     fs::create_dir_all(dir).map_err(archivo(dir))?;
     // Primero a un temporal y luego se cambia: nunca queda un tablero.db a medias.
     let temporal = dir.join("tablero.db.nuevo");
@@ -93,6 +123,10 @@ async fn copiar_base(pool: &SqlitePool, carpeta: &Carpeta, dir: &Path) -> Result
         tokio::task::spawn_blocking(move || copia_en_caliente(Path::new(&origen), &destino))
             .await
             .map_err(|e| Error::Datos(format!("la copia de la base se cayó: {e}")))?;
+    let copiada = match copiada {
+        Ok(()) if revisar => revisada(&temporal).await,
+        otro => otro,
+    };
     if let Err(e) = copiada {
         let _ = fs::remove_file(&temporal);
         return Err(e);
@@ -244,50 +278,101 @@ pub async fn antes_de_actualizar(carpeta: &Carpeta) -> Resultado<Option<PathBuf>
             .respaldos()
             .join(format!("{ANTES_DE_ACTUALIZAR}{tiene:04}"));
         if !completo(&dir) {
-            copiar_base(&pool, carpeta, &dir).await?;
+            copiar_base(&pool, carpeta, &dir, false).await?;
         }
         hecho = Some(dir.join("tablero.db"));
     }
     pool.close().await;
     if hecho.is_some() {
-        podar_nombres(&carpeta.respaldos(), ANTES_DE_ACTUALIZAR, 2)?;
+        podar_nombres(&carpeta.respaldos(), ANTES_DE_ACTUALIZAR, None, 2)?;
     }
     Ok(hecho)
 }
 
-/// Paso 4.5i: un respaldo justo antes de borrar o restablecer algo, en `respaldos\antes-de-borrar-<fecha y hora>`.
-/// Se recupera como cualquier otro, con «Recuperar este». Si falla, no se borra nada.
-pub async fn antes_de_borrar(pool: &SqlitePool, carpeta: &Carpeta) -> Resultado<PathBuf> {
-    let mut dir = carpeta.respaldos().join(format!(
-        "{ANTES_DE_BORRAR}{}",
-        Local::now().format("%Y-%m-%d-%H%M%S")
-    ));
-    // Dos en el mismo segundo (borrar dos correos seguidos): el segundo lleva un número.
+/// El prefijo y lo que se salta al podar, según sea una cuenta o número entero o algo suelto.
+fn clase_antes_de_borrar(entera: bool) -> (&'static str, Option<&'static str>) {
+    if entera {
+        (ANTES_DE_BORRAR_CUENTA, None)
+    } else {
+        (ANTES_DE_BORRAR, Some(ANTES_DE_BORRAR_CUENTA))
+    }
+}
+
+/// ¿Cabe la copia de antes de borrar? Necesita lo que ocupa la base (con su `-wal`) y que después queden libres los
+/// `disco::PARAR` con que se siguen guardando los mensajes. Las de antes que sobran (se guarda una sola más la
+/// nueva) se borran antes de mirar. Si no cabe, error que dice qué hacer.
+pub fn cabe_antes_de_borrar(carpeta: &Carpeta, entera: bool) -> Resultado<()> {
+    let (prefijo, saltar) = clase_antes_de_borrar(entera);
+    if carpeta.respaldos().is_dir() {
+        podar_nombres(&carpeta.respaldos(), prefijo, saltar, 1)?;
+    }
+    let base = carpeta.base();
+    let ocupa: u64 = [base.clone(), base.with_extension("db-wal")]
+        .iter()
+        .filter_map(|r| fs::metadata(r).ok())
+        .map(|m| m.len())
+        .sum();
+    if let Some((libre, _)) = crate::disco::espacio(carpeta.raiz())
+        && libre < ocupa + crate::disco::PARAR
+    {
+        return Err(Error::Datos(format!(
+            "no hay espacio en el disco para el respaldo de antes de borrar (necesita unos {} MB libres y hay {} MB); \
+             borre respaldos viejos en Configuración → Respaldos o libere espacio en el disco",
+            (ocupa + crate::disco::PARAR) / 1_048_576,
+            libre / 1_048_576
+        )));
+    }
+    Ok(())
+}
+
+/// Paso 4.5i: un respaldo justo antes de borrar o restablecer algo, en `respaldos\antes-de-borrar-<fecha y hora>`
+/// (`antes-de-borrar-cuenta-…` si es una cuenta o número entero). Se recupera como cualquier otro, con «Recuperar
+/// este». Si falla (o no cabe en el disco), no se borra nada.
+pub async fn antes_de_borrar(
+    pool: &SqlitePool,
+    carpeta: &Carpeta,
+    entera: bool,
+) -> Resultado<PathBuf> {
+    cabe_antes_de_borrar(carpeta, entera)?;
+    let (prefijo, saltar) = clase_antes_de_borrar(entera);
+    // Con milésimas: dos seguidos (o uno justo después de podar) no repiten nombre y se ordenan bien.
+    let fecha = Local::now().format("%Y-%m-%d-%H%M%S-%3f").to_string();
+    let mut dir = carpeta.respaldos().join(format!("{prefijo}{fecha}"));
+    // Dos en la misma milésima: el segundo lleva un número.
     let mut n = 2;
     while dir.exists() {
-        dir = dir.with_file_name(format!(
-            "{ANTES_DE_BORRAR}{}-{n}",
-            Local::now().format("%Y-%m-%d-%H%M%S")
-        ));
+        dir = dir.with_file_name(format!("{prefijo}{fecha}-{n}"));
         n += 1;
     }
-    let r = copiar_base(pool, carpeta, &dir).await;
+    let r = copiar_base(pool, carpeta, &dir, false).await;
     if r.is_err() {
         let _ = fs::remove_dir_all(&dir);
     }
-    r?;
-    if let Err(e) = podar_nombres(&carpeta.respaldos(), ANTES_DE_BORRAR, 2) {
+    r.map_err(|e| {
+        Error::Datos(format!(
+            "no se pudo hacer el respaldo de antes de borrar: {e}"
+        ))
+    })?;
+    if let Err(e) = podar_nombres(&carpeta.respaldos(), prefijo, saltar, 2) {
         tracing::warn!("No se pudieron borrar respaldos de antes de borrar viejos: {e}");
     }
     Ok(dir.join("tablero.db"))
 }
 
-/// Deja las `conservar` carpetas más recientes (por nombre) que empiezan con `prefijo`.
-fn podar_nombres(respaldos: &Path, prefijo: &str, conservar: usize) -> Resultado<()> {
+/// Deja las `conservar` carpetas más recientes (por nombre) que empiezan con `prefijo` (y no con `saltar`).
+fn podar_nombres(
+    respaldos: &Path,
+    prefijo: &str,
+    saltar: Option<&str>,
+    conservar: usize,
+) -> Resultado<()> {
     let mut lista: Vec<PathBuf> = fs::read_dir(respaldos)
         .map_err(archivo(respaldos))?
         .filter_map(|e| e.ok())
-        .filter(|e| e.file_name().to_string_lossy().starts_with(prefijo))
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.starts_with(prefijo) && saltar.is_none_or(|s| !n.starts_with(s))
+        })
         .map(|e| e.path())
         .collect();
     lista.sort();
@@ -414,7 +499,7 @@ pub async fn recuperar(carpeta: &Carpeta, nombre: &str) -> Resultado<PathBuf> {
         let _ = fs::copy(carpeta.config(), aparte.join("config.toml"));
     }
     // Como «antes-de-actualizar»: las 2 últimas bases apartadas bastan.
-    if let Err(e) = podar_nombres(&carpeta.respaldos(), ANTES_DE_RECUPERAR, 2) {
+    if let Err(e) = podar_nombres(&carpeta.respaldos(), ANTES_DE_RECUPERAR, None, 2) {
         tracing::warn!("No se pudieron borrar bases apartadas viejas: {e}");
     }
     Ok(guardada)
@@ -534,7 +619,7 @@ async fn copiar_fuera_sin_anotar(
             "la copia debe ir a otro disco, no dentro de la carpeta de datos".into(),
         ));
     }
-    copiar_base(pool, carpeta, &raiz).await?;
+    copiar_base(pool, carpeta, &raiz, false).await?;
     let (origen, raiz) = (carpeta.raiz().to_path_buf(), raiz.clone());
     tokio::task::spawn_blocking(move || {
         let mut c = Copiado::default();
@@ -668,7 +753,7 @@ mod pruebas {
         };
         let mut rutas = Vec::new();
         for _ in 0..3 {
-            rutas.push(antes_de_borrar(&pool, &carpeta).await.unwrap());
+            rutas.push(antes_de_borrar(&pool, &carpeta, false).await.unwrap());
         }
         escritor.await.unwrap();
         for r in &rutas[1..] {
@@ -684,6 +769,96 @@ mod pruebas {
             .await
             .unwrap();
         assert_eq!(modo, "delete");
+    }
+
+    /// Revisión: con una página dañada en la base, el respaldo diario falla (no lo cuenta como bueno) y no poda los
+    /// respaldos buenos de antes.
+    #[tokio::test]
+    async fn una_base_danada_no_cuenta_como_respaldo_ni_borra_los_buenos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let pool = base::abrir(&carpeta.base()).await.unwrap();
+        sqlx::query("CREATE TABLE relleno (x TEXT)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        for _ in 0..400 {
+            sqlx::query("INSERT INTO relleno (x) VALUES (?)")
+                .bind("x".repeat(500))
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        respaldar(&pool, &carpeta, d("2026-12-01"), 2)
+            .await
+            .unwrap();
+        respaldar(&pool, &carpeta, d("2026-12-02"), 2)
+            .await
+            .unwrap();
+        let (raiz, pagina): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT rootpage FROM sqlite_master WHERE name = 'relleno'), (SELECT page_size FROM pragma_page_size)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        pool.close().await;
+        // La página de arriba de la tabla queda con un tipo que no existe.
+        let mut bytes = fs::read(carpeta.base()).unwrap();
+        bytes[((raiz - 1) * pagina) as usize] = 0x01;
+        fs::write(carpeta.base(), bytes).unwrap();
+
+        let pool = base::abrir_sin_migrar(&carpeta.base()).await.unwrap();
+        let r = respaldar(&pool, &carpeta, d("2026-12-03"), 2).await;
+        pool.close().await;
+        assert!(r.is_err(), "{r:?}");
+        assert!(!existe(&carpeta, d("2026-12-03")));
+        assert!(
+            existe(&carpeta, d("2026-12-01")) && existe(&carpeta, d("2026-12-02")),
+            "los buenos de antes se quedan"
+        );
+    }
+
+    /// Revisión: dos borrados sueltos no se llevan el respaldo de antes de borrar una cuenta, y sin espacio para la
+    /// copia no se hace (ni se borra nada).
+    #[tokio::test]
+    async fn lo_suelto_no_se_lleva_el_de_antes_de_borrar_una_cuenta_y_sin_espacio_no_se_copia() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let pool = base::abrir(&carpeta.base()).await.unwrap();
+        let cuenta = antes_de_borrar(&pool, &carpeta, true).await.unwrap();
+        for _ in 0..3 {
+            antes_de_borrar(&pool, &carpeta, false).await.unwrap();
+        }
+        assert!(cuenta.is_file(), "la de la cuenta se queda");
+        let sueltos = || {
+            fs::read_dir(carpeta.respaldos())
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| {
+                    n.starts_with(ANTES_DE_BORRAR) && !n.starts_with(ANTES_DE_BORRAR_CUENTA)
+                })
+                .count()
+        };
+        assert_eq!(sueltos(), 2);
+        assert!(
+            lista(&carpeta)
+                .unwrap()
+                .iter()
+                .any(|c| c.nombre.starts_with("antes-de-borrar-cuenta-") && c.completo)
+        );
+
+        crate::disco::simular(carpeta.raiz(), Some(crate::disco::PARAR));
+        let e = antes_de_borrar(&pool, &carpeta, false).await.unwrap_err();
+        crate::disco::simular(carpeta.raiz(), None);
+        assert!(e.to_string().contains("no hay espacio"), "{e}");
+        assert_eq!(
+            sueltos(),
+            1,
+            "antes de mirar se deja una sola de las de antes"
+        );
+        assert!(cuenta.is_file());
+        pool.close().await;
     }
 
     #[tokio::test]

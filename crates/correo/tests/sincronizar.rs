@@ -444,11 +444,13 @@ async fn con_poco_espacio_la_descarga_se_detiene_y_sigue_despues() {
         .unwrap_err();
     assert!(error.to_string().contains("poco espacio"), "{error}");
     assert_eq!(b.contar("SELECT COUNT(*) FROM correos").await, 0);
-    let anotado: String = sqlx::query_scalar("SELECT ultimo_error FROM cuentas_correo")
-        .fetch_one(&b.pool)
-        .await
-        .unwrap();
-    assert!(anotado.contains("poco espacio"));
+    // No es una falla de la cuenta: ni se anota ni alarga la espera de la próxima revisión.
+    let (estado, errores): (String, i64) =
+        sqlx::query_as("SELECT estado, errores_seguidos FROM cuentas_correo")
+            .fetch_one(&b.pool)
+            .await
+            .unwrap();
+    assert_eq!((estado.as_str(), errores), ("activa", 0));
     nucleo::disco::simular(b.datos.raiz(), None);
     revisar(&e, &cuenta, Ok(Falso::con(todos())), hoy())
         .await

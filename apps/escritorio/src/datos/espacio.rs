@@ -27,30 +27,26 @@ fn nombre(tipo: &str) -> &'static str {
     }
 }
 
-/// Los archivos de WhatsApp guardados, por tipo, con lo que miden de verdad en el disco (un archivo repetido cuenta
-/// una vez). Lee el tamaño de cada archivo: se llama fuera del hilo de la ventana.
+/// Los archivos de WhatsApp guardados, por tipo (un archivo repetido cuenta una vez). El tamaño sale de la base
+/// (`tamano` se escribe junto con `huella` al guardar el archivo): no se recorre el disco, que la pantalla de Espacio
+/// ya mide aparte.
 pub async fn whatsapp_por_tipo(d: &Datos) -> R<Vec<DeTipo>> {
-    let filas: Vec<(String, String)> = sqlx::query_as(
-        "SELECT ruta, MIN(tipo) FROM wa_adjuntos WHERE organizacion_id = ? AND huella IS NOT NULL GROUP BY ruta",
+    let filas: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT tipo, COUNT(*), COALESCE(SUM(tamano), 0) FROM (
+             SELECT ruta, MIN(tipo) AS tipo, MAX(tamano) AS tamano FROM wa_adjuntos
+             WHERE organizacion_id = ? AND huella IS NOT NULL GROUP BY ruta)
+         GROUP BY tipo",
     )
     .bind(d.org())
     .fetch_all(&d.pool)
     .await
     .map_err(texto)?;
-    let raiz = d.carpeta.raiz().to_path_buf();
-    let suma = tokio::task::spawn_blocking(move || {
-        let mut suma: BTreeMap<&'static str, (u64, u64)> = BTreeMap::new();
-        for (ruta, tipo) in filas {
-            if let Ok(m) = std::fs::metadata(raiz.join(&ruta)) {
-                let t = suma.entry(nombre(&tipo)).or_default();
-                t.0 += 1;
-                t.1 += m.len();
-            }
-        }
-        suma
-    })
-    .await
-    .map_err(texto)?;
+    let mut suma: BTreeMap<&'static str, (u64, u64)> = BTreeMap::new();
+    for (tipo, archivos, bytes) in filas {
+        let t = suma.entry(nombre(&tipo)).or_default();
+        t.0 += archivos.max(0) as u64;
+        t.1 += bytes.max(0) as u64;
+    }
     let mut lista: Vec<DeTipo> = suma
         .into_iter()
         .map(|(tipo, (archivos, bytes))| DeTipo {
@@ -95,20 +91,14 @@ mod pruebas {
              VALUES ('m1', ?1, 'w', 'M1', '57', 0, 'x', '', 'image', 'x'), ('m2', ?1, 'w', 'M2', '57', 0, 'x', '', 'image', 'x'),
                     ('m3', ?1, 'w', 'M3', '57', 0, 'x', '', 'audio', 'x'), ('m4', ?1, 'w', 'M4', '57', 0, 'x', '', 'video', 'x')",
             // La misma foto en dos mensajes cuenta una vez; el video sin bajar no cuenta.
-            "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, ruta, huella) VALUES
-             ('a1', ?1, 'm1', 'f.jpg', 'image', 'whatsapp/medios/w/f.jpg', 'h1'),
-             ('a2', ?1, 'm2', 'f.jpg', 'image', 'whatsapp/medios/w/f.jpg', 'h1'),
-             ('a3', ?1, 'm3', 'n.ogg', 'audio', 'whatsapp/medios/w/n.ogg', 'h2'),
-             ('a4', ?1, 'm4', 'v.mp4', 'video', 'whatsapp/medios/w/v.mp4', NULL)",
+            "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, ruta, huella, tamano) VALUES
+             ('a1', ?1, 'm1', 'f.jpg', 'image', 'whatsapp/medios/w/f.jpg', 'h1', 5),
+             ('a2', ?1, 'm2', 'f.jpg', 'image', 'whatsapp/medios/w/f.jpg', 'h1', 5),
+             ('a3', ?1, 'm3', 'n.ogg', 'audio', 'whatsapp/medios/w/n.ogg', 'h2', 2),
+             ('a4', ?1, 'm4', 'v.mp4', 'video', 'whatsapp/medios/w/v.mp4', NULL, 900)",
         ] {
             sqlx::query(sql).bind(d.org()).execute(&d.pool).await.unwrap();
         }
-        d.carpeta
-            .escribir("whatsapp/medios/w/f.jpg", b"12345")
-            .unwrap();
-        d.carpeta
-            .escribir("whatsapp/medios/w/n.ogg", b"12")
-            .unwrap();
         assert_eq!(
             whatsapp_por_tipo(&d).await.unwrap(),
             [

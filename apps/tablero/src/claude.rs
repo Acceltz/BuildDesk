@@ -409,29 +409,65 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
             else {
                 bail!("falta qué buscar");
             };
-            let mut hallados = filas(
-                pool,
-                sqlx::query(
-                    "SELECT busqueda.tipo, CASE busqueda.tipo WHEN 'wa' THEN m.chat_id ELSE busqueda.objeto_id END
-                                AS id,
-                            busqueda.fecha, busqueda.quien,
-                            CASE busqueda.tipo WHEN 'wa' THEN COALESCE(w.nombre, w.canal_id, busqueda.titulo)
-                                 ELSE busqueda.titulo END AS titulo,
-                            snippet(busqueda, 6, '**', '**', '…', 16) AS fragmento
-                     FROM busqueda LEFT JOIN wa_mensajes m ON busqueda.tipo = 'wa' AND m.id = busqueda.objeto_id
-                     LEFT JOIN wa_chats w ON w.id = m.chat_id
-                     WHERE busqueda MATCH ?1 AND busqueda.organizacion_id = ?2
-                       AND ((busqueda.tipo = 'correo'
-                             AND busqueda.objeto_id IN (SELECT id FROM claude_correos WHERE organizacion_id = ?2))
-                         OR (busqueda.tipo = 'wa'
-                             AND m.chat_id IN (SELECT id FROM claude_chats WHERE organizacion_id = ?2)))
-                     ORDER BY busqueda.fecha DESC LIMIT ?3",
+            // Paso 4.6a (como `nucleo::busqueda::buscar`): lo hallado se ordena por fecha con `busqueda_filas`, sin
+            // leer los textos del buscador; de lo más reciente (`ventana`) se deja solo lo que Claude puede leer, y
+            // solo eso se une al buscador para sacar el fragmento. Si en esa ventana no alcanza (mucho de lo más
+            // reciente es personal), se mira una más grande.
+            let cuantos = limite(args, 20, 50);
+            let mut ventana: i64 = 2_000;
+            let mut hallados = loop {
+                let lista = filas(
+                    pool,
+                    sqlx::query(
+                        "SELECT b.tipo, CASE b.tipo WHEN 'wa' THEN v.chat_id ELSE b.objeto_id END AS id,
+                                b.fecha, b.quien,
+                                CASE b.tipo WHEN 'wa' THEN COALESCE(w.nombre, w.canal_id, b.titulo)
+                                     ELSE b.titulo END AS titulo,
+                                snippet(busqueda, 6, '**', '**', '…', 16) AS fragmento
+                         FROM (SELECT c.fila, c.fecha, m.chat_id
+                               FROM (SELECT h.r AS fila,
+                                            COALESCE(f.tipo, (SELECT x.tipo FROM busqueda x WHERE x.rowid = h.r))
+                                                AS tipo,
+                                            COALESCE(f.objeto_id,
+                                                     (SELECT x.objeto_id FROM busqueda x WHERE x.rowid = h.r))
+                                                AS objeto_id,
+                                            COALESCE(f.fecha, (SELECT x.fecha FROM busqueda x WHERE x.rowid = h.r))
+                                                AS fecha
+                                     FROM (SELECT rowid AS r FROM busqueda WHERE busqueda MATCH ?1) h
+                                     LEFT JOIN busqueda_filas f ON f.fila = h.r
+                                     WHERE COALESCE(f.organizacion_id,
+                                                    (SELECT x.organizacion_id FROM busqueda x WHERE x.rowid = h.r))
+                                           = ?2
+                                     ORDER BY 4 DESC LIMIT ?4) c
+                               LEFT JOIN wa_mensajes m ON c.tipo = 'wa' AND m.id = c.objeto_id
+                               WHERE (c.tipo = 'correo' AND EXISTS (SELECT 1 FROM claude_correos k
+                                                                    WHERE k.id = c.objeto_id AND k.organizacion_id = ?2))
+                                  OR (c.tipo = 'wa' AND EXISTS (SELECT 1 FROM claude_chats k
+                                                                WHERE k.id = m.chat_id AND k.organizacion_id = ?2))
+                               ORDER BY c.fecha DESC LIMIT ?3) v
+                         JOIN busqueda b ON b.rowid = v.fila
+                         LEFT JOIN wa_chats w ON w.id = v.chat_id
+                         WHERE busqueda MATCH ?1
+                         ORDER BY v.fecha DESC",
+                    )
+                    .bind(&consulta)
+                    .bind(org)
+                    .bind(cuantos)
+                    .bind(ventana),
                 )
-                .bind(consulta)
-                .bind(org)
-                .bind(limite(args, 20, 50)),
-            )
-            .await?;
+                .await?;
+                if lista.len() as i64 >= cuantos || ventana >= 128_000 {
+                    break lista;
+                }
+                let hay: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM busqueda WHERE busqueda MATCH ?")
+                    .bind(&consulta)
+                    .fetch_one(pool)
+                    .await?;
+                if hay <= ventana {
+                    break lista;
+                }
+                ventana *= 8;
+            };
             // Lo hallado lo escribió cualquiera: va como dato no confiable.
             envolver(&mut hallados, &["quien", "titulo", "fragmento"]);
             hallados

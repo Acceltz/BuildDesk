@@ -575,16 +575,31 @@ async fn con_poco_espacio_los_mensajes_siguen_y_los_archivos_esperan() {
         .await
         .unwrap();
     nucleo::disco::simular(b.datos.raiz(), Some(nucleo::disco::PARAR - 1));
+    // Llega un mensaje nuevo mientras queda poco espacio: se guarda igual.
+    c.mensajes
+        .get_mut(GRUPO)
+        .unwrap()
+        .push(texto("M5", 0, 1, "Llegó el concreto"));
     c.pedidos.clear();
     let r = revisar(&b.destino(), &mut c).await.unwrap();
     assert_eq!((r.adjuntos, r.adjuntos_fallidos), (0, 0));
+    assert!(
+        c.pedidos.iter().any(|(chat, _)| chat == GRUPO),
+        "la revisión no se detuvo: pidió los mensajes del grupo"
+    );
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM wa_mensajes WHERE canal_id = 'M5'")
+            .await,
+        1,
+        "el mensaje nuevo se guardó"
+    );
     assert_eq!(
         b.contar("SELECT COUNT(*) FROM wa_adjuntos WHERE error IS NOT NULL OR intentos > 0")
             .await,
         0,
         "no gasta intentos"
     );
-    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_mensajes").await, 7);
+    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_mensajes").await, 8);
     nucleo::disco::simular(b.datos.raiz(), None);
     let r = revisar(&b.destino(), &mut c).await.unwrap();
     assert_eq!(r.adjuntos, 2);

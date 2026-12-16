@@ -19,14 +19,16 @@ SELECT rowid, organizacion_id, tipo, objeto_id, fecha FROM busqueda;
 
 -- 2. Cambiarle el nombre a un chat ya no reescribe el buscador de todos sus mensajes (con un grupo de 50.000
 --    mensajes tardaba de 15 s a un minuto, con la base trabada). Los nombres de los chats van en su propio buscador,
---    pequeño (una fila por chat); los mensajes nuevos entran sin el nombre del chat (los ya guardados conservan el
---    que tenían) y la pantalla muestra el nombre de hoy.
+--    pequeño (una fila por chat). Cada mensaje sigue entrando con el nombre que tenía el chat ese día (así «nombre
+--    del chat + palabra» encuentra el mensaje); al cambiar el nombre, los ya guardados conservan el que tenían, el
+--    nombre nuevo se encuentra en el buscador de los chats y la pantalla muestra el nombre de hoy.
 DROP TRIGGER busqueda_wa_nombre;
 DROP TRIGGER busqueda_wa;
 CREATE TRIGGER busqueda_wa AFTER INSERT ON wa_mensajes BEGIN
     INSERT INTO busqueda (organizacion_id, tipo, objeto_id, fecha, quien, titulo, texto)
     VALUES (new.organizacion_id, 'wa', new.id, new.fecha,
-            new.remitente || ' ' || COALESCE(new.remitente_nombre, ''), '', new.texto);
+            new.remitente || ' ' || COALESCE(new.remitente_nombre, ''),
+            COALESCE((SELECT nombre FROM wa_chats WHERE id = new.chat_id), ''), new.texto);
     INSERT OR REPLACE INTO busqueda_filas (fila, organizacion_id, tipo, objeto_id, fecha)
     VALUES (last_insert_rowid(), new.organizacion_id, 'wa', new.id, new.fecha);
 END;

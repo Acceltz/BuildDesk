@@ -51,8 +51,8 @@ impl Estado {
     fn datos(&self) -> R<&Datos> {
         match self.datos.get() {
             Some(d) => d.as_ref().map_err(Clone::clone),
-            None => Err("Abriendo el Tablero: la vez anterior todavía se está cerrando (guarda el respaldo final). \
-                 Se abre sola en cuanto termine."
+            None => Err("Abriendo el Tablero… Si la vez anterior todavía se está cerrando (guarda el respaldo \
+                 final) o el programa se acaba de actualizar, puede tardar unos minutos: no lo cierre, se abre solo."
                 .into()),
         }
     }
@@ -85,7 +85,11 @@ fn arrancar_con(
     escritor: tablero::sesion::Escritor,
 ) -> Result<Datos, Box<dyn std::error::Error>> {
     if let Some(r) = &e.registro {
-        *e.anterior.lock().unwrap() = vida::marcar_abierta(r);
+        let avisos: Vec<String> = [vida::marcar_abierta(r), vida::tomar_aviso(r)]
+            .into_iter()
+            .flatten()
+            .collect();
+        *e.anterior.lock().unwrap() = (!avisos.is_empty()).then(|| avisos.join(" "));
     }
     *e.candado.lock().unwrap() = Some(escritor.candado()?);
     // Las fotos de WhatsApp y de los correos se muestran directo de su carpeta; la pantalla no puede

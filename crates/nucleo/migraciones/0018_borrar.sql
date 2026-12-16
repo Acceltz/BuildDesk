@@ -16,3 +16,12 @@ CREATE TABLE archivos_por_borrar (
 CREATE INDEX correos_por_ruta ON correos (ruta_eml);
 CREATE INDEX adjuntos_por_ruta ON adjuntos (ruta);
 CREATE INDEX wa_adjuntos_por_ruta ON wa_adjuntos (ruta);
+
+-- Correos borrados sueltos: para que no vuelvan a bajarse si la cuenta se lee otra vez desde el principio
+-- («Reintentar» los saltados, un cambio en el servidor). Solo la huella (SHA-256 del Message-ID), nada legible.
+-- No se llena al borrar o restablecer una cuenta entera (si la agrega otra vez, sus correos deben volver).
+CREATE TABLE correos_borrados (
+    organizacion_id  TEXT NOT NULL REFERENCES organizaciones(id),
+    huella           TEXT NOT NULL,
+    PRIMARY KEY (organizacion_id, huella)
+);

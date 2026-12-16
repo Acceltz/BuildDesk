@@ -57,7 +57,7 @@ async function alAbrir() {
   });
   await tauri.event.listen("listo", alAbrir);
   await revisarSalud();
-  if (salud.abriendo) aviso("Abriendo el Tablero: la vez anterior todavía se está cerrando. Se abre sola en cuanto termine.");
+  if (salud.abriendo) aviso("Abriendo el Tablero… Si la vez anterior todavía se está cerrando o el programa se acaba de actualizar, puede tardar unos minutos: no lo cierre, se abre solo.");
   // Se abrió justo antes de escuchar «listo»: lo primero que se pidió decía «Abriendo…»; se pide otra vez.
   else if ($("vista").textContent.includes("Abriendo el Tablero")) alAbrir();
 })();

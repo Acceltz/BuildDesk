@@ -300,7 +300,7 @@ async fn restablecer_una_cuenta_de_correo_la_vuelve_a_llenar_igual() {
         &b.carpeta,
         ORG,
         Que::CuentaCorreo(&a.id),
-        Modo::Restablecer,
+        Modo::Restablecer(0),
         Some("a@propia.example"),
     )
     .await
@@ -319,6 +319,125 @@ async fn restablecer_una_cuenta_de_correo_la_vuelve_a_llenar_igual() {
     b.leer(&a).await;
     assert_eq!(b.copias().await, copias);
     assert_eq!(b.archivos(), archivos);
+
+    // Con la primera descarga limitada (3 meses), lo más viejo no volvería: se queda con su archivo y su copia.
+    b.sql(
+        "UPDATE correos SET fecha = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-2 years')
+         WHERE message_id = 'boletin-77@tienda.example'",
+    )
+    .await;
+    b.sql(
+        "UPDATE correos SET fecha = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')
+         WHERE message_id = 'req14@entidad.example'",
+    )
+    .await;
+    let previo = cuanto(&b.pool, ORG, Que::CuentaCorreo(&a.id), Modo::Restablecer(3))
+        .await
+        .unwrap();
+    let hecho = hacer(
+        &b.pool,
+        &b.carpeta,
+        ORG,
+        Que::CuentaCorreo(&a.id),
+        Modo::Restablecer(3),
+        Some("a@propia.example"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(hecho, previo);
+    assert_eq!(hecho.correos, 1, "solo el de la ventana");
+    let quedan: BTreeSet<String> = sqlx::query_scalar("SELECT message_id FROM correos")
+        .fetch_all(&b.pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .collect();
+    assert!(quedan.contains("boletin-77@tienda.example"), "{quedan:?}");
+    assert!(!quedan.contains("req14@entidad.example"));
+    b.leer(&a).await;
+    assert_eq!(b.copias().await, copias, "sin repetir el viejo");
+    assert_eq!(b.archivos(), archivos);
+}
+
+/// Revisión: un correo borrado suelto no vuelve aunque la cuenta se lea otra vez desde el principio («Reintentar»
+/// los saltados), y su contacto juntado solo se va con él.
+#[tokio::test]
+async fn un_correo_borrado_suelto_no_vuelve_al_releer_la_cuenta() {
+    let b = banco().await;
+    let (a, _) = dos_cuentas(&b).await;
+    let id: String =
+        sqlx::query_scalar("SELECT id FROM correos WHERE message_id = 'req14@entidad.example'")
+            .fetch_one(&b.pool)
+            .await
+            .unwrap();
+    let remitente: String = sqlx::query_scalar("SELECT LOWER(remitente) FROM correos WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&b.pool)
+        .await
+        .unwrap();
+    // Una ficha que el Tablero juntó solo con ese remitente (y uno del equipo con el mismo, que no se toca).
+    for (persona, equipo) in [("pa", 0), ("pe", 1)] {
+        sqlx::query(
+            "INSERT INTO personas (id, organizacion_id, nombre, equipo, creada) VALUES (?, ?, 'Alguien', ?, 'x')",
+        )
+        .bind(persona)
+        .bind(ORG)
+        .bind(equipo)
+        .execute(&b.pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO persona_contactos (organizacion_id, persona_id, tipo, valor, origen, creado)
+         VALUES (?1, 'pa', 'correo', ?2, 'auto', 'x'), (?1, 'pe', 'correo', 'otro@equipo.example', 'manual', 'x')",
+    )
+    .bind(ORG)
+    .bind(&remitente)
+    .execute(&b.pool)
+    .await
+    .unwrap();
+    let ids = [id];
+    hacer(
+        &b.pool,
+        &b.carpeta,
+        ORG,
+        Que::Correos(&ids),
+        Modo::Borrar,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(b.contar("SELECT COUNT(*) FROM correos_borrados").await, 1);
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM correos_borrados WHERE huella LIKE '%req14%'")
+            .await,
+        0,
+        "solo la huella, nada legible"
+    );
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM personas").await,
+        1,
+        "solo queda la del equipo"
+    );
+    assert_eq!(b.contar("SELECT COUNT(*) FROM persona_contactos").await, 1);
+    // Lo suelto deja sus archivos apuntados para cuando arranque el servicio.
+    assert!(b.contar("SELECT COUNT(*) FROM archivos_por_borrar").await > 0);
+    let (borrados, quedan) = tablero::borrar::borrar_archivos(&b.pool, &b.carpeta, ORG)
+        .await
+        .unwrap();
+    assert_eq!((borrados, quedan), (2, 0), "el .eml y el PDF");
+
+    cuentas::reintentar_saltados(&b.pool, ORG, &a)
+        .await
+        .unwrap();
+    b.leer(&a).await;
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM correos WHERE message_id = 'req14@entidad.example'")
+            .await,
+        0,
+        "no vuelve"
+    );
+    assert_eq!(b.contar("SELECT COUNT(*) FROM correos").await, 3);
 }
 
 /// El canal en memoria: un grupo con los dos números propios, un chat de cada número (con la misma foto) y lo que
@@ -420,6 +539,18 @@ async fn borrar_un_numero_quita_sus_chats_y_lo_de_claude_y_deja_el_grupo_compart
         .await
         .unwrap();
 
+    // Fichas juntadas solas: la del residente (su chat se borra) y la de quien escribe también en el grupo, que se
+    // queda.
+    b.sql(
+        "INSERT INTO personas (id, organizacion_id, nombre, equipo, creada) VALUES
+         ('p11', ?1, 'Residente', 0, 'x'), ('p01', ?1, 'Del grupo', 0, 'x')",
+    )
+    .await;
+    b.sql(
+        "INSERT INTO persona_contactos (organizacion_id, persona_id, tipo, valor, origen, creado) VALUES
+         (?1, 'p11', 'wa', '570000000011', 'auto', 'x'), (?1, 'p01', 'wa', '570000000001', 'auto', 'x')",
+    )
+    .await;
     let previo = cuanto(&b.pool, ORG, Que::Numero("n1"), Modo::Borrar)
         .await
         .unwrap();
@@ -473,6 +604,11 @@ async fn borrar_un_numero_quita_sus_chats_y_lo_de_claude_y_deja_el_grupo_compart
     ] {
         assert_eq!(b.contar(sql).await, 0, "{sql}");
     }
+    let personas: Vec<String> = sqlx::query_scalar("SELECT id FROM personas")
+        .fetch_all(&b.pool)
+        .await
+        .unwrap();
+    assert_eq!(personas, ["p01"], "la del residente se fue con su chat");
     // El grupo sigue entero (con sus mensajes) y ahora es solo del otro número.
     assert_eq!(b.contar("SELECT COUNT(*) FROM wa_mensajes").await, 4);
     assert_eq!(b.contar("SELECT COUNT(*) FROM wa_motor_mensajes").await, 1);
@@ -496,18 +632,31 @@ async fn restablecer_un_numero_lo_vuelve_a_llenar_igual_y_borrar_un_chat_suelto(
         .unwrap()
     };
     let (antes, archivos) = (mensajes().await, b.archivos());
+    let r2 = || async {
+        sqlx::query_as::<_, (String, String, Option<String>)>(
+            "SELECT m.id, m.texto, a.huella FROM wa_mensajes m JOIN wa_adjuntos a ON a.mensaje_id = m.id
+             WHERE m.canal_id = 'R2'",
+        )
+        .fetch_one(&b.pool)
+        .await
+        .unwrap()
+    };
+    let r2_antes = r2().await;
     let hecho = hacer(
         &b.pool,
         &b.carpeta,
         ORG,
         Que::Numero("n1"),
-        Modo::Restablecer,
+        Modo::Restablecer(0),
         Some("Celular de obra"),
     )
     .await
     .unwrap();
-    assert_eq!((hecho.chats, hecho.mensajes, hecho.claude), (1, 2, 0));
-    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_mensajes").await, 4);
+    // Del chat del residente, solo R1 está en el buzón del motor. R2 (con su foto) no está: es como lo que trajo el
+    // conector viejo; la revisión no lo volvería a traer, así que se queda tal cual.
+    assert_eq!((hecho.chats, hecho.mensajes, hecho.claude), (1, 1, 0));
+    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_mensajes").await, 5);
+    assert_eq!(r2().await, r2_antes);
     // Lo de Claude, la marca y la sesión se quedan.
     assert_eq!(
         b.contar("SELECT COUNT(*) FROM claude_conversaciones").await,
@@ -524,11 +673,24 @@ async fn restablecer_un_numero_lo_vuelve_a_llenar_igual_y_borrar_un_chat_suelto(
         datos: &b.carpeta,
         org: ORG,
     };
+    // Lo vuelve a llenar el buzón del motor de verdad (lo que hace el servicio): vuelve R1 y R2 sigue.
+    let mut buzon = whatsapp::motor::Buzon::nuevo(b.pool.clone(), ORG.into(), Default::default());
+    whatsapp::sincronizar::revisar(&destino, &mut buzon)
+        .await
+        .unwrap();
+    let ids = |l: Vec<(String, String, String)>| {
+        l.into_iter()
+            .map(|(chat, m, _)| (chat, m))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(mensajes().await), ids(antes.clone()));
+    assert_eq!(r2().await, r2_antes);
+    assert_eq!(b.archivos(), archivos);
+    // Y con el canal de mentira (que trae todo) tampoco se repite nada.
     whatsapp::sincronizar::revisar(&destino, &mut c)
         .await
         .unwrap();
-    assert_eq!(mensajes().await, antes);
-    assert_eq!(b.archivos(), archivos);
+    assert_eq!(ids(mensajes().await), ids(antes));
 
     // Un chat suelto (el grupo, aunque sea de dos números): se va con su buzón y no vuelve en la próxima revisión del
     // motor (con un canal que ya no lo trae).
@@ -561,7 +723,7 @@ async fn restablecer_un_numero_lo_vuelve_a_llenar_igual_y_borrar_un_chat_suelto(
             &b.carpeta,
             ORG,
             Que::Chat(&grupo.id),
-            Modo::Restablecer,
+            Modo::Restablecer(0),
             None
         )
         .await

@@ -16,9 +16,9 @@ fn que<'a>(que: &str, id: &'a str, ids: &'a [String]) -> R<Que<'a>> {
     })
 }
 
-fn modo(restablecer: bool) -> Modo {
+fn modo(d: &Datos, restablecer: bool) -> Modo {
     if restablecer {
-        Modo::Restablecer
+        Modo::Restablecer(d.config.correo.meses_primera_descarga)
     } else {
         Modo::Borrar
     }
@@ -27,22 +27,23 @@ fn modo(restablecer: bool) -> Modo {
 /// Lo que se borraría (para decirlo antes de confirmar). No borra nada.
 pub async fn cuanto_borrar(d: &Datos, tipo: &str, id: &str, restablecer: bool) -> R<Cuanto> {
     let ids = [id.to_string()];
-    borrar::cuanto(&d.pool, d.org(), que(tipo, id, &ids)?, modo(restablecer))
+    borrar::cuanto(&d.pool, d.org(), que(tipo, id, &ids)?, modo(d, restablecer))
         .await
         .map_err(texto)
 }
 
-/// ¿Lo escrito es el nombre de la cuenta? (antes de detener el servicio, para no detenerlo en vano)
+/// ¿Lo escrito es el nombre de la cuenta, y cabe en el disco el respaldo de antes de borrar? (antes de detener el
+/// servicio, para no detenerlo en vano ni reabrir la app con un error que no se alcanza a ver)
 pub async fn confirma(d: &Datos, tipo: &str, id: &str, restablecer: bool, escrito: &str) -> R<()> {
     let c = cuanto_borrar(d, tipo, id, restablecer).await?;
-    if escrito.trim().to_lowercase() == c.nombre.trim().to_lowercase() {
-        Ok(())
-    } else {
-        Err(format!(
+    if escrito.trim().to_lowercase() != c.nombre.trim().to_lowercase() {
+        return Err(format!(
             "para confirmar escriba exactamente «{}»; no se borró nada",
             c.nombre
-        ))
+        ));
     }
+    nucleo::respaldo::cabe_antes_de_borrar(&d.carpeta, true)
+        .map_err(|e| format!("{e}; no se borró nada"))
 }
 
 /// Un correo o un chat suelto, con el servicio andando.
@@ -83,7 +84,7 @@ pub async fn borrar_cuenta(
         &d.carpeta,
         d.org(),
         que(tipo, id, &[])?,
-        modo(restablecer),
+        modo(d, restablecer),
         Some(confirmacion),
     )
     .await
@@ -161,9 +162,18 @@ mod pruebas {
         // Un correo suelto y un chat suelto.
         let hecho = borrar_suelto(&d, "correo", "c1").await.unwrap();
         assert_eq!((hecho.correos, hecho.archivos), (1, 1));
-        assert!(!d.carpeta.raiz().join("correo/k/c1.eml").exists());
+        // Su archivo se borra al arrancar el servicio (o con lo siguiente que se borre entero).
+        assert!(d.carpeta.raiz().join("correo/k/c1.eml").exists());
         let hecho = borrar_suelto(&d, "chat", "w").await.unwrap();
         assert_eq!((hecho.chats, hecho.mensajes), (1, 1));
+
+        // Sin espacio para el respaldo de antes, no se detiene nada.
+        nucleo::disco::simular(d.carpeta.raiz(), Some(nucleo::disco::PARAR));
+        let e = confirma(&d, "cuenta_correo", "k", false, "obra@propia.example")
+            .await
+            .unwrap_err();
+        nucleo::disco::simular(d.carpeta.raiz(), None);
+        assert!(e.contains("no hay espacio"), "{e}");
 
         // La cuenta entera, con una conexión propia (como con el servicio detenido).
         assert!(
@@ -183,5 +193,6 @@ mod pruebas {
         .unwrap();
         assert_eq!(quedan, 0);
         assert!(!d.carpeta.raiz().join("correo").join("k").exists());
+        assert!(!d.carpeta.raiz().join("correo/k/c1.eml").exists());
     }
 }

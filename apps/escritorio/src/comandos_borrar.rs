@@ -5,7 +5,7 @@ use tablero::borrar::Cuanto;
 use tauri::AppHandle;
 
 use crate::datos::{self, R};
-use crate::{Pedido, detener_servicio};
+use crate::{Pedido, detener_servicio, vida};
 
 /// Lo que se borraría, para decirlo antes de confirmar. `tipo`: cuenta_correo, numero, correo o chat.
 #[tauri::command(rename_all = "snake_case")]
@@ -26,7 +26,8 @@ pub async fn borrar_suelto(e: Pedido<'_>, tipo: String, id: String) -> R<Cuanto>
 
 /// Borra o restablece una cuenta de correo o un número entero: detiene el servicio (la lectura del correo y los
 /// motores de WhatsApp se cierran y sueltan sus archivos), borra con una conexión propia y reabre la app. Si lo
-/// escrito no es el nombre, no detiene nada.
+/// escrito no es el nombre o no cabe el respaldo de antes, no detiene nada. Si algo falla después de detenerlo, la
+/// app igual se reabre (nunca queda sin servicio) y el error se muestra al abrir.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn borrar_cuenta(
     app: AppHandle,
@@ -42,6 +43,15 @@ pub async fn borrar_cuenta(
     let hecho = datos::borrar::borrar_cuenta(d, &tipo, &id, restablecer, &confirmacion).await;
     if let Err(error) = &hecho {
         tracing::error!("No se pudo borrar o restablecer ({tipo}): {error}");
+        if let Some(r) = &e.registro {
+            vida::avisar_al_abrir(
+                r,
+                &format!(
+                    "No se pudo {} la cuenta o el número: {error}",
+                    if restablecer { "restablecer" } else { "borrar" }
+                ),
+            );
+        }
     }
     app.request_restart();
     hecho
@@ -52,7 +62,11 @@ pub async fn espacio_whatsapp(e: Pedido<'_>) -> R<Vec<datos::espacio::DeTipo>> {
     datos::espacio::whatsapp_por_tipo(e.datos()?).await
 }
 
+/// Fuera del hilo de la ventana: con los datos en un disco de red o uno que se duerme, mirar el espacio puede tardar.
 #[tauri::command(rename_all = "snake_case")]
-pub fn disco(e: Pedido<'_>) -> R<nucleo::disco::Disco> {
-    Ok(datos::espacio::disco(e.datos()?))
+pub async fn disco(e: Pedido<'_>) -> R<nucleo::disco::Disco> {
+    let d = e.datos()?.clone();
+    tauri::async_runtime::spawn_blocking(move || datos::espacio::disco(&d))
+        .await
+        .map_err(|e| e.to_string())
 }

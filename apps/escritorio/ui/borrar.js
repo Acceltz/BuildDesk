@@ -31,12 +31,14 @@ async function pedirBorrar(tipo, id, restablecer, despues) {
   const titulo = restablecer ? `Restablecer ${que}` : `Borrar ${que}`;
   const explica = restablecer
     ? tipo === "cuenta_correo"
-      ? "Se borra lo bajado de esta cuenta y el Tablero lo vuelve a bajar desde el principio. La cuenta y su contraseña se quedan."
-      : "Se borran los mensajes y archivos guardados de este número y se vuelven a leer desde lo que tiene el Tablero de WhatsApp. El número sigue vinculado; los chats se quedan con su marca, etiquetas y lo de Claude."
+      ? "Se borran los correos bajados de esta cuenta y el Tablero los vuelve a bajar del servidor. Solo vuelve lo que todavía está en el servidor: lo que ya borró allá se pierde del Tablero. Si en Configuración limitó la primera descarga a unos meses, los correos más viejos que eso no se tocan. La cuenta y su contraseña se quedan."
+      : "Se borran los mensajes de este número que el Tablero de WhatsApp todavía tiene guardados (con sus archivos) y se vuelven a leer de ahí; una foto vieja puede no volver si WhatsApp ya no la entrega. Lo que no tiene (lo leído antes por el conector viejo o importado de un «Exportar chat») se queda como está. El número sigue vinculado; los chats se quedan con su marca, etiquetas y lo de Claude."
     : entera
       ? `Se borra ${tipo === "numero" ? "el número (deja de estar vinculado aquí; quítelo también en el celular)" : "la cuenta (y su contraseña guardada)"} con todo esto:`
       : "Se borra con todo esto:";
-  const nuevo = tipo === "chat" && !restablecer ? `<p class="small muted">Si después llegan mensajes nuevos de este chat, vuelve a aparecer solo con esos.</p>` : "";
+  const nuevo =
+    (tipo === "chat" && !restablecer ? `<p class="small muted">Si después llegan mensajes nuevos de este chat, vuelve a aparecer solo con esos.</p>` : "") +
+    (!entera ? `<p class="small muted">El espacio de sus archivos se libera la próxima vez que se abra el Tablero.</p>` : "");
   cajon(
     titulo,
     `<p>${esc(explica)}</p>
@@ -98,5 +100,5 @@ document.addEventListener("click", (ev) => {
 
 // Los dos botones de una cuenta o un número, para Configuración.
 function botonesBorrar(tipo, id) {
-  return `<button class="btn sm" data-borrar-que="${tipo}" data-borrar-id="${esc(id)}" data-restablecer="1" title="Borra lo bajado y lo vuelve a traer desde el principio">Restablecer</button><button class="btn sm" data-borrar-que="${tipo}" data-borrar-id="${esc(id)}" title="Borra la cuenta y todo lo suyo, también lo de Claude">Borrar</button>`;
+  return `<button class="btn sm" data-borrar-que="${tipo}" data-borrar-id="${esc(id)}" data-restablecer="1" title="Borra lo bajado que se puede volver a traer y lo vuelve a traer">Restablecer</button><button class="btn sm" data-borrar-que="${tipo}" data-borrar-id="${esc(id)}" title="Borra la cuenta y todo lo suyo, también lo de Claude">Borrar</button>`;
 }
