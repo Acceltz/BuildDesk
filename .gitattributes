@@ -1,0 +1,3 @@
+# Sin conversión de fin de línea: las migraciones (y los .eml de prueba) deben quedar byte a byte iguales,
+# si cambian, la app no abre la base (decisión 149, punto 20).
+* -text

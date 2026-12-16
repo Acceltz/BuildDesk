@@ -1,0 +1,22 @@
+From: Residente <residente@contratista.example>
+To: obra@propia.example
+Subject: RE: Comite de obra
+Date: Tue, 15 Dec 2026 07:15:00 -0500
+Message-ID: <re-comite@contratista.example>
+In-Reply-To: <comite@propia.example>
+References: <comite@propia.example>
+MIME-Version: 1.0
+Content-Type: multipart/related; boundary="rel"
+
+--rel
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>Confirmo asistencia al <b>comit&eacute;</b>.</p><img src="cid:foto1"></body></html>
+--rel
+Content-Type: image/png; name="foto.png"
+Content-ID: <foto1>
+Content-Disposition: inline; filename="foto.png"
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgo=
+--rel--

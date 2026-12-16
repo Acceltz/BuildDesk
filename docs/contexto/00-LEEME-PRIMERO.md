@@ -1,0 +1,110 @@
+# Léame primero
+
+## Objetivo
+
+Empezar la app de control de obras con solo los dos módulos prioritarios, **correo** y **WhatsApp**, en Rust y
+en versión temporal: sin Supabase, sin servidor y sin MCP. Todo vive en una carpeta del usuario de Windows y la
+app la lee de ahí. Lo que se programe sirve igual después: pasar a Supabase es exportar la base.
+
+## La carpeta de datos
+
+Desde el 2026-12-14 (pedido del usuario): **`datos\` junto al programa**, o sea
+**`programa\datos\`** dentro de la carpeta del repositorio (antes estuvo en una carpeta del perfil del usuario).
+`instalar.cmd` compila y copia `tablero-app.exe` y `tablero.exe` a `programa\`. Se puede cambiar con la variable
+`TABLERO_DATOS`, que también usan las pruebas para no tocar la real. La app se niega a usar una carpeta dentro
+de OneDrive o Dropbox. Ojo: un `cargo run` sin `TABLERO_DATOS` crearía `target\debug\datos`; usar `programa\`.
+
+```
+programa\datos\
+  config.toml                 organización, respaldo, registro y correo (sin claves)
+  tablero.db                  base SQLite de toda la app (+ tablero.db-wal y -shm)
+  servicio.candado            impide dos servicios a la vez
+  claves\                     claves cifradas con DPAPI de Windows (correo-<cuenta>.bin)
+  correo\<cuenta>\<AAAA-MM>\  correo original (.eml)           (paso 2)
+  adjuntos\<cuenta>\<AAAA-MM>\                                 (paso 2)
+  whatsapp\medios\<chat>\<AAAA-MM>\  fotos, audios y documentos de los chats de trabajo (paso 3)
+  respaldos\<AAAA-MM-DD>\     copia diaria de tablero.db (se guardan 14)
+  registro\                   tablero.AAAA-MM-DD.log, uno por día
+```
+
+## Orden de los pasos
+
+| Paso | Qué | Estado |
+|---|---|---|
+| 0 | Preparar: herramientas, repositorio, workspace, CLAUDE.md, este archivo | Hecho 2026-12-14 |
+| 1 | Núcleo: carpeta, config.toml, DPAPI, tablero.db (WAL + migraciones), respaldo diario, días hábiles | Hecho 2026-12-14, revisado por el usuario |
+| 2 | Correo: `tablero correo agregar`, primera descarga (6 meses), solo lo nuevo, sin duplicados, reglas de contrato y prioridad, piloto con 5 cuentas | Programa hecho y probado 2026-12-14, revisado por el usuario. Falta el piloto con 5 cuentas reales (lo hace el usuario) y registrar la app en Microsoft Entra (`10-microsoft-365.md`) |
+| 3 | WhatsApp: leído del conector que ya corre en el PC (decisión del usuario, 08-decisiones n.º 61); chats de trabajo con su contrato; personales sin rastro | Programa hecho y probado 2026-12-14, **espera revisión del usuario**. Falta el piloto con el conector real (lo hace el usuario) |
+| 4 | La app (Tauri): Inicio, Correo, WhatsApp y Contratos. **Al abrirla corre el servicio y al cerrarla se detiene** (08-decisiones n.º 33, 74-85) | Programa hecho y probado 2026-12-14; el usuario ya probó una cuenta de Gmail |
+| 4.1 | Configuración en la app, todo el historial (correo y WhatsApp), «Traer lo nuevo» y pantalla al día sola, bandejas del correo, fotos y stickers, datos junto al programa (08-decisiones n.º 86-97) | Hecho y probado 2026-12-14, espera revisión del usuario |
+| 4.1b | Uso personal: todos los chats guardados, etiquetas con reglas, buscador, Personas y temas, archivos sin repetir, correo archivado de Gmail, Configuración aparte (n.º 99-106) | Hecho y probado 2026-12-14 |
+| 4.2 | Motor de WhatsApp propio en Rust dentro de la app (whatsapp-rust), con QR, varios números, nada se envía (n.º 108-113) | Hecho y probado 2026-12-14; se prende en Configuración → WhatsApp |
+| 4.2b | Pedirle al celular el historial viejo y recuperar archivos vencidos, solo al tocar el botón (n.º 116) | Hecho y probado 2026-12-14 |
+| 4.3 | Claude: conector MCP para que Claude lea el Tablero, propuestas de mensaje, avisos de chats vigilados; envío construido pero apagado; personas con etiquetas, asignar y notas en correos; exportar correo y WhatsApp por separado | Partido en 4.3a-d (n.º 117) |
+| 4.3a | Claude lee lo de trabajo (conector MCP `tablero.exe mcp`) y deja propuestas que el usuario acepta en la app (n.º 117-121) | Hecho y probado 2026-12-14 |
+| 4.3b | Personas en una ficha (correo y WhatsApp juntos), mi equipo, correos a cargo y notas; chats vigilados con aviso de Windows (n.º 122-127) | Hecho y probado 2026-12-14 |
+| 4.3c | Exportar correo y WhatsApp (solo trabajo), correos hechos, preguntas de contrato en pantalla, ver más de 300 (n.º 128-130) | Hecho y probado 2026-12-14 |
+| 4.3d | Sin ventana de cmd (solo el motor propio); envío de WhatsApp y correo, y respuestas automáticas, construido y apagado (n.º 131-136) | Hecho y probado 2026-12-15 |
+| 4.4 | Pantalla nueva («Hoy», diseño sobrio, atajos), pruebas de fuego con sus arreglos, Claude junto a cada chat y respuestas de Claude por reglas (apagadas con el envío) (n.º 137-145) | Hecho y probado 2026-12-15 |
+| 4.4a | Historial del código: git solo en este PC, sin datos reales, con `.gitattributes` para las migraciones (n.º 151, 153) | Hecho 2026-12-15 |
+| 4.4b | Arreglos de la revisión de errores posibles: mensajes que se pueden perder, cuentas de correo paradas, cierres sin rastro, otra cuenta de Windows, respaldos (n.º 149) | Hecho en la versión 1 (2026-12-15, n.º 156-160); falta la revisión del usuario |
+| 4.4c | Respaldos que se pueden recuperar desde la app, y copia semanal a otro disco o USB | Hecho en la versión 1 (2026-12-15, n.º 156-160); falta la revisión del usuario |
+| 4.5a | Cada número de WhatsApp con sus chats: la misma persona en dos números propios son dos chats; el grupo una sola vez; se responde siempre por el número del chat (n.º 146-147) | Hecho en la versión 1 (2026-12-15, n.º 156-160); falta la revisión del usuario |
+| 4.5b | Pantalla para volver a vincular WhatsApp (QR o código por número) sin quitar el número ni perder nada | Hecho en la versión 1 (2026-12-15, n.º 156-160); falta la revisión del usuario |
+| 4.5c | Chats propuestos como de trabajo, sin IA (firmas de correo, Personas, nombres, grupos, palabras de obra), con sus razones; siguen «sin decidir» y Claude no los lee (n.º 152) | Hecho en la versión 1 (2026-12-15, n.º 156-160); falta la revisión del usuario |
+| 4.5d | Conversaciones con Claude guardadas por chat; Claude con más libertad (única regla: no cambiar el código; tampoco config, claves ni base, por la prohibición de envío); buscar Claude Code | Hecho en la versión 1 (2026-12-15, n.º 156-160); falta la revisión del usuario |
+| 4.5e | Visor dentro de la app, solo ver: PDF (PDF.js), imágenes, video, audio, texto | Por hacer |
+| 4.5f | Whisper: audios de trabajo a texto en este PC (whisper.cpp y su modelo a `programa\whisper\`) | Por hacer |
+| 4.5g | Piloto real: su número (envío apagado) y sus cuentas de correo; empieza tras 4.5c y cierra antes de 4.6 | Por hacer; lo hace el usuario |
+| 4.5h | Quitar el conector viejo de WhatsApp (`whatsapp-mcp`, su bandeja, el borrador, el módulo `conector`) y su dispositivo vinculado del celular | Por hacer; después del piloto |
+| 4.5i | Restablecer o borrar una cuenta de correo, un número de WhatsApp o correos y chats sueltos, con lo de Claude de ellos (n.º 155) | Por hacer; versión 2 |
+| 4.6a | Espacio en disco y velocidad (búsqueda, renombrar chats, respaldo grande) antes de traer años de historial | Por hacer |
+| 4.6b | Historial de 1 año en los chats que el usuario escoja (pedido al celular por tandas); juntar sin repetir | Por hacer; necesita el número vinculado |
+| 4.6c | Importar el «Exportar chat» de WhatsApp (.txt o .zip, Android y iPhone) | Por hacer |
+| 4.6d | Historial del celular por cable (ADB): copia local cifrada con clave de 64 dígitos y sus archivos | Por hacer; solo Android |
+| 4.6e | Stickers, editar, borrar y reaccionar (también Claude, con límites); primero: que las ediciones y borrados que llegan se vean (n.º 148) | Por hacer; el envío sigue apagado |
+| 4.7a | Exportar un chat a PDF como evidencia (quién, fecha y hora, fotos, huella de los archivos) | Por hacer |
+| 4.7b | Resumen del día hecho por Claude en «Hoy» (solo trabajo; cada punto lleva a su correo o chat) | Por hacer |
+| 4.7c | Prender el envío: lista de revisión con el usuario y por partes; hasta aquí sigue prohibido | Por hacer; solo con el «sí» del usuario |
+| 4.8 | Inicio de sesión del Tablero: una clave propia que cifra las claves de los correos y sirve desde cualquier cuenta de Windows; seguridad moderada (n.º 150) | Por hacer; de último, el usuario quiere probar antes |
+
+Detalle de cada paso en el plan del proyecto (fuera del repositorio).
+
+## Cómo correrlo
+
+```powershell
+cd <carpeta del repositorio>
+.\instalar.cmd                       # compila y deja la app en programa\ (con la app cerrada)
+programa\tablero-app.exe            # la app: abre programa\datos y corre el servicio mientras está abierta
+programa\tablero.exe servicio       # el servicio sin ventana: Ctrl+C para cerrar
+programa\tablero.exe estado         # muestra cómo está la carpeta, sin cambiar nada
+# (los ejemplos de abajo dicen «cargo run -p tablero --»: con la carpeta junto al programa, usar programa\tablero.exe)
+
+# Correo (con el servicio cerrado, porque escriben):
+cargo run -p tablero -- contrato agregar --codigo C001 --nombre "Nombre del contrato" --lado obra
+cargo run -p tablero -- correo agregar             # pregunta tipo, servidor y contraseña (no se ve al escribirla)
+cargo run -p tablero -- correo agregar --contrato C001   # cuenta que atiende un solo contrato
+cargo run -p tablero -- correo revisar             # lee todas las cuentas una vez
+cargo run -p tablero -- regla agregar --tipo dominio --valor entidad.gov.co --contrato C001
+
+# Consultas (funcionan con el servicio corriendo):
+cargo run -p tablero -- correo cuentas             # estado de cada cuenta y su último error
+cargo run -p tablero -- correo lista --prioridad P1 --limite 20
+cargo run -p tablero -- preguntas                  # correos sin contrato claro
+cargo run -p tablero -- regla lista
+
+# WhatsApp: primero poner en config.toml, sección [whatsapp], la carpeta «store» del conector y su dirección.
+cargo run -p tablero -- whatsapp revisar           # trae la lista de chats (servicio cerrado)
+cargo run -p tablero -- whatsapp chats             # sin decidir y de trabajo, del más reciente al más viejo
+cargo run -p tablero -- whatsapp marcar --chat "comité obra" --trabajo --contrato C001
+cargo run -p tablero -- whatsapp marcar --chat "mamá" --personal
+cargo run -p tablero -- whatsapp mensajes --chat "comité obra"
+```
+
+Para probar sin tocar la carpeta real: `$env:TABLERO_DATOS = "$env:TEMP\TableroPrueba"` antes de esos comandos.
+
+## Documentos de esta carpeta
+
+- `08-decisiones.md`: cada decisión tomada, con fecha y por qué.
+- `09-licencias.md`: librerías usadas y su licencia.
+- `10-microsoft-365.md`: cómo registrar la app en Microsoft Entra para leer cuentas de Microsoft 365.

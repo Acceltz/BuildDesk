@@ -1,0 +1,97 @@
+//! Núcleo del Tablero de obras: todo lo que comparten correo y WhatsApp.
+//!
+//! - [`carpeta`]: dónde viven los datos (`TABLERO_DATOS` o `datos\` junto al programa).
+//! - [`config`]: `config.toml` con valores de fábrica (nunca claves).
+//! - [`contratos`]: contratos con su código y su lado.
+//! - [`claves`]: contraseñas y tokens cifrados con DPAPI de Windows.
+//! - [`base`]: `tablero.db` en modo WAL, migraciones y auditoría.
+//! - [`respaldo`]: copia diaria con `VACUUM INTO` (se guardan 14), recuperar una y la copia a otro disco.
+//! - [`dias_habiles`]: festivos de Colombia (Ley 51 de 1983) y conteo de días hábiles.
+//! - [`registro`]: archivos de registro, uno por día.
+//! - [`etiquetas`]: etiquetas propias (Personal, Bancos…) y sus reglas, para correos y chats.
+//! - [`busqueda`]: buscador de texto en todos los correos y mensajes.
+//! - [`personas`]: fichas que juntan el correo y el WhatsApp de alguien; el equipo y sus correos a cargo.
+//! - [`propuestos`]: chats propuestos como de trabajo por reglas fijas, sin IA (paso 4.5c).
+
+pub mod base;
+pub mod busqueda;
+pub mod carpeta;
+#[cfg(windows)]
+pub mod claves;
+pub mod config;
+pub mod contratos;
+pub mod dias_habiles;
+pub mod etiquetas;
+pub mod personas;
+pub mod propuestos;
+pub mod registro;
+pub mod respaldo;
+
+use std::path::PathBuf;
+
+/// Errores del núcleo, con mensajes para quien usa la app.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(
+        "La carpeta de datos {ruta} está dentro de {servicio}. Una base de datos en una carpeta sincronizada se puede dañar: escoja una ruta fuera de OneDrive y de Dropbox (variable TABLERO_DATOS)."
+    )]
+    CarpetaSincronizada { ruta: PathBuf, servicio: String },
+
+    #[error(
+        "TABLERO_DATOS debe ser una ruta completa (por ejemplo D:\\Tablero\\datos); se recibió «{0}»"
+    )]
+    RutaNoAbsoluta(PathBuf),
+
+    #[error("No se encontró la carpeta del programa; defina la variable TABLERO_DATOS")]
+    SinCarpetaDelPrograma,
+
+    #[error(
+        "Ya está abierta la app del Tablero o corriendo el servicio con la carpeta {0}. Solo uno puede escribir en la base."
+    )]
+    ServicioYaCorriendo(PathBuf),
+
+    #[error("No se pudo usar {ruta}: {fuente}")]
+    Archivo {
+        ruta: PathBuf,
+        #[source]
+        fuente: std::io::Error,
+    },
+
+    #[error("config.toml no es válido: {0}")]
+    Config(String),
+
+    #[error(
+        "Nombre de clave no válido: «{0}» (solo letras, números, punto, guion, guion bajo y @)"
+    )]
+    NombreDeClave(String),
+
+    #[error("No se pudo cifrar o descifrar la clave con DPAPI: {0}")]
+    Dpapi(String),
+
+    #[error(
+        "La clave «{0}» se guardó desde otra cuenta de Windows (o en otro PC) y aquí no se puede abrir: use el Tablero desde esa cuenta, o toque «Volver a iniciar sesión» en Configuración → Cuentas de correo"
+    )]
+    ClaveAjena(String),
+
+    #[error(
+        "No hay festivos cargados para el año {0}: no se puede contar días hábiles con seguridad"
+    )]
+    SinFestivos(i32),
+
+    #[error("{0}")]
+    Datos(String),
+
+    #[error("Error de la base de datos: {0}")]
+    Base(#[from] sqlx::Error),
+
+    #[error("Error al correr las migraciones: {0}")]
+    Migracion(#[from] sqlx::migrate::MigrateError),
+}
+
+pub type Resultado<T> = Result<T, Error>;
+
+/// Atajo para envolver errores de archivo con su ruta.
+pub(crate) fn archivo(ruta: impl Into<PathBuf>) -> impl FnOnce(std::io::Error) -> Error {
+    let ruta = ruta.into();
+    move |fuente| Error::Archivo { ruta, fuente }
+}

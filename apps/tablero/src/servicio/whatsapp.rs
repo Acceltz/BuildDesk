@@ -1,0 +1,333 @@
+//! Turnos de WhatsApp: una revisión a la vez, cada pocos segundos (lee la base del conector o el buzón del
+//! motor, es barato) y además apenas el motor recibe algo; si el canal no contesta, se espera más (1, 2, 4…
+//! minutos hasta una hora) y el error se anota una sola vez, no en cada vuelta.
+
+use std::sync::Arc;
+
+use correo::sincronizar::espera;
+use nucleo::base::SqlitePool;
+use nucleo::carpeta::Carpeta;
+use nucleo::config::Config;
+use std::collections::HashMap;
+use tokio::task::{JoinError, JoinSet};
+use tokio::time::Instant;
+use tracing::{error, info};
+
+use whatsapp::cuentas;
+use whatsapp::motor::{Buzon, Motor, Panel};
+use whatsapp::sincronizar::{Destino, Resumen, revisar};
+
+use std::time::Duration;
+
+/// Tiempo entre revisiones cuando todo va bien: casi en tiempo real.
+const CADA: Duration = Duration::from_secs(10);
+
+pub struct Turnos {
+    proxima: Instant,
+    errores: i64,
+    ultimo_error: Option<String>,
+    pub tareas: JoinSet<whatsapp::Resultado<Resumen>>,
+}
+
+impl Default for Turnos {
+    fn default() -> Self {
+        Self {
+            proxima: Instant::now(),
+            errores: 0,
+            ultimo_error: None,
+            tareas: JoinSet::new(),
+        }
+    }
+}
+
+/// Una revisión completa con el canal de config.toml: el buzón del motor si está prendido, si no el conector.
+/// `Ok(None)` si WhatsApp está apagado.
+pub async fn una_revision(
+    pool: &SqlitePool,
+    carpeta: &Carpeta,
+    config: &Config,
+    buzon: Option<Buzon>,
+) -> whatsapp::Resultado<Option<Resumen>> {
+    let destino = Destino {
+        pool,
+        datos: carpeta,
+        org: &config.organizacion.id,
+    };
+    if config.whatsapp.motor {
+        let mut buzon = buzon.unwrap_or_else(|| {
+            Buzon::nuevo(pool.clone(), config.organizacion.id.clone(), Arc::default())
+        });
+        return revisar(&destino, &mut buzon).await.map(Some);
+    }
+    let Some(mut canal) = whatsapp::abrir(&config.whatsapp).await? else {
+        return Ok(None);
+    };
+    revisar(&destino, &mut canal).await.map(Some)
+}
+
+/// Los motores corriendo, uno por número de WhatsApp (tabla `wa_cuentas`). Se ponen al día solos: un número
+/// agregado en Configuración arranca (y muestra su QR) en segundos; uno quitado se cierra y se borra su sesión.
+#[derive(Default)]
+pub struct Motores {
+    corriendo: HashMap<String, Motor>,
+    /// Los que no pudieron arrancar: se reintenta en un rato, y el error se anota una vez.
+    fallidos: HashMap<String, (Instant, String)>,
+}
+
+impl Motores {
+    pub async fn al_dia(
+        &mut self,
+        pool: &SqlitePool,
+        carpeta: &Carpeta,
+        buzon: &Buzon,
+        org: &str,
+        panel: &Panel,
+    ) {
+        let numeros = match cuentas::lista(pool, org).await {
+            Ok(n) => n,
+            Err(e) => {
+                error!("WhatsApp: no se pudo leer la lista de números: {e}");
+                return;
+            }
+        };
+        self.pedidos(carpeta, panel).await;
+        for n in &numeros {
+            if self.corriendo.contains_key(&n.id)
+                || self
+                    .fallidos
+                    .get(&n.id)
+                    .is_some_and(|(cuando, _)| Instant::now() < *cuando)
+            {
+                continue;
+            }
+            match Motor::arrancar(carpeta, buzon, &n.id).await {
+                Ok(m) => {
+                    info!("WhatsApp: motor de «{}» arrancado", n.nombre);
+                    self.fallidos.remove(&n.id);
+                    self.corriendo.insert(n.id.clone(), m);
+                }
+                Err(e) => {
+                    let texto = e.to_string();
+                    if self.fallidos.get(&n.id).map(|(_, t)| t) != Some(&texto) {
+                        error!("WhatsApp: el motor de «{}» no arrancó: {texto}", n.nombre);
+                    }
+                    self.fallidos.insert(
+                        n.id.clone(),
+                        (Instant::now() + Duration::from_secs(60), texto),
+                    );
+                }
+            }
+        }
+        // Los quitados, estuvieran corriendo o no (uno que no arrancó también tiene su sesión).
+        let quitados: Vec<String> = self
+            .corriendo
+            .keys()
+            .chain(self.fallidos.keys())
+            .filter(|id| !numeros.iter().any(|n| &n.id == *id))
+            .cloned()
+            .collect();
+        for id in quitados {
+            if let Some(m) = self.corriendo.remove(&id) {
+                m.cerrar().await;
+            }
+            self.fallidos.remove(&id);
+            panel.olvidar(&id);
+            if let Err(e) = borrar_sesion(carpeta, &id).await {
+                error!("WhatsApp: no se pudo borrar la sesión de un número quitado: {e}");
+            }
+            info!("WhatsApp: número quitado; se cerró su motor y se borró su sesión");
+        }
+    }
+
+    /// Paso 4.5b: «Volver a vincular» (sin su sesión: sale un QR nuevo) o «Volver a conectar». Lo guardado se
+    /// queda. El motor cerrado arranca otra vez en esta misma vuelta.
+    async fn pedidos(&mut self, carpeta: &Carpeta, panel: &Panel) {
+        for (id, borrar) in panel.tomar_pedidos() {
+            if let Some(m) = self.corriendo.remove(&id) {
+                m.cerrar().await;
+            }
+            self.fallidos.remove(&id);
+            if !borrar {
+                continue;
+            }
+            match borrar_sesion(carpeta, &id).await {
+                Ok(()) => {
+                    info!("WhatsApp: se borró la sesión de un número para volver a vincularlo")
+                }
+                // Con la sesión vieja no se arranca: se quedaría con ella.
+                Err(e) => {
+                    error!("WhatsApp: no se pudo borrar la sesión de un número: {e}");
+                    panel.sesion_no_borrada(&id);
+                    self.fallidos.insert(
+                        id,
+                        (Instant::now() + Duration::from_secs(365 * 24 * 3600), e),
+                    );
+                }
+            }
+        }
+    }
+
+    pub async fn cerrar(self) {
+        for (_, m) in self.corriendo {
+            m.cerrar().await;
+        }
+    }
+}
+
+/// Borra la sesión de un número (sus llaves); lo que ya llegó sigue en la base. El motor recién cerrado puede
+/// tener todavía el archivo abierto (Windows no deja borrarlo): se insiste unos segundos.
+async fn borrar_sesion(carpeta: &Carpeta, cuenta_id: &str) -> Result<(), String> {
+    let ruta = whatsapp::motor::sesion(carpeta, cuenta_id);
+    for extra in ["", "-wal", "-shm"] {
+        let archivo = format!("{}{extra}", ruta.display());
+        let mut intento = 0;
+        loop {
+            match std::fs::remove_file(&archivo) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    if intento == 10 {
+                        return Err(e.to_string());
+                    }
+                    intento += 1;
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
+                _ => break,
+            }
+        }
+    }
+    Ok(())
+}
+
+impl Turnos {
+    pub fn lanzar(
+        &mut self,
+        pool: &SqlitePool,
+        carpeta: &Carpeta,
+        config: &Arc<Config>,
+        buzon: Option<Buzon>,
+    ) {
+        if !config.whatsapp.prendido() || !self.tareas.is_empty() || Instant::now() < self.proxima {
+            return;
+        }
+        let (pool, carpeta, config) = (pool.clone(), carpeta.clone(), config.clone());
+        self.tareas.spawn(async move {
+            una_revision(&pool, &carpeta, &config, buzon)
+                .await
+                .map(Option::unwrap_or_default)
+        });
+    }
+
+    /// «Traer ahora»: la próxima revisión es ya (si hay una leyendo, sigue esa).
+    pub fn ya(&mut self) {
+        self.proxima = Instant::now();
+    }
+
+    /// Una revisión terminó: cuándo toca la próxima. Devuelve si trajo algo nuevo.
+    pub fn terminada(&mut self, hecha: Result<whatsapp::Resultado<Resumen>, JoinError>) -> bool {
+        let resultado =
+            hecha.unwrap_or_else(|e| Err(whatsapp::Error::Datos(format!("falla interna: {e}"))));
+        let nuevo = match resultado {
+            Ok(r) => {
+                if self.ultimo_error.take().is_some() {
+                    info!("WhatsApp: el conector volvió a contestar");
+                }
+                self.errores = 0;
+                if r != Resumen::default() {
+                    info!(
+                        "WhatsApp: {} chats nuevos, {} mensajes, {} archivos ({} no se pudieron bajar)",
+                        r.chats_nuevos, r.mensajes, r.adjuntos, r.adjuntos_fallidos
+                    );
+                }
+                r.chats_nuevos + r.mensajes + r.adjuntos > 0
+            }
+            Err(e) => {
+                self.errores += 1;
+                let texto = e.to_string();
+                if self.ultimo_error.as_deref() != Some(texto.as_str()) {
+                    error!("WhatsApp: {texto}");
+                    self.ultimo_error = Some(texto);
+                }
+                false
+            }
+        };
+        self.proxima = Instant::now()
+            + match self.errores {
+                0 => CADA,
+                n => espera(n, 1),
+            };
+        nuevo
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn apagado() -> Result<whatsapp::Resultado<Resumen>, JoinError> {
+        Ok(Err(whatsapp::Error::SinConexion("apagado".into())))
+    }
+
+    #[tokio::test]
+    async fn volver_a_vincular_borra_solo_la_sesion_de_ese_numero() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let panel = Panel::default();
+        let sesiones = ["n1", "n2"].map(|n| whatsapp::motor::sesion(&carpeta, n));
+        std::fs::create_dir_all(sesiones[0].parent().unwrap()).unwrap();
+        for s in &sesiones {
+            std::fs::write(s, b"llaves de mentira").unwrap();
+        }
+        let mut m = Motores::default();
+        m.fallidos.insert(
+            "n1".into(),
+            (Instant::now() + CADA * 6, "no arrancó".into()),
+        );
+        // «Volver a conectar» no borra nada; «Volver a vincular» borra solo la de ese número.
+        panel.pedir_reinicio("n2", false);
+        panel.pedir_reinicio("n1", true);
+        assert_eq!(panel.tablilla("n1").situacion().fase, "arrancando");
+        m.pedidos(&carpeta, &panel).await;
+        assert!(!sesiones[0].exists() && sesiones[1].exists());
+        assert!(m.fallidos.is_empty(), "arranca ya, sin esperar el minuto");
+        assert!(panel.tomar_pedidos().is_empty());
+        // Si no se puede borrar (aquí: es una carpeta), no arranca con la vieja y la pantalla lo dice.
+        std::fs::create_dir_all(&sesiones[0]).unwrap();
+        panel.pedir_reinicio("n1", true);
+        m.pedidos(&carpeta, &panel).await;
+        assert!(m.fallidos.contains_key("n1"));
+        let s = panel.tablilla("n1").situacion();
+        assert!(s.detalle.unwrap().contains("cierre y abra"));
+        std::fs::remove_dir(&sesiones[0]).unwrap();
+    }
+
+    #[test]
+    fn si_el_conector_no_contesta_espera_mas_y_avisa_una_vez() {
+        let mut t = Turnos::default();
+        t.terminada(apagado());
+        t.terminada(apagado());
+        assert_eq!(t.errores, 2);
+        let espera = t.proxima - Instant::now();
+        assert!(
+            espera > Duration::from_secs(100) && espera <= Duration::from_secs(120),
+            "{espera:?}"
+        );
+        assert!(t.ultimo_error.as_deref().unwrap().contains("apagado"));
+
+        assert!(!t.terminada(Ok(Ok(Resumen::default()))), "nada nuevo");
+        assert_eq!((t.errores, t.ultimo_error.is_none()), (0, true));
+        assert!(t.proxima - Instant::now() <= CADA);
+
+        let llego = Resumen {
+            mensajes: 2,
+            ..Resumen::default()
+        };
+        assert!(
+            t.terminada(Ok(Ok(llego))),
+            "algo nuevo: la pantalla se pone al día"
+        );
+        t.ya();
+        assert!(
+            t.proxima <= Instant::now(),
+            "«traer ahora» no espera el turno"
+        );
+    }
+}

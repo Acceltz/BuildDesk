@@ -1,0 +1,161 @@
+//! Buscador de texto en todos los correos y mensajes guardados (tabla `busqueda`, FTS5 de SQLite, que se
+//! llena sola al guardar). Sin importar tildes ni mayúsculas; cada palabra cuenta también como comienzo
+//! («acta» encuentra «actas»).
+
+use sqlx::{FromRow, SqlitePool};
+
+use crate::Resultado;
+
+/// Marcas del pedazo de texto donde está lo encontrado (la pantalla las vuelve resaltado).
+pub const DESDE: char = '\u{1}';
+pub const HASTA: char = '\u{2}';
+
+#[derive(Debug, Clone, PartialEq, FromRow, serde::Serialize)]
+pub struct Hallazgo {
+    /// correo o wa.
+    pub tipo: String,
+    /// id en correos o en wa_mensajes.
+    pub objeto_id: String,
+    /// El chat del mensaje (solo WhatsApp).
+    pub chat_id: Option<String>,
+    pub fecha: Option<String>,
+    pub quien: String,
+    pub titulo: String,
+    pub fragmento: String,
+}
+
+/// Arma la consulta de FTS5 con lo que escribió el usuario: cada palabra entre comillas (así ningún
+/// signo se toma como orden) y, si `prefijo`, también como comienzo de palabra. `quien` busca solo en
+/// remitente o número y nombre. `None` si no queda nada que buscar.
+pub fn consulta_fts(texto: &str, quien: Option<&str>, prefijo: bool) -> Option<String> {
+    // FTS5 corta la consulta en un carácter nulo («unterminated string»): los de control cuentan como espacio.
+    let sin_control = |t: &str| -> String {
+        t.chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect()
+    };
+    let (texto, quien) = (sin_control(texto), quien.map(sin_control));
+    let (texto, quien) = (texto.as_str(), quien.as_deref());
+    let frase = |t: &str| format!("\"{}\"", t.replace('"', "\"\""));
+    let mut partes: Vec<String> = texto
+        .split_whitespace()
+        .filter(|p| p.chars().any(char::is_alphanumeric))
+        .map(|p| {
+            if prefijo {
+                format!("{}*", frase(p))
+            } else {
+                frase(p)
+            }
+        })
+        .collect();
+    // Una regla de varias palabras («acta de vecindad») busca esas palabras seguidas.
+    if !prefijo && partes.len() > 1 {
+        partes = vec![frase(texto.trim())];
+    }
+    if let Some(q) = quien.map(str::trim).filter(|q| !q.is_empty()) {
+        partes.push(format!("quien : {}", frase(q)));
+    }
+    (!partes.is_empty()).then(|| partes.join(" "))
+}
+
+/// Lo más reciente primero.
+pub async fn buscar(
+    pool: &SqlitePool,
+    org: &str,
+    texto: &str,
+    quien: Option<&str>,
+    limite: i64,
+) -> Resultado<Vec<Hallazgo>> {
+    let Some(consulta) = consulta_fts(texto, quien, true) else {
+        return Ok(Vec::new());
+    };
+    Ok(sqlx::query_as(
+        "SELECT b.tipo, b.objeto_id, m.chat_id, b.fecha, b.quien, b.titulo, b.fragmento FROM (
+             SELECT tipo, objeto_id, fecha, quien, titulo,
+                    snippet(busqueda, 6, char(1), char(2), '…', 16) AS fragmento
+             FROM busqueda WHERE busqueda MATCH ? AND organizacion_id = ?
+             ORDER BY fecha DESC LIMIT ?
+         ) b LEFT JOIN wa_mensajes m ON b.tipo = 'wa' AND m.id = b.objeto_id
+         ORDER BY b.fecha DESC",
+    )
+    .bind(consulta)
+    .bind(org)
+    .bind(limite)
+    .fetch_all(pool)
+    .await?)
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::base;
+    use crate::config::Organizacion;
+
+    const ORG: &str = "6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5";
+
+    #[test]
+    fn lo_que_escribe_el_usuario_nunca_rompe_la_consulta() {
+        assert_eq!(
+            consulta_fts("acta \"7\" -", None, true).unwrap(),
+            "\"acta\"* \"\"\"7\"\"\"*"
+        );
+        assert_eq!(consulta_fts("  ", None, true), None);
+        assert_eq!(
+            consulta_fts("acta de vecindad", None, false).unwrap(),
+            "\"acta de vecindad\""
+        );
+        assert_eq!(
+            consulta_fts("", Some("tia@familia.example"), true).unwrap(),
+            "quien : \"tia@familia.example\""
+        );
+    }
+
+    #[tokio::test]
+    async fn encuentra_correos_y_mensajes_sin_tildes_ni_mayusculas() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pool = base::abrir(&tmp.path().join("tablero.db")).await.unwrap();
+        base::asegurar_organizacion(
+            &pool,
+            &Organizacion {
+                id: ORG.into(),
+                nombre: "Prueba".into(),
+            },
+        )
+        .await
+        .unwrap();
+        for sql in [
+            "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada) VALUES ('k', ?1, 'yo@propia.example', 'gmail', 'k', '2026-01-01')",
+            "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, remitente_nombre, asunto, texto, ruta_eml, fecha, creado) VALUES ('c1', ?1, 'k', 'm1', 'recibidos', 'ing@obra.example', 'Ingeniera', 'Acta de vecindad', 'Revisión del acta', 'x', '2026-12-01T00:00:00Z', '2026-12-01')",
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado) VALUES ('w1', ?1, 'g@g.us', 'Obra · comité', 1, '2026-12-01')",
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha, texto, tipo, creado) VALUES ('m1', ?1, 'w1', 'M1', '570000', 'Residente', 0, '2026-12-02T00:00:00Z', 'Las ACTAS quedan para el viernes', 'texto', '2026-12-02')",
+        ] {
+            sqlx::query(sql).bind(ORG).execute(&pool).await.unwrap();
+        }
+        let r = buscar(&pool, ORG, "acta", None, 50).await.unwrap();
+        assert_eq!(r.len(), 2);
+        assert_eq!(
+            (r[0].tipo.as_str(), r[0].chat_id.as_deref()),
+            ("wa", Some("w1"))
+        );
+        assert_eq!(r[0].titulo, "Obra · comité");
+        assert!(
+            r[0].fragmento.contains("\u{1}ACTAS\u{2}"),
+            "{}",
+            r[0].fragmento
+        );
+        assert_eq!(r[1].tipo, "correo");
+        assert_eq!(
+            buscar(&pool, ORG, "revision", None, 50)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        // Solo de una persona.
+        let r = buscar(&pool, ORG, "acta", Some("ing@obra.example"), 50)
+            .await
+            .unwrap();
+        assert_eq!(r.len(), 1);
+        assert_eq!(buscar(&pool, ORG, "\"", None, 50).await.unwrap().len(), 0);
+    }
+}

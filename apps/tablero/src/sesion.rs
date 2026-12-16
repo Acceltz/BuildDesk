@@ -1,0 +1,130 @@
+//! Abrir la carpeta de datos para escribir (un solo proceso a la vez) o para leer.
+
+use std::fs::File;
+
+use anyhow::{Context, Result, bail};
+use chrono::{Datelike, Local};
+use nucleo::base::{self, SqlitePool};
+use nucleo::carpeta::Carpeta;
+use nucleo::config::Config;
+use nucleo::dias_habiles;
+
+/// Primer año con festivos cargados: el del correo más viejo que se baja (todo el historial va desde 1990), para que
+/// los plazos de correos viejos también se calculen (4.4b, punto 16).
+const PRIMER_ANIO: i32 = 1990;
+
+pub struct Escritor {
+    pub carpeta: Carpeta,
+    pub config: Config,
+    pub pool: SqlitePool,
+    _candado: File,
+}
+
+impl Escritor {
+    /// Otra copia del candado: mientras viva, nadie más escribe en la base, aunque el servicio (dueño del
+    /// `Escritor`) ya haya terminado.
+    pub fn candado(&self) -> std::io::Result<File> {
+        self._candado.try_clone()
+    }
+
+    pub fn org(&self) -> &str {
+        &self.config.organizacion.id
+    }
+}
+
+/// Para todo lo que escribe: toma el candado (si el servicio o la app están abiertos, se niega), crea
+/// la carpeta y config.toml si faltan, abre la base con sus migraciones y carga los festivos.
+pub async fn escritor(quien: &str) -> Result<Escritor> {
+    abrir(Carpeta::preparar()?, quien).await
+}
+
+/// Lo mismo que [`escritor`] en una carpeta ya ubicada (las pruebas usan una temporal).
+pub async fn abrir(carpeta: Carpeta, quien: &str) -> Result<Escritor> {
+    let candado = match carpeta.bloquear_servicio() {
+        Ok(c) => c,
+        Err(e @ nucleo::Error::ServicioYaCorriendo(_)) if quien != "servicio" => {
+            return Err(anyhow::Error::new(e).context(
+                "cierre la app del Tablero (o el servicio, con Ctrl+C en su ventana) y vuelva a intentar",
+            ));
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let config = Config::cargar_o_rehacer(&carpeta).await?;
+    // Antes de actualizar la base a esta versión, una copia (4.4b, punto 8).
+    nucleo::respaldo::antes_de_actualizar(&carpeta)
+        .await
+        .context("no se pudo respaldar la base antes de actualizarla")?;
+    let pool = base::abrir(&carpeta.base())
+        .await
+        .context("al abrir tablero.db")?;
+    base::asegurar_organizacion(&pool, &config.organizacion).await?;
+    let hoy = Local::now().date_naive();
+    dias_habiles::guardar_festivos(
+        &pool,
+        &config.organizacion.id,
+        PRIMER_ANIO.min(hoy.year())..=hoy.year() + 1,
+    )
+    .await?;
+    Ok(Escritor {
+        carpeta,
+        config,
+        pool,
+        _candado: candado,
+    })
+}
+
+/// Para el conector de Claude (`tablero mcp`): lee y solo escribe propuestas, así que corre con la app abierta
+/// (no toma el candado). No crea la carpeta: si falta, hay que abrir el Tablero una vez.
+pub async fn para_claude() -> Result<crate::claude::Contexto> {
+    let carpeta = Carpeta::ubicar()?;
+    if !carpeta.base().is_file() {
+        bail!("todavía no hay base de datos: abra el Tablero una vez");
+    }
+    let config = Config::cargar(&carpeta.config())?;
+    let pool = base::abrir_sin_migrar(&carpeta.base())
+        .await
+        .context("al abrir tablero.db")?;
+    // Las migraciones son de la app; el conector solo trabaja con una base igual a la que conoce.
+    let tiene = base::migraciones_aplicadas(&pool).await?;
+    let conoce = base::MIGRACIONES.iter().count() as i64;
+    if tiene < conoce {
+        bail!("la base es de una versión anterior: abra el Tablero una vez para ponerla al día");
+    }
+    if tiene > conoce {
+        bail!(
+            "este tablero.exe es más viejo que la app: cierre Claude y vuelva a instalar el Tablero"
+        );
+    }
+    Ok(crate::claude::Contexto {
+        org: config.organizacion.id,
+        carpeta,
+        pool,
+    })
+}
+
+pub struct Lector {
+    pub carpeta: Carpeta,
+    pub config: Config,
+    pub pool: SqlitePool,
+}
+
+impl Lector {
+    pub fn org(&self) -> &str {
+        &self.config.organizacion.id
+    }
+}
+
+/// Para lo que solo lee: no crea nada y funciona con el servicio corriendo.
+pub async fn lector() -> Result<Lector> {
+    let carpeta = Carpeta::ubicar()?;
+    if !carpeta.base().is_file() {
+        bail!("todavía no hay base de datos: corra «tablero servicio» una vez para crearla");
+    }
+    let config = Config::cargar(&carpeta.config())?;
+    let pool = base::abrir_solo_lectura(&carpeta.base()).await?;
+    Ok(Lector {
+        carpeta,
+        config,
+        pool,
+    })
+}

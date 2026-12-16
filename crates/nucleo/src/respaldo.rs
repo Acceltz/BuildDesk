@@ -1,0 +1,768 @@
+//! Respaldo diario de `tablero.db` con `VACUUM INTO` en `respaldos\<AAAA-MM-DD>\tablero.db`, con su config.toml.
+//! Se guardan los más recientes (14 por defecto); un respaldo cuenta solo si quedó completo (tiene tablero.db).
+//! También: el respaldo antes de actualizar la base, recuperar uno desde la app y la copia a otro disco (paso 4.4c).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use chrono::{Days, Local, NaiveDate, NaiveDateTime, NaiveTime};
+use serde::Serialize;
+use sqlx::SqlitePool;
+
+use crate::carpeta::Carpeta;
+use crate::{Error, Resultado, archivo, base};
+
+const FORMATO: &str = "%Y-%m-%d";
+/// Carpeta del respaldo que se hace antes de una actualización de la base (seguida del número de migraciones que
+/// tenía); se guardan las dos más recientes.
+const ANTES_DE_ACTUALIZAR: &str = "antes-de-actualizar-";
+/// Carpeta donde queda la base que se cambió al recuperar un respaldo (por si acaso).
+const ANTES_DE_RECUPERAR: &str = "antes-de-recuperar-";
+/// Lo que la copia a otro disco anota de su última vez (en `respaldos\`).
+const ESTADO_COPIA: &str = "copia-externa.txt";
+
+fn archivo_del_dia(carpeta: &Carpeta, dia: NaiveDate) -> PathBuf {
+    carpeta
+        .respaldos()
+        .join(dia.format(FORMATO).to_string())
+        .join("tablero.db")
+}
+
+/// Un respaldo cuenta solo si tiene su tablero.db (se pone de último, ya completo).
+fn completo(dir: &Path) -> bool {
+    dir.join("tablero.db").is_file()
+}
+
+/// ¿Ya hay respaldo de ese día?
+pub fn existe(carpeta: &Carpeta, dia: NaiveDate) -> bool {
+    archivo_del_dia(carpeta, dia).is_file()
+}
+
+/// El día del respaldo completo más reciente.
+pub fn ultimo(carpeta: &Carpeta) -> Option<NaiveDate> {
+    fs::read_dir(carpeta.respaldos())
+        .ok()?
+        .filter_map(|e| e.ok())
+        .filter(|e| completo(&e.path()))
+        .filter_map(|e| NaiveDate::parse_from_str(&e.file_name().to_string_lossy(), FORMATO).ok())
+        .max()
+}
+
+/// Copia la base a la carpeta del día con su config.toml (si ya había una de ese día, la reemplaza por la más
+/// reciente) y borra los respaldos más viejos que excedan `conservar`. Si falla, no deja nada que parezca un
+/// respaldo: ni cuenta como el de hoy ni como uno de los que se guardan.
+pub async fn respaldar(
+    pool: &SqlitePool,
+    carpeta: &Carpeta,
+    dia: NaiveDate,
+    conservar: usize,
+) -> Resultado<PathBuf> {
+    let destino = archivo_del_dia(carpeta, dia);
+    let dir = destino
+        .parent()
+        .expect("tiene carpeta del día")
+        .to_path_buf();
+    let r = copiar_base(pool, carpeta, &dir).await;
+    if r.is_err() && !completo(&dir) {
+        let _ = fs::remove_dir_all(&dir);
+    }
+    r?;
+    podar(&carpeta.respaldos(), conservar)?;
+    Ok(destino)
+}
+
+/// `VACUUM INTO` a `dir\tablero.db` (por un temporal), con config.toml al lado.
+async fn copiar_base(pool: &SqlitePool, carpeta: &Carpeta, dir: &Path) -> Resultado<()> {
+    fs::create_dir_all(dir).map_err(archivo(dir))?;
+    // VACUUM INTO no escribe sobre un archivo existente: primero a uno temporal y luego se cambia.
+    let temporal = dir.join("tablero.db.nuevo");
+    if temporal.exists() {
+        fs::remove_file(&temporal).map_err(archivo(&temporal))?;
+    }
+    sqlx::query("VACUUM INTO ?")
+        .bind(temporal.to_string_lossy().into_owned())
+        .execute(pool)
+        .await?;
+    if carpeta.config().is_file() {
+        let config = dir.join("config.toml");
+        fs::copy(carpeta.config(), &config).map_err(archivo(&config))?;
+    }
+    let destino = dir.join("tablero.db");
+    fs::rename(&temporal, &destino).map_err(archivo(&destino))
+}
+
+/// Deja solo los `conservar` respaldos completos más recientes y borra los que quedaron a medias. Solo toca
+/// carpetas con nombre de fecha.
+pub fn podar(respaldos: &Path, conservar: usize) -> Resultado<Vec<PathBuf>> {
+    let mut dias: Vec<(NaiveDate, PathBuf)> = fs::read_dir(respaldos)
+        .map_err(archivo(respaldos))?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| {
+            let fecha =
+                NaiveDate::parse_from_str(&e.file_name().to_string_lossy(), FORMATO).ok()?;
+            Some((fecha, e.path()))
+        })
+        .collect();
+    dias.sort_by_key(|a| std::cmp::Reverse(a.0));
+    let (completos, a_medias): (Vec<_>, Vec<_>) = dias.into_iter().partition(|(_, r)| completo(r));
+    let mut borrados = Vec::new();
+    for (_, ruta) in completos.into_iter().skip(conservar).chain(a_medias) {
+        fs::remove_dir_all(&ruta).map_err(archivo(&ruta))?;
+        borrados.push(ruta);
+    }
+    Ok(borrados)
+}
+
+/// Próxima vez que toca el respaldo diario a la `hora` dada, después de `ahora` (hora local).
+pub fn proximo(ahora: NaiveDateTime, hora: u32) -> NaiveDateTime {
+    let a_la_hora = NaiveTime::from_hms_opt(hora, 0, 0).expect("hora de 0 a 23");
+    let hoy = ahora.date().and_time(a_la_hora);
+    if hoy > ahora {
+        hoy
+    } else {
+        ahora
+            .date()
+            .checked_add_days(Days::new(1))
+            .expect("fecha en rango")
+            .and_time(a_la_hora)
+    }
+}
+
+/// ¿Se pasó la hora del respaldo de hoy sin hacerlo? (el PC estaba suspendido a las 2 a. m.)
+pub fn atrasado(carpeta: &Carpeta, ahora: NaiveDateTime, hora: u32) -> bool {
+    ahora.time() >= NaiveTime::from_hms_opt(hora, 0, 0).expect("hora de 0 a 23")
+        && !existe(carpeta, ahora.date())
+}
+
+/// Antes de actualizar la base (migraciones nuevas), una copia en `respaldos\antes-de-actualizar-NNNN` (NNNN: las
+/// migraciones que tenía). No hace nada si no hay base o si no hay nada que actualizar; si esa copia ya existe (un
+/// intento anterior), no se reemplaza: es la de antes de empezar.
+pub async fn antes_de_actualizar(carpeta: &Carpeta) -> Resultado<Option<PathBuf>> {
+    if !carpeta.base().is_file() {
+        return Ok(None);
+    }
+    let pool = base::abrir_sin_migrar(&carpeta.base()).await?;
+    let tiene = base::migraciones_aplicadas(&pool).await.unwrap_or(0);
+    let conoce = base::MIGRACIONES.iter().count() as i64;
+    let mut hecho = None;
+    if tiene > 0 && tiene < conoce {
+        let dir = carpeta
+            .respaldos()
+            .join(format!("{ANTES_DE_ACTUALIZAR}{tiene:04}"));
+        if !completo(&dir) {
+            copiar_base(&pool, carpeta, &dir).await?;
+        }
+        hecho = Some(dir.join("tablero.db"));
+    }
+    pool.close().await;
+    if hecho.is_some() {
+        podar_nombres(&carpeta.respaldos(), ANTES_DE_ACTUALIZAR, 2)?;
+    }
+    Ok(hecho)
+}
+
+/// Deja las `conservar` carpetas más recientes (por nombre) que empiezan con `prefijo`.
+fn podar_nombres(respaldos: &Path, prefijo: &str, conservar: usize) -> Resultado<()> {
+    let mut lista: Vec<PathBuf> = fs::read_dir(respaldos)
+        .map_err(archivo(respaldos))?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().starts_with(prefijo))
+        .map(|e| e.path())
+        .collect();
+    lista.sort();
+    lista.reverse();
+    for ruta in lista.into_iter().skip(conservar) {
+        fs::remove_dir_all(&ruta).map_err(archivo(&ruta))?;
+    }
+    Ok(())
+}
+
+/// Un respaldo, como lo muestra Configuración → Respaldos.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Copia {
+    /// Nombre de su carpeta en `respaldos\` (la fecha, o «antes-de-…»).
+    pub nombre: String,
+    /// Fecha y hora local en que se hizo.
+    pub hecho: Option<String>,
+    pub tamano: u64,
+    /// Tiene su tablero.db: se puede recuperar.
+    pub completo: bool,
+    /// Trae también config.toml.
+    pub con_config: bool,
+}
+
+/// Todos los respaldos, del más reciente al más viejo.
+pub fn lista(carpeta: &Carpeta) -> Resultado<Vec<Copia>> {
+    let dir = carpeta.respaldos();
+    let mut copias: Vec<(SystemTime, Copia)> = Vec::new();
+    for e in fs::read_dir(&dir)
+        .map_err(archivo(&dir))?
+        .filter_map(|e| e.ok())
+    {
+        let ruta = e.path();
+        if !ruta.is_dir() {
+            continue;
+        }
+        let db = fs::metadata(ruta.join("tablero.db")).ok();
+        let cuando = db
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        copias.push((
+            cuando,
+            Copia {
+                nombre: e.file_name().to_string_lossy().into_owned(),
+                hecho: db.is_some().then(|| {
+                    chrono::DateTime::<Local>::from(cuando)
+                        .format("%Y-%m-%d %H:%M")
+                        .to_string()
+                }),
+                tamano: db.as_ref().map_or(0, |m| m.len()),
+                completo: db.is_some(),
+                con_config: ruta.join("config.toml").is_file(),
+            },
+        ));
+    }
+    copias.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.nombre.cmp(&a.1.nombre)));
+    Ok(copias.into_iter().map(|(_, c)| c).collect())
+}
+
+/// ¿La base de ese archivo está sana? (`PRAGMA integrity_check`)
+pub async fn sana(ruta: &Path) -> bool {
+    let Ok(pool) = base::abrir_solo_lectura(ruta).await else {
+        return false;
+    };
+    let bien: Result<String, _> = sqlx::query_scalar("PRAGMA integrity_check")
+        .fetch_one(&pool)
+        .await;
+    pool.close().await;
+    bien.is_ok_and(|b| b == "ok")
+}
+
+/// Pone la base del respaldo `nombre` en lugar de la actual. Solo con el servicio cerrado (nadie con la base
+/// abierta). La actual queda aparte en `respaldos\antes-de-recuperar-<fecha y hora>` (por si acaso); si la escogida
+/// no está sana, no se cambia nada. Devuelve dónde quedó la de antes.
+pub async fn recuperar(carpeta: &Carpeta, nombre: &str) -> Resultado<PathBuf> {
+    let escogido = lista(carpeta)?
+        .into_iter()
+        .find(|c| c.nombre == nombre && c.completo)
+        .ok_or_else(|| Error::Datos(format!("no hay un respaldo completo «{nombre}»")))?;
+    let origen = carpeta
+        .respaldos()
+        .join(&escogido.nombre)
+        .join("tablero.db");
+    if !sana(&origen).await {
+        return Err(Error::Datos(format!(
+            "el respaldo «{nombre}» está dañado (no pasó la revisión): se deja la base como estaba"
+        )));
+    }
+    let aparte = carpeta.respaldos().join(format!(
+        "{ANTES_DE_RECUPERAR}{}",
+        Local::now().format("%Y-%m-%d-%H%M%S")
+    ));
+    fs::create_dir_all(&aparte).map_err(archivo(&aparte))?;
+    let base = carpeta.base();
+    let mover = |de: &Path, a: &Path| -> Resultado<()> {
+        for sufijo in ["", "-wal", "-shm"] {
+            let desde = PathBuf::from(format!("{}{sufijo}", de.display()));
+            if desde.exists() {
+                let hasta = PathBuf::from(format!("{}{sufijo}", a.display()));
+                fs::rename(&desde, &hasta).map_err(archivo(&hasta))?;
+            }
+        }
+        Ok(())
+    };
+    let guardada = aparte.join("tablero.db");
+    mover(&base, &guardada)?;
+    let temporal = base.with_extension("db.recuperando");
+    let puesta = fs::copy(&origen, &temporal)
+        .map_err(archivo(&temporal))
+        .and_then(|_| fs::rename(&temporal, &base).map_err(archivo(&base)));
+    if puesta.is_err() || !sana(&base).await {
+        // Se deja todo como estaba.
+        let _ = fs::remove_file(&temporal);
+        let _ = fs::remove_file(&base);
+        mover(&guardada, &base)?;
+        let _ = fs::remove_dir(&aparte);
+        puesta?;
+        return Err(Error::Datos(
+            "la base recuperada no pasó la revisión: se deja la de antes".into(),
+        ));
+    }
+    if carpeta.config().is_file() {
+        let _ = fs::copy(carpeta.config(), aparte.join("config.toml"));
+    }
+    // Como «antes-de-actualizar»: las 2 últimas bases apartadas bastan.
+    if let Err(e) = podar_nombres(&carpeta.respaldos(), ANTES_DE_RECUPERAR, 2) {
+        tracing::warn!("No se pudieron borrar bases apartadas viejas: {e}");
+    }
+    Ok(guardada)
+}
+
+/// Lo que dejó la última copia a otro disco.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct EstadoCopia {
+    /// Cuándo salió bien la última vez (hora local, «AAAA-MM-DD HH:MM»).
+    pub ultima: Option<String>,
+    /// Por qué no se pudo la última vez que se intentó (el disco no estaba conectado…).
+    pub error: Option<String>,
+}
+
+pub fn estado_copia(carpeta: &Carpeta) -> EstadoCopia {
+    let texto = fs::read_to_string(carpeta.respaldos().join(ESTADO_COPIA)).unwrap_or_default();
+    let dato = |clave: &str| {
+        texto
+            .lines()
+            .find_map(|l| l.strip_prefix(clave))
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    EstadoCopia {
+        ultima: dato("ultima:"),
+        error: dato("error:"),
+    }
+}
+
+fn anotar_copia(carpeta: &Carpeta, e: &EstadoCopia) {
+    let texto = format!(
+        "ultima: {}\nerror: {}\n",
+        e.ultima.as_deref().unwrap_or(""),
+        e.error.as_deref().unwrap_or("").replace('\n', " ")
+    );
+    let _ = fs::write(carpeta.respaldos().join(ESTADO_COPIA), texto);
+}
+
+/// ¿Toca la copia semanal? (nunca se hizo, o la última buena fue hace 7 días o más)
+pub fn toca_copia(carpeta: &Carpeta, ahora: NaiveDateTime) -> bool {
+    estado_copia(carpeta)
+        .ultima
+        .and_then(|u| NaiveDateTime::parse_from_str(&u, "%Y-%m-%d %H:%M").ok())
+        .is_none_or(|u| ahora - u >= chrono::Duration::days(7))
+}
+
+/// Cuántos archivos se copiaron a otro disco.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Copiado {
+    pub nuevos: usize,
+    pub ya_estaban: usize,
+}
+
+/// Copia a otro disco o a una memoria USB (`destino`, la carpeta que escogió el usuario), dentro de
+/// `destino\Tablero`: la base (copia al momento con VACUUM INTO), config.toml y las claves cifradas (sin la clave
+/// de Windows no sirven), más los archivos de los correos y de los chats que falten (los que ya están no se vuelven
+/// a copiar). Si el disco no está conectado, no crea nada y lo dice. Anota cómo le fue (lo muestra «Hoy»).
+pub async fn copiar_fuera(
+    pool: &SqlitePool,
+    carpeta: &Carpeta,
+    destino: &Path,
+) -> Resultado<Copiado> {
+    // Una a la vez por carpeta de datos: «Copiar ahora» mientras corre la semanal no empieza otra encima.
+    static COPIANDO: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+    struct Suelta(PathBuf);
+    impl Drop for Suelta {
+        fn drop(&mut self) {
+            if let Ok(mut l) = COPIANDO.lock() {
+                l.retain(|r| *r != self.0);
+            }
+        }
+    }
+    {
+        let mut l = COPIANDO.lock().unwrap_or_else(|e| e.into_inner());
+        if l.iter().any(|r| r == carpeta.raiz()) {
+            return Err(Error::Datos(
+                "ya se está haciendo una copia a otro disco; espere a que termine".into(),
+            ));
+        }
+        l.push(carpeta.raiz().to_path_buf());
+    }
+    let _suelta = Suelta(carpeta.raiz().to_path_buf());
+    let r = copiar_fuera_sin_anotar(pool, carpeta, destino).await;
+    let mut e = estado_copia(carpeta);
+    match &r {
+        Ok(_) => {
+            e.ultima = Some(Local::now().format("%Y-%m-%d %H:%M").to_string());
+            e.error = None;
+        }
+        Err(error) => e.error = Some(error.to_string()),
+    }
+    anotar_copia(carpeta, &e);
+    r
+}
+
+async fn copiar_fuera_sin_anotar(
+    pool: &SqlitePool,
+    carpeta: &Carpeta,
+    destino: &Path,
+) -> Resultado<Copiado> {
+    if !destino.is_absolute() {
+        return Err(Error::Datos(format!(
+            "«{}» no es una carpeta completa (por ejemplo E:\\Copias)",
+            destino.display()
+        )));
+    }
+    // Si falta la carpeta de arriba, el disco no está conectado: no se crea nada.
+    if !destino.is_dir() && !destino.parent().is_some_and(Path::is_dir) {
+        return Err(Error::Datos(format!(
+            "{} no está conectado",
+            destino.display()
+        )));
+    }
+    let raiz = destino.join("Tablero");
+    if raiz.starts_with(carpeta.raiz()) || carpeta.raiz().starts_with(&raiz) {
+        return Err(Error::Datos(
+            "la copia debe ir a otro disco, no dentro de la carpeta de datos".into(),
+        ));
+    }
+    copiar_base(pool, carpeta, &raiz).await?;
+    let (origen, raiz) = (carpeta.raiz().to_path_buf(), raiz.clone());
+    tokio::task::spawn_blocking(move || {
+        let mut c = Copiado::default();
+        // Las claves se reemplazan siempre (cambian al renovar Microsoft); lo demás, solo lo que falta.
+        copiar_arbol(&origen.join("claves"), &raiz.join("claves"), true, &mut c)?;
+        for sub in ["correo", "adjuntos", "whatsapp/medios"] {
+            copiar_arbol(&origen.join(sub), &raiz.join(sub), false, &mut c)?;
+        }
+        Ok(c)
+    })
+    .await
+    .map_err(|e| Error::Datos(format!("la copia se cortó: {e}")))?
+}
+
+/// Copia los archivos de `de` a `a` (con sus carpetas). Un archivo que ya está con el mismo tamaño no se copia
+/// otra vez, salvo con `siempre`. Cada uno se escribe aparte y se cambia de nombre: nunca queda uno a medias.
+fn copiar_arbol(de: &Path, a: &Path, siempre: bool, c: &mut Copiado) -> Resultado<()> {
+    let Ok(entradas) = fs::read_dir(de) else {
+        return Ok(());
+    };
+    fs::create_dir_all(a).map_err(archivo(a))?;
+    for e in entradas.filter_map(|e| e.ok()) {
+        let (desde, hasta) = (e.path(), a.join(e.file_name()));
+        if desde.is_dir() {
+            copiar_arbol(&desde, &hasta, siempre, c)?;
+            continue;
+        }
+        let largo = e.metadata().map_err(archivo(&desde))?.len();
+        if !siempre && fs::metadata(&hasta).is_ok_and(|m| m.len() == largo) {
+            c.ya_estaban += 1;
+            continue;
+        }
+        let temporal = a.join(format!("{}.copiando", e.file_name().to_string_lossy()));
+        fs::copy(&desde, &temporal).map_err(archivo(&temporal))?;
+        fs::rename(&temporal, &hasta).map_err(archivo(&hasta))?;
+        c.nuevos += 1;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::base;
+
+    fn d(texto: &str) -> NaiveDate {
+        texto.parse().unwrap()
+    }
+
+    #[tokio::test]
+    async fn el_respaldo_tiene_los_datos_y_se_reemplaza_el_mismo_dia() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let pool = base::abrir(&carpeta.base()).await.unwrap();
+        let org = crate::config::Organizacion {
+            id: "6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5".into(),
+            nombre: "Antes".into(),
+        };
+        base::asegurar_organizacion(&pool, &org).await.unwrap();
+        fs::write(carpeta.config(), "config de prueba").unwrap();
+
+        let dia = d("2026-12-14");
+        assert!(!existe(&carpeta, dia));
+        assert_eq!(ultimo(&carpeta), None);
+        respaldar(&pool, &carpeta, d("2026-12-01"), 14)
+            .await
+            .unwrap();
+        let ruta = respaldar(&pool, &carpeta, dia, 14).await.unwrap();
+        assert!(existe(&carpeta, dia));
+        assert_eq!(ultimo(&carpeta), Some(dia));
+        assert_eq!(
+            fs::read_to_string(ruta.with_file_name("config.toml")).unwrap(),
+            "config de prueba",
+            "cada respaldo lleva su config.toml"
+        );
+
+        // Un cambio después y otro respaldo el mismo día: queda el más reciente.
+        base::asegurar_organizacion(
+            &pool,
+            &crate::config::Organizacion {
+                nombre: "Después".into(),
+                ..org
+            },
+        )
+        .await
+        .unwrap();
+        respaldar(&pool, &carpeta, dia, 14).await.unwrap();
+
+        let copia = base::abrir_solo_lectura(&ruta).await.unwrap();
+        let nombre: String = sqlx::query_scalar("SELECT nombre FROM organizaciones")
+            .fetch_one(&copia)
+            .await
+            .unwrap();
+        assert_eq!(nombre, "Después");
+        assert!(!ruta.with_file_name("tablero.db.nuevo").exists());
+
+        let l = lista(&carpeta).unwrap();
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[0].nombre, "2026-12-14");
+        assert!(l.iter().all(|c| c.completo && c.con_config && c.tamano > 0));
+    }
+
+    #[tokio::test]
+    async fn un_respaldo_que_falla_no_cuenta_como_hecho() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let pool = base::abrir(&carpeta.base()).await.unwrap();
+        pool.close().await; // la base cerrada: VACUUM INTO falla
+        let dia = d("2026-12-15");
+        assert!(respaldar(&pool, &carpeta, dia, 14).await.is_err());
+        assert!(!existe(&carpeta, dia));
+        assert_eq!(ultimo(&carpeta), None);
+        assert!(
+            !carpeta.respaldos().join("2026-12-15").exists(),
+            "no queda una carpeta vacía que cuente como uno de los 14"
+        );
+    }
+
+    #[test]
+    fn se_guardan_los_14_completos_mas_recientes_y_se_borran_los_a_medias() {
+        let tmp = tempfile::tempdir().unwrap();
+        let respaldos = tmp.path();
+        for i in 0..20u64 {
+            let dia = d("2026-12-01").checked_add_days(Days::new(i)).unwrap();
+            let dir = respaldos.join(dia.format(FORMATO).to_string());
+            fs::create_dir(&dir).unwrap();
+            // El más nuevo quedó a medias (falló): no cuenta como uno de los 14.
+            if i < 19 {
+                fs::write(dir.join("tablero.db"), b"x").unwrap();
+            }
+        }
+        fs::create_dir(respaldos.join("no-es-fecha")).unwrap();
+
+        let borrados = podar(respaldos, 14).unwrap();
+        assert_eq!(borrados.len(), 6);
+        assert!(
+            !respaldos.join("2026-12-20").exists(),
+            "el fallido se borra"
+        );
+        assert!(!respaldos.join("2026-12-05").exists());
+        assert!(respaldos.join("2026-12-06").exists());
+        assert!(respaldos.join("2026-12-19").exists());
+        assert!(
+            respaldos.join("no-es-fecha").exists(),
+            "lo que no es respaldo no se toca"
+        );
+    }
+
+    #[test]
+    fn proximo_respaldo_a_las_dos() {
+        let t = |s: &str| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
+        assert_eq!(proximo(t("2026-12-14 01:30"), 2), t("2026-12-14 02:00"));
+        assert_eq!(proximo(t("2026-12-14 02:00"), 2), t("2026-12-15 02:00"));
+        assert_eq!(proximo(t("2026-12-31 23:00"), 2), t("2027-01-01 02:00"));
+    }
+
+    #[test]
+    fn el_respaldo_diario_atrasado_se_hace_al_despertar() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let t = |s: &str| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
+        assert!(!atrasado(&carpeta, t("2026-12-15 01:59"), 2));
+        assert!(atrasado(&carpeta, t("2026-12-15 07:10"), 2));
+        let dir = carpeta.respaldos().join("2026-12-15");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("tablero.db"), b"x").unwrap();
+        assert!(!atrasado(&carpeta, t("2026-12-15 07:10"), 2));
+    }
+
+    #[tokio::test]
+    async fn antes_de_actualizar_la_base_queda_una_copia() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        assert_eq!(antes_de_actualizar(&carpeta).await.unwrap(), None);
+        // Una base de una versión anterior (le faltan migraciones).
+        let pool = base::abrir_sin_migrar(&carpeta.base()).await.unwrap();
+        base::MIGRACIONES.run_to(5, &pool).await.unwrap();
+        pool.close().await;
+        let copia = antes_de_actualizar(&carpeta).await.unwrap().unwrap();
+        assert!(copia.ends_with("antes-de-actualizar-0005/tablero.db"));
+        let vieja = base::abrir_solo_lectura(&copia).await.unwrap();
+        assert_eq!(base::migraciones_aplicadas(&vieja).await.unwrap(), 5);
+        vieja.close().await;
+        // Al día: nada que copiar.
+        base::abrir(&carpeta.base()).await.unwrap().close().await;
+        assert_eq!(antes_de_actualizar(&carpeta).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn recuperar_un_respaldo_de_verdad_deja_todo_como_estaba_ese_dia() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let pool = base::abrir(&carpeta.base()).await.unwrap();
+        let org = "6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5";
+        base::asegurar_organizacion(
+            &pool,
+            &crate::config::Organizacion {
+                id: org.into(),
+                nombre: "Prueba".into(),
+            },
+        )
+        .await
+        .unwrap();
+        for i in 0..50 {
+            base::auditar(&pool, org, "prueba", &format!("antes {i}"), None)
+                .await
+                .unwrap();
+        }
+        let foto: Vec<String> = sqlx::query_scalar("SELECT accion FROM auditoria ORDER BY accion")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        respaldar(&pool, &carpeta, d("2026-12-14"), 14)
+            .await
+            .unwrap();
+        // Después del respaldo pasan cosas (que se pierden al recuperar, pero quedan aparte).
+        base::auditar(&pool, org, "prueba", "después", None)
+            .await
+            .unwrap();
+        pool.close().await;
+
+        assert!(recuperar(&carpeta, "no-existe").await.is_err());
+        assert!(recuperar(&carpeta, "../2026-12-14").await.is_err());
+        // Dos bases apartadas de recuperaciones anteriores: tras esta quedan solo las 2 últimas.
+        for viejo in ["2026-01-01-080000", "2026-06-01-080000"] {
+            fs::create_dir_all(
+                carpeta
+                    .respaldos()
+                    .join(format!("{ANTES_DE_RECUPERAR}{viejo}")),
+            )
+            .unwrap();
+        }
+        let aparte = recuperar(&carpeta, "2026-12-14").await.unwrap();
+        let apartadas: Vec<String> = fs::read_dir(carpeta.respaldos())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(ANTES_DE_RECUPERAR))
+            .collect();
+        assert_eq!(apartadas.len(), 2, "{apartadas:?}");
+        assert!(!apartadas.iter().any(|n| n.ends_with("2026-01-01-080000")));
+
+        let pool = base::abrir(&carpeta.base()).await.unwrap();
+        let ahora: Vec<String> = sqlx::query_scalar("SELECT accion FROM auditoria ORDER BY accion")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(ahora, foto, "la base recuperada tiene lo mismo que ese día");
+        pool.close().await;
+        let antes = base::abrir_solo_lectura(&aparte).await.unwrap();
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM auditoria WHERE accion = 'después'")
+            .fetch_one(&antes)
+            .await
+            .unwrap();
+        assert_eq!(n, 1, "la base de antes de recuperar quedó aparte, completa");
+        antes.close().await;
+    }
+
+    #[tokio::test]
+    async fn un_respaldo_danado_no_se_recupera() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        base::abrir(&carpeta.base()).await.unwrap().close().await;
+        let dir = carpeta.respaldos().join("2026-12-14");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("tablero.db"), b"esto no es una base").unwrap();
+        let antes = fs::read(carpeta.base()).unwrap();
+        assert!(recuperar(&carpeta, "2026-12-14").await.is_err());
+        assert_eq!(
+            fs::read(carpeta.base()).unwrap(),
+            antes,
+            "la base no cambió"
+        );
+    }
+
+    #[tokio::test]
+    async fn la_copia_a_otro_disco_lleva_todo_y_solo_copia_lo_nuevo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path().join("datos")).unwrap();
+        let pool = base::abrir(&carpeta.base()).await.unwrap();
+        fs::write(carpeta.config(), "config").unwrap();
+        carpeta.escribir("claves/correo-a.bin", b"cifrada").unwrap();
+        carpeta.escribir("correo/a/2026-12/1.eml", b"uno").unwrap();
+        carpeta
+            .escribir("whatsapp/medios/chat/2026-12/foto.jpg", b"foto")
+            .unwrap();
+        carpeta
+            .escribir("whatsapp/motor/sesion.db", b"llaves")
+            .unwrap();
+
+        // Disco no conectado: no se crea nada y queda anotado.
+        let usb = tmp.path().join("usb");
+        let no_esta = usb.join("no-conectado").join("Copias");
+        assert!(copiar_fuera(&pool, &carpeta, &no_esta).await.is_err());
+        assert!(!no_esta.exists());
+        assert!(
+            estado_copia(&carpeta)
+                .error
+                .unwrap()
+                .contains("no está conectado")
+        );
+        assert!(toca_copia(&carpeta, Local::now().naive_local()));
+
+        fs::create_dir(&usb).unwrap();
+        let c = copiar_fuera(&pool, &carpeta, &usb).await.unwrap();
+        assert_eq!(c.nuevos, 3);
+        let raiz = usb.join("Tablero");
+        assert!(sana(&raiz.join("tablero.db")).await);
+        assert_eq!(fs::read(raiz.join("config.toml")).unwrap(), b"config");
+        assert_eq!(
+            fs::read(raiz.join("claves/correo-a.bin")).unwrap(),
+            b"cifrada"
+        );
+        assert_eq!(
+            fs::read(raiz.join("whatsapp/medios/chat/2026-12/foto.jpg")).unwrap(),
+            b"foto"
+        );
+        assert!(
+            !raiz.join("whatsapp/motor").exists(),
+            "las sesiones de WhatsApp no salen"
+        );
+        let e = estado_copia(&carpeta);
+        assert!(e.ultima.is_some() && e.error.is_none());
+        assert!(!toca_copia(&carpeta, Local::now().naive_local()));
+
+        carpeta.escribir("correo/a/2026-12/2.eml", b"dos").unwrap();
+        let c = copiar_fuera(&pool, &carpeta, &usb).await.unwrap();
+        assert_eq!(
+            (c.nuevos, c.ya_estaban),
+            (2, 2),
+            "la clave y el correo nuevo"
+        );
+
+        // Dos a la vez («Copiar ahora» con la semanal corriendo): la segunda no empieza.
+        let (a, b) = tokio::join!(
+            copiar_fuera(&pool, &carpeta, &usb),
+            copiar_fuera(&pool, &carpeta, &usb)
+        );
+        assert!(a.is_ok());
+        assert!(b.unwrap_err().to_string().contains("ya se está haciendo"));
+        assert!(
+            copiar_fuera(&pool, &carpeta, &usb).await.is_ok(),
+            "y después sí"
+        );
+
+        // Nunca dentro de la carpeta de datos.
+        assert!(copiar_fuera(&pool, &carpeta, carpeta.raiz()).await.is_err());
+        pool.close().await;
+    }
+}

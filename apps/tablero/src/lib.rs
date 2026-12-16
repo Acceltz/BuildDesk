@@ -1,0 +1,11 @@
+//! Lo que comparten la consola (`tablero`) y la app de escritorio: abrir la carpeta de datos
+//! ([`sesion`]), el servicio que lee correo y WhatsApp ([`servicio`]), exportar ([`exportar`]) y enviar
+//! ([`envio`], paso 4.3d, apagado hasta que el usuario lo prenda).
+
+pub mod asistente;
+pub mod claude;
+pub mod envio;
+pub mod exportar;
+pub mod propuestas;
+pub mod servicio;
+pub mod sesion;

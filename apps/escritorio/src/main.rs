@@ -1,0 +1,975 @@
+//! App de escritorio del Tablero (Tauri). Al abrirse toma la carpeta de datos y corre el servicio
+//! (correo y WhatsApp) en este mismo proceso; al cerrarse lo detiene con su respaldo final
+//! (decisiones 33 y 34). La pantalla está en `ui/` y le pide los datos a [`datos`].
+
+// Sin ventana de consola detrás de la app (en la versión de pruebas sí, para ver el registro).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+#[cfg(windows)]
+mod avisos;
+mod comandos_correo;
+mod datos;
+#[cfg(windows)]
+mod elegir;
+mod vida;
+mod vincular;
+
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use datos::{Datos, R};
+use serde::Serialize;
+use tauri::async_runtime::JoinHandle;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tokio::sync::{Notify, oneshot};
+
+struct Estado {
+    /// Si no se pudo abrir la carpeta (por ejemplo, el servicio ya corre en una consola), el porqué. Vacío mientras
+    /// se abre (si la vez anterior todavía se está cerrando, se espera a que termine).
+    datos: OnceLock<Result<Datos, String>>,
+    /// La carpeta de datos (para el registro de la app y la marca de «abierta»).
+    registro: Option<std::path::PathBuf>,
+    /// Si el servicio se cayó por dentro, el porqué (la pantalla deja de decir «Conectado»).
+    caido: Arc<Mutex<Option<String>>>,
+    /// Si la vez anterior la app no se cerró bien, el aviso.
+    anterior: Mutex<Option<String>>,
+    /// Para pedirle al servicio que se cierre, y esperarlo.
+    servicio: Mutex<Option<(oneshot::Sender<()>, JoinHandle<()>)>>,
+    /// El candado de la carpeta, mientras la app esté abierta: si el servicio se cae, otra app no puede abrir la
+    /// base y escribir a la vez.
+    candado: Mutex<Option<std::fs::File>>,
+    /// El servicio se detuvo bien (estaba andando y hizo su respaldo final): solo así se quita la marca de «abierta».
+    cerrado_bien: std::sync::atomic::AtomicBool,
+    /// Botón «Traer ahora».
+    ahora: Arc<Notify>,
+    /// Cómo va el motor propio de cada número de WhatsApp (el QR para vincular).
+    motor: Arc<whatsapp::motor::Panel>,
+}
+
+impl Estado {
+    fn datos(&self) -> R<&Datos> {
+        match self.datos.get() {
+            Some(d) => d.as_ref().map_err(Clone::clone),
+            None => Err("Abriendo el Tablero: la vez anterior todavía se está cerrando (guarda el respaldo final). \
+                 Se abre sola en cuanto termine."
+                .into()),
+        }
+    }
+}
+
+/// Toma la carpeta de datos sin trabar la ventana: si la vez anterior todavía se está cerrando, espera a que
+/// termine (paso 4.4b, punto 14). Al final avisa a la pantalla (`listo`).
+async fn arrancar(app: AppHandle) {
+    let e = app.state::<Estado>();
+    let hecho = match nucleo::carpeta::Carpeta::preparar() {
+        Ok(carpeta) => vida::esperar_candado(
+            || tablero::sesion::abrir(carpeta.clone(), "servicio"),
+            Duration::from_secs(180),
+        )
+        .await
+        .map_err(|e| format!("{e:#}")),
+        Err(e) => Err(e.to_string()),
+    }
+    .and_then(|escritor| arrancar_con(&app, &e, escritor).map_err(|e| e.to_string()));
+    if let Err(error) = &hecho {
+        vida::anotar(&format!("No se pudo abrir la carpeta: {error}"));
+    }
+    let _ = e.datos.set(hecho);
+    let _ = app.emit("listo", ());
+}
+
+fn arrancar_con(
+    app: &AppHandle,
+    e: &Estado,
+    escritor: tablero::sesion::Escritor,
+) -> Result<Datos, Box<dyn std::error::Error>> {
+    if let Some(r) = &e.registro {
+        *e.anterior.lock().unwrap() = vida::marcar_abierta(r);
+    }
+    *e.candado.lock().unwrap() = Some(escritor.candado()?);
+    // Las fotos de WhatsApp y de los correos se muestran directo de su carpeta; la pantalla no puede
+    // leer nada más (ni la base ni las claves).
+    for carpeta in [
+        escritor.carpeta.raiz().join("whatsapp").join("medios"),
+        escritor.carpeta.raiz().join("adjuntos"),
+    ] {
+        app.asset_protocol_scope().allow_directory(carpeta, true)?;
+    }
+    let datos = Datos {
+        carpeta: escritor.carpeta.clone(),
+        config: escritor.config.clone(),
+        pool: escritor.pool.clone(),
+    };
+    let (cerrar, cierre) = oneshot::channel::<()>();
+    let (ahora, motor) = (e.ahora.clone(), e.motor.clone());
+    let ventana = app.clone();
+    #[cfg(windows)]
+    avisos::preparar();
+    let para_avisos = datos.clone();
+    let enlace = tablero::servicio::Enlace {
+        ahora: ahora.clone(),
+        motor: motor.clone(),
+        // Llegó algo: la pantalla se pone al día sola (evento `datos-nuevos`), y lo de los chats vigilados sale
+        // como aviso de Windows.
+        aviso: Some(Box::new(move |que| {
+            let _ = ventana.emit("datos-nuevos", que);
+            if que == "whatsapp" {
+                tauri::async_runtime::spawn(avisar_vigilados(ventana.clone(), para_avisos.clone()));
+            }
+        })),
+    };
+    let (caido, aviso) = (e.caido.clone(), app.clone());
+    let tarea = tauri::async_runtime::spawn(async move {
+        let cierre = async {
+            let _ = cierre.await;
+            "app cerrada"
+        };
+        // Aparte, para enterarse también si se cae con una falla (panic) y avisar a la pantalla (punto 13).
+        let servicio =
+            tauri::async_runtime::spawn(tablero::servicio::correr(escritor, cierre, enlace));
+        let error = match servicio.await {
+            Ok(Ok(())) => return,
+            Ok(Err(e)) => format!("{e:#}"),
+            Err(_) => "falló por dentro (ver registro\\app.log)".to_string(),
+        };
+        vida::anotar(&format!("El servicio se detuvo solo: {error}"));
+        *caido.lock().unwrap() = Some(error.clone());
+        let _ = aviso.emit("servicio-caido", error);
+    });
+    *e.servicio.lock().unwrap() = Some((cerrar, tarea));
+    Ok(datos)
+}
+
+/// Un aviso de Windows por chat vigilado con algo nuevo; al tocarlo, la ventana sale al frente con ese chat.
+async fn avisar_vigilados(app: AppHandle, d: Datos) {
+    let avisos = match datos::avisos(&d).await {
+        Ok(a) => a,
+        Err(e) => return tracing::error!("No se pudieron revisar los chats vigilados: {e}"),
+    };
+    for a in avisos {
+        let titulo = if a.cuantos > 1 {
+            format!("{} · {} mensajes nuevos", a.chat, a.cuantos)
+        } else {
+            a.chat.clone()
+        };
+        let app = app.clone();
+        let chat_id = a.chat_id.clone();
+        let al_tocar = move || {
+            if let Some(v) = app.get_webview_window("main") {
+                let _ = v.unminimize();
+                let _ = v.show();
+                let _ = v.set_focus();
+            }
+            let _ = app.emit("abrir-chat", &chat_id);
+        };
+        #[cfg(windows)]
+        if let Err(e) = avisos::mostrar(&titulo, &format!("{}: {}", a.quien, a.texto), al_tocar) {
+            tracing::error!("No se pudo mostrar el aviso de un chat vigilado: {e}");
+        }
+        #[cfg(not(windows))]
+        let _ = (titulo, al_tocar);
+    }
+}
+
+fn main() {
+    // El registro de la app va en la carpeta de datos, desde antes de abrirla (para anotar también las fallas).
+    let registro = nucleo::carpeta::Carpeta::ubicar()
+        .ok()
+        .map(|c| c.registro());
+    if let Some(r) = &registro {
+        vida::empezar(r);
+    }
+    let app = tauri::Builder::default()
+        .setup(move |app| {
+            app.manage(Estado {
+                datos: OnceLock::new(),
+                registro,
+                caido: Arc::default(),
+                anterior: Mutex::new(None),
+                servicio: Mutex::new(None),
+                candado: Mutex::new(None),
+                cerrado_bien: Default::default(),
+                ahora: Arc::new(Notify::new()),
+                motor: Arc::default(),
+            });
+            if let Some(v) = app.get_webview_window("main") {
+                vida::acomodar(&v);
+                #[cfg(windows)]
+                vida::escuchar_windows(&v);
+            }
+            tauri::async_runtime::spawn(arrancar(app.handle().clone()));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            inicio,
+            hoy,
+            correos,
+            correo,
+            agregar_cuenta,
+            agregar_microsoft,
+            contratos,
+            agregar_contrato,
+            chats,
+            motor_whatsapp,
+            agregar_numero,
+            historial_viejo,
+            pedir_de_nuevo,
+            quitar_numero,
+            reiniciar_numero,
+            codigo_numero,
+            mensajes,
+            marcar,
+            ruta,
+            abrir,
+            traer_ahora,
+            config,
+            guardar_config,
+            pedir_archivo,
+            etiquetas,
+            crear_etiqueta,
+            borrar_etiqueta,
+            reglas_etiqueta,
+            agregar_regla_etiqueta,
+            borrar_regla_etiqueta,
+            etiquetar,
+            reglas_contrato,
+            agregar_regla_contrato,
+            quitar_regla_contrato,
+            buscar,
+            personas,
+            temas,
+            espacio,
+            propuestas,
+            resolver_propuesta,
+            conector_claude,
+            ficha_persona,
+            guardar_persona,
+            juntar_persona,
+            separar_contacto,
+            equipo,
+            nuevo_del_equipo,
+            asignar_correo,
+            nota_correo,
+            vigilar_chat,
+            preguntas,
+            responder_contrato,
+            contrato_correo,
+            hecho_correo,
+            exportar,
+            enviar_whatsapp,
+            enviar_correo,
+            respuesta_auto,
+            poner_respuesta_auto,
+            claude_charla,
+            panel_claude,
+            claude_nueva,
+            poner_nota_claude,
+            revisar_alertas,
+            claude_programa,
+            carpeta_claude,
+            buscar_claude,
+            salud,
+            regla_claude,
+            poner_regla_claude,
+            para_responder,
+            con_respuesta,
+            autorizar_envio,
+            comandos_correo::respaldos,
+            comandos_correo::recuperar_respaldo,
+            comandos_correo::copia_externa,
+            comandos_correo::copiar_ahora,
+            comandos_correo::chats_propuestos,
+            comandos_correo::responder_propuesto,
+            comandos_correo::volver_a_entrar,
+            comandos_correo::reintentar_saltados,
+        ])
+        .build(tauri::generate_context!())
+        .expect("no se pudo abrir la ventana del Tablero");
+
+    app.run(|app, evento| {
+        // Cerraron la ventana: antes de salir, el servicio hace el respaldo final.
+        if let RunEvent::ExitRequested {
+            ref api,
+            code: None,
+            ..
+        } = evento
+            && app.state::<Estado>().servicio.lock().unwrap().is_some()
+        {
+            vida::anotar("Cerraron la ventana: se detiene el servicio con su respaldo final.");
+            api.prevent_exit();
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                detener_servicio(&app.state::<Estado>()).await;
+                app.exit(0);
+            });
+        } else if let RunEvent::Exit = evento {
+            // El último momento: llega también cuando Windows cierra la sesión o se apaga (sin pasar por lo de
+            // arriba). Si el servicio sigue, se espera su respaldo final aquí (punto 15).
+            let e = app.state::<Estado>();
+            if e.servicio.lock().unwrap().is_some() {
+                vida::anotar(
+                    "La app se cierra con el servicio andando: se espera el respaldo final.",
+                );
+                #[cfg(windows)]
+                vida::guardando();
+                let a_tiempo = tauri::async_runtime::block_on(tokio::time::timeout(
+                    Duration::from_secs(90),
+                    detener_servicio(&e),
+                ));
+                if a_tiempo.is_err() {
+                    vida::anotar("El servicio no terminó en 90 segundos: la app se cierra igual.");
+                }
+            }
+            if let Some(r) = &e.registro
+                && e.cerrado_bien.load(std::sync::atomic::Ordering::SeqCst)
+            {
+                vida::marcar_cerrada(r);
+            } else if e.datos.get().is_some_and(Result::is_ok) {
+                vida::anotar(
+                    "La app se cerró sin el respaldo final: el servicio ya no estaba andando.",
+                );
+            }
+            #[cfg(windows)]
+            vida::listo_para_apagar();
+        }
+    });
+}
+
+/// Cómo está la app por dentro, para la pantalla: si el servicio se cayó, y si la vez anterior no se cerró bien.
+#[derive(Serialize)]
+struct Salud {
+    abriendo: bool,
+    caido: Option<String>,
+    anterior: Option<String>,
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn salud(e: Pedido<'_>) -> Salud {
+    Salud {
+        abriendo: e.datos.get().is_none(),
+        caido: e.caido.lock().unwrap().clone(),
+        anterior: e.anterior.lock().unwrap().take(),
+    }
+}
+
+/// Detiene el servicio (con su respaldo) y espera a que suelte la base.
+async fn detener_servicio(e: &Estado) {
+    let pendiente = e.servicio.lock().unwrap().take();
+    if let Some((cerrar, tarea)) = pendiente {
+        // Si ya se había caído, no hay a quién avisar (o queda anotado en `caido`): no es un cierre bien hecho.
+        let avisado = cerrar.send(()).is_ok();
+        let termino = tarea.await.is_ok();
+        if avisado && termino && e.caido.lock().unwrap().is_none() {
+            e.cerrado_bien
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- comandos de la pantalla
+
+type Pedido<'a> = State<'a, Estado>;
+
+/// Botón «Traer ahora»: el servicio revisa ya el correo y WhatsApp.
+#[tauri::command(rename_all = "snake_case")]
+fn traer_ahora(e: Pedido<'_>) -> R<()> {
+    e.datos()?;
+    e.ahora.notify_one();
+    Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn config(e: Pedido<'_>) -> R<nucleo::config::Config> {
+    Ok(e.datos()?.config.clone())
+}
+
+/// Guarda la configuración y reabre la app para que el servicio arranque con ella (si algo falla
+/// después de guardar, igual se reabre: la app nunca queda sin servicio).
+#[tauri::command(rename_all = "snake_case")]
+async fn guardar_config(app: AppHandle, e: Pedido<'_>, config: nucleo::config::Config) -> R<()> {
+    let d = e.datos()?;
+    let amplio = datos::guardar_config(d, config)?;
+    detener_servicio(&e).await;
+    if amplio && let Err(error) = datos::releer_correo(d).await {
+        tracing::error!("No se pudo volver a leer el historial del correo: {error}");
+    }
+    app.request_restart();
+    Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn inicio(e: Pedido<'_>) -> R<datos::Inicio> {
+    datos::inicio(e.datos()?).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn hoy(e: Pedido<'_>) -> R<datos::Hoy> {
+    datos::hoy(e.datos()?).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn correos(
+    e: Pedido<'_>,
+    filtro: datos::FiltroCorreo,
+) -> R<Vec<correo::consultas::FilaCorreo>> {
+    datos::correos(e.datos()?, filtro).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn correo(e: Pedido<'_>, id: String) -> R<datos::CorreoAbierto> {
+    datos::correo(e.datos()?, &id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn agregar_cuenta(e: Pedido<'_>, cuenta: datos::CuentaNueva) -> R<()> {
+    datos::agregar_cuenta(e.datos()?, cuenta).await.map(drop)
+}
+
+#[derive(Clone, Serialize)]
+struct CodigoMicrosoft {
+    pagina: String,
+    codigo: String,
+}
+
+/// Le muestra a la pantalla el código de Microsoft (evento `codigo-microsoft`) y espera el inicio de sesión.
+#[tauri::command(rename_all = "snake_case")]
+async fn agregar_microsoft(
+    app: AppHandle,
+    e: Pedido<'_>,
+    direccion: String,
+    contrato: Option<String>,
+) -> R<()> {
+    datos::agregar_microsoft(e.datos()?, &direccion, contrato.as_deref(), |c| {
+        let _ = app.emit(
+            "codigo-microsoft",
+            CodigoMicrosoft {
+                pagina: c.verification_uri.clone(),
+                codigo: c.user_code.clone(),
+            },
+        );
+    })
+    .await
+    .map(drop)
+}
+
+/// Paso 4.3d: una cuenta de Microsoft vuelve a iniciar sesión para dar el permiso de enviar (se puede dar con el
+/// envío apagado: solo es el permiso; nada sale hasta prenderlo).
+#[tauri::command(rename_all = "snake_case")]
+async fn autorizar_envio(app: AppHandle, e: Pedido<'_>, cuenta_id: String) -> R<()> {
+    datos::autorizar_envio(e.datos()?, &cuenta_id, |c| {
+        let _ = app.emit(
+            "codigo-microsoft",
+            CodigoMicrosoft {
+                pagina: c.verification_uri.clone(),
+                codigo: c.user_code.clone(),
+            },
+        );
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn enviar_whatsapp(
+    e: Pedido<'_>,
+    chat_id: String,
+    mensaje: String,
+    desde: Option<String>,
+) -> R<()> {
+    datos::enviar_whatsapp(e.datos()?, &e.motor, &chat_id, &mensaje, desde.as_deref()).await
+}
+
+/// Lo enviado entra al Tablero en la revisión que se pide aquí mismo (desde Enviados).
+#[tauri::command(rename_all = "snake_case")]
+async fn enviar_correo(
+    e: Pedido<'_>,
+    cuenta_id: String,
+    borrador: correo::envio::Borrador,
+    responde_a: Option<String>,
+) -> R<correo::envio::Enviado> {
+    let r = datos::enviar_correo(e.datos()?, &cuenta_id, &borrador, responde_a.as_deref()).await?;
+    e.ahora.notify_one();
+    Ok(r)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn para_responder(e: Pedido<'_>, id: String) -> R<tablero::envio::ParaResponder> {
+    datos::para_responder(e.datos()?, &id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn con_respuesta(e: Pedido<'_>) -> R<Vec<tablero::envio::ConRespuesta>> {
+    datos::con_respuesta(e.datos()?).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn respuesta_auto(e: Pedido<'_>, chat_id: String) -> R<Option<String>> {
+    datos::respuesta_auto(e.datos()?, &chat_id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn poner_respuesta_auto(e: Pedido<'_>, chat_id: String, texto: String) -> R<()> {
+    datos::poner_respuesta_auto(e.datos()?, &chat_id, &texto).await
+}
+
+/// Lo que va haciendo Claude en la charla de un chat (para mostrarlo mientras piensa).
+#[derive(Clone, Serialize)]
+struct PasoClaude {
+    chat_id: String,
+    texto: String,
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn claude_charla(
+    app: AppHandle,
+    e: Pedido<'_>,
+    chat_id: String,
+    pregunta: String,
+) -> R<tablero::asistente::Charla> {
+    let id = chat_id.clone();
+    let paso = move |texto: String| {
+        let _ = app.emit(
+            "claude-paso",
+            PasoClaude {
+                chat_id: id.clone(),
+                texto,
+            },
+        );
+    };
+    datos::claude_charla(e.datos()?, &chat_id, &pregunta, &paso).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn panel_claude(e: Pedido<'_>, chat_id: String) -> R<datos::PanelClaude> {
+    datos::panel_claude(e.datos()?, &chat_id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn claude_nueva(e: Pedido<'_>, chat_id: String) -> R<()> {
+    datos::claude_nueva(e.datos()?, &chat_id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn poner_nota_claude(
+    e: Pedido<'_>,
+    chat_id: String,
+    como_hablo: String,
+    que_contar: String,
+) -> R<()> {
+    datos::poner_nota_claude(e.datos()?, &chat_id, &como_hablo, &que_contar).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn revisar_alertas(e: Pedido<'_>, chat_id: String) -> R<()> {
+    datos::revisar_alertas(e.datos()?, &chat_id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn claude_programa(e: Pedido<'_>) -> R<String> {
+    datos::claude_programa(e.datos()?)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn carpeta_claude(e: Pedido<'_>, carpeta: String) -> R<String> {
+    datos::carpeta_claude(e.datos()?, &carpeta)
+}
+
+/// «Buscar Claude Code…»: el usuario escoge el archivo y se prueba con `--version` antes de guardarlo (la pantalla
+/// lo guarda en la configuración).
+#[tauri::command(rename_all = "snake_case")]
+async fn buscar_claude() -> R<Option<(String, String)>> {
+    #[cfg(windows)]
+    {
+        let Some(ruta) = tauri::async_runtime::spawn_blocking(elegir::archivo_claude)
+            .await
+            .map_err(|e| e.to_string())?
+        else {
+            return Ok(None);
+        };
+        let programa =
+            tablero::asistente::desde_archivo(&ruta, std::env::var_os("PATH").as_deref());
+        let version = tablero::asistente::version(&programa)
+            .await
+            .map_err(|e| format!("Ese archivo no respondió como Claude Code: {e:#}"))?;
+        Ok(Some((ruta.display().to_string(), version)))
+    }
+    #[cfg(not(windows))]
+    Err("solo en Windows".into())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn regla_claude(e: Pedido<'_>, chat_id: String) -> R<tablero::asistente::ReglaDeChat> {
+    datos::regla_claude(e.datos()?, &chat_id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn poner_regla_claude(
+    e: Pedido<'_>,
+    chat_id: String,
+    instruccion: String,
+    limite_dia: i64,
+    activa: bool,
+) -> R<()> {
+    datos::poner_regla_claude(e.datos()?, &chat_id, &instruccion, limite_dia, activa).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn contratos(e: Pedido<'_>) -> R<Vec<nucleo::contratos::Contrato>> {
+    datos::contratos(e.datos()?).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn agregar_contrato(e: Pedido<'_>, codigo: String, nombre: String, lado: String) -> R<()> {
+    datos::agregar_contrato(e.datos()?, &codigo, &nombre, &lado)
+        .await
+        .map(drop)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn chats(
+    e: Pedido<'_>,
+    marca: Option<String>,
+    etiqueta: Option<String>,
+) -> R<Vec<whatsapp::chats::FilaChat>> {
+    datos::chats(e.datos()?, marca.as_deref(), etiqueta.as_deref()).await
+}
+
+/// Pide un archivo «a pedido» y despierta al servicio para que lo baje ya.
+#[tauri::command(rename_all = "snake_case")]
+async fn pedir_archivo(e: Pedido<'_>, adjunto_id: String) -> R<()> {
+    datos::pedir_archivo(e.datos()?, &adjunto_id).await?;
+    e.ahora.notify_one();
+    Ok(())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn ficha_persona(
+    e: Pedido<'_>,
+    id: Option<String>,
+    canal: Option<String>,
+    quien: Option<String>,
+) -> R<nucleo::personas::Ficha> {
+    datos::ficha_persona(
+        e.datos()?,
+        id.as_deref(),
+        canal.as_deref(),
+        quien.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn guardar_persona(
+    e: Pedido<'_>,
+    id: String,
+    de: Option<(String, String)>,
+    nombre: String,
+    equipo: bool,
+    nota: Option<String>,
+) -> R<String> {
+    let de = de.as_ref().map(|(c, q)| (c.as_str(), q.as_str()));
+    datos::guardar_persona(e.datos()?, &id, de, &nombre, equipo, nota.as_deref()).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn juntar_persona(
+    e: Pedido<'_>,
+    id: String,
+    de: Option<(String, String)>,
+    canal: String,
+    quien: String,
+) -> R<String> {
+    let de = de.as_ref().map(|(c, q)| (c.as_str(), q.as_str()));
+    datos::juntar_persona(e.datos()?, &id, de, &canal, &quien).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn separar_contacto(e: Pedido<'_>, canal: String, quien: String) -> R<()> {
+    datos::separar_contacto(e.datos()?, &canal, &quien).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn equipo(e: Pedido<'_>) -> R<Vec<nucleo::personas::DelEquipo>> {
+    datos::equipo(e.datos()?).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn nuevo_del_equipo(e: Pedido<'_>, nombre: String) -> R<String> {
+    datos::nuevo_del_equipo(e.datos()?, &nombre).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn asignar_correo(e: Pedido<'_>, id: String, persona: Option<String>) -> R<()> {
+    datos::asignar_correo(e.datos()?, &id, persona.as_deref()).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn nota_correo(e: Pedido<'_>, id: String, nota: String) -> R<()> {
+    datos::nota_correo(e.datos()?, &id, &nota).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn preguntas(e: Pedido<'_>) -> R<Vec<correo::pendientes::DeRemitente>> {
+    datos::preguntas(e.datos()?).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn responder_contrato(
+    e: Pedido<'_>,
+    remitente: String,
+    contrato: Option<String>,
+    aprender: bool,
+) -> R<usize> {
+    datos::responder_contrato(e.datos()?, &remitente, contrato.as_deref(), aprender).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn contrato_correo(e: Pedido<'_>, id: String, contrato: Option<String>) -> R<()> {
+    datos::contrato_correo(e.datos()?, &id, contrato.as_deref()).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn hecho_correo(e: Pedido<'_>, id: String, hecho: bool) -> R<u64> {
+    datos::hecho_correo(e.datos()?, &id, hecho).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn exportar(e: Pedido<'_>, que: String) -> R<tablero::exportar::Exportado> {
+    datos::exportar(e.datos()?, &que).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn vigilar_chat(e: Pedido<'_>, id: String, si: bool) -> R<()> {
+    datos::vigilar_chat(e.datos()?, &id, si).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn propuestas(e: Pedido<'_>) -> R<Vec<tablero::propuestas::Propuesta>> {
+    datos::propuestas(e.datos()?).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn resolver_propuesta(e: Pedido<'_>, id: String, aceptar: bool) -> R<()> {
+    datos::resolver_propuesta(e.datos()?, &id, aceptar).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn conector_claude() -> R<String> {
+    datos::conector_claude()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn etiquetas(e: Pedido<'_>) -> R<Vec<nucleo::etiquetas::Etiqueta>> {
+    datos::etiquetas(e.datos()?).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn crear_etiqueta(e: Pedido<'_>, nombre: String) -> R<String> {
+    datos::crear_etiqueta(e.datos()?, &nombre).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn borrar_etiqueta(e: Pedido<'_>, id: String) -> R<()> {
+    datos::borrar_etiqueta(e.datos()?, &id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn reglas_etiqueta(e: Pedido<'_>) -> R<Vec<nucleo::etiquetas::ReglaEtiqueta>> {
+    datos::reglas_etiqueta(e.datos()?).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn agregar_regla_etiqueta(
+    e: Pedido<'_>,
+    etiqueta_id: String,
+    tipo: String,
+    valor: String,
+) -> R<u64> {
+    datos::agregar_regla_etiqueta(e.datos()?, &etiqueta_id, &tipo, &valor).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn borrar_regla_etiqueta(e: Pedido<'_>, id: String) -> R<()> {
+    datos::borrar_regla_etiqueta(e.datos()?, &id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn etiquetar(
+    e: Pedido<'_>,
+    etiqueta_id: String,
+    objeto_tipo: String,
+    objeto_id: String,
+    poner: bool,
+) -> R<()> {
+    datos::etiquetar(e.datos()?, &etiqueta_id, &objeto_tipo, &objeto_id, poner).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn reglas_contrato(e: Pedido<'_>) -> R<Vec<correo::cuentas::FilaRegla>> {
+    datos::reglas_contrato(e.datos()?).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn agregar_regla_contrato(
+    e: Pedido<'_>,
+    tipo: String,
+    valor: String,
+    contrato: Option<String>,
+    prioridad: Option<String>,
+) -> R<()> {
+    datos::agregar_regla_contrato(
+        e.datos()?,
+        &tipo,
+        &valor,
+        contrato.as_deref(),
+        prioridad.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn quitar_regla_contrato(e: Pedido<'_>, id: String) -> R<()> {
+    datos::quitar_regla_contrato(e.datos()?, &id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn buscar(
+    e: Pedido<'_>,
+    texto: String,
+    quien: Option<String>,
+    limite: Option<i64>,
+) -> R<Vec<nucleo::busqueda::Hallazgo>> {
+    datos::buscar(e.datos()?, &texto, quien.as_deref(), limite).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn personas(e: Pedido<'_>) -> R<Vec<datos::Persona>> {
+    datos::personas(e.datos()?).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn temas(e: Pedido<'_>) -> R<Vec<datos::Tema>> {
+    datos::temas(e.datos()?).await
+}
+
+/// Recorre la carpeta de datos (miles de archivos): fuera del hilo de la ventana.
+#[tauri::command(rename_all = "snake_case")]
+async fn espacio(e: Pedido<'_>) -> R<datos::Espacio> {
+    let d = e.datos()?.clone();
+    tauri::async_runtime::spawn_blocking(move || datos::espacio(&d))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Los números de WhatsApp del motor propio: cómo va cada uno, con el QR si espera que lo vinculen.
+#[tauri::command]
+async fn motor_whatsapp(e: Pedido<'_>) -> R<Vec<datos::MotorVista>> {
+    datos::motores(e.datos()?, &e.motor).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn historial_viejo(e: Pedido<'_>, chat_id: String) -> R<()> {
+    datos::historial_viejo(e.datos()?, &e.motor, &chat_id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn pedir_de_nuevo(e: Pedido<'_>, adjunto_id: String) -> R<()> {
+    datos::pedir_de_nuevo(e.datos()?, &e.motor, &adjunto_id).await?;
+    e.ahora.notify_one();
+    Ok(())
+}
+
+#[tauri::command]
+async fn agregar_numero(e: Pedido<'_>, nombre: String) -> R<()> {
+    datos::agregar_numero(e.datos()?, &nombre).await
+}
+
+#[tauri::command]
+async fn quitar_numero(e: Pedido<'_>, id: String) -> R<()> {
+    datos::quitar_numero(e.datos()?, &id).await
+}
+
+/// Paso 4.5b: «Volver a vincular» (`borrar`) o «Volver a conectar» un número, sin quitarlo.
+#[tauri::command]
+async fn reiniciar_numero(e: Pedido<'_>, id: String, borrar: bool) -> R<()> {
+    vincular::reiniciar_numero(e.datos()?, &e.motor, &id, borrar).await
+}
+
+/// Paso 4.5b: el código de 8 letras para vincular con el número de teléfono.
+#[tauri::command]
+async fn codigo_numero(e: Pedido<'_>, id: String, telefono: String) -> R<String> {
+    e.datos()?;
+    vincular::codigo_numero(&e.motor, &id, &telefono).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn mensajes(
+    e: Pedido<'_>,
+    chat_id: String,
+    hasta: Option<String>,
+) -> R<Vec<whatsapp::chats::FilaMensaje>> {
+    datos::mensajes(e.datos()?, &chat_id, hasta.as_deref()).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn marcar(e: Pedido<'_>, canal_id: String, marca: String, contrato: Option<String>) -> R<()> {
+    datos::marcar(e.datos()?, &canal_id, &marca, contrato.as_deref()).await
+}
+
+/// La ruta completa de un archivo guardado, para mostrar fotos en la pantalla.
+#[tauri::command(rename_all = "snake_case")]
+async fn ruta(e: Pedido<'_>, relativa: String) -> R<String> {
+    Ok(datos::archivo(e.datos()?, &relativa)?.display().to_string())
+}
+
+/// Abre un archivo guardado con su programa (PDF, foto, .eml) o el correo en Outlook web o Gmail.
+/// Aparte de la ventana: Windows puede tardar en abrir el programa y la ventana no debe trabarse (punto 17).
+#[tauri::command(rename_all = "snake_case")]
+async fn abrir(e: Pedido<'_>, relativa: Option<String>, enlace: Option<String>) -> R<()> {
+    let destino = match (relativa, enlace) {
+        (Some(r), _) => datos::archivo(e.datos()?, &r)?.into_os_string(),
+        (None, Some(u)) if u.starts_with("https://") => u.into(),
+        _ => return Err("no hay nada que abrir".into()),
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        // ShellExecute pide COM iniciado en el hilo que lo llama.
+        // SAFETY: se inicia COM en este hilo de trabajo; si ya estaba, no pasa nada.
+        let _ = unsafe {
+            windows::Win32::System::Com::CoInitializeEx(
+                None,
+                windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+            )
+        };
+        abrir_con_windows(&destino)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Lo que hace Windows con doble clic: cada archivo con su programa, los enlaces con el navegador.
+/// (No con `explorer`, que se confunde con las comas en el nombre del archivo.)
+fn abrir_con_windows(destino: &std::ffi::OsStr) -> R<()> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR, w};
+    let nombre = destino.to_string_lossy().into_owned();
+    let destino = HSTRING::from(destino);
+    // SAFETY: las cadenas terminan en cero y viven mientras dura la llamada.
+    let r = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &destino,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // Windows devuelve un número mayor que 32 si pudo.
+    if r.0 as isize > 32 {
+        Ok(())
+    } else {
+        Err(format!(
+            "Windows no pudo abrirlo (¿hay un programa para este tipo de archivo?): {nombre}"
+        ))
+    }
+}

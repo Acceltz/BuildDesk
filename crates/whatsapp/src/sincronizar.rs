@@ -1,0 +1,455 @@
+//! Una revisión: pone al día la lista de chats y guarda lo nuevo de todos. Funciona con cualquier [`Canal`].
+//!
+//! - Chats de trabajo: se releen siempre (el último día también) y sus archivos se bajan solos a
+//!   `whatsapp\medios\<chat>\<AAAA-MM>\`.
+//! - Los demás (personales y sin decidir): se leen solo si llegó algo, y sus archivos quedan «a pedido».
+//! - Un archivo que ya está guardado (el mismo, reenviado a varios grupos) no se baja ni se guarda otra vez.
+
+use std::collections::{HashMap, HashSet};
+
+use chrono::{DateTime, TimeDelta, Utc};
+use nucleo::base::ahora;
+use nucleo::carpeta::{Carpeta, nombre_seguro};
+use sha2::{Digest, Sha256};
+use sqlx::SqlitePool;
+
+use crate::chats::{huella, personales};
+use crate::{Canal, Error, Mensaje, Resultado};
+use nucleo::etiquetas::{self, PERSONAL};
+
+/// Cada revisión vuelve a mirar el último día, por si el canal entregó tarde algún mensaje.
+const RELECTURA: TimeDelta = TimeDelta::days(1);
+/// Veces que se intenta bajar un archivo antes de dejarlo como «no se pudo».
+const INTENTOS: i64 = 5;
+/// Archivos que baja una revisión como mucho. Los demás quedan pendientes para las siguientes: así un
+/// chat recién marcado con cientos de fotos no frena los mensajes nuevos de los otros chats.
+const CUPO: usize = 30;
+/// Mensajes de chats que no son de trabajo que guarda una revisión como mucho: la primera vez son decenas
+/// de miles, y así no frenan los chats de trabajo (siguen en las revisiones siguientes).
+const TOPE_OTROS: usize = 3000;
+/// Paso 4.4b, punto 11: cuánto se espera para volver a intentar un archivo que falló, según las veces que ya se
+/// intentó (1 min, 5 min, 30 min, 2 h): así un rato sin señal no gasta los cinco intentos.
+fn proximo_intento(intentos: i64) -> String {
+    let minutos = match intentos {
+        ..=1 => 1,
+        2 => 5,
+        3 => 30,
+        _ => 120,
+    };
+    iso(Utc::now() + TimeDelta::minutes(minutos))
+}
+
+/// Medios que se bajan (todos: los stickers también se muestran en la app).
+const SE_BAJAN: &[&str] = &["image", "video", "audio", "document", "sticker"];
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Resumen {
+    pub chats_nuevos: usize,
+    pub mensajes: usize,
+    pub adjuntos: usize,
+    pub adjuntos_fallidos: usize,
+}
+
+/// Dónde se guarda.
+pub struct Destino<'a> {
+    pub pool: &'a SqlitePool,
+    pub datos: &'a Carpeta,
+    pub org: &'a str,
+}
+
+fn iso(f: DateTime<Utc>) -> String {
+    f.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+fn de_iso(t: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(t)
+        .ok()
+        .map(|f| f.with_timezone(&Utc))
+}
+
+pub async fn revisar<C: Canal>(d: &Destino<'_>, canal: &mut C) -> Resultado<Resumen> {
+    let mut resumen = Resumen::default();
+    let mut cupo = CUPO;
+
+    // 1. La lista de chats.
+    let viejos_personales = personales(d.pool, d.org).await?;
+    // Lo que ya se sabe de cada chat: solo se escribe el que es nuevo o cambió (se revisa cada pocos segundos).
+    let conocidos: HashMap<String, (Option<String>, Option<String>)> =
+        sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
+            "SELECT canal_id, nombre, ultimo_mensaje FROM wa_chats WHERE organizacion_id = ?",
+        )
+        .bind(d.org)
+        .fetch_all(d.pool)
+        .await?
+        .into_iter()
+        .map(|(id, nombre, ultimo)| (id, (nombre, ultimo)))
+        .collect();
+    let lista = canal.chats().await?;
+    let mut eran_personales = Vec::new();
+    // Una sola transacción: pueden ser cientos de chats.
+    let mut tx = d.pool.begin_with("BEGIN IMMEDIATE").await?;
+    for chat in lista {
+        let ultimo = chat.ultimo.map(iso);
+        match conocidos.get(&chat.id) {
+            None => resumen.chats_nuevos += 1,
+            Some((nombre, antes)) => {
+                let mismo_nombre = chat.nombre.is_none() || chat.nombre == *nombre;
+                if mismo_nombre && (ultimo.is_none() || ultimo == *antes) {
+                    continue;
+                }
+            }
+        }
+        if viejos_personales.contains(&huella(&chat.id)) {
+            eran_personales.push(chat.id.clone());
+        }
+        sqlx::query(
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, ultimo_mensaje, creado)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (organizacion_id, canal_id) DO UPDATE SET
+                 nombre = COALESCE(excluded.nombre, wa_chats.nombre),
+                 ultimo_mensaje = COALESCE(excluded.ultimo_mensaje, wa_chats.ultimo_mensaje)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(d.org)
+        .bind(&chat.id)
+        .bind(&chat.nombre)
+        .bind(chat.es_grupo)
+        .bind(ultimo)
+        .bind(ahora())
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    // Los que antes se marcaron personales (de ellos solo quedaba la huella) ahora se guardan con su etiqueta.
+    if !eran_personales.is_empty() {
+        let personal = etiquetas::crear(d.pool, d.org, PERSONAL).await?;
+        for canal_id in eran_personales {
+            let id: String = sqlx::query_scalar(
+                "SELECT id FROM wa_chats WHERE organizacion_id = ? AND canal_id = ?",
+            )
+            .bind(d.org)
+            .bind(&canal_id)
+            .fetch_one(d.pool)
+            .await?;
+            etiquetas::poner(d.pool, d.org, &personal, "wa_chat", &id, "manual").await?;
+            sqlx::query("DELETE FROM wa_personales WHERE organizacion_id = ? AND huella = ?")
+                .bind(d.org)
+                .bind(huella(&canal_id))
+                .execute(d.pool)
+                .await?;
+        }
+    }
+
+    // 2. Los archivos pendientes de antes, los más nuevos primero (lo de esta vuelta, en la próxima).
+    reintentar(d, canal, &mut cupo, &mut resumen).await?;
+
+    // 3. Lo nuevo de cada chat: primero los de trabajo.
+    // id, canal_id, de trabajo, leído hasta, último mensaje.
+    type Fila = (String, String, bool, Option<String>, Option<String>);
+    let chats: Vec<Fila> = sqlx::query_as(
+        "SELECT id, canal_id, marca = 'trabajo', leido_hasta, ultimo_mensaje FROM wa_chats
+         WHERE organizacion_id = ? ORDER BY marca = 'trabajo' DESC, ultimo_mensaje DESC",
+    )
+    .bind(d.org)
+    .fetch_all(d.pool)
+    .await?;
+    let mut otros = 0;
+    for (chat_id, canal_id, trabajo, leido_hasta, ultimo) in chats {
+        let leido = leido_hasta.as_deref().and_then(de_iso);
+        let ultimo = ultimo.as_deref().and_then(de_iso);
+        // Los que no son de trabajo solo si llegó algo después de lo guardado.
+        if !trabajo && (otros >= TOPE_OTROS || ultimo.is_none() || ultimo <= leido) {
+            continue;
+        }
+        // Nunca leído: todo lo que el canal tenga guardado de ese chat.
+        let desde = match leido {
+            Some(f) => f - RELECTURA,
+            None => DateTime::UNIX_EPOCH,
+        };
+        let mensajes = canal.mensajes(&canal_id, desde).await?;
+        // Desde lo más viejo que entregó el canal, no desde `desde`: el conector compara fechas como texto y
+        // puede entregar de antes (si el PC cambió de zona horaria), y eso ya guardado no se debe repetir.
+        let mas_viejo = mensajes.iter().map(|m| m.fecha).min().unwrap_or(desde);
+        let mut guardados: HashSet<String> = sqlx::query_scalar(
+            "SELECT canal_id FROM wa_mensajes WHERE organizacion_id = ? AND chat_id = ? AND fecha >= ?",
+        )
+        .bind(d.org)
+        .bind(&chat_id)
+        .bind(iso(mas_viejo.min(desde)))
+        .fetch_all(d.pool)
+        .await?
+        .into_iter()
+        .collect();
+        let mut hasta = leido;
+        let mut completo = true;
+        for m in &mensajes {
+            if !guardados.contains(&m.id) {
+                if !trabajo && otros >= TOPE_OTROS {
+                    completo = false;
+                    break;
+                }
+                guardar(
+                    d,
+                    canal,
+                    &chat_id,
+                    &canal_id,
+                    trabajo,
+                    m,
+                    &mut cupo,
+                    &mut resumen,
+                )
+                .await?;
+                // El canal puede repetir un mensaje en la misma lista.
+                guardados.insert(m.id.clone());
+                if !trabajo {
+                    otros += 1;
+                }
+            }
+            hasta = hasta.max(Some(m.fecha));
+        }
+        // Leído entero: hasta su último mensaje, aunque el canal no lo entregue (una reacción), para no
+        // volver a leerlo en cada revisión.
+        if completo && !trabajo {
+            hasta = hasta.max(ultimo);
+        }
+        // Cortado por el tope: un segundo antes, para que la próxima revisión lo siga aunque lo que falta
+        // tenga la misma fecha que lo último guardado.
+        if !completo {
+            hasta = hasta.map(|h| h - TimeDelta::seconds(1));
+        }
+        // Solo si nadie la cambió mientras tanto: el motor la corre atrás cuando le llega historial viejo de
+        // este chat en plena revisión, y pisarla perdería esos mensajes.
+        if hasta != leido {
+            sqlx::query("UPDATE wa_chats SET leido_hasta = ? WHERE id = ? AND leido_hasta IS ?")
+                .bind(hasta.map(iso))
+                .bind(&chat_id)
+                .bind(&leido_hasta)
+                .execute(d.pool)
+                .await?;
+        }
+    }
+    Ok(resumen)
+}
+
+/// La ruta de un archivo igual (misma huella) que ya está en la carpeta.
+async fn ya_guardado(d: &Destino<'_>, huella: &str) -> Resultado<Option<String>> {
+    let ruta: Option<String> = sqlx::query_scalar(
+        "SELECT ruta FROM wa_adjuntos WHERE organizacion_id = ? AND huella = ? LIMIT 1",
+    )
+    .bind(d.org)
+    .bind(huella)
+    .fetch_optional(d.pool)
+    .await?;
+    Ok(ruta.filter(|r| d.datos.raiz().join(r).is_file()))
+}
+
+/// Baja el archivo de un mensaje a `ruta` (o, si ya hay uno igual guardado, usa ese). Devuelve huella,
+/// tamaño y la ruta donde quedó. `Ok(Some(Err(..)))`: no se pudo (queda anotado para reintentar);
+/// `Ok(None)`: ahora no se puede (el motor sin conexión), queda pendiente sin gastar un intento; `Err`: el
+/// canal no contesta y la revisión se corta para seguir después.
+async fn bajar<C: Canal>(
+    d: &Destino<'_>,
+    canal: &mut C,
+    canal_id: &str,
+    mensaje: &str,
+    ruta: &str,
+    resumen: &mut Resumen,
+) -> Resultado<Option<Result<(String, i64, String), String>>> {
+    match canal.medio(canal_id, mensaje).await {
+        Err(e @ Error::SinConexion(_)) => Err(e),
+        Err(Error::Despues(_)) => Ok(None),
+        Ok(bytes) => {
+            let huella = hex::encode(Sha256::digest(&bytes));
+            let ruta = match ya_guardado(d, &huella).await? {
+                Some(igual) => igual,
+                None => {
+                    // Un archivo que no se puede escribir (lo bloquea el antivirus, un nombre que Windows no
+                    // acepta…) queda para reintentar: cortar aquí dejaría sin leer todo lo que sigue.
+                    if let Err(e) = d.datos.escribir(ruta, &bytes) {
+                        if let nucleo::Error::Archivo { fuente, .. } = &e {
+                            tracing::warn!("WhatsApp: no se pudo guardar un archivo: {fuente}");
+                        }
+                        resumen.adjuntos_fallidos += 1;
+                        return Ok(Some(Err(e.to_string())));
+                    }
+                    ruta.to_string()
+                }
+            };
+            resumen.adjuntos += 1;
+            Ok(Some(Ok((huella, bytes.len() as i64, ruta))))
+        }
+        Err(e) => {
+            tracing::warn!("WhatsApp: no se pudo bajar un archivo: {e}");
+            resumen.adjuntos_fallidos += 1;
+            Ok(Some(Err(e.to_string())))
+        }
+    }
+}
+
+/// Baja los archivos pendientes: los de chats de trabajo que no se pudieron bajar (el teléfono sin señal,
+/// el conector desconectado…) o que no cupieron, y los que el usuario pidió. Hasta [`INTENTOS`] veces cada uno.
+async fn reintentar<C: Canal>(
+    d: &Destino<'_>,
+    canal: &mut C,
+    cupo: &mut usize,
+    resumen: &mut Resumen,
+) -> Resultado<()> {
+    if *cupo == 0 {
+        return Ok(());
+    }
+    type Pendiente = (String, String, String, String, Option<String>, i64);
+    let pendientes: Vec<Pendiente> = sqlx::query_as(
+        "SELECT a.id, w.canal_id, m.canal_id, a.ruta, a.huella_canal, a.intentos
+         FROM wa_adjuntos a JOIN wa_mensajes m ON m.id = a.mensaje_id JOIN wa_chats w ON w.id = m.chat_id
+         WHERE a.organizacion_id = ? AND a.huella IS NULL AND a.intentos < ?
+           AND (w.marca = 'trabajo' OR a.a_pedido = 0) AND (a.proximo IS NULL OR a.proximo <= ?)
+         ORDER BY m.fecha DESC LIMIT ?",
+    )
+    .bind(d.org)
+    .bind(INTENTOS)
+    .bind(iso(Utc::now()))
+    .bind(*cupo as i64)
+    .fetch_all(d.pool)
+    .await?;
+    *cupo -= pendientes.len();
+    for (id, chat, mensaje, ruta, huella_canal, intentos) in pendientes {
+        let igual = match &huella_canal {
+            Some(h) => ya_guardado(d, h).await?.map(|r| (h.clone(), r)),
+            None => None,
+        };
+        let bajado = match igual {
+            Some((h, r)) => {
+                let tamano =
+                    std::fs::metadata(d.datos.raiz().join(&r)).map_or(0, |m| m.len() as i64);
+                Ok((h, tamano, r))
+            }
+            None => match bajar(d, canal, &chat, &mensaje, &ruta, resumen).await? {
+                Some(b) => b,
+                None => continue,
+            },
+        };
+        let consulta = match bajado {
+            Ok((huella, tamano, ruta)) => sqlx::query(
+                "UPDATE wa_adjuntos SET huella = ?, tamano = ?, ruta = ?, error = NULL, a_pedido = 0,
+                     intentos = intentos + 1 WHERE id = ?",
+            )
+            .bind(huella)
+            .bind(tamano)
+            .bind(ruta),
+            Err(error) => sqlx::query(
+                "UPDATE wa_adjuntos SET error = ?, intentos = intentos + 1, proximo = ? WHERE id = ?",
+            )
+            .bind(error)
+            .bind(proximo_intento(intentos + 1)),
+        };
+        consulta.bind(&id).execute(d.pool).await?;
+    }
+    Ok(())
+}
+
+/// Guarda un mensaje nuevo. El archivo va primero: si algo falla después, se vuelve a bajar.
+#[allow(clippy::too_many_arguments)]
+async fn guardar<C: Canal>(
+    d: &Destino<'_>,
+    canal: &mut C,
+    chat_id: &str,
+    canal_id: &str,
+    trabajo: bool,
+    m: &Mensaje,
+    cupo: &mut usize,
+    resumen: &mut Resumen,
+) -> Resultado<()> {
+    let medio = m
+        .medio
+        .as_ref()
+        .filter(|x| SE_BAJAN.contains(&x.tipo.as_str()));
+    let mut adjunto = None;
+    if let Some(x) = medio {
+        let por_defecto = match x.tipo.as_str() {
+            "image" => "jpg",
+            "audio" => "ogg",
+            "video" => "mp4",
+            "sticker" => "webp",
+            _ => "bin",
+        };
+        let nombre = nombre_seguro(
+            x.nombre.as_deref().unwrap_or_default(),
+            &format!("{}-{}.{por_defecto}", x.tipo, nombre_seguro(&m.id, "x")),
+        );
+        let ruta = format!(
+            "whatsapp/medios/{}/{}/{}_{}",
+            nombre_seguro(canal_id, "chat"),
+            m.fecha.format("%Y-%m"),
+            &hex::encode(Sha256::digest(m.id.as_bytes()))[..8],
+            nombre
+        );
+        let igual = match &x.huella {
+            Some(h) => ya_guardado(d, h).await?.map(|r| (h.clone(), r)),
+            None => None,
+        };
+        // Ya guardado: nada que bajar. Fuera de los chats de trabajo, o sin cupo: queda pendiente (sin
+        // huella, sin intentos) y lo baja una revisión siguiente si es de trabajo o si el usuario lo pide.
+        let bajado = if let Some((h, r)) = igual {
+            Some(Ok((h, x.tamano.unwrap_or(0), r)))
+        } else if !trabajo || *cupo == 0 {
+            None
+        } else {
+            *cupo -= 1;
+            bajar(d, canal, canal_id, &m.id, &ruta, resumen).await?
+        };
+        adjunto = Some((x, nombre, ruta, bajado));
+    }
+
+    let mensaje_id = uuid::Uuid::new_v4().to_string();
+    let mut tx = d.pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query(
+        "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
+             fecha, texto, tipo, citado, creado)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&mensaje_id)
+    .bind(d.org)
+    .bind(chat_id)
+    .bind(&m.id)
+    .bind(&m.remitente)
+    .bind(&m.remitente_nombre)
+    .bind(m.mio)
+    .bind(iso(m.fecha))
+    .bind(&m.texto)
+    .bind(m.medio.as_ref().map_or("texto", |x| x.tipo.as_str()))
+    .bind(&m.citado)
+    .bind(ahora())
+    .execute(&mut *tx)
+    .await?;
+    if let Some((x, nombre, ruta, bajado)) = adjunto {
+        let (huella, tamano, ruta, error, intentos) = match bajado {
+            Some(Ok((huella, tamano, ruta))) => (Some(huella), Some(tamano), ruta, None, 1),
+            Some(Err(error)) => (None, x.tamano, ruta, Some(error), 1),
+            None => (None, x.tamano, ruta, None, 0),
+        };
+        let proximo = error.as_ref().map(|_| proximo_intento(1));
+        sqlx::query(
+            "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella, error,
+                 intentos, a_pedido, huella_canal, proximo)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(d.org)
+        .bind(&mensaje_id)
+        .bind(nombre)
+        .bind(&x.tipo)
+        .bind(tamano)
+        .bind(ruta)
+        .bind(&huella)
+        .bind(error)
+        .bind(intentos)
+        .bind(!trabajo && huella.is_none())
+        .bind(&x.huella)
+        .bind(proximo)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    resumen.mensajes += 1;
+    Ok(())
+}

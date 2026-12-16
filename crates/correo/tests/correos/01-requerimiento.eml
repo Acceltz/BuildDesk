@@ -1,0 +1,21 @@
+From: Ingeniera de la Entidad <supervision@entidad.example>
+To: obra@propia.example
+Subject: =?UTF-8?Q?Requerimiento_N.=C2=BA_14_=C2=B7_C001_=C2=B7_respuesta_en_3_d=C3=ADas_h=C3=A1biles?=
+Date: Mon, 14 Dec 2026 09:30:00 -0500
+Message-ID: <req14@entidad.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="limite"
+
+--limite
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Correo inventado para pruebas. Se solicita plan de choque del frente 3.
+
+--limite
+Content-Type: application/pdf; name="Requerimiento 14.pdf"
+Content-Disposition: attachment; filename="Requerimiento 14.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJSBQREYgaW52ZW50YWRvIHBhcmEgcHJ1ZWJhcwo=
+--limite--

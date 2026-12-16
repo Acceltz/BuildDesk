@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Tablero de obras</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<nav aria-label="Secciones" id="nav"></nav>
+<main>
+  <header>
+    <div style="min-width:0">
+      <h1 id="titulo"></h1>
+      <div class="subtitulo" id="subtitulo"></div>
+    </div>
+    <label class="busca-global" title="Buscar en todos los correos y chats (Ctrl+K)">
+      <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="busca-global" placeholder="Buscar en correos y chats…" autocomplete="off" spellcheck="false">
+      <kbd>Ctrl K</kbd>
+    </label>
+    <button class="btn" id="actualizar" title="Revisa ya el correo y WhatsApp, sin esperar su turno">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>Traer lo nuevo
+    </button>
+    <button class="btn fantasma" id="ayuda" title="Atajos de teclado (?)" aria-label="Atajos de teclado">
+      <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
+    </button>
+  </header>
+  <div class="carga" id="carga"></div>
+  <div class="vista" id="vista"></div>
+</main>
+<div class="ov" id="ov"></div>
+<aside class="drawer" id="cajon" aria-hidden="true">
+  <div class="dh"><h2 id="cajon-titulo"></h2><button class="btn sm" id="cajon-cerrar">Cerrar <kbd>Esc</kbd></button></div>
+  <div class="db" id="cajon-cuerpo"></div>
+</aside>
+<div class="toast" id="aviso" role="status"></div>
+<script src="numeros.js"></script>
+<script src="app.js"></script>
+<script src="respaldos.js"></script>
+<script src="propuestos.js"></script>
+<script src="sesion.js"></script>
+<script src="vida.js"></script>
+<script src="claude.js"></script>
+</body>
+</html>

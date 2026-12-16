@@ -1,0 +1,2028 @@
+//! Lo que la pantalla le pide a la base. Cada función recibe [`Datos`] y devuelve algo que la pantalla
+//! puede mostrar, o el error ya en palabras para el usuario. Nada de Tauri aquí, para poder probarlo.
+
+use std::path::{Path, PathBuf};
+
+use correo::alta;
+use correo::consultas::{self, Detalle, FilaAdjunto, FilaCorreo, Filtro};
+use correo::cuentas::{self, Cuenta, FilaRegla};
+use correo::microsoft::{CodigoDispositivo, GraphConfig};
+use correo::pendientes::{self, Cuales, DeRemitente};
+use nucleo::base::SqlitePool;
+use nucleo::busqueda::{self, Hallazgo};
+use nucleo::carpeta::Carpeta;
+use nucleo::config::Config;
+use nucleo::contratos::{self, Contrato};
+use nucleo::etiquetas::{self, Etiqueta, ReglaEtiqueta};
+use nucleo::personas;
+use serde::{Deserialize, Serialize};
+use sqlx::FromRow;
+use tablero::propuestas::{self, Propuesta};
+use whatsapp::chats::{self, FilaChat, FilaMensaje};
+
+pub mod propuestos;
+pub mod respaldos;
+pub mod sesion;
+
+/// Error para mostrar en pantalla.
+pub type R<T> = Result<T, String>;
+
+fn texto(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// Lo mismo que usa el servicio (la misma base, en el mismo proceso).
+#[derive(Clone)]
+pub struct Datos {
+    pub carpeta: Carpeta,
+    pub config: Config,
+    pub pool: SqlitePool,
+}
+
+impl Datos {
+    fn org(&self) -> &str {
+        &self.config.organizacion.id
+    }
+
+    fn alta(&self) -> alta::Destino<'_> {
+        alta::Destino {
+            pool: &self.pool,
+            carpeta: &self.carpeta,
+            org: self.org(),
+        }
+    }
+
+    /// El id del contrato a partir de su código (vacío: ninguno).
+    async fn contrato_id(&self, codigo: Option<&str>) -> R<Option<String>> {
+        let Some(codigo) = codigo.map(str::trim).filter(|c| !c.is_empty()) else {
+            return Ok(None);
+        };
+        contratos::por_codigo(&self.pool, self.org(), codigo)
+            .await
+            .map_err(texto)?
+            .map(|c| Some(c.id))
+            .ok_or_else(|| format!("no existe el contrato {codigo}"))
+    }
+}
+
+// ---------------------------------------------------------------- inicio
+
+#[derive(Serialize)]
+pub struct Inicio {
+    pub carpeta: String,
+    pub cuentas: Vec<CuentaVista>,
+    /// `None`: WhatsApp apagado en config.toml.
+    pub whatsapp: Option<ResumenWhatsapp>,
+    pub ultimo_respaldo: Option<String>,
+    pub contratos: usize,
+    pub preguntas: usize,
+    /// Lo que Claude propuso y falta revisar (paso 4.3a).
+    pub propuestas: usize,
+    /// El envío está prendido (paso 4.3d).
+    pub envio: bool,
+}
+
+#[derive(Serialize)]
+pub struct CuentaVista {
+    #[serde(flatten)]
+    pub cuenta: Cuenta,
+    pub correos: i64,
+    /// Su clave la guardó otra cuenta de Windows: aquí no se puede leer (no es un error de la cuenta).
+    pub clave_ajena: bool,
+    /// Correos que no se pudieron bajar (se dejaron pasar) desde su último «Reintentar».
+    pub saltados: i64,
+}
+
+#[derive(Serialize)]
+pub struct ResumenWhatsapp {
+    pub trabajo: usize,
+    pub personales: usize,
+    pub sin_decidir: usize,
+    /// Con el motor propio se puede pedir el historial viejo y los archivos vencidos (paso 4.2b).
+    pub motor: bool,
+}
+
+pub async fn inicio(d: &Datos) -> R<Inicio> {
+    let mut cuentas = Vec::new();
+    for cuenta in cuentas::lista(&d.pool, d.org()).await.map_err(texto)? {
+        let correos = consultas::correos_por_cuenta(&d.pool, &cuenta.id)
+            .await
+            .map_err(texto)?;
+        let clave_ajena = nucleo::claves::es_ajena(&d.carpeta, &cuenta.clave);
+        let saltados = cuentas::saltados(&d.pool, d.org(), &cuenta.direccion)
+            .await
+            .map_err(texto)?;
+        cuentas.push(CuentaVista {
+            cuenta,
+            correos,
+            clave_ajena,
+            saltados,
+        });
+    }
+    let whatsapp = if !d.config.whatsapp.prendido() {
+        None
+    } else {
+        let lista = chats::lista(&d.pool, d.org(), None, None)
+            .await
+            .map_err(texto)?;
+        let cuantos = |m: &str| lista.iter().filter(|c| c.marca == m).count();
+        Some(ResumenWhatsapp {
+            trabajo: cuantos("trabajo"),
+            personales: cuantos("personal"),
+            sin_decidir: cuantos("sin_decidir"),
+            motor: d.config.whatsapp.motor,
+        })
+    };
+    Ok(Inicio {
+        carpeta: d.carpeta.raiz().display().to_string(),
+        cuentas,
+        whatsapp,
+        ultimo_respaldo: nucleo::respaldo::ultimo(&d.carpeta).map(|f| f.to_string()),
+        contratos: contratos::lista(&d.pool, d.org())
+            .await
+            .map_err(texto)?
+            .len(),
+        preguntas: pendientes::cuantas(&d.pool, d.org()).await.map_err(texto)? as usize,
+        propuestas: propuestas::pendientes(&d.pool, d.org(), false)
+            .await
+            .map_err(texto)?
+            .len(),
+        envio: d.config.envio.prendido,
+    })
+}
+
+// ---------------------------------------------------------------- Claude (paso 4.3a)
+
+/// Lo que Claude propuso y el usuario todavía no ha revisado.
+pub async fn propuestas(d: &Datos) -> R<Vec<Propuesta>> {
+    propuestas::pendientes(&d.pool, d.org(), false)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Acepta (pone el contrato, la prioridad o la etiqueta) o descarta una propuesta.
+pub async fn resolver_propuesta(d: &Datos, id: &str, aceptar: bool) -> R<()> {
+    let hecho = if aceptar {
+        propuestas::aceptar(&d.pool, d.org(), id).await
+    } else {
+        propuestas::descartar(&d.pool, d.org(), id).await
+    };
+    hecho.map_err(|e| format!("{e:#}"))
+}
+
+/// Dónde está `tablero.exe` (junto a la app), para registrarlo en Claude como conector.
+pub fn conector_claude() -> R<String> {
+    let app = std::env::current_exe().map_err(texto)?;
+    Ok(app.with_file_name("tablero.exe").display().to_string())
+}
+
+/// Una pregunta a Claude sobre un chat de trabajo (paso 4.4a): corre Claude Code del PC con el conector y sigue la
+/// conversación guardada de ese chat (paso 4.5d). `paso` recibe lo que va haciendo Claude, para mostrarlo.
+pub async fn claude_charla(
+    d: &Datos,
+    chat_id: &str,
+    pregunta: &str,
+    paso: &(dyn Fn(String) + Send + Sync),
+) -> R<tablero::asistente::Charla> {
+    let tablero = std::path::PathBuf::from(conector_claude()?);
+    tablero::asistente::charla(
+        &d.pool, &d.carpeta, &d.config, &tablero, chat_id, pregunta, paso,
+    )
+    .await
+    .map_err(|e| format!("{e:#}"))
+}
+
+/// Lo que se ve en el panel de Claude de un chat: la conversación guardada, la nota del usuario sobre esa persona o
+/// grupo, y los mensajes que parecen órdenes a una IA (paso 4.5d).
+#[derive(Debug, Serialize)]
+pub struct PanelClaude {
+    pub mensajes: Vec<tablero::asistente::MensajeClaude>,
+    pub nota: tablero::asistente::Nota,
+    pub alertas: Vec<tablero::asistente::Alerta>,
+    /// Cambios a la nota que propuso Claude, para aceptarlos o descartarlos ahí mismo.
+    pub propuestas_nota: Vec<Propuesta>,
+}
+
+pub async fn panel_claude(d: &Datos, chat_id: &str) -> R<PanelClaude> {
+    let org = d.org();
+    let hecho = async {
+        anyhow::Ok(PanelClaude {
+            mensajes: tablero::asistente::conversacion(&d.pool, org, chat_id).await?,
+            nota: tablero::asistente::nota(&d.pool, org, chat_id).await?,
+            alertas: tablero::asistente::alertas_chat(&d.pool, org, chat_id).await?,
+            propuestas_nota: propuestas::pendientes(&d.pool, org, false)
+                .await?
+                .into_iter()
+                .filter(|p| {
+                    p.objeto_tipo == "wa_chat"
+                        && p.objeto_id == chat_id
+                        && ["como_hablo", "que_contar"].contains(&p.tipo.as_str())
+                })
+                .collect(),
+        })
+    };
+    hecho.await.map_err(|e| format!("{e:#}"))
+}
+
+/// «Empezar otra conversación»: la de ahora queda guardada, pero Claude empieza de cero.
+pub async fn claude_nueva(d: &Datos, chat_id: &str) -> R<()> {
+    tablero::asistente::nueva_conversacion(&d.pool, d.org(), chat_id)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// El usuario escribe la nota «Cómo le hablo y qué le puedo contar» de un chat.
+pub async fn poner_nota_claude(
+    d: &Datos,
+    chat_id: &str,
+    como_hablo: &str,
+    que_contar: &str,
+) -> R<()> {
+    tablero::asistente::poner_nota(
+        &d.pool,
+        d.org(),
+        chat_id,
+        Some(como_hablo),
+        Some(que_contar),
+    )
+    .await
+    .map_err(|e| format!("{e:#}"))
+}
+
+/// «Ya lo revisé»: las alertas de órdenes a la IA de ese chat quedan vistas y el chat vuelve a responderse solo.
+pub async fn revisar_alertas(d: &Datos, chat_id: &str) -> R<()> {
+    tablero::asistente::revisar_alertas(&d.pool, d.org(), chat_id)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Revisa una carpeta que el usuario quiere dejar escribir a Claude (Configuración → Claude) y la devuelve completa.
+/// No vale ninguna del Tablero: el código, el programa ni los datos.
+pub fn carpeta_claude(d: &Datos, carpeta: &str) -> R<String> {
+    let programa = PathBuf::from(conector_claude()?);
+    let programa = programa.parent().unwrap_or(Path::new(""));
+    tablero::asistente::carpeta_para_escribir(programa, d.carpeta.raiz(), carpeta)
+        .map(|r| r.display().to_string())
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Dónde está Claude Code (el escogido o el que se encuentra solo), para Configuración → Claude.
+pub fn claude_programa(d: &Datos) -> R<String> {
+    tablero::asistente::buscar_programa(&d.config.claude.programa)
+        .map(|p| p.ruta.display().to_string())
+        .map_err(|e| format!("{e:#}"))
+}
+
+pub async fn regla_claude(d: &Datos, chat_id: &str) -> R<tablero::asistente::ReglaDeChat> {
+    tablero::asistente::regla(&d.pool, d.org(), chat_id)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+pub async fn poner_regla_claude(
+    d: &Datos,
+    chat_id: &str,
+    instruccion: &str,
+    limite_dia: i64,
+    activa: bool,
+) -> R<()> {
+    tablero::asistente::poner_regla(&d.pool, d.org(), chat_id, instruccion, limite_dia, activa)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+// ---------------------------------------------------------------- correo
+
+#[derive(Deserialize, Default)]
+pub struct FiltroCorreo {
+    pub contrato: Option<String>,
+    pub cuenta: Option<String>,
+    pub prioridad: Option<String>,
+    /// persona, automatico o boletin (vacío: todos).
+    #[serde(default)]
+    pub origen: Option<String>,
+    /// Id de una etiqueta (vacío: todas).
+    #[serde(default)]
+    pub etiqueta: Option<String>,
+    /// Id de la persona del equipo que lo tiene a cargo (vacío: de todos).
+    #[serde(default)]
+    pub a_cargo: Option<String>,
+    /// Los hechos; si no, lo pendiente (paso 4.3c).
+    #[serde(default)]
+    pub hechos: bool,
+    /// Cuántos (300 si no se dice; «Ver más» pide más).
+    #[serde(default)]
+    pub limite: Option<i64>,
+}
+
+/// Los últimos correos con ese filtro (vacío o ausente: todos).
+pub async fn correos(d: &Datos, f: FiltroCorreo) -> R<Vec<FilaCorreo>> {
+    let nada = |x: Option<String>| x.filter(|v| !v.trim().is_empty());
+    consultas::correos(
+        &d.pool,
+        d.org(),
+        &Filtro {
+            contrato: nada(f.contrato),
+            cuenta: nada(f.cuenta),
+            prioridad: nada(f.prioridad),
+            origen: nada(f.origen),
+            etiqueta: nada(f.etiqueta),
+            a_cargo: nada(f.a_cargo),
+            hechos: f.hechos,
+            para_hoy: None,
+            limite: f.limite.unwrap_or(300).clamp(1, 100_000),
+        },
+    )
+    .await
+    .map_err(texto)
+}
+
+// ---------------------------------------------------------------- hoy (pantalla de entrada)
+
+/// Lo urgente de personas se mira hasta 30 días atrás; los plazos, los que vencen en una semana o ya vencieron;
+/// los chats de trabajo, los que esperan respuesta desde hace dos días o menos.
+const DIAS_URGENTES: i64 = 30;
+const DIAS_PLAZO: i64 = 7;
+const HORAS_CHATS: i64 = 48;
+
+/// Un chat de trabajo (o vigilado) cuyo último mensaje es de otro: espera respuesta.
+#[derive(Serialize, FromRow)]
+pub struct ChatHoy {
+    pub id: String,
+    pub canal_id: String,
+    pub nombre: Option<String>,
+    pub es_grupo: bool,
+    pub contrato: Option<String>,
+    pub vigilado: bool,
+    pub fecha: String,
+    pub quien: Option<String>,
+    pub texto: String,
+    pub tipo: String,
+    /// Los números propios del chat (paso 4.5a), para la etiqueta y el filtro por número.
+    pub numeros: Option<String>,
+}
+
+/// Cuántos correos pendientes tiene a cargo cada uno del equipo.
+#[derive(Serialize, FromRow)]
+pub struct ACargo {
+    pub id: String,
+    pub nombre: String,
+    pub correos: i64,
+}
+
+#[derive(Serialize)]
+pub struct Hoy {
+    pub correos: Vec<FilaCorreo>,
+    pub chats: Vec<ChatHoy>,
+    pub a_cargo: Vec<ACargo>,
+}
+
+/// Todo lo que pide atención, junto: correos urgentes y con plazo, chats esperando respuesta y el equipo.
+pub async fn hoy(d: &Datos) -> R<Hoy> {
+    let ahora = chrono::Utc::now();
+    let desde = (ahora - chrono::TimeDelta::days(DIAS_URGENTES)).to_rfc3339();
+    let plazo =
+        (chrono::Local::now().date_naive() + chrono::TimeDelta::days(DIAS_PLAZO)).to_string();
+    let correos = consultas::correos(
+        &d.pool,
+        d.org(),
+        &Filtro {
+            para_hoy: Some((desde, plazo)),
+            limite: 300,
+            ..Default::default()
+        },
+    )
+    .await
+    .map_err(texto)?;
+    let chats = sqlx::query_as(
+        "SELECT w.id, w.canal_id, w.nombre, w.es_grupo, k.codigo AS contrato, w.vigilado, m.fecha,
+                COALESCE(m.remitente_nombre, m.remitente) AS quien, SUBSTR(m.texto, 1, 200) AS texto, m.tipo,
+                (SELECT GROUP_CONCAT(n.numero) FROM wa_chat_numeros n
+                  WHERE n.organizacion_id = w.organizacion_id AND n.chat_jid = w.canal_id) AS numeros
+         FROM wa_chats w
+         JOIN wa_mensajes m ON m.id = (SELECT x.id FROM wa_mensajes x WHERE x.organizacion_id = w.organizacion_id
+                                         AND x.chat_id = w.id ORDER BY x.fecha DESC LIMIT 1)
+         LEFT JOIN contratos k ON k.id = w.contrato_id
+         WHERE w.organizacion_id = ? AND (w.marca = 'trabajo' OR w.vigilado = 1) AND w.ultimo_mensaje >= ?
+           AND m.mio = 0
+         ORDER BY m.fecha DESC LIMIT 100",
+    )
+    .bind(d.org())
+    .bind((ahora - chrono::TimeDelta::hours(HORAS_CHATS)).to_rfc3339())
+    .fetch_all(&d.pool)
+    .await
+    .map_err(texto)?;
+    let a_cargo = sqlx::query_as(
+        "SELECT p.id, p.nombre,
+                (SELECT COUNT(*) FROM correos c WHERE c.organizacion_id = p.organizacion_id AND c.a_cargo = p.id
+                   AND c.estado <> 'hecho') AS correos
+         FROM personas p WHERE p.organizacion_id = ? AND p.equipo = 1
+         ORDER BY correos DESC, p.nombre COLLATE NOCASE",
+    )
+    .bind(d.org())
+    .fetch_all(&d.pool)
+    .await
+    .map_err(texto)?;
+    Ok(Hoy {
+        correos,
+        chats,
+        a_cargo,
+    })
+}
+
+#[derive(Serialize)]
+pub struct CorreoAbierto {
+    #[serde(flatten)]
+    pub detalle: Detalle,
+    pub adjuntos: Vec<FilaAdjunto>,
+}
+
+pub async fn correo(d: &Datos, id: &str) -> R<CorreoAbierto> {
+    let (detalle, adjuntos) = consultas::detalle(&d.pool, d.org(), id)
+        .await
+        .map_err(texto)?
+        .ok_or("ese correo ya no está")?;
+    // Abierto en la app: ya no es nuevo (en su correo no cambia nada). Solo cambia el «nuevo» de la lista.
+    sqlx::query("UPDATE correos SET estado = 'leido' WHERE organizacion_id = ? AND id = ? AND estado = 'nuevo'")
+        .bind(d.org())
+        .bind(id)
+        .execute(&d.pool)
+        .await
+        .map_err(texto)?;
+    Ok(CorreoAbierto { detalle, adjuntos })
+}
+
+/// Una cuenta de Gmail u hosting, como la escribe el usuario en el formulario.
+#[derive(Deserialize)]
+pub struct CuentaNueva {
+    pub direccion: String,
+    /// `gmail` o `imap`.
+    pub tipo: String,
+    pub servidor: Option<String>,
+    pub puerto: Option<u16>,
+    pub usuario: Option<String>,
+    pub clave: String,
+    pub contrato: Option<String>,
+}
+
+pub async fn agregar_cuenta(d: &Datos, c: CuentaNueva) -> R<Cuenta> {
+    let contrato_id = d.contrato_id(c.contrato.as_deref()).await?;
+    alta::imap(
+        &d.alta(),
+        &alta::Imap {
+            direccion: &c.direccion,
+            tipo: &c.tipo,
+            servidor: c.servidor.as_deref(),
+            puerto: c.puerto,
+            usuario: c.usuario.as_deref(),
+            clave: &c.clave,
+            contrato_id: contrato_id.as_deref(),
+        },
+    )
+    .await
+    .map_err(texto)
+}
+
+pub async fn agregar_microsoft(
+    d: &Datos,
+    direccion: &str,
+    contrato: Option<&str>,
+    mostrar: impl FnOnce(&CodigoDispositivo),
+) -> R<Cuenta> {
+    let contrato_id = d.contrato_id(contrato).await?;
+    let cfg = GraphConfig::de(&d.config.correo.microsoft).map_err(texto)?;
+    alta::microsoft(&d.alta(), &cfg, direccion, contrato_id.as_deref(), mostrar)
+        .await
+        .map_err(texto)
+}
+
+// ---------------------------------------------------------------- contratos
+
+pub async fn contratos(d: &Datos) -> R<Vec<Contrato>> {
+    contratos::lista(&d.pool, d.org()).await.map_err(texto)
+}
+
+pub async fn agregar_contrato(d: &Datos, codigo: &str, nombre: &str, lado: &str) -> R<Contrato> {
+    contratos::agregar(&d.pool, d.org(), codigo, nombre, lado)
+        .await
+        .map_err(texto)
+}
+
+// ---------------------------------------------------------------- WhatsApp
+
+pub async fn chats(d: &Datos, marca: Option<&str>, etiqueta: Option<&str>) -> R<Vec<FilaChat>> {
+    fn nada(x: Option<&str>) -> Option<&str> {
+        x.filter(|v| !v.trim().is_empty())
+    }
+    chats::lista(&d.pool, d.org(), nada(marca), nada(etiqueta))
+        .await
+        .map_err(texto)
+}
+
+/// Un número de WhatsApp del motor propio para Configuración: cómo va y, si espera que lo vinculen, el QR
+/// en SVG.
+#[derive(Debug, Serialize)]
+pub struct MotorVista {
+    #[serde(flatten)]
+    pub numero: whatsapp::cuentas::Numero,
+    #[serde(flatten)]
+    pub situacion: whatsapp::motor::Situacion,
+    pub qr_svg: Option<String>,
+}
+
+pub async fn motores(d: &Datos, panel: &whatsapp::motor::Panel) -> R<Vec<MotorVista>> {
+    let numeros = whatsapp::cuentas::lista(&d.pool, d.org())
+        .await
+        .map_err(texto)?;
+    Ok(numeros
+        .into_iter()
+        .map(|numero| {
+            let situacion = panel.tablilla(&numero.id).situacion();
+            MotorVista {
+                qr_svg: situacion.qr.as_deref().and_then(qr_svg),
+                numero,
+                situacion,
+            }
+        })
+        .collect())
+}
+
+/// Agrega un número de WhatsApp: en segundos su QR aparece en Configuración.
+pub async fn agregar_numero(d: &Datos, nombre: &str) -> R<()> {
+    whatsapp::cuentas::agregar(&d.pool, d.org(), nombre)
+        .await
+        .map(drop)
+        .map_err(texto)
+}
+
+/// Quita un número: se cierra su motor y se borra su sesión; lo ya guardado se queda.
+pub async fn quitar_numero(d: &Datos, id: &str) -> R<()> {
+    whatsapp::cuentas::quitar(&d.pool, d.org(), id)
+        .await
+        .map_err(texto)
+}
+
+/// El QR en SVG, para mostrarlo tal cual en la pantalla.
+fn qr_svg(texto: &str) -> Option<String> {
+    let codigo = qrcode::QrCode::new(texto.as_bytes()).ok()?;
+    Some(
+        codigo
+            .render::<qrcode::render::svg::Color>()
+            .min_dimensions(260, 260)
+            .quiet_zone(true)
+            .build(),
+    )
+}
+
+/// Pide un archivo de WhatsApp que quedó «a pedido»: lo baja la próxima revisión.
+pub async fn pedir_archivo(d: &Datos, adjunto_id: &str) -> R<()> {
+    chats::pedir_archivo(&d.pool, d.org(), adjunto_id)
+        .await
+        .map_err(texto)
+}
+
+/// «Traer mensajes más viejos»: el motor le pide al celular propio lo anterior de ese chat (solo al tocar).
+pub async fn historial_viejo(d: &Datos, panel: &whatsapp::motor::Panel, chat_id: &str) -> R<()> {
+    let canal: String =
+        sqlx::query_scalar("SELECT canal_id FROM wa_chats WHERE organizacion_id = ? AND id = ?")
+            .bind(d.org())
+            .bind(chat_id)
+            .fetch_one(&d.pool)
+            .await
+            .map_err(texto)?;
+    whatsapp::motor::pedir_historial(&d.pool, d.org(), panel, &canal)
+        .await
+        .map_err(texto)
+}
+
+/// «Pedir a quien lo envió» en un archivo vencido: si WhatsApp lo vuelve a subir, queda pendiente para bajarlo
+/// en la próxima revisión.
+pub async fn pedir_de_nuevo(d: &Datos, panel: &whatsapp::motor::Panel, adjunto_id: &str) -> R<()> {
+    let (chat, mensaje): (String, String) = sqlx::query_as(
+        "SELECT w.canal_id, m.canal_id FROM wa_adjuntos a JOIN wa_mensajes m ON m.id = a.mensaje_id
+             JOIN wa_chats w ON w.id = m.chat_id
+         WHERE a.organizacion_id = ? AND a.id = ?",
+    )
+    .bind(d.org())
+    .bind(adjunto_id)
+    .fetch_one(&d.pool)
+    .await
+    .map_err(texto)?;
+    whatsapp::motor::pedir_de_nuevo(&d.pool, d.org(), panel, &chat, &mensaje)
+        .await
+        .map_err(texto)?;
+    pedir_archivo(d, adjunto_id).await
+}
+
+/// Los últimos 500 mensajes de un chat; con `hasta`, los que llegan hasta un mensaje que encontró el buscador.
+pub async fn mensajes(d: &Datos, chat_id: &str, hasta: Option<&str>) -> R<Vec<FilaMensaje>> {
+    chats::mensajes(&d.pool, chat_id, hasta, 500)
+        .await
+        .map_err(texto)
+}
+
+/// `marca`: «trabajo» (con contrato o sin él) o «personal».
+pub async fn marcar(d: &Datos, canal_id: &str, marca: &str, contrato: Option<&str>) -> R<()> {
+    let chat = chats::buscar(&d.pool, d.org(), canal_id)
+        .await
+        .map_err(texto)?;
+    match marca {
+        "trabajo" => {
+            let contrato_id = d.contrato_id(contrato).await?;
+            chats::marcar_trabajo(&d.pool, d.org(), &chat, contrato_id.as_deref()).await
+        }
+        "personal" => chats::marcar_personal(&d.pool, d.org(), &chat).await,
+        otra => return Err(format!("marca «{otra}» no válida")),
+    }
+    .map_err(texto)
+}
+
+// ---------------------------------------------------------------- etiquetas y reglas
+
+pub async fn etiquetas(d: &Datos) -> R<Vec<Etiqueta>> {
+    etiquetas::lista(&d.pool, d.org()).await.map_err(texto)
+}
+
+pub async fn crear_etiqueta(d: &Datos, nombre: &str) -> R<String> {
+    etiquetas::crear(&d.pool, d.org(), nombre)
+        .await
+        .map_err(texto)
+}
+
+pub async fn borrar_etiqueta(d: &Datos, id: &str) -> R<()> {
+    etiquetas::borrar(&d.pool, d.org(), id).await.map_err(texto)
+}
+
+pub async fn reglas_etiqueta(d: &Datos) -> R<Vec<ReglaEtiqueta>> {
+    etiquetas::reglas(&d.pool, d.org()).await.map_err(texto)
+}
+
+/// Devuelve cuántos correos guardados recibieron la etiqueta con esta regla.
+pub async fn agregar_regla_etiqueta(
+    d: &Datos,
+    etiqueta_id: &str,
+    tipo: &str,
+    valor: &str,
+) -> R<u64> {
+    etiquetas::agregar_regla(&d.pool, d.org(), etiqueta_id, tipo, valor)
+        .await
+        .map_err(texto)
+}
+
+pub async fn borrar_regla_etiqueta(d: &Datos, id: &str) -> R<()> {
+    etiquetas::borrar_regla(&d.pool, d.org(), id)
+        .await
+        .map_err(texto)
+}
+
+/// Pone (o quita) a mano una etiqueta a un correo («correo») o a un chat («wa_chat»).
+pub async fn etiquetar(
+    d: &Datos,
+    etiqueta_id: &str,
+    objeto_tipo: &str,
+    objeto_id: &str,
+    poner: bool,
+) -> R<()> {
+    if poner {
+        etiquetas::poner(
+            &d.pool,
+            d.org(),
+            etiqueta_id,
+            objeto_tipo,
+            objeto_id,
+            "manual",
+        )
+        .await
+    } else {
+        etiquetas::quitar(&d.pool, d.org(), etiqueta_id, objeto_tipo, objeto_id).await
+    }
+    .map_err(texto)
+}
+
+pub async fn reglas_contrato(d: &Datos) -> R<Vec<FilaRegla>> {
+    cuentas::reglas(&d.pool, d.org()).await.map_err(texto)
+}
+
+/// Regla para los correos que lleguen: a qué contrato o prioridad llevan (o las dos).
+pub async fn agregar_regla_contrato(
+    d: &Datos,
+    tipo: &str,
+    valor: &str,
+    contrato: Option<&str>,
+    prioridad: Option<&str>,
+) -> R<()> {
+    let contrato_id = d.contrato_id(contrato).await?;
+    let prioridad = prioridad.filter(|p| !p.is_empty());
+    cuentas::agregar_regla(
+        &d.pool,
+        d.org(),
+        tipo,
+        valor,
+        contrato_id.as_deref(),
+        prioridad,
+    )
+    .await
+    .map_err(texto)
+}
+
+pub async fn quitar_regla_contrato(d: &Datos, id: &str) -> R<()> {
+    cuentas::quitar_regla(&d.pool, d.org(), id)
+        .await
+        .map_err(texto)
+}
+
+// ---------------------------------------------------------------- pendientes del correo (paso 4.3c)
+
+/// Las preguntas «¿de qué contrato es?» de lo de trabajo, juntas por remitente.
+pub async fn preguntas(d: &Datos) -> R<Vec<DeRemitente>> {
+    pendientes::por_remitente(&d.pool, d.org())
+        .await
+        .map_err(texto)
+}
+
+async fn contrato(d: &Datos, codigo: Option<&str>) -> R<Option<nucleo::contratos::Contrato>> {
+    let Some(codigo) = codigo.map(str::trim).filter(|c| !c.is_empty()) else {
+        return Ok(None);
+    };
+    contratos::por_codigo(&d.pool, d.org(), codigo)
+        .await
+        .map_err(texto)?
+        .map(Some)
+        .ok_or_else(|| format!("no existe el contrato {codigo}"))
+}
+
+/// Pone el contrato (vacío: ninguno) a los correos que preguntan de ese remitente; `aprender`: también a los
+/// que lleguen. Devuelve cuántos correos.
+pub async fn responder_contrato(
+    d: &Datos,
+    remitente: &str,
+    codigo: Option<&str>,
+    aprender: bool,
+) -> R<usize> {
+    let c = contrato(d, codigo).await?;
+    pendientes::poner_contrato(
+        &d.pool,
+        d.org(),
+        Cuales::Remitente(remitente),
+        c.as_ref(),
+        "lo escogió usted",
+        aprender,
+    )
+    .await
+    .map_err(texto)
+}
+
+/// El contrato de un solo correo (vacío: ninguno).
+pub async fn contrato_correo(d: &Datos, id: &str, codigo: Option<&str>) -> R<()> {
+    let c = contrato(d, codigo).await?;
+    pendientes::poner_contrato(
+        &d.pool,
+        d.org(),
+        Cuales::Correo(id),
+        c.as_ref(),
+        "lo escogió usted",
+        false,
+    )
+    .await
+    .map(drop)
+    .map_err(texto)
+}
+
+/// Hecho (con lo anterior de su conversación) o de vuelta a pendientes. Devuelve cuántos cambiaron.
+pub async fn hecho_correo(d: &Datos, id: &str, hecho: bool) -> R<u64> {
+    pendientes::marcar_hecho(&d.pool, d.org(), id, hecho)
+        .await
+        .map_err(texto)
+}
+
+/// Saca el correo o WhatsApp (solo lo de trabajo) a una carpeta de `datos\exportes`.
+pub async fn exportar(d: &Datos, que: &str) -> R<tablero::exportar::Exportado> {
+    let que = match que {
+        "correo" => tablero::exportar::Que::Correo,
+        "whatsapp" => tablero::exportar::Que::Whatsapp,
+        _ => return Err("se exporta el correo o WhatsApp".into()),
+    };
+    tablero::exportar::exportar(&d.pool, &d.carpeta, d.org(), que)
+        .await
+        .map_err(|e| format!("no se pudo exportar: {e:#}"))
+}
+
+// ---------------------------------------------------------------- envío (paso 4.3d)
+
+/// Todo pasa por `tablero::envio`, que no deja salir nada con el envío apagado. `desde`: en un grupo con varios
+/// números propios, el que escogió el usuario (paso 4.5a).
+pub async fn enviar_whatsapp(
+    d: &Datos,
+    panel: &whatsapp::motor::Panel,
+    chat_id: &str,
+    mensaje: &str,
+    desde: Option<&str>,
+) -> R<()> {
+    tablero::envio::whatsapp(&d.pool, &d.config, d.org(), panel, chat_id, mensaje, desde)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+pub async fn enviar_correo(
+    d: &Datos,
+    cuenta_id: &str,
+    borrador: &correo::envio::Borrador,
+    responde_a: Option<&str>,
+) -> R<correo::envio::Enviado> {
+    tablero::envio::correo(
+        &d.pool,
+        &d.carpeta,
+        &d.config,
+        d.org(),
+        cuenta_id,
+        borrador,
+        responde_a,
+    )
+    .await
+    .map_err(|e| format!("No salió: {e:#}"))
+}
+
+pub async fn para_responder(d: &Datos, correo_id: &str) -> R<tablero::envio::ParaResponder> {
+    tablero::envio::para_responder(&d.pool, d.org(), correo_id)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+pub async fn con_respuesta(d: &Datos) -> R<Vec<tablero::envio::ConRespuesta>> {
+    tablero::envio::con_respuesta(&d.pool, d.org())
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+pub async fn respuesta_auto(d: &Datos, chat_id: &str) -> R<Option<String>> {
+    tablero::envio::respuesta_auto(&d.pool, d.org(), chat_id)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+pub async fn poner_respuesta_auto(d: &Datos, chat_id: &str, texto: &str) -> R<()> {
+    tablero::envio::poner_respuesta_auto(&d.pool, d.org(), chat_id, texto)
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Una cuenta de Microsoft agregada antes vuelve a iniciar sesión para poder enviar.
+pub async fn autorizar_envio(
+    d: &Datos,
+    cuenta_id: &str,
+    mostrar: impl FnOnce(&CodigoDispositivo),
+) -> R<()> {
+    let cuenta = cuentas::lista(&d.pool, d.org())
+        .await
+        .map_err(texto)?
+        .into_iter()
+        .find(|c| c.id == cuenta_id)
+        .ok_or("esa cuenta ya no está")?;
+    let cfg = GraphConfig::de(&d.config.correo.microsoft).map_err(texto)?;
+    alta::autorizar_envio(&d.carpeta, &cfg, &cuenta, mostrar)
+        .await
+        .map_err(texto)
+}
+
+// ---------------------------------------------------------------- buscar y resumen
+
+/// Busca en todos los correos y mensajes guardados. `quien`: solo de esa persona (dirección, número o nombre).
+pub async fn buscar(
+    d: &Datos,
+    texto_buscado: &str,
+    quien: Option<&str>,
+    limite: Option<i64>,
+) -> R<Vec<Hallazgo>> {
+    let limite = limite.unwrap_or(200).clamp(1, 100_000);
+    busqueda::buscar(&d.pool, d.org(), texto_buscado, quien, limite)
+        .await
+        .map_err(texto)
+}
+
+/// Quién escribe: personas que mandaron correo (sin notificaciones ni boletines) o WhatsApp. Lo que está en una
+/// misma ficha sale junto (paso 4.3b).
+#[derive(Debug, Serialize, FromRow)]
+pub struct Persona {
+    /// Su ficha, si ya tiene.
+    pub id: Option<String>,
+    /// Uno de sus contactos: correo o wa, y la dirección o número (para abrirle ficha o juntarlo con otra).
+    pub canal: String,
+    pub quien: String,
+    /// Por dónde escribe: «correo», «wa» o los dos separados por coma.
+    pub canales: String,
+    /// Sus direcciones y números, separados por coma.
+    pub contactos: String,
+    pub nombre: Option<String>,
+    pub equipo: bool,
+    pub cuantos: i64,
+    pub ultimo: Option<String>,
+}
+
+pub async fn personas(d: &Datos) -> R<Vec<Persona>> {
+    sqlx::query_as(
+        "WITH gente AS (
+             SELECT 'correo' AS canal, LOWER(remitente) AS quien, MAX(remitente_nombre) AS nombre,
+                    COUNT(*) AS cuantos, MAX(fecha) AS ultimo
+             FROM correos WHERE organizacion_id = ?1 AND carpeta = 'recibidos' AND origen = 'persona'
+               AND remitente IS NOT NULL GROUP BY LOWER(remitente)
+             UNION ALL
+             SELECT 'wa', remitente, MAX(remitente_nombre), COUNT(*), MAX(fecha)
+             FROM wa_mensajes WHERE organizacion_id = ?1 AND mio = 0 AND remitente IS NOT NULL GROUP BY remitente
+         )
+         SELECT id, SUBSTR(clave, 1, INSTR(clave, ':') - 1) AS canal, SUBSTR(clave, INSTR(clave, ':') + 1) AS quien,
+                canales, contactos, nombre, equipo, cuantos, ultimo
+         FROM (
+             SELECT pc.persona_id AS id, MIN(g.canal || ':' || g.quien) AS clave,
+                    GROUP_CONCAT(DISTINCT g.canal) AS canales, GROUP_CONCAT(g.quien, ', ') AS contactos,
+                    COALESCE(p.nombre, MAX(g.nombre)) AS nombre, COALESCE(p.equipo, 0) AS equipo,
+                    SUM(g.cuantos) AS cuantos, MAX(g.ultimo) AS ultimo
+             FROM gente g
+             LEFT JOIN persona_contactos pc ON pc.organizacion_id = ?1 AND pc.tipo = g.canal AND pc.valor = g.quien
+             LEFT JOIN personas p ON p.id = pc.persona_id
+             GROUP BY COALESCE(pc.persona_id, g.canal || ':' || g.quien)
+         )
+         ORDER BY cuantos DESC LIMIT 150",
+    )
+    .bind(d.org())
+    .fetch_all(&d.pool)
+    .await
+    .map_err(texto)
+}
+
+/// La ficha de alguien: por su id, o por un correo o número (si no tiene, se le abre).
+pub async fn ficha_persona(
+    d: &Datos,
+    id: Option<&str>,
+    canal: Option<&str>,
+    quien: Option<&str>,
+) -> R<personas::Ficha> {
+    match (id, canal, quien) {
+        (Some(id), _, _) => personas::por_id(&d.pool, d.org(), id).await,
+        (None, Some(canal), Some(quien)) => personas::ver(&d.pool, d.org(), canal, quien).await,
+        _ => return Err("falta de quién es la ficha".into()),
+    }
+    .map_err(texto)
+}
+
+/// La ficha guardada: la del id, o (si solo se había mirado, id vacío) una nueva para ese correo o número.
+async fn guardada(d: &Datos, id: &str, de: Option<(&str, &str)>) -> R<String> {
+    if !id.is_empty() {
+        return Ok(id.into());
+    }
+    let (canal, quien) = de.ok_or("falta de quién es la ficha")?;
+    personas::ficha(&d.pool, d.org(), canal, quien)
+        .await
+        .map(|f| f.id)
+        .map_err(texto)
+}
+
+/// Guarda la ficha; devuelve su id (es nueva si solo se había mirado).
+pub async fn guardar_persona(
+    d: &Datos,
+    id: &str,
+    de: Option<(&str, &str)>,
+    nombre: &str,
+    equipo: bool,
+    nota: Option<&str>,
+) -> R<String> {
+    let id = guardada(d, id, de).await?;
+    personas::guardar(&d.pool, d.org(), &id, nombre, equipo, nota)
+        .await
+        .map_err(texto)?;
+    Ok(id)
+}
+
+/// Junta otro correo o número a la ficha (si era de otra ficha, quedan como una); devuelve su id.
+pub async fn juntar_persona(
+    d: &Datos,
+    id: &str,
+    de: Option<(&str, &str)>,
+    canal: &str,
+    quien: &str,
+) -> R<String> {
+    let id = guardada(d, id, de).await?;
+    personas::juntar(&d.pool, d.org(), &id, canal, quien, "manual")
+        .await
+        .map_err(texto)?;
+    Ok(id)
+}
+
+pub async fn separar_contacto(d: &Datos, canal: &str, quien: &str) -> R<()> {
+    personas::separar(&d.pool, d.org(), canal, quien)
+        .await
+        .map(drop)
+        .map_err(texto)
+}
+
+pub async fn equipo(d: &Datos) -> R<Vec<personas::DelEquipo>> {
+    personas::equipo(&d.pool, d.org()).await.map_err(texto)
+}
+
+/// Alguien del equipo que no está entre quienes escriben (por ejemplo, un residente que solo habla en persona).
+pub async fn nuevo_del_equipo(d: &Datos, nombre: &str) -> R<String> {
+    personas::crear(&d.pool, d.org(), nombre, true)
+        .await
+        .map_err(texto)
+}
+
+/// Pone (o quita) a alguien del equipo a cargo de un correo.
+pub async fn asignar_correo(d: &Datos, id: &str, persona: Option<&str>) -> R<()> {
+    let persona = persona.filter(|p| !p.is_empty());
+    personas::a_cargo(&d.pool, d.org(), id, persona)
+        .await
+        .map_err(texto)
+}
+
+/// La nota del usuario en un correo (vacía: sin nota).
+pub async fn nota_correo(d: &Datos, id: &str, nota: &str) -> R<()> {
+    let nota = Some(nota.trim()).filter(|n| !n.is_empty());
+    sqlx::query("UPDATE correos SET nota = ? WHERE organizacion_id = ? AND id = ?")
+        .bind(nota)
+        .bind(d.org())
+        .bind(id)
+        .execute(&d.pool)
+        .await
+        .map(drop)
+        .map_err(texto)
+}
+
+/// Vigilar un chat (o dejar de): cada mensaje nuevo de otro sale como aviso de Windows.
+pub async fn vigilar_chat(d: &Datos, id: &str, si: bool) -> R<()> {
+    chats::vigilar(&d.pool, d.org(), id, si)
+        .await
+        .map_err(texto)
+}
+
+/// Lo nuevo de los chats vigilados que todavía no se avisó (cada cosa se avisa una vez).
+pub async fn avisos(d: &Datos) -> R<Vec<chats::Aviso>> {
+    chats::avisos(&d.pool, d.org()).await.map_err(texto)
+}
+
+/// Por contrato: cuánto correo y WhatsApp tiene, y lo urgente de los últimos 30 días.
+#[derive(Debug, Serialize, FromRow)]
+pub struct Tema {
+    pub codigo: String,
+    pub nombre: String,
+    pub correos: i64,
+    pub urgentes: i64,
+    pub chats: i64,
+    pub mensajes_semana: i64,
+}
+
+pub async fn temas(d: &Datos) -> R<Vec<Tema>> {
+    let hace = |dias| (chrono::Utc::now() - chrono::TimeDelta::days(dias)).to_rfc3339();
+    sqlx::query_as(
+        "SELECT k.codigo, k.nombre,
+                (SELECT COUNT(*) FROM correos c WHERE c.organizacion_id = k.organizacion_id
+                   AND c.contrato_id = k.id) AS correos,
+                (SELECT COUNT(*) FROM correos c WHERE c.organizacion_id = k.organizacion_id
+                   AND c.contrato_id = k.id AND c.prioridad IN ('P1', 'P2') AND c.fecha >= ?) AS urgentes,
+                (SELECT COUNT(*) FROM wa_chats w WHERE w.organizacion_id = k.organizacion_id
+                   AND w.contrato_id = k.id) AS chats,
+                -- Primero los chats del contrato y después sus mensajes (con el índice de cada uno).
+                (SELECT COUNT(*) FROM wa_chats w CROSS JOIN wa_mensajes m
+                  WHERE w.organizacion_id = k.organizacion_id AND w.contrato_id = k.id
+                    AND m.organizacion_id = w.organizacion_id AND m.chat_id = w.id AND m.fecha >= ?)
+                  AS mensajes_semana
+         FROM contratos k WHERE k.organizacion_id = ? ORDER BY k.codigo",
+    )
+    .bind(hace(30))
+    .bind(hace(7))
+    .bind(d.org())
+    .fetch_all(&d.pool)
+    .await
+    .map_err(texto)
+}
+
+/// Cuánto ocupa cada parte de la carpeta de datos, en bytes.
+#[derive(Debug, Serialize)]
+pub struct Espacio {
+    pub correos: u64,
+    pub adjuntos: u64,
+    pub whatsapp: u64,
+    pub base: u64,
+    pub respaldos: u64,
+    pub registro: u64,
+}
+
+fn ocupa(ruta: &Path) -> u64 {
+    match std::fs::metadata(ruta) {
+        Ok(m) if m.is_file() => m.len(),
+        Ok(m) if m.is_dir() => std::fs::read_dir(ruta)
+            .map(|l| l.flatten().map(|e| ocupa(&e.path())).sum())
+            .unwrap_or(0),
+        _ => 0,
+    }
+}
+
+pub fn espacio(d: &Datos) -> Espacio {
+    let raiz = d.carpeta.raiz();
+    let base = d.carpeta.base();
+    let con_wal = |sufijo: &str| ocupa(&PathBuf::from(format!("{}{sufijo}", base.display())));
+    Espacio {
+        correos: ocupa(&raiz.join("correo")),
+        adjuntos: ocupa(&raiz.join("adjuntos")),
+        whatsapp: ocupa(&raiz.join("whatsapp")),
+        base: ocupa(&base) + con_wal("-wal"),
+        respaldos: ocupa(&d.carpeta.respaldos()),
+        registro: ocupa(&d.carpeta.registro()),
+    }
+}
+
+// ---------------------------------------------------------------- configuración
+
+/// Guarda config.toml con lo que se cambió en la pantalla. El identificador de la organización no
+/// se toca nunca (todas las tablas lo usan). Lo nuevo vale al reabrir el servicio. Devuelve si se
+/// amplió el historial del correo (entonces hay que llamar a [`releer_correo`] con el servicio quieto).
+pub fn guardar_config(d: &Datos, mut nueva: Config) -> R<bool> {
+    nueva.organizacion.id = d.config.organizacion.id.clone();
+    nueva.guardar(&d.carpeta.config()).map_err(texto)?;
+    let meses = |m: u32| if m == 0 { u32::MAX } else { m };
+    Ok(meses(nueva.correo.meses_primera_descarga) > meses(d.config.correo.meses_primera_descarga))
+}
+
+/// Las cuentas ya leídas vuelven a buscar desde la nueva fecha (para traer lo más viejo). Se llama
+/// con el servicio detenido, que al cerrarse cerró la base compartida: abre una conexión propia.
+pub async fn releer_correo(d: &Datos) -> R<()> {
+    let pool = nucleo::base::abrir(&d.carpeta.base())
+        .await
+        .map_err(texto)?;
+    let hecho = cuentas::releer_todo(&pool, d.org()).await.map_err(texto);
+    pool.close().await;
+    hecho
+}
+
+// ---------------------------------------------------------------- archivos
+
+/// Un archivo guardado (relativo a la carpeta de datos), solo si de verdad está dentro de ella.
+pub fn archivo(d: &Datos, relativa: &str) -> R<PathBuf> {
+    let ruta = d.carpeta.raiz().join(relativa);
+    let raiz = d.carpeta.raiz().canonicalize().map_err(texto)?;
+    let real = ruta
+        .canonicalize()
+        .map_err(|_| format!("no se encontró el archivo {relativa}"))?;
+    if !real.starts_with(&raiz) {
+        return Err("ese archivo no está en la carpeta de datos".into());
+    }
+    // La ruta sin canonizar: en Windows la canónica empieza con \\?\ y otros programas no la entienden.
+    Ok(ruta)
+}
+
+#[cfg(test)]
+mod pruebas {
+
+    #[test]
+    fn un_qr_se_dibuja() {
+        let svg = qr_svg("2@prueba-inventada,clave,otra").unwrap();
+        assert!(svg.contains("<svg") && svg.contains("</svg>"));
+    }
+    use super::*;
+    use nucleo::base;
+
+    /// Una carpeta temporal con la base vacía. Nada real.
+    async fn datos(tmp: &tempfile::TempDir) -> Datos {
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let config = Config::de_fabrica();
+        let pool = base::abrir(&carpeta.base()).await.unwrap();
+        base::asegurar_organizacion(&pool, &config.organizacion)
+            .await
+            .unwrap();
+        Datos {
+            carpeta,
+            config,
+            pool,
+        }
+    }
+
+    async fn sql(d: &Datos, consulta: &'static str) {
+        sqlx::query(consulta)
+            .bind(d.org())
+            .execute(&d.pool)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn inicio_con_la_base_vacia() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp).await;
+        let i = inicio(&d).await.unwrap();
+        assert!(i.cuentas.is_empty());
+        assert!(
+            i.whatsapp.is_none(),
+            "sin carpeta del conector, WhatsApp apagado"
+        );
+        assert_eq!((i.contratos, i.preguntas), (0, 0));
+        assert_eq!(i.ultimo_respaldo, None);
+    }
+
+    #[tokio::test]
+    async fn claude_solo_con_permiso_y_en_chats_de_trabajo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut d = datos(&tmp).await;
+        sql(
+            &d,
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
+                 VALUES ('obra', ?1, '573000000001@s.whatsapp.net', 'Obra', 0, 'trabajo', '2026-12-14'),
+                        ('casa', ?1, '573000000002@s.whatsapp.net', 'Casa', 0, 'sin_decidir', '2026-12-14')",
+        )
+        .await;
+        // Sin «Dejar que Claude lea», ni se abre Claude Code.
+        let e = claude_charla(&d, "obra", "¿Qué falta?", &|_| {})
+            .await
+            .unwrap_err();
+        assert!(e.contains("Configuración"), "{e}");
+        d.config.claude.leer = true;
+        let e = claude_charla(&d, "casa", "¿Qué falta?", &|_| {})
+            .await
+            .unwrap_err();
+        assert!(e.contains("trabajo"), "{e}");
+        // La nota de cada chat: solo en los de trabajo; se ve en el panel con la conversación.
+        assert!(poner_nota_claude(&d, "casa", "de usted", "").await.is_err());
+        poner_nota_claude(&d, "obra", "De usted, formal.", "Nada de pagos.")
+            .await
+            .unwrap();
+        let p = panel_claude(&d, "obra").await.unwrap();
+        assert_eq!(p.nota.como_hablo, "De usted, formal.");
+        assert!(p.mensajes.is_empty() && p.alertas.is_empty());
+        claude_nueva(&d, "obra").await.unwrap();
+        // Claude propone un cambio a la nota: se ve en el panel y se acepta con un clic.
+        propuestas::proponer(
+            &d.pool,
+            d.org(),
+            "wa_chat",
+            "obra",
+            "que_contar",
+            "Solo avances.",
+            None,
+        )
+        .await
+        .unwrap();
+        let p = panel_claude(&d, "obra").await.unwrap();
+        assert_eq!(p.propuestas_nota.len(), 1);
+        assert_eq!(p.nota.que_contar, "Nada de pagos.", "proponer no cambia");
+        resolver_propuesta(&d, &p.propuestas_nota[0].id, true)
+            .await
+            .unwrap();
+        let p = panel_claude(&d, "obra").await.unwrap();
+        assert!(p.propuestas_nota.is_empty());
+        assert_eq!(p.nota.que_contar, "Solo avances.");
+        assert_eq!(p.nota.como_hablo, "De usted, formal.");
+        // Carpetas donde Claude puede escribir: una de afuera sí, la de datos no.
+        let afuera = tempfile::tempdir().unwrap();
+        assert!(carpeta_claude(&d, &afuera.path().display().to_string()).is_ok());
+        assert!(carpeta_claude(&d, &d.carpeta.raiz().display().to_string()).is_err());
+        assert!(
+            poner_regla_claude(&d, "casa", "Responde", 5, true)
+                .await
+                .is_err()
+        );
+
+        poner_regla_claude(
+            &d,
+            "obra",
+            "Si piden el acta, di que va el viernes.",
+            3,
+            true,
+        )
+        .await
+        .unwrap();
+        let r = regla_claude(&d, "obra").await.unwrap();
+        assert_eq!(r.regla.as_ref().map(|r| r.limite_dia), Some(3));
+        assert!(
+            poner_regla_claude(&d, "obra", "x", 0, true).await.is_err(),
+            "límite de 1 a 50"
+        );
+        poner_regla_claude(&d, "obra", "", 3, true).await.unwrap();
+        assert!(regla_claude(&d, "obra").await.unwrap().regla.is_none());
+    }
+
+    #[tokio::test]
+    async fn las_propuestas_de_claude_se_cuentan_y_se_resuelven_una_vez() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp).await;
+        sql(
+            &d,
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
+                 VALUES ('obra', ?, 'G1@g.us', 'Obra', 1, 'trabajo', '2026-12-14')",
+        )
+        .await;
+        let id = propuestas::proponer(
+            &d.pool,
+            d.org(),
+            "wa_chat",
+            "obra",
+            "etiqueta",
+            "Actas",
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(inicio(&d).await.unwrap().propuestas, 1);
+        assert_eq!(
+            propuestas(&d).await.unwrap()[0].objeto.as_deref(),
+            Some("Obra")
+        );
+        resolver_propuesta(&d, &id, false).await.unwrap();
+        assert!(propuestas(&d).await.unwrap().is_empty());
+        let otra_vez = resolver_propuesta(&d, &id, true).await.unwrap_err();
+        assert!(otra_vez.contains("ya no está pendiente"), "{otra_vez}");
+        assert!(
+            etiquetas::de(&d.pool, d.org(), "wa_chat", "obra")
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn un_chat_vigilado_avisa_lo_nuevo_una_sola_vez() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp).await;
+        sql(
+            &d,
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+                 VALUES ('g', ?, 'G1@g.us', 'Comité de obra', 1, '2026-12-01')",
+        )
+        .await;
+        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
+                     fecha, texto, tipo, creado)
+                 VALUES ('viejo', ?, 'g', 'V', '570000000001', 'Residente', 0, '2026-12-01T10:00:00Z', 'Viejo',
+                     'texto', '2026-12-01')").await;
+        assert!(avisos(&d).await.unwrap().is_empty(), "sin vigilar no avisa");
+        vigilar_chat(&d, "g", true).await.unwrap();
+        assert!(
+            avisos(&d).await.unwrap().is_empty(),
+            "lo de antes de vigilar no avisa"
+        );
+        assert!(chats(&d, None, None).await.unwrap()[0].vigilado);
+
+        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
+                     fecha, texto, tipo, creado) VALUES
+                 ('n1', ?1, 'g', 'N1', '570000000001', 'Residente', 0, '2999-01-01T10:00:00Z', 'Hubo un accidente',
+                     'texto', '2999-01-01'),
+                 ('n2', ?1, 'g', 'N2', '570000000002', NULL, 0, '2999-01-01T10:01:00Z', '', 'imagen', '2999-01-01'),
+                 ('mio', ?1, 'g', 'M1', '570000000009', NULL, 1, '2999-01-01T10:02:00Z', 'Voy para allá', 'texto', '2999-01-01'),
+                 ('tarde', ?1, 'g', 'T1', '570000000001', 'Residente', 0, '2026-11-01T10:00:00Z', 'Historial',
+                     'texto', '2026-11-01')").await;
+        let a = avisos(&d).await.unwrap();
+        assert_eq!(a.len(), 1);
+        assert_eq!(
+            (a[0].chat.as_str(), a[0].cuantos),
+            ("Comité de obra", 2),
+            "lo propio y lo viejo no cuentan"
+        );
+        assert_eq!(
+            (a[0].quien.as_str(), a[0].texto.as_str()),
+            ("+570000000002", "(foto o archivo)")
+        );
+        assert!(
+            avisos(&d).await.unwrap().is_empty(),
+            "cada cosa se avisa una vez"
+        );
+        // Llega después pero con hora anterior a lo ya avisado (se reconectó el celular): igual avisa.
+        sql(
+            &d,
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
+                 fecha, texto, tipo, creado)
+             VALUES ('atrasado', ?, 'g', 'A1', '570000000003', 'Inspector', 0,
+                 strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hour'), 'Voy en camino', 'texto', '2999-01-01')",
+        )
+        .await;
+        let a = avisos(&d).await.unwrap();
+        assert_eq!((a.len(), a[0].texto.as_str()), (1, "Voy en camino"));
+        vigilar_chat(&d, "g", false).await.unwrap();
+        assert!(!chats(&d, None, None).await.unwrap()[0].vigilado);
+    }
+
+    #[tokio::test]
+    async fn un_correo_a_cargo_de_alguien_del_equipo_con_su_nota() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp).await;
+        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+                 VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-x', '2026-12-14T00:00:00Z')").await;
+        sql(&d, "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, remitente_nombre,
+                     asunto, fecha, texto, ruta_eml, creado)
+                 VALUES ('co1', ?, 'cu1', 'm1', 'recibidos', 'Ing@Entidad.example', 'Ingeniera', 'Acta 7',
+                     '2026-12-14T15:00:00Z', 'Adjunto el acta.', 'x.eml', '2026-12-14T15:00:00Z')").await;
+        let residente = nuevo_del_equipo(&d, "Residente de obra").await.unwrap();
+        assert_eq!(equipo(&d).await.unwrap()[0].nombre, "Residente de obra");
+        asignar_correo(&d, "co1", Some(&residente)).await.unwrap();
+        nota_correo(&d, "co1", "  Revisar con el residente el viernes ")
+            .await
+            .unwrap();
+        let abierto = correo(&d, "co1").await.unwrap();
+        assert_eq!(abierto.detalle.a_cargo.as_deref(), Some(residente.as_str()));
+        assert_eq!(
+            abierto.detalle.nota.as_deref(),
+            Some("Revisar con el residente el viernes")
+        );
+        let suyos = correos(
+            &d,
+            FiltroCorreo {
+                a_cargo: Some(residente.clone()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(suyos[0].a_cargo.as_deref(), Some("Residente de obra"));
+        asignar_correo(&d, "co1", Some("")).await.unwrap();
+        nota_correo(&d, "co1", " ").await.unwrap();
+        let abierto = correo(&d, "co1").await.unwrap();
+        assert_eq!(
+            (abierto.detalle.a_cargo, abierto.detalle.nota),
+            (None, None)
+        );
+
+        // Ficha desde la lista de quién escribe: sale con su nombre y luego junta su WhatsApp.
+        let ficha = ficha_persona(&d, None, Some("correo"), Some("ing@entidad.example"))
+            .await
+            .unwrap();
+        assert_eq!(ficha.nombre, "Ingeniera");
+        assert_eq!(ficha.id, "", "mirar no la crea");
+        let id = juntar_persona(
+            &d,
+            &ficha.id,
+            Some(("correo", "ing@entidad.example")),
+            "wa",
+            "573001112233",
+        )
+        .await
+        .unwrap();
+        let gente = personas(&d).await.unwrap();
+        assert_eq!(gente[0].id.as_deref(), Some(id.as_str()));
+        separar_contacto(&d, "wa", "573001112233").await.unwrap();
+        assert_eq!(
+            ficha_persona(&d, Some(&id), None, None)
+                .await
+                .unwrap()
+                .contactos
+                .len(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn correo_con_su_texto_y_adjuntos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp).await;
+        agregar_contrato(&d, "C001", "Vía de prueba", "obra")
+            .await
+            .unwrap();
+        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+                 VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-x', '2026-12-14T00:00:00Z')").await;
+        sql(&d, "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, para, asunto,
+                     fecha, texto, ruta_eml, contrato_id, prioridad, creado)
+                 SELECT 'co1', ?1, 'cu1', '<m1@empresa.example>', 'recibidos', 'ing@entidad.example',
+                     'obra@empresa.example', 'Acta 7', '2026-12-14T15:00:00Z', 'Adjunto el acta.', 'correo/x.eml',
+                     (SELECT id FROM contratos WHERE codigo = 'C001'), 'P2', '2026-12-14T15:00:00Z'").await;
+        sql(
+            &d,
+            "INSERT INTO adjuntos (id, organizacion_id, correo_id, nombre, tamano, ruta, huella)
+                 VALUES ('a1', ?, 'co1', 'Acta 7.pdf', 2048, 'adjuntos/x/Acta 7.pdf', 'h')",
+        )
+        .await;
+
+        let lista = correos(
+            &d,
+            FiltroCorreo {
+                contrato: Some("c001".into()),
+                cuenta: Some(String::new()),
+                prioridad: None,
+                origen: Some("persona".into()),
+                etiqueta: None,
+                a_cargo: None,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(lista.len(), 1);
+        assert_eq!(lista[0].inicio.as_deref(), Some("Adjunto el acta."));
+        assert_eq!(lista[0].estado, "nuevo");
+        let abierto = correo(&d, &lista[0].id).await.unwrap();
+        assert_eq!(abierto.detalle.texto.as_deref(), Some("Adjunto el acta."));
+        let otra_vez = correos(&d, FiltroCorreo::default()).await.unwrap();
+        assert_eq!(otra_vez[0].estado, "leido", "abrirlo lo deja leído");
+        assert_eq!(abierto.adjuntos[0].nombre, "Acta 7.pdf");
+        assert!(correo(&d, "no-existe").await.is_err());
+        let otra = FiltroCorreo {
+            prioridad: Some("P1".into()),
+            ..Default::default()
+        };
+        assert!(correos(&d, otra).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn hoy_junta_lo_urgente_los_plazos_y_los_chats_que_esperan() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp).await;
+        let hace = |h: i64| (chrono::Utc::now() - chrono::TimeDelta::hours(h)).to_rfc3339();
+        let manana = (chrono::Local::now().date_naive() + chrono::TimeDelta::days(1)).to_string();
+        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+                 VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-x', '2026-12-14T00:00:00Z')").await;
+        for (id, prioridad, fecha, origen, estado) in [
+            ("urgente", "P1", hace(2), "persona", "nuevo"),
+            ("viejo", "P1", hace(24 * 40), "persona", "nuevo"),
+            ("hecho", "P2", hace(3), "persona", "hecho"),
+            ("boletin", "P1", hace(1), "boletin", "nuevo"),
+            ("saber", "P3", hace(1), "persona", "nuevo"),
+            ("plazo", "P3", hace(24 * 60), "persona", "nuevo"),
+        ] {
+            sqlx::query(
+                "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, asunto, fecha,
+                     ruta_eml, prioridad, origen, estado, creado)
+                 VALUES (?, ?, 'cu1', ?, 'recibidos', 'a@x.example', 'Asunto', ?, 'x', ?, ?, ?, 'x')",
+            )
+            .bind(id)
+            .bind(d.org())
+            .bind(id)
+            .bind(fecha)
+            .bind(prioridad)
+            .bind(origen)
+            .bind(estado)
+            .execute(&d.pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO plazos (id, organizacion_id, origen_tipo, origen_id, descripcion, desde, dias, tipo_dias,
+                 vence, creado) VALUES ('pl1', ?, 'correo', 'plazo', 'Responder', '2026-10-01', 10, 'habiles', ?, 'x')",
+        )
+        .bind(d.org())
+        .bind(&manana)
+        .execute(&d.pool)
+        .await
+        .unwrap();
+        sql(
+            &d,
+            "UPDATE correos SET plazo_id = 'pl1' WHERE id = 'plazo' AND organizacion_id = ?",
+        )
+        .await;
+        let residente = nuevo_del_equipo(&d, "Residente").await.unwrap();
+        asignar_correo(&d, "urgente", Some(&residente))
+            .await
+            .unwrap();
+
+        // Tres chats: uno espera respuesta, en otro ya respondí, el tercero es personal.
+        for (chat, marca) in [
+            ("espera", "trabajo"),
+            ("respondido", "trabajo"),
+            ("casa", "sin_decidir"),
+        ] {
+            sqlx::query(
+                "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, ultimo_mensaje, creado)
+                 VALUES (?, ?, ?, ?, 0, ?, ?, 'x')",
+            )
+            .bind(chat)
+            .bind(d.org())
+            .bind(format!("{chat}@s.whatsapp.net"))
+            .bind(chat)
+            .bind(marca)
+            .bind(hace(1))
+            .execute(&d.pool)
+            .await
+            .unwrap();
+            for (n, mio, h) in [(1, false, 3), (2, chat == "respondido", 1)] {
+                sqlx::query(
+                    "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto,
+                         tipo, creado) VALUES (?, ?, ?, ?, '573000000000', ?, ?, 'Hola', 'texto', 'x')",
+                )
+                .bind(format!("{chat}{n}"))
+                .bind(d.org())
+                .bind(chat)
+                .bind(format!("{chat}{n}"))
+                .bind(mio)
+                .bind(hace(h))
+                .execute(&d.pool)
+                .await
+                .unwrap();
+            }
+        }
+
+        let h = hoy(&d).await.unwrap();
+        let mut ids: Vec<_> = h.correos.iter().map(|c| c.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(
+            ids,
+            ["plazo", "urgente"],
+            "ni lo viejo, ni lo hecho, ni boletines, ni P3 sin plazo"
+        );
+        assert_eq!(
+            h.chats.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            ["espera"]
+        );
+        assert_eq!(
+            (h.a_cargo[0].nombre.as_str(), h.a_cargo[0].correos),
+            ("Residente", 1)
+        );
+        hecho_correo(&d, "urgente", true).await.unwrap();
+        assert_eq!(
+            hoy(&d).await.unwrap().a_cargo[0].correos,
+            0,
+            "lo hecho ya no cuenta"
+        );
+    }
+
+    #[tokio::test]
+    async fn hechos_se_esconden_y_ver_mas_trae_lo_siguiente() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp).await;
+        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+                 VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-x', '2026-12-14T00:00:00Z')").await;
+        sql(&d, "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, asunto, fecha,
+                     ruta_eml, hilo, estado, creado) VALUES
+                 ('r1', ?1, 'cu1', 'm1', 'recibidos', 'a@x.example', 'Uno', '2026-12-01', 'x', 'h1', 'nuevo', 'x'),
+                 ('r2', ?1, 'cu1', 'm2', 'recibidos', 'a@x.example', 'Dos', '2026-12-02', 'x', 'h2', 'nuevo', 'x'),
+                 ('e1', ?1, 'cu1', 'm3', 'enviados', 'obra@empresa.example', 'Re: Uno', '2026-12-03', 'x', 'h1', 'hecho', 'x')").await;
+        let ids = |l: Vec<FilaCorreo>| l.into_iter().map(|c| c.id).collect::<Vec<_>>();
+        let pendientes = || correos(&d, FiltroCorreo::default());
+        assert_eq!(
+            ids(pendientes().await.unwrap()),
+            ["e1", "r2", "r1"],
+            "lo enviado se ve"
+        );
+        assert_eq!(hecho_correo(&d, "r2", true).await.unwrap(), 1);
+        assert_eq!(ids(pendientes().await.unwrap()), ["e1", "r1"]);
+        let hechos = FiltroCorreo {
+            hechos: true,
+            ..Default::default()
+        };
+        assert_eq!(ids(correos(&d, hechos).await.unwrap()), ["r2"]);
+        let dos = FiltroCorreo {
+            limite: Some(2),
+            ..Default::default()
+        };
+        assert_eq!(ids(correos(&d, dos).await.unwrap()), ["e1", "r1"]);
+        hecho_correo(&d, "r2", false).await.unwrap();
+        assert_eq!(pendientes().await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn con_el_envio_apagado_la_pantalla_no_deja_salir_nada() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut d = datos(&tmp).await;
+        assert!(!inicio(&d).await.unwrap().envio, "viene apagado");
+        sql(
+            &d,
+            "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+                 VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-x', 'x')",
+        )
+        .await;
+        sql(&d, "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
+                 ('w1', ?1, '570000000009@s.whatsapp.net', 'Proveedor', 0, 'trabajo', 'x')").await;
+        let panel = whatsapp::motor::Panel::default();
+        let b = correo::envio::Borrador {
+            para: "ing@entidad.example".into(),
+            texto: "Recibido".into(),
+            ..Default::default()
+        };
+        for e in [
+            enviar_whatsapp(&d, &panel, "w1", "Hola", None)
+                .await
+                .unwrap_err(),
+            enviar_correo(&d, "cu1", &b, None).await.unwrap_err(),
+        ] {
+            assert!(e.contains("apagado"), "{e}");
+        }
+        // La respuesta automática se puede dejar escrita, aunque no salga hasta prender el envío.
+        poner_respuesta_auto(&d, "w1", "Recibido, le respondo pronto")
+            .await
+            .unwrap();
+        assert_eq!(
+            respuesta_auto(&d, "w1").await.unwrap().as_deref(),
+            Some("Recibido, le respondo pronto")
+        );
+        assert_eq!(
+            con_respuesta(&d).await.unwrap()[0].nombre.as_deref(),
+            Some("Proveedor")
+        );
+        // Prendido, WhatsApp pide el motor; y sin el motor conectado no sale (nunca se conecta en una prueba).
+        d.config.envio.prendido = true;
+        assert!(
+            enviar_whatsapp(&d, &panel, "w1", "Hola", None)
+                .await
+                .unwrap_err()
+                .contains("motor")
+        );
+        d.config.whatsapp.motor = true;
+        sql(
+            &d,
+            "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
+                 VALUES ('n1', ?, 'Obra', '573000000002', 'x')",
+        )
+        .await;
+        let e = enviar_whatsapp(&d, &panel, "w1", "Hola", None)
+            .await
+            .unwrap_err();
+        assert!(e.contains("no está conectado"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn exportar_saca_solo_lo_de_trabajo_con_sus_archivos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp).await;
+        agregar_contrato(&d, "C001", "Vía; de \"prueba\"", "obra")
+            .await
+            .unwrap();
+        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+                 VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-clave-secreta', '2026-12-14T00:00:00Z')").await;
+        sql(&d, "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, asunto, fecha,
+                     texto, ruta_eml, hilo, creado) VALUES
+                 ('co1', ?1, 'cu1', 'm1', 'recibidos', 'ing@entidad.example', 'Acta 7', '2026-12-01',
+                     'Línea uno\nLínea dos', 'correo/co1.eml', 'h1', 'x'),
+                 ('co2', ?1, 'cu1', 'm2', 'recibidos', 'tia@familia.example', 'Cumpleaños', '2026-12-02',
+                     'Hola', 'correo/co2.eml', 'h2', 'x')").await;
+        sql(&d, "INSERT INTO adjuntos (id, organizacion_id, correo_id, nombre, tamano, ruta, huella) VALUES
+                 ('a1', ?1, 'co1', 'Acta 7.pdf', 2048, 'adjuntos/h/Acta 7.pdf', 'h'),
+                 ('a2', ?1, 'co2', 'foto.jpg', 10, 'adjuntos/f/foto.jpg', 'f')").await;
+        sql(&d, "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('per', ?1, 'Personal', 'x')").await;
+        sql(&d, "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
+                 (?1, 'per', 'correo', 'co2', 'manual', 'x')").await;
+        sql(&d, "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
+                 ('w1', ?1, '120000000000000001@g.us', 'Obra', 1, 'trabajo', 'x'),
+                 ('w2', ?1, '570000000009@s.whatsapp.net', 'Familia', 0, 'sin_decidir', 'x')").await;
+        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado) VALUES
+                 ('m1', ?1, 'w1', 'x1', '573001112233', 0, '2026-12-01', 'Vamos', 'texto', 'x'),
+                 ('m2', ?1, 'w2', 'x2', '570000000009', 0, '2026-12-01', 'Te quiero', 'texto', 'x')").await;
+        for (ruta, texto) in [
+            ("correo/co1.eml", "eml de trabajo"),
+            ("correo/co2.eml", "eml personal"),
+            ("adjuntos/f/foto.jpg", "foto personal"),
+        ] {
+            let ruta = d.carpeta.raiz().join(ruta);
+            std::fs::create_dir_all(ruta.parent().unwrap()).unwrap();
+            std::fs::write(ruta, texto).unwrap();
+        }
+
+        let hecho = exportar(&d, "correo").await.unwrap();
+        let carpeta = d.carpeta.raiz().join(&hecho.carpeta);
+        let leer = |f: &str| std::fs::read_to_string(carpeta.join(f)).unwrap();
+        let correos_csv = leer("correos.csv");
+        assert!(correos_csv.starts_with("\u{feff}\"id\";\"organizacion_id\""));
+        assert!(correos_csv.contains("\"Línea uno\nLínea dos\""));
+        assert!(!correos_csv.contains("Cumpleaños"), "lo personal no sale");
+        assert!(
+            leer("adjuntos.csv").contains(";\"2048\";"),
+            "los números como texto"
+        );
+        assert!(
+            !leer("cuentas_correo.csv").contains("clave"),
+            "la clave no sale"
+        );
+        assert!(leer("contratos.csv").contains("\"Vía; de \"\"prueba\"\"\""));
+        assert_eq!(leer("archivos/correo/co1.eml"), "eml de trabajo");
+        assert!(!carpeta.join("archivos/correo/co2.eml").exists());
+        assert!(!carpeta.join("archivos/adjuntos/f/foto.jpg").exists());
+        assert_eq!((hecho.archivos, hecho.faltan), (1, 1), "el pdf no estaba");
+        assert!(leer("LEEME.txt").contains("Faltan 1"));
+
+        let wa = exportar(&d, "whatsapp").await.unwrap();
+        assert_ne!(wa.carpeta, hecho.carpeta);
+        let mensajes =
+            std::fs::read_to_string(d.carpeta.raiz().join(&wa.carpeta).join("wa_mensajes.csv"))
+                .unwrap();
+        assert!(mensajes.contains("Vamos") && !mensajes.contains("Te quiero"));
+        assert!(exportar(&d, "todo").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn marcar_chats_desde_la_app() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp).await;
+        agregar_contrato(&d, "C001", "Vía de prueba", "obra")
+            .await
+            .unwrap();
+        sql(
+            &d,
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado) VALUES
+                 ('w1', ?1, '120000000000000001@g.us', 'Obra de prueba', 1, '2026-12-14T00:00:00Z'),
+                 ('w2', ?1, '570000000009@s.whatsapp.net', 'Familia', 0, '2026-12-14T00:00:00Z')",
+        )
+        .await;
+
+        let canal = "120000000000000001@g.us";
+        assert!(marcar(&d, canal, "trabajo", Some("C999")).await.is_err());
+        marcar(&d, canal, "trabajo", Some("C001")).await.unwrap();
+        marcar(&d, "570000000009@s.whatsapp.net", "personal", None)
+            .await
+            .unwrap();
+        assert!(marcar(&d, canal, "otra", None).await.is_err());
+
+        let trabajo = chats(&d, Some("trabajo"), None).await.unwrap();
+        assert_eq!(trabajo.len(), 1);
+        assert_eq!(trabajo[0].contrato.as_deref(), Some("C001"));
+        let personales = chats(&d, Some("personal"), Some("")).await.unwrap();
+        assert_eq!(personales[0].nombre.as_deref(), Some("Familia"));
+        assert_eq!(inicio(&d).await.unwrap().cuentas.len(), 0);
+        assert!(mensajes(&d, &trabajo[0].id, None).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn varios_numeros_de_whatsapp_cada_uno_con_su_estado() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp).await;
+        let panel = whatsapp::motor::Panel::default();
+        agregar_numero(&d, "Celular de obra").await.unwrap();
+        agregar_numero(&d, "Personal").await.unwrap();
+        let lista = motores(&d, &panel).await.unwrap();
+        assert_eq!(lista.len(), 2);
+        assert!(
+            lista
+                .iter()
+                .all(|m| m.situacion.fase == "apagado" && m.qr_svg.is_none())
+        );
+        quitar_numero(&d, &lista[0].numero.id).await.unwrap();
+        assert_eq!(motores(&d, &panel).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn pedidos_a_mano_del_motor_sin_conexion_avisan_y_no_cambian_nada() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp).await;
+        let panel = whatsapp::motor::Panel::default();
+        sql(
+            &d,
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+                 VALUES ('w1', ?, '570000000009@s.whatsapp.net', 'Ana Ruiz', 0, '2026-12-14')",
+        )
+        .await;
+        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
+                     creado)
+                 VALUES ('m1', ?, 'w1', 'M1', '570000000009', 0, '2026-12-01T00:00:00Z', '', 'image', '2026-12-14')").await;
+        sql(&d, "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, ruta, error, intentos)
+                 VALUES ('a1', ?, 'm1', 'foto.jpg', 'image', 'x/foto.jpg', 'ya no está', 5)").await;
+
+        let e = historial_viejo(&d, &panel, "w1").await.unwrap_err();
+        assert!(e.contains("no está conectado"), "{e}");
+        let e = pedir_de_nuevo(&d, &panel, "a1").await.unwrap_err();
+        assert!(e.contains("conector"), "{e}");
+        let intentos: i64 = sqlx::query_scalar("SELECT intentos FROM wa_adjuntos")
+            .fetch_one(&d.pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            intentos, 5,
+            "si no se pudo pedir, el archivo queda como estaba"
+        );
+    }
+
+    #[tokio::test]
+    async fn etiquetas_buscar_personas_y_temas() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp).await;
+        agregar_contrato(&d, "C001", "Vía de prueba", "obra")
+            .await
+            .unwrap();
+        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+                 VALUES ('cu1', ?, 'yo@empresa.example', 'imap', 'correo-x', '2026-12-14T00:00:00Z')").await;
+        sql(&d, "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, remitente_nombre,
+                     asunto, fecha, texto, ruta_eml, contrato_id, prioridad, creado)
+                 SELECT 'co1', ?1, 'cu1', 'm1', 'recibidos', 'Ana@Banco.example', 'Ana Ruiz', 'Extracto de diciembre',
+                     '2099-01-01T00:00:00Z', 'Su extracto está listo', 'x.eml',
+                     (SELECT id FROM contratos WHERE codigo = 'C001'), 'P2', '2026-12-14'").await;
+        sql(
+            &d,
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+                 VALUES ('w1', ?, '570000000009@s.whatsapp.net', 'Ana Ruiz', 0, '2026-12-14')",
+        )
+        .await;
+        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
+                     fecha, texto, tipo, creado)
+                 VALUES ('m1', ?, 'w1', 'M1', '570000000009', 'Ana Ruiz', 0, '2099-01-02T00:00:00Z',
+                     'Le mandé el extracto por correo', 'texto', '2026-12-14')").await;
+
+        // Una etiqueta con una regla: etiqueta lo guardado y sirve de filtro.
+        let bancos = crear_etiqueta(&d, "Bancos").await.unwrap();
+        assert_eq!(
+            agregar_regla_etiqueta(&d, &bancos, "dominio", "banco.example")
+                .await
+                .unwrap(),
+            1
+        );
+        let filtro = FiltroCorreo {
+            etiqueta: Some(bancos.clone()),
+            ..Default::default()
+        };
+        let lista = correos(&d, filtro).await.unwrap();
+        assert_eq!(lista[0].etiquetas.as_deref(), Some("Bancos"));
+        etiquetar(&d, &bancos, "wa_chat", "w1", true).await.unwrap();
+        assert_eq!(chats(&d, None, Some(&bancos)).await.unwrap().len(), 1);
+        etiquetar(&d, &bancos, "wa_chat", "w1", false)
+            .await
+            .unwrap();
+        assert!(chats(&d, None, Some(&bancos)).await.unwrap().is_empty());
+        assert_eq!(reglas_etiqueta(&d).await.unwrap().len(), 1);
+
+        // Reglas de contrato para lo que llegue.
+        assert!(
+            agregar_regla_contrato(&d, "dominio", "x.example", None, Some(""))
+                .await
+                .is_err()
+        );
+        agregar_regla_contrato(&d, "dominio", "entidad.example", Some("C001"), None)
+            .await
+            .unwrap();
+        let reglas = reglas_contrato(&d).await.unwrap();
+        assert_eq!(reglas[0].contrato.as_deref(), Some("C001"));
+        quitar_regla_contrato(&d, &reglas[0].id).await.unwrap();
+        assert!(reglas_contrato(&d).await.unwrap().is_empty());
+
+        // Buscar en todo, y lo de una persona junto (por su nombre, en correo y WhatsApp).
+        assert_eq!(buscar(&d, "extracto", None, None).await.unwrap().len(), 2);
+        assert_eq!(
+            buscar(&d, "", Some("Ana Ruiz"), None).await.unwrap().len(),
+            2
+        );
+        let gente = personas(&d).await.unwrap();
+        assert_eq!(gente.len(), 2);
+        assert!(
+            gente
+                .iter()
+                .any(|p| p.canal == "correo" && p.quien == "ana@banco.example" && p.id.is_none())
+        );
+        let t = temas(&d).await.unwrap();
+        assert_eq!((t[0].correos, t[0].urgentes, t[0].chats), (1, 1, 0));
+
+        d.carpeta.escribir("adjuntos/x/a.pdf", b"12345").unwrap();
+        let e = espacio(&d);
+        assert_eq!(e.adjuntos, 5);
+        assert!(e.base > 0);
+        borrar_etiqueta(&d, &bancos).await.unwrap();
+        assert!(etiquetas(&d).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn solo_se_abren_archivos_de_la_carpeta_de_datos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp).await;
+        d.carpeta
+            .escribir("whatsapp/medios/x/foto.jpg", b"jpg")
+            .unwrap();
+        let ruta = archivo(&d, "whatsapp/medios/x/foto.jpg").unwrap();
+        assert_eq!(std::fs::read(ruta).unwrap(), b"jpg");
+        assert!(archivo(&d, "whatsapp/medios/x/no-esta.jpg").is_err());
+        // Un archivo que existe pero fuera de la carpeta.
+        let fuera = tempfile::NamedTempFile::new().unwrap();
+        let rel = format!("../{}", fuera.path().file_name().unwrap().to_string_lossy());
+        let afuera = tmp
+            .path()
+            .parent()
+            .unwrap()
+            .join(fuera.path().file_name().unwrap());
+        if afuera.exists() {
+            assert!(archivo(&d, &rel).is_err());
+        }
+        assert!(archivo(&d, fuera.path().to_str().unwrap()).is_err());
+    }
+
+    #[tokio::test]
+    async fn la_configuracion_se_guarda_sin_cambiar_la_organizacion() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp).await;
+        d.config.guardar(&d.carpeta.config()).unwrap();
+        let mut nueva = d.config.clone();
+        nueva.organizacion.id = "otra".into();
+        nueva.correo.microsoft.client_id = "11111111-2222-3333-4444-555555555555".into();
+        nueva.correo.meses_primera_descarga = 3;
+        assert!(
+            !guardar_config(&d, nueva.clone()).unwrap(),
+            "de todo a 3 meses no amplía"
+        );
+        let mut d = d;
+        d.config.correo.meses_primera_descarga = 3;
+        nueva.correo.meses_primera_descarga = 0;
+        assert!(
+            guardar_config(&d, nueva).unwrap(),
+            "de 3 meses a todo sí amplía"
+        );
+        let leida = Config::cargar(&d.carpeta.config()).unwrap();
+        assert_eq!(leida.organizacion.id, d.config.organizacion.id);
+        assert_eq!(
+            leida.correo.microsoft.client_id,
+            "11111111-2222-3333-4444-555555555555"
+        );
+
+        let mut mala = leida.clone();
+        mala.correo.minutos_entre_revisiones = 0;
+        assert!(
+            guardar_config(&d, mala)
+                .unwrap_err()
+                .contains("minutos_entre_revisiones")
+        );
+
+        // Con la base compartida ya cerrada (como queda al detener el servicio), las cuentas olvidan
+        // hasta dónde leyeron.
+        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada) VALUES ('k', ?, 'a@b.example', 'gmail', 'k', '2026-01-01')").await;
+        sql(&d, "INSERT INTO cuentas_carpetas (cuenta_id, organizacion_id, carpeta, ultimo_uid, actualizada) VALUES ('k', ?, 'recibidos', 99, '2026-01-01')").await;
+        d.pool.close().await;
+        releer_correo(&d).await.unwrap();
+        let pool = base::abrir(&d.carpeta.base()).await.unwrap();
+        let quedan: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cuentas_carpetas")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(quedan, 0);
+    }
+}

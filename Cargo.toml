@@ -1,0 +1,49 @@
+[workspace]
+resolver = "3"
+members = ["crates/nucleo", "crates/correo", "crates/whatsapp", "apps/tablero", "apps/escritorio"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+nucleo = { path = "crates/nucleo" }
+correo = { path = "crates/correo" }
+whatsapp = { path = "crates/whatsapp" }
+anyhow = "1.0.105"
+async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
+async-native-tls = { version = "0.6.0", default-features = false, features = ["runtime-tokio"] }
+base64 = "0.22.1"
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-native-tls"] }
+futures = "0.3.34"
+hex = "0.4.3"
+mail-parser = "1.0.5"
+percent-encoding = "2.3.2"
+regex = "1.13.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "form", "native-tls"] }
+rpassword = "7.5.5"
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+wiremock = "0.6.5"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+clap = { version = "4.6.10", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["io-std", "io-util", "macros", "process", "rt-multi-thread", "signal", "time"] }
+toml = "1.2.3"
+tracing = "0.1.44"
+tracing-appender = "0.2.5"
+tracing-subscriber = { version = "0.3.23", features = ["chrono"] }
+whatsapp-rust = "0.8.0"
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
+uuid = { version = "1.29.3", features = ["v4"] }
+windows = { version = "0.101.0", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Shutdown", "Win32_System_Threading", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"

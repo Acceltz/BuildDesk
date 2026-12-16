@@ -1,0 +1,302 @@
+//! Qué chats son de trabajo (y de qué contrato) y cuáles personales. No sabe de qué canal vienen.
+//! Todos se guardan; «personal» es la etiqueta Personal (antes era no guardar nada: ver [`personales`]).
+
+use std::collections::HashSet;
+
+use nucleo::base::{ahora, auditar};
+use nucleo::etiquetas::{self, PERSONAL};
+use sha2::{Digest, Sha256};
+use sqlx::{FromRow, SqlitePool};
+
+use crate::{Error, Resultado};
+
+#[derive(Debug, Clone, FromRow, serde::Serialize)]
+pub struct FilaChat {
+    pub id: String,
+    pub canal_id: String,
+    pub nombre: Option<String>,
+    pub es_grupo: bool,
+    /// trabajo, personal o sin_decidir.
+    pub marca: String,
+    pub contrato: Option<String>,
+    pub ultimo_mensaje: Option<String>,
+    pub mensajes: i64,
+    /// Sus etiquetas, separadas por coma.
+    pub etiquetas: Option<String>,
+    /// Vigilado: cada mensaje nuevo de otro avisa (paso 4.3b).
+    pub vigilado: bool,
+    /// Los números propios del chat (teléfonos separados por coma; paso 4.5a). Vacío: del conector viejo.
+    pub numeros: Option<String>,
+}
+
+/// Un aviso de un chat vigilado: lo nuevo desde el último aviso.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Aviso {
+    pub chat_id: String,
+    pub chat: String,
+    pub cuantos: i64,
+    /// Quién escribió el último y su comienzo.
+    pub quien: String,
+    pub texto: String,
+}
+
+/// Lo único que quedaba de un chat marcado personal antes de guardar todos los chats. La revisión los
+/// vuelve a guardar con la etiqueta Personal y borra su huella.
+pub fn huella(canal_id: &str) -> String {
+    hex::encode(Sha256::digest(canal_id.as_bytes()))
+}
+
+pub async fn personales(pool: &SqlitePool, org: &str) -> Resultado<HashSet<String>> {
+    let lista: Vec<String> =
+        sqlx::query_scalar("SELECT huella FROM wa_personales WHERE organizacion_id = ?")
+            .bind(org)
+            .fetch_all(pool)
+            .await?;
+    Ok(lista.into_iter().collect())
+}
+
+/// Chats guardados, del más reciente al más viejo. `marca`: trabajo, personal o sin_decidir; `etiqueta`: id.
+pub async fn lista(
+    pool: &SqlitePool,
+    org: &str,
+    marca: Option<&str>,
+    etiqueta: Option<&str>,
+) -> Resultado<Vec<FilaChat>> {
+    Ok(sqlx::query_as(
+        "SELECT * FROM (
+             SELECT w.id, w.canal_id, w.nombre, w.es_grupo, c.codigo AS contrato, w.ultimo_mensaje, w.vigilado,
+                    (SELECT COUNT(*) FROM wa_mensajes m WHERE m.chat_id = w.id) AS mensajes,
+                    (SELECT GROUP_CONCAT(n.numero) FROM wa_chat_numeros n
+                      WHERE n.organizacion_id = w.organizacion_id AND n.chat_jid = w.canal_id) AS numeros,
+                    (SELECT GROUP_CONCAT(e.nombre, ', ') FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
+                      WHERE x.organizacion_id = w.organizacion_id AND x.objeto_tipo = 'wa_chat'
+                        AND x.objeto_id = w.id) AS etiquetas,
+                    CASE WHEN w.marca = 'trabajo' THEN 'trabajo'
+                         WHEN EXISTS (SELECT 1 FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
+                                       WHERE x.organizacion_id = w.organizacion_id AND x.objeto_tipo = 'wa_chat'
+                                         AND x.objeto_id = w.id AND LOWER(e.nombre) = LOWER(?))
+                         THEN 'personal' ELSE 'sin_decidir' END AS marca
+             FROM wa_chats w LEFT JOIN contratos c ON c.id = w.contrato_id
+             WHERE w.organizacion_id = ?
+               AND (? IS NULL OR EXISTS (SELECT 1 FROM etiquetados x WHERE x.organizacion_id = w.organizacion_id
+                                           AND x.etiqueta_id = ? AND x.objeto_tipo = 'wa_chat' AND x.objeto_id = w.id))
+         ) WHERE ? IS NULL OR marca = ?
+         ORDER BY ultimo_mensaje IS NULL, ultimo_mensaje DESC",
+    )
+    .bind(PERSONAL)
+    .bind(org)
+    .bind(etiqueta)
+    .bind(etiqueta)
+    .bind(marca)
+    .bind(marca)
+    .fetch_all(pool)
+    .await?)
+}
+
+async fn etiqueta_personal(pool: &SqlitePool, org: &str) -> Resultado<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM etiquetas WHERE organizacion_id = ? AND LOWER(nombre) = LOWER(?)",
+    )
+    .bind(org)
+    .bind(PERSONAL)
+    .fetch_optional(pool)
+    .await?)
+}
+
+/// Busca un chat por su identificador exacto o por un pedazo del nombre (sin importar mayúsculas).
+/// Si coinciden varios, el error los nombra para escoger.
+pub async fn buscar(pool: &SqlitePool, org: &str, texto: &str) -> Resultado<FilaChat> {
+    let buscado = texto.trim().to_lowercase();
+    if buscado.is_empty() {
+        return Err(Error::Datos("falta el nombre del chat".into()));
+    }
+    let todos = lista(pool, org, None, None).await?;
+    if let Some(exacto) = todos.iter().find(|c| c.canal_id.to_lowercase() == buscado) {
+        return Ok(exacto.clone());
+    }
+    let mut parecidos: Vec<FilaChat> = todos
+        .into_iter()
+        .filter(|c| {
+            c.nombre
+                .as_deref()
+                .is_some_and(|n| n.to_lowercase().contains(&buscado))
+        })
+        .collect();
+    match parecidos.len() {
+        0 => Err(Error::Datos(format!(
+            "ningún chat se llama «{}»",
+            texto.trim()
+        ))),
+        1 => Ok(parecidos.remove(0)),
+        n => {
+            let nombres: Vec<String> = parecidos
+                .iter()
+                .take(10)
+                .map(|c| format!("«{}» ({})", c.nombre.as_deref().unwrap_or(""), c.canal_id))
+                .collect();
+            Err(Error::Datos(format!(
+                "{n} chats coinciden con «{}»: {}. Escriba más del nombre o el identificador",
+                texto.trim(),
+                nombres.join(", ")
+            )))
+        }
+    }
+}
+
+/// Marca un chat de trabajo: sus archivos se bajan solos (los de antes también) y deja de ser personal.
+/// Volver a marcarlo solo cambia el contrato.
+pub async fn marcar_trabajo(
+    pool: &SqlitePool,
+    org: &str,
+    chat: &FilaChat,
+    contrato_id: Option<&str>,
+) -> Resultado<()> {
+    sqlx::query(
+        "UPDATE wa_chats SET marca = 'trabajo', contrato_id = ?, marcado = COALESCE(marcado, ?) WHERE id = ?",
+    )
+    .bind(contrato_id)
+    .bind(ahora())
+    .bind(&chat.id)
+    .execute(pool)
+    .await?;
+    if let Some(personal) = etiqueta_personal(pool, org).await? {
+        etiquetas::quitar(pool, org, &personal, "wa_chat", &chat.id).await?;
+    }
+    auditar(pool, org, "usuario", "whatsapp_trabajo", Some(&chat.id)).await?;
+    Ok(())
+}
+
+/// Vigilar un chat (o dejar de): desde ahora cada mensaje nuevo de otro avisa; lo anterior no.
+pub async fn vigilar(pool: &SqlitePool, org: &str, chat_id: &str, si: bool) -> Resultado<()> {
+    sqlx::query(
+        "UPDATE wa_chats SET vigilado = ?1,
+             avisado_hasta = CASE WHEN ?1 THEN (SELECT COALESCE(MAX(rowid), 0) FROM wa_mensajes) ELSE avisado_hasta END
+         WHERE organizacion_id = ?2 AND id = ?3",
+    )
+    .bind(si)
+    .bind(org)
+    .bind(chat_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Lo que llegó a los chats vigilados desde el último aviso (mensajes de otros, por orden de llegada a la base;
+/// el historial viejo, de hace más de un día, no avisa). Cada aviso se da una sola vez, aunque dos lo pidan a la vez.
+pub async fn avisos(pool: &SqlitePool, org: &str) -> Resultado<Vec<Aviso>> {
+    let nuevos: Vec<(String, String, i64, i64, i64)> = sqlx::query_as(
+        "SELECT w.id, COALESCE(w.nombre, w.canal_id), w.avisado_hasta, COUNT(*), MAX(m.rowid)
+         FROM wa_chats w JOIN wa_mensajes m ON m.organizacion_id = w.organizacion_id AND m.chat_id = w.id
+         WHERE w.organizacion_id = ? AND w.vigilado = 1 AND m.mio = 0 AND m.rowid > w.avisado_hasta
+           AND m.fecha > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')
+         GROUP BY w.id",
+    )
+    .bind(org)
+    .fetch_all(pool)
+    .await?;
+    let mut avisos = Vec::new();
+    for (chat_id, chat, antes, cuantos, hasta) in nuevos {
+        let tomado =
+            sqlx::query("UPDATE wa_chats SET avisado_hasta = ? WHERE id = ? AND avisado_hasta = ?")
+                .bind(hasta)
+                .bind(&chat_id)
+                .bind(antes)
+                .execute(pool)
+                .await?
+                .rows_affected();
+        if tomado == 0 {
+            continue;
+        }
+        let (quien, texto): (Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT COALESCE(remitente_nombre, '+' || remitente), texto FROM wa_mensajes WHERE rowid = ?",
+        )
+        .bind(hasta)
+        .fetch_one(pool)
+        .await?;
+        let texto: String = texto
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| "(foto o archivo)".into())
+            .chars()
+            .take(140)
+            .collect();
+        avisos.push(Aviso {
+            chat_id,
+            chat,
+            cuantos,
+            quien: quien.unwrap_or_default(),
+            texto,
+        });
+    }
+    Ok(avisos)
+}
+
+/// Marca un chat personal: le pone la etiqueta Personal y, si era de trabajo, deja de serlo. Sus mensajes
+/// se quedan; sus archivos nuevos se bajan solo si se piden.
+pub async fn marcar_personal(pool: &SqlitePool, org: &str, chat: &FilaChat) -> Resultado<()> {
+    let personal = etiquetas::crear(pool, org, PERSONAL).await?;
+    sqlx::query("UPDATE wa_chats SET marca = 'sin_decidir', contrato_id = NULL WHERE id = ?")
+        .bind(&chat.id)
+        .execute(pool)
+        .await?;
+    etiquetas::poner(pool, org, &personal, "wa_chat", &chat.id, "manual").await?;
+    auditar(pool, org, "usuario", "whatsapp_personal", Some(&chat.id)).await?;
+    Ok(())
+}
+
+/// Pide un archivo que quedó «a pedido» (o que no se pudo bajar): la próxima revisión lo baja.
+pub async fn pedir_archivo(pool: &SqlitePool, org: &str, adjunto_id: &str) -> Resultado<()> {
+    sqlx::query(
+        "UPDATE wa_adjuntos SET a_pedido = 0, intentos = 0, error = NULL, proximo = NULL
+         WHERE organizacion_id = ? AND id = ? AND huella IS NULL",
+    )
+    .bind(org)
+    .bind(adjunto_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, FromRow, serde::Serialize)]
+pub struct FilaMensaje {
+    pub fecha: String,
+    pub remitente: String,
+    pub remitente_nombre: Option<String>,
+    pub mio: bool,
+    pub texto: String,
+    pub tipo: String,
+    pub adjunto_id: Option<String>,
+    pub adjunto: Option<String>,
+    pub tamano: Option<i64>,
+    pub ruta: Option<String>,
+    pub error: Option<String>,
+    /// El archivo ya está en la carpeta (si no, y no hay error, todavía se está bajando).
+    pub bajado: bool,
+    /// No se baja solo (chat que no es de trabajo): se baja si el usuario lo pide.
+    pub a_pedido: bool,
+}
+
+/// Los últimos mensajes guardados de un chat, del más viejo al más nuevo.
+/// Los últimos `limite` mensajes de un chat, del más viejo al más nuevo; con `hasta`, los que llegan hasta esa
+/// fecha (para ver un mensaje viejo que encontró el buscador).
+pub async fn mensajes(
+    pool: &SqlitePool,
+    chat_id: &str,
+    hasta: Option<&str>,
+    limite: i64,
+) -> Resultado<Vec<FilaMensaje>> {
+    let mut lista: Vec<FilaMensaje> = sqlx::query_as(
+        "SELECT m.fecha, m.remitente, m.remitente_nombre, m.mio, m.texto, m.tipo,
+                a.id AS adjunto_id, a.nombre AS adjunto, a.tamano, a.ruta, a.error, a.huella IS NOT NULL AS bajado,
+                COALESCE(a.a_pedido = 1 AND a.huella IS NULL, 0) AS a_pedido
+         FROM wa_mensajes m LEFT JOIN wa_adjuntos a ON a.mensaje_id = m.id
+         WHERE m.chat_id = ? AND (? IS NULL OR m.fecha <= ?) ORDER BY m.fecha DESC LIMIT ?",
+    )
+    .bind(chat_id)
+    .bind(hasta)
+    .bind(hasta)
+    .bind(limite)
+    .fetch_all(pool)
+    .await?;
+    lista.reverse();
+    Ok(lista)
+}

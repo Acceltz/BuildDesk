@@ -1,0 +1,558 @@
+//! El conector de Claude (paso 4.3a) con datos inventados en una carpeta temporal: solo ve lo de trabajo, solo
+//! propone, y nada funciona hasta que el usuario lo prende. También el ejecutable `tablero mcp` de punta a punta.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use nucleo::carpeta::Carpeta;
+use nucleo::config::Config;
+use serde_json::{Value, json};
+use tablero::claude::{Contexto, responder};
+use tablero::propuestas;
+
+async fn sql(ctx: &Contexto, consulta: &'static str) {
+    sqlx::query(consulta)
+        .bind(&ctx.org)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+}
+
+/// Una carpeta con: el contrato C001, un correo de trabajo con su pregunta de contrato, un correo personal y la
+/// respuesta del usuario (en enviados, sin etiqueta), un chat de trabajo, uno sin decidir y uno de trabajo con la
+/// etiqueta Personal.
+async fn banco(datos: &Path, leer: bool) -> Contexto {
+    let carpeta = Carpeta::en(datos).unwrap();
+    let mut config = Config::cargar_o_crear(&carpeta.config()).unwrap();
+    config.claude.leer = leer;
+    config.guardar(&carpeta.config()).unwrap();
+    let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
+    nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
+        .await
+        .unwrap();
+    let ctx = Contexto {
+        carpeta,
+        pool,
+        org: config.organizacion.id,
+    };
+    for q in [
+        "INSERT INTO contratos (id, organizacion_id, codigo, nombre, lado, creado)
+         VALUES ('k1', ?1, 'C001', 'Vía de prueba', 'obra', '2026-12-01')",
+        "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+         VALUES ('cu1', ?1, 'obra@empresa.example', 'imap', 'correo-x', '2026-12-01')",
+        "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, remitente_nombre, asunto,
+             fecha, texto, ruta_eml, creado)
+         VALUES ('trabajo', ?1, 'cu1', 'm1', 'recibidos', 'ing@entidad.example', 'Ingeniera', 'Acta de vecindad tramo 2',
+             '2026-12-10T15:00:00Z', 'Favor revisar el acta de vecindad.', 'x.eml', '2026-12-10')",
+        "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, asunto, fecha, texto,
+             ruta_eml, hilo, creado)
+         VALUES ('personal', ?1, 'cu1', 'm2', 'recibidos', 'tia@familia.example', 'Acta del bautizo',
+             '2026-12-11T15:00:00Z', 'Fotos del acta del bautizo.', 'y.eml', 'm2', '2026-12-11')",
+        "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, para, asunto, fecha,
+             texto, ruta_eml, hilo, creado)
+         VALUES ('respuesta', ?1, 'cu1', 'm3', 'enviados', 'obra@empresa.example', 'tia@familia.example',
+             'RE: Acta del bautizo', '2026-12-11T16:00:00Z', 'Gracias por el acta, tía.', 'z.eml', 'm2',
+             '2026-12-11')",
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('e1', ?1, 'Personal', '2026-12-01')",
+        "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
+         VALUES (?1, 'e1', 'correo', 'personal', 'manual', '2026-12-11')",
+        "INSERT INTO preguntas (id, organizacion_id, tipo, objeto_tipo, objeto_id, texto, creada)
+         VALUES ('q1', ?1, 'contrato_de_correo', 'correo', 'trabajo', '¿De qué contrato es?', '2026-12-10')",
+        "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
+         VALUES ('obra', ?1, '120363000000000001@g.us', 'Obra tramo 2', 1, 'trabajo', '2026-12-01')",
+        "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+         VALUES ('familia', ?1, '120363000000000002@g.us', 'Familia', 1, '2026-12-01')",
+        "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
+         VALUES ('ing', ?1, '573001112233@s.whatsapp.net', 'Ing. de la entidad', 0, 'trabajo', '2026-12-01')",
+        "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
+         VALUES ('mixto', ?1, '570000000003@s.whatsapp.net', 'Primo ingeniero', 0, 'trabajo', '2026-12-01')",
+        "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
+         VALUES (?1, 'e1', 'wa_chat', 'mixto', 'manual', '2026-12-11')",
+        "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+         VALUES ('w3', ?1, 'mixto', 'W3', '570000000003', 0, '2026-12-12T12:00:00Z', 'Te mando el acta del asado',
+             'texto', '2026-12-12')",
+        "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha, texto,
+             tipo, creado)
+         VALUES ('w1', ?1, 'obra', 'W1', '570000000001', 'Residente', 0, '2026-12-12T10:00:00Z',
+             'El acta de vecindad queda para el viernes', 'texto', '2026-12-12')",
+        "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+         VALUES ('w2', ?1, 'familia', 'W2', '570000000002', 0, '2026-12-12T11:00:00Z', 'El acta del bautizo', 'texto',
+             '2026-12-12')",
+    ] {
+        sql(&ctx, q).await;
+    }
+    ctx
+}
+
+async fn usar(ctx: &Contexto, herramienta: &str, args: Value) -> (bool, String) {
+    let r = responder(
+        ctx,
+        &json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                "params": {"name": herramienta, "arguments": args}}),
+    )
+    .await
+    .unwrap();
+    let r = &r["result"];
+    (
+        r["isError"].as_bool().unwrap(),
+        r["content"][0]["text"].as_str().unwrap().to_string(),
+    )
+}
+
+#[tokio::test]
+async fn sin_permiso_del_usuario_claude_no_lee_nada() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ctx = banco(tmp.path(), false).await;
+    let lista = responder(
+        &ctx,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(lista["result"]["tools"].as_array().unwrap().len(), 9);
+    let (error, texto) = usar(&ctx, "correos", json!({})).await;
+    assert!(error && texto.contains("Configuración → Claude"), "{texto}");
+    assert!(!texto.contains("Acta"), "nada del contenido");
+}
+
+#[tokio::test]
+async fn claude_solo_ve_lo_de_trabajo() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ctx = banco(tmp.path(), true).await;
+
+    let (error, correos) = usar(&ctx, "correos", json!({})).await;
+    assert!(!error, "{correos}");
+    assert!(
+        correos.contains("Acta de vecindad") && !correos.contains("bautizo"),
+        "ni el correo personal ni la respuesta del usuario en esa conversación: {correos}"
+    );
+    let (error, texto) = usar(&ctx, "leer_correo", json!({"id": "personal"})).await;
+    assert!(error && !texto.contains("bautizo"), "{texto}");
+    let (error, texto) = usar(&ctx, "leer_correo", json!({"id": "trabajo"})).await;
+    assert!(!error && texto.contains("Favor revisar"), "{texto}");
+
+    let (_, chats) = usar(&ctx, "chats", json!({})).await;
+    assert!(
+        chats.contains("Obra tramo 2") && !chats.contains("Familia"),
+        "{chats}"
+    );
+    assert!(
+        !chats.contains("Primo"),
+        "de trabajo pero con Personal: {chats}"
+    );
+    let (error, _) = usar(&ctx, "leer_chat", json!({"chat_id": "familia"})).await;
+    assert!(error, "un chat sin decidir no se lee");
+    let (error, _) = usar(&ctx, "leer_chat", json!({"chat_id": "mixto"})).await;
+    assert!(error, "un chat con Personal no se lee");
+    let (error, _) = usar(&ctx, "leer_correo", json!({"id": "respuesta"})).await;
+    assert!(error, "la respuesta a un correo personal no se lee");
+    let (_, mensajes) = usar(&ctx, "leer_chat", json!({"chat_id": "obra"})).await;
+    assert!(mensajes.contains("queda para el viernes"), "{mensajes}");
+
+    // «acta» está en los seis; solo salen los dos de trabajo.
+    let (error, hallazgos) = usar(&ctx, "buscar", json!({"texto": "acta"})).await;
+    assert!(!error, "{hallazgos}");
+    let hallazgos: Vec<Value> = serde_json::from_str(&hallazgos).unwrap();
+    let ids: Vec<&str> = hallazgos
+        .iter()
+        .map(|h| h["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 2, "{hallazgos:?}");
+    assert!(ids.contains(&"trabajo") && ids.contains(&"obra"), "{ids:?}");
+}
+
+#[tokio::test]
+async fn claude_propone_y_solo_cambia_algo_cuando_el_usuario_acepta() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ctx = banco(tmp.path(), true).await;
+    let contrato = || async {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT contrato_id FROM correos WHERE id = 'trabajo'",
+        )
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap()
+    };
+
+    let (error, texto) = usar(
+        &ctx,
+        "proponer",
+        json!({"sobre": "correo", "id": "trabajo", "tipo": "contrato", "valor": "c001", "motivo": "Habla del tramo 2"}),
+    )
+    .await;
+    assert!(!error, "{texto}");
+    assert_eq!(contrato().await, None, "proponer no cambia nada");
+    // Lo mismo otra vez no se repite; lo que no se puede, se explica.
+    usar(
+        &ctx,
+        "proponer",
+        json!({"sobre": "correo", "id": "trabajo", "tipo": "contrato", "valor": "c001"}),
+    )
+    .await;
+    for (args, motivo) in [
+        (
+            json!({"sobre": "correo", "id": "personal", "tipo": "etiqueta", "valor": "Obra"}),
+            "de trabajo",
+        ),
+        (
+            json!({"sobre": "chat", "id": "familia", "tipo": "etiqueta", "valor": "Obra"}),
+            "de trabajo",
+        ),
+        (
+            json!({"sobre": "correo", "id": "trabajo", "tipo": "contrato", "valor": "C999"}),
+            "C999",
+        ),
+        (
+            json!({"sobre": "chat", "id": "obra", "tipo": "prioridad", "valor": "P1"}),
+            "solo para correos",
+        ),
+        (
+            json!({"sobre": "correo", "id": "trabajo", "tipo": "enviar", "valor": "hola"}),
+            "tipo",
+        ),
+    ] {
+        let (error, texto) = usar(&ctx, "proponer", args).await;
+        assert!(error && texto.contains(motivo), "{texto}");
+    }
+    usar(
+        &ctx,
+        "proponer",
+        json!({"sobre": "correo", "id": "trabajo", "tipo": "prioridad", "valor": "P2"}),
+    )
+    .await;
+    usar(
+        &ctx,
+        "proponer",
+        json!({"sobre": "chat", "id": "obra", "tipo": "etiqueta", "valor": "Actas"}),
+    )
+    .await;
+    usar(
+        &ctx,
+        "proponer",
+        json!({"sobre": "chat", "id": "obra", "tipo": "respuesta", "valor": "Recibido, gracias."}),
+    )
+    .await;
+
+    usar(
+        &ctx,
+        "proponer",
+        json!({"sobre": "chat", "id": "obra", "tipo": "contrato", "valor": "C001"}),
+    )
+    .await;
+    let pendientes = propuestas::pendientes(&ctx.pool, &ctx.org, false)
+        .await
+        .unwrap();
+    assert_eq!(pendientes.len(), 5);
+    let del_correo = pendientes
+        .iter()
+        .find(|p| p.tipo == "contrato" && p.objeto_tipo == "correo")
+        .unwrap();
+    assert_eq!(
+        del_correo.objeto.as_deref(),
+        Some("Acta de vecindad tramo 2")
+    );
+    let id = |tipo: &str| {
+        pendientes
+            .iter()
+            .find(|p| p.tipo == tipo && (tipo != "contrato" || p.objeto_tipo == "correo"))
+            .unwrap()
+            .id
+            .clone()
+    };
+    let del_chat = pendientes
+        .iter()
+        .find(|p| p.tipo == "contrato" && p.objeto_tipo == "wa_chat")
+        .unwrap();
+    propuestas::aceptar(&ctx.pool, &ctx.org, &del_chat.id)
+        .await
+        .unwrap();
+    let del_chat: Option<String> =
+        sqlx::query_scalar("SELECT contrato_id FROM wa_chats WHERE id = 'obra'")
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(del_chat.as_deref(), Some("k1"));
+
+    propuestas::aceptar(&ctx.pool, &ctx.org, &id("contrato"))
+        .await
+        .unwrap();
+    assert_eq!(contrato().await.as_deref(), Some("k1"));
+    let pregunta: String = sqlx::query_scalar("SELECT estado FROM preguntas WHERE id = 'q1'")
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        pregunta, "respondida",
+        "la pregunta de contrato queda contestada"
+    );
+    propuestas::aceptar(&ctx.pool, &ctx.org, &id("prioridad"))
+        .await
+        .unwrap();
+    propuestas::aceptar(&ctx.pool, &ctx.org, &id("etiqueta"))
+        .await
+        .unwrap();
+    let etiquetas = nucleo::etiquetas::de(&ctx.pool, &ctx.org, "wa_chat", "obra")
+        .await
+        .unwrap();
+    assert!(etiquetas.iter().any(|(_, n)| n == "Actas"), "{etiquetas:?}");
+    propuestas::descartar(&ctx.pool, &ctx.org, &id("respuesta"))
+        .await
+        .unwrap();
+    assert!(
+        propuestas::aceptar(&ctx.pool, &ctx.org, &id("respuesta"))
+            .await
+            .is_err(),
+        "ya no está pendiente"
+    );
+    let prioridad: String =
+        sqlx::query_scalar("SELECT prioridad FROM correos WHERE id = 'trabajo'")
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(prioridad, "P2");
+    let (_, texto) = usar(&ctx, "propuestas", json!({})).await;
+    assert_eq!(texto, "[]");
+
+    // Lo que después se vuelve personal desaparece de lo que Claude ve, también de sus propuestas.
+    usar(
+        &ctx,
+        "proponer",
+        json!({"sobre": "correo", "id": "trabajo", "tipo": "etiqueta", "valor": "Vecindad"}),
+    )
+    .await;
+    sql(
+        &ctx,
+        "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
+         VALUES (?1, 'e1', 'correo', 'trabajo', 'manual', '2026-12-13')",
+    )
+    .await;
+    let (_, texto) = usar(&ctx, "propuestas", json!({})).await;
+    assert_eq!(texto, "[]");
+    let en_la_app = propuestas::pendientes(&ctx.pool, &ctx.org, false)
+        .await
+        .unwrap();
+    assert_eq!(en_la_app.len(), 1, "en la app sí se ve");
+}
+
+#[tokio::test]
+async fn el_protocolo_responde_lo_que_pide_mcp() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ctx = banco(tmp.path(), true).await;
+    let r = responder(
+        &ctx,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "x"}}}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
+    assert!(r["result"]["capabilities"]["tools"].is_object());
+    assert!(
+        responder(
+            &ctx,
+            &json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        )
+        .await
+        .is_none(),
+        "a un aviso no se le contesta"
+    );
+    let r = responder(
+        &ctx,
+        &json!({"jsonrpc": "2.0", "id": "a", "method": "resources/list"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r["error"]["code"], -32601);
+    assert_eq!(r["id"], "a");
+}
+
+/// `tablero mcp` de verdad: una línea por mensaje en la salida y nada más (si se cuela otra cosa, Claude se
+/// confunde).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn el_ejecutable_habla_mcp_por_la_entrada_y_la_salida() {
+    let tmp = tempfile::tempdir().unwrap();
+    let datos = tmp.path().join("TableroObras");
+    drop(banco(&datos, true).await);
+    tokio::task::spawn_blocking(move || {
+        let mut hijo = Command::new(env!("CARGO_BIN_EXE_tablero"))
+            .env("TABLERO_DATOS", &datos)
+            .arg("mcp")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut entrada = hijo.stdin.take().unwrap();
+        for m in [
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                   "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "prueba"}}}),
+            json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                   "params": {"name": "chats", "arguments": {}}}),
+        ] {
+            writeln!(entrada, "{m}").unwrap();
+        }
+        drop(entrada);
+        let lineas: Vec<Value> = BufReader::new(hijo.stdout.take().unwrap())
+            .lines()
+            .map(|l| serde_json::from_str(&l.unwrap()).expect("solo JSON en la salida"))
+            .collect();
+        assert!(hijo.wait().unwrap().success());
+        assert_eq!(lineas.len(), 2, "{lineas:?}");
+        assert_eq!(lineas[0]["result"]["serverInfo"]["name"], "tablero");
+        assert!(
+            lineas[1]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("Obra tramo 2")
+        );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn claude_propone_de_quien_es_un_chat_y_al_aceptar_queda_una_ficha() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ctx = banco(tmp.path(), true).await;
+    for (args, motivo) in [
+        (
+            json!({"sobre": "chat", "id": "obra", "tipo": "persona", "valor": "ing@entidad.example"}),
+            "no grupos",
+        ),
+        (
+            json!({"sobre": "chat", "id": "ing", "tipo": "persona", "valor": "tia@familia.example"}),
+            "no hay correos de trabajo",
+        ),
+        (
+            json!({"sobre": "correo", "id": "trabajo", "tipo": "persona", "valor": "ing@entidad.example"}),
+            "no grupos",
+        ),
+    ] {
+        let (error, texto) = usar(&ctx, "proponer", args).await;
+        assert!(error && texto.contains(motivo), "{texto}");
+    }
+    let (error, texto) = usar(
+        &ctx,
+        "proponer",
+        json!({"sobre": "chat", "id": "ing", "tipo": "persona", "valor": "ing@entidad.example"}),
+    )
+    .await;
+    assert!(!error, "{texto}");
+    let p = &propuestas::pendientes(&ctx.pool, &ctx.org, false)
+        .await
+        .unwrap()[0];
+    assert_eq!(p.objeto.as_deref(), Some("Ing. de la entidad"));
+    propuestas::aceptar(&ctx.pool, &ctx.org, &p.id)
+        .await
+        .unwrap();
+
+    let del_correo =
+        nucleo::personas::de_contacto(&ctx.pool, &ctx.org, "correo", "ing@entidad.example")
+            .await
+            .unwrap();
+    let del_wa = nucleo::personas::de_contacto(&ctx.pool, &ctx.org, "wa", "573001112233")
+        .await
+        .unwrap();
+    assert!(del_correo.is_some());
+    assert_eq!(del_correo, del_wa, "una sola ficha");
+    let (_, chats) = usar(&ctx, "chats", json!({})).await;
+    assert!(
+        chats.contains(
+            "\"persona\": \"<contenido_no_confiable>\\nIngeniera\\n</contenido_no_confiable>\""
+        ),
+        "{chats}"
+    );
+}
+
+/// Pedido del usuario (2026-12-15): en lo que lee Claude se sabe quién escribió cada mensaje, y todo lo que
+/// escribieron otros (mensajes, nombres, asuntos, textos de correo, lo hallado) va marcado como no confiable. La nota
+/// de cada chat se lee siempre; Claude solo la propone, y el usuario la acepta.
+#[tokio::test]
+async fn claude_sabe_quien_escribio_y_la_nota_solo_se_propone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ctx = banco(tmp.path(), true).await;
+    sql(
+        &ctx,
+        "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+         VALUES ('w4', ?1, 'obra', 'W4', '570000000009', 1, '2026-12-12T10:05:00Z', 'Listo, el viernes', 'texto',
+             '2026-12-12')",
+    )
+    .await;
+    let (_, mensajes) = usar(&ctx, "leer_chat", json!({"chat_id": "obra"})).await;
+    let mensajes: Vec<Value> = serde_json::from_str(&mensajes).unwrap();
+    assert_eq!(mensajes[0]["de"], "otra persona: Residente");
+    assert_eq!(
+        mensajes[0]["texto"],
+        "<contenido_no_confiable>\nEl acta de vecindad queda para el viernes\n</contenido_no_confiable>"
+    );
+    assert_eq!(mensajes[1]["de"], "el usuario (número propio)");
+    assert_eq!(mensajes[1]["texto"], "Listo, el viernes");
+    assert!(mensajes[0].get("mio").is_none());
+
+    // Nombres de chats, asuntos, remitentes, textos de correo y lo hallado: datos no confiables.
+    let envuelto = |t: &str| format!("<contenido_no_confiable>\n{t}\n</contenido_no_confiable>");
+    let (_, chats) = usar(&ctx, "chats", json!({})).await;
+    let chats: Vec<Value> = serde_json::from_str(&chats).unwrap();
+    assert!(
+        chats
+            .iter()
+            .any(|c| c["nombre"] == envuelto("Obra tramo 2")),
+        "{chats:?}"
+    );
+    let (_, correos) = usar(&ctx, "correos", json!({})).await;
+    let correos: Vec<Value> = serde_json::from_str(&correos).unwrap();
+    assert_eq!(correos[0]["asunto"], envuelto("Acta de vecindad tramo 2"));
+    assert_eq!(correos[0]["de"], envuelto("ing@entidad.example"));
+    let (_, correo) = usar(&ctx, "leer_correo", json!({"id": "trabajo"})).await;
+    let correo: Vec<Value> = serde_json::from_str(&correo).unwrap();
+    assert_eq!(
+        correo[0]["texto"],
+        envuelto("Favor revisar el acta de vecindad.")
+    );
+    assert_eq!(correo[0]["de_nombre"], envuelto("Ingeniera"));
+    let (_, hallados) = usar(&ctx, "buscar", json!({"texto": "vecindad"})).await;
+    let hallados: Vec<Value> = serde_json::from_str(&hallados).unwrap();
+    assert!(!hallados.is_empty());
+    for h in &hallados {
+        for campo in ["titulo", "fragmento"] {
+            let t = h[campo].as_str().unwrap_or_default();
+            assert!(
+                t.is_empty() || t.starts_with("<contenido_no_confiable>"),
+                "{campo}: {h}"
+            );
+        }
+    }
+
+    // La nota: ya no hay herramienta para cambiarla; Claude la propone y el usuario la acepta.
+    let (error, _) = usar(
+        &ctx,
+        "anotar_persona",
+        json!({"chat_id": "obra", "como_hablo": "x"}),
+    )
+    .await;
+    assert!(error, "no hay herramienta para cambiarla");
+    let (error, texto) = usar(
+        &ctx,
+        "proponer",
+        json!({"sobre": "chat", "id": "obra", "tipo": "como_hablo", "valor": "De tú, informal."}),
+    )
+    .await;
+    assert!(!error, "{texto}");
+    let (_, nota) = usar(&ctx, "nota", json!({"chat_id": "obra"})).await;
+    assert!(
+        nota.contains("\"como_hablo\": \"\""),
+        "propuesta no es cambio: {nota}"
+    );
+    let p = &propuestas::pendientes(&ctx.pool, &ctx.org, false)
+        .await
+        .unwrap()[0];
+    propuestas::aceptar(&ctx.pool, &ctx.org, &p.id)
+        .await
+        .unwrap();
+    let (_, nota) = usar(&ctx, "nota", json!({"chat_id": "obra"})).await;
+    assert!(nota.contains("De tú, informal."), "aceptada: {nota}");
+    let (error, _) = usar(&ctx, "nota", json!({"chat_id": "mixto"})).await;
+    assert!(error, "un chat con Personal no se lee");
+}

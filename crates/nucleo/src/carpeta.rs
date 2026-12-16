@@ -1,0 +1,363 @@
+//! La carpeta de datos: dónde está, qué subcarpetas tiene y que no esté sincronizada.
+
+use std::ffi::OsString;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+
+use crate::{Error, Resultado, archivo};
+
+/// Variable de entorno que cambia la carpeta de datos (las pruebas la usan siempre).
+pub const VARIABLE: &str = "TABLERO_DATOS";
+/// Nombre de la carpeta de datos, junto al programa (decisión del usuario del 2026-12-14).
+pub const NOMBRE: &str = "datos";
+
+const SUBCARPETAS: &[&str] = &[
+    "claves",
+    "correo",
+    "adjuntos",
+    "whatsapp",
+    "whatsapp/medios",
+    "respaldos",
+    "registro",
+];
+
+/// Ruta de la carpeta de datos ya revisada.
+#[derive(Debug, Clone)]
+pub struct Carpeta {
+    raiz: PathBuf,
+}
+
+impl Carpeta {
+    /// Ubica la carpeta (variable `TABLERO_DATOS` o `datos` junto al programa) y revisa que no
+    /// esté sincronizada. No crea nada.
+    pub fn ubicar() -> Resultado<Self> {
+        let programa = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(Path::to_path_buf));
+        let raiz = ruta_de_datos(std::env::var_os(VARIABLE), programa)?;
+        revisar_no_sincronizada(&raiz, &raices_sincronizadas())?;
+        Ok(Self { raiz })
+    }
+
+    /// Como [`Carpeta::ubicar`], y además crea la carpeta con todas sus subcarpetas.
+    pub fn preparar() -> Resultado<Self> {
+        let carpeta = Self::ubicar()?;
+        carpeta.crear_subcarpetas()?;
+        Ok(carpeta)
+    }
+
+    fn crear_subcarpetas(&self) -> Resultado<()> {
+        for sub in SUBCARPETAS {
+            let ruta = self.raiz.join(sub);
+            fs::create_dir_all(&ruta).map_err(archivo(ruta))?;
+        }
+        Ok(())
+    }
+
+    /// Para pruebas: una carpeta temporal ya creada, sin mirar la variable.
+    #[doc(hidden)]
+    pub fn en(raiz: impl Into<PathBuf>) -> Resultado<Self> {
+        let carpeta = Self { raiz: raiz.into() };
+        carpeta.crear_subcarpetas()?;
+        Ok(carpeta)
+    }
+
+    pub fn raiz(&self) -> &Path {
+        &self.raiz
+    }
+    pub fn config(&self) -> PathBuf {
+        self.raiz.join("config.toml")
+    }
+    pub fn base(&self) -> PathBuf {
+        self.raiz.join("tablero.db")
+    }
+    pub fn claves(&self) -> PathBuf {
+        self.raiz.join("claves")
+    }
+    pub fn respaldos(&self) -> PathBuf {
+        self.raiz.join("respaldos")
+    }
+    pub fn registro(&self) -> PathBuf {
+        self.raiz.join("registro")
+    }
+
+    /// Toma el candado del servicio: solo un proceso escribe en la base. El candado se suelta
+    /// cuando se suelta el archivo devuelto (o si el proceso muere).
+    pub fn bloquear_servicio(&self) -> Resultado<File> {
+        let ruta = self.raiz.join("servicio.candado");
+        let candado = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&ruta)
+            .map_err(archivo(&ruta))?;
+        match candado.try_lock() {
+            Ok(()) => Ok(candado),
+            Err(fs::TryLockError::WouldBlock) => Err(Error::ServicioYaCorriendo(self.raiz.clone())),
+            Err(fs::TryLockError::Error(e)) => Err(archivo(ruta)(e)),
+        }
+    }
+
+    /// Escribe un archivo en `relativa` (con `/`), creando las carpetas que falten.
+    pub fn escribir(&self, relativa: &str, datos: &[u8]) -> Resultado<()> {
+        let ruta = self.raiz.join(relativa);
+        if let Some(dir) = ruta.parent() {
+            fs::create_dir_all(dir).map_err(archivo(dir))?;
+        }
+        fs::write(&ruta, datos).map_err(archivo(&ruta))
+    }
+
+    /// ¿Hay un servicio corriendo con esta carpeta?
+    pub fn servicio_corriendo(&self) -> bool {
+        matches!(self.bloquear_servicio(), Err(Error::ServicioYaCorriendo(_)))
+    }
+}
+
+/// Caracteres invisibles de formato (categoría Cf de Unicode): los de dirección (RLO, U+202E) hacen que
+/// «factura\u{202E}fdp.exe» se vea como «factura exe.pdf»; los demás (U+200B, U+FEFF…) esconden letras.
+fn invisible(c: char) -> bool {
+    matches!(c,
+        '\u{AD}' | '\u{600}'..='\u{605}' | '\u{61C}' | '\u{6DD}' | '\u{70F}' | '\u{890}'..='\u{891}'
+        | '\u{8E2}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+        | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}'
+        | '\u{110BD}' | '\u{110CD}' | '\u{13430}'..='\u{1343F}' | '\u{1BCA0}'..='\u{1BCA3}'
+        | '\u{1D173}'..='\u{1D17A}' | '\u{E0001}' | '\u{E0020}'..='\u{E007F}')
+}
+
+/// Nombre de archivo seguro en Windows: sin caracteres prohibidos ni invisibles, sin nombres reservados,
+/// hasta 150 unidades de UTF-16 (Windows cuenta así: 150 emoji serían 300 y no cabrían en un nombre).
+/// Si no queda nada usable, `respaldo`.
+pub fn nombre_seguro(nombre: &str, respaldo: &str) -> String {
+    let limpio: String = nombre
+        .chars()
+        .filter(|c| !invisible(*c))
+        .map(|c| {
+            if c.is_control() || r#"\/:*?"<>|"#.contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let mut largo = 0;
+    let limpio: String = limpio
+        .trim()
+        .trim_matches('.')
+        .trim()
+        .chars()
+        .take_while(|c| {
+            largo += c.len_utf16();
+            largo <= 150
+        })
+        .collect();
+    // Lo que quedó al final tras cortar: Windows quita puntos y espacios finales y el archivo no se encontraría.
+    let limpio = limpio.trim_end_matches(['.', ' ']).to_string();
+    let base = limpio.split('.').next().unwrap_or("").trim().to_lowercase();
+    let reservado = ["con", "prn", "aux", "nul"].contains(&base.as_str())
+        || (base.len() == 4
+            && (base.starts_with("com") || base.starts_with("lpt"))
+            && base.ends_with(|c: char| c.is_ascii_digit()));
+    if limpio.is_empty() || reservado {
+        respaldo.to_string()
+    } else {
+        limpio
+    }
+}
+
+/// Decide la ruta: la variable si viene (debe ser absoluta), si no `datos` en la carpeta del programa.
+pub fn ruta_de_datos(variable: Option<OsString>, programa: Option<PathBuf>) -> Resultado<PathBuf> {
+    match variable.filter(|v| !v.is_empty()) {
+        Some(v) => {
+            let ruta = PathBuf::from(v);
+            if ruta.is_absolute() {
+                Ok(ruta)
+            } else {
+                Err(Error::RutaNoAbsoluta(ruta))
+            }
+        }
+        None => programa
+            .map(|c| c.join(NOMBRE))
+            .ok_or(Error::SinCarpetaDelPrograma),
+    }
+}
+
+/// Raíces de OneDrive que Windows publica en variables de entorno.
+fn raices_sincronizadas() -> Vec<(PathBuf, &'static str)> {
+    ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"]
+        .into_iter()
+        .filter_map(|v| std::env::var_os(v).filter(|r| !r.is_empty()))
+        .map(|r| (PathBuf::from(r), "OneDrive"))
+        .collect()
+}
+
+/// Se niega si la ruta está dentro de OneDrive o Dropbox: por las raíces conocidas o por el
+/// nombre de alguna de sus carpetas («OneDrive», «OneDrive - Empresa», «Dropbox», «Dropbox (Personal)»).
+pub fn revisar_no_sincronizada(ruta: &Path, raices: &[(PathBuf, &str)]) -> Resultado<()> {
+    let negar = |servicio: &str| {
+        Err(Error::CarpetaSincronizada {
+            ruta: ruta.to_path_buf(),
+            servicio: servicio.to_string(),
+        })
+    };
+    for parte in ruta.components() {
+        let nombre = parte.as_os_str().to_string_lossy().to_lowercase();
+        if nombre == "onedrive" || nombre.starts_with("onedrive - ") {
+            return negar("OneDrive");
+        }
+        if nombre == "dropbox" || nombre.starts_with("dropbox (") {
+            return negar("Dropbox");
+        }
+    }
+    let texto = normalizar(ruta);
+    for (raiz, servicio) in raices {
+        let raiz = normalizar(raiz);
+        if texto == raiz || texto.starts_with(&format!("{raiz}\\")) {
+            return negar(servicio);
+        }
+    }
+    Ok(())
+}
+
+/// Minúsculas, barras de Windows y sin barra final: en Windows las rutas no distinguen mayúsculas.
+fn normalizar(ruta: &Path) -> String {
+    ruta.to_string_lossy()
+        .to_lowercase()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_string()
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn la_variable_manda_sobre_la_carpeta_del_programa() {
+        let ruta = ruta_de_datos(
+            Some(r"D:\Datos\Tablero".into()),
+            Some(r"K:\Proyectos\Tablero\programa".into()),
+        )
+        .unwrap();
+        assert_eq!(ruta, PathBuf::from(r"D:\Datos\Tablero"));
+    }
+
+    #[test]
+    fn sin_variable_usa_datos_junto_al_programa() {
+        let ruta = ruta_de_datos(None, Some(r"K:\Proyectos\Tablero\programa".into())).unwrap();
+        assert_eq!(ruta, PathBuf::from(r"K:\Proyectos\Tablero\programa\datos"));
+        let vacia = ruta_de_datos(
+            Some("".into()),
+            Some(r"K:\Proyectos\Tablero\programa".into()),
+        )
+        .unwrap();
+        assert_eq!(vacia, ruta);
+    }
+
+    #[test]
+    fn la_variable_debe_ser_ruta_completa() {
+        let error = ruta_de_datos(Some("datos".into()), None).unwrap_err();
+        assert!(matches!(error, Error::RutaNoAbsoluta(_)));
+    }
+
+    #[test]
+    fn se_niega_dentro_de_onedrive_o_dropbox() {
+        for (ruta, servicio) in [
+            (r"C:\Users\alguien\OneDrive\TableroObras", "OneDrive"),
+            (r"C:\Users\alguien\OneDrive - Consorcio\Datos", "OneDrive"),
+            (r"K:\onedrive\Tablero", "OneDrive"),
+            (r"C:\Users\alguien\Dropbox\TableroObras", "Dropbox"),
+            (r"C:\Users\alguien\Dropbox (Personal)\T", "Dropbox"),
+        ] {
+            match revisar_no_sincronizada(Path::new(ruta), &[]) {
+                Err(Error::CarpetaSincronizada { servicio: s, .. }) => {
+                    assert_eq!(s, servicio, "{ruta}")
+                }
+                otro => panic!("{ruta} debía negarse y dio {otro:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn se_niega_dentro_de_la_raiz_que_publica_windows() {
+        let raices = [(PathBuf::from(r"E:\Nube\Sincronizada"), "OneDrive")];
+        assert!(
+            revisar_no_sincronizada(Path::new(r"e:\nube\sincronizada\tablero"), &raices).is_err()
+        );
+        assert!(revisar_no_sincronizada(Path::new(r"E:\Nube\Sincronizada"), &raices).is_err());
+        // Un nombre que solo empieza igual no es la misma carpeta.
+        assert!(revisar_no_sincronizada(Path::new(r"E:\Nube\SincronizadaNo\T"), &raices).is_ok());
+    }
+
+    #[test]
+    fn acepta_la_carpeta_del_usuario() {
+        assert!(revisar_no_sincronizada(Path::new(r"C:\Users\alguien\TableroObras"), &[]).is_ok());
+        // «OneDriveViejo» no es OneDrive.
+        assert!(
+            revisar_no_sincronizada(Path::new(r"C:\Users\alguien\OneDriveViejo\T"), &[]).is_ok()
+        );
+    }
+
+    #[test]
+    fn crea_todas_las_subcarpetas() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path().join("datos")).unwrap();
+        for sub in SUBCARPETAS {
+            assert!(carpeta.raiz().join(sub).is_dir(), "falta {sub}");
+        }
+    }
+
+    #[test]
+    fn un_solo_servicio_a_la_vez() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let candado = carpeta.bloquear_servicio().unwrap();
+        assert!(matches!(
+            carpeta.bloquear_servicio(),
+            Err(Error::ServicioYaCorriendo(_))
+        ));
+        assert!(carpeta.servicio_corriendo());
+        drop(candado);
+        assert!(!carpeta.servicio_corriendo());
+    }
+
+    #[test]
+    fn nombres_de_archivo_seguros() {
+        assert_eq!(nombre_seguro("acta: 1/2*.pdf", "x"), "acta_ 1_2_.pdf");
+        assert_eq!(nombre_seguro("...", "adjunto-1"), "adjunto-1");
+        assert_eq!(nombre_seguro("CON.txt", "adjunto-1"), "adjunto-1");
+        assert_eq!(nombre_seguro("com3.log", "adjunto-1"), "adjunto-1");
+        assert_eq!(nombre_seguro("comité.pdf", "x"), "comité.pdf");
+        assert_eq!(nombre_seguro(&"a".repeat(300), "x").len(), 150);
+        // Los de dirección no pasan: «factura\u{202E}fdp.exe» se vería como un PDF.
+        assert_eq!(
+            nombre_seguro("factura\u{202E}fdp.exe", "x"),
+            "facturafdp.exe"
+        );
+        assert_eq!(
+            nombre_seguro(
+                "\u{200E}a\u{200F}\u{202A}\u{202B}\u{202C}\u{202D}\u{2066}\u{2067}\u{2068}\u{2069}\u{200B}\u{FEFF}b",
+                "x"
+            ),
+            "ab"
+        );
+        assert_eq!(nombre_seguro("\u{202E}\u{200B}", "x"), "x");
+        // Windows cuenta en UTF-16: 150 emoji son 300 unidades y no caben.
+        let emoji = nombre_seguro(&"📄".repeat(150), "x");
+        assert_eq!(emoji.encode_utf16().count(), 150);
+        assert_eq!(
+            nombre_seguro(&format!("{}. .x", "a".repeat(148)), "x"),
+            "a".repeat(148)
+        );
+    }
+
+    #[test]
+    fn escribe_creando_carpetas() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path().join("datos")).unwrap();
+        carpeta.escribir("a/b/c.txt", b"hola").unwrap();
+        assert_eq!(
+            fs::read(tmp.path().join("datos/a/b/c.txt")).unwrap(),
+            b"hola"
+        );
+    }
+}

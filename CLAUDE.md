@@ -1,0 +1,111 @@
+# Tablero de obras (Rust)
+
+App de control de obras, etapa temporal y local: por ahora solo **correo** y **WhatsApp**, con todo
+guardado en `datos\` junto al programa (`programa\datos`, ver `instalar.cmd`). Antes de trabajar, leer `docs/contexto/00-LEEME-PRIMERO.md`
+(objetivo, carpeta de datos, orden de los pasos y estado) y `docs/contexto/08-decisiones.md`.
+
+El plan completo y las notas de este PC están fuera del repositorio (ver `CLAUDE.local.md`, que no se sube).
+
+## Reglas para Claude Code (del plan; no se negocian)
+
+- Las pruebas usan siempre `TABLERO_DATOS` en una carpeta temporal; nunca la carpeta real ni cuentas reales.
+- Ningún correo, chat, contraseña ni token real en el repositorio, en las pruebas ni en los registros (los
+  registros muestran la cuenta, nunca la clave ni el texto del mensaje).
+- La base y las claves no salen del PC: no hay sincronización ni copia a la nube en esta etapa.
+- Cambios de base solo con una migración nueva y su prueba.
+- Nada se envía sin el interruptor: todo envío pasa por `apps/tablero/src/envio.rs` (paso 4.3d), que no deja salir
+  nada con `[envio] prendido = false` (así viene). Nunca prenderlo por el usuario, y ninguna prueba envía de verdad:
+  SMTP e IMAP de mentira en 127.0.0.1 (`crates/correo/tests/comun/`) y wiremock para Microsoft.
+- Nada del cliente en el código: cuentas, contratos y reglas van en `config.toml` y en la base.
+
+Cómo se cumple la primera regla: el ejecutable se prueba con `TABLERO_DATOS` puesto en el proceso hijo
+(`apps/tablero/tests/`); las pruebas internas reciben la carpeta temporal con `Carpeta::en(tempdir)`.
+Ninguna prueba llama a `Carpeta::ubicar()` ni `Carpeta::preparar()` (leen la carpeta real si falta la variable).
+Las cuentas de correo de las pruebas son servidores de mentira en este PC (`crates/correo/tests/comun/`:
+IMAP en 127.0.0.1 y wiremock para Microsoft) con correos inventados en `crates/correo/tests/correos/`
+(dominios `.example`). La conexión sin cifrar solo se permite hacia 127.0.0.1/localhost.
+
+## Forma de trabajar
+
+- Responder siempre en español sencillo; el usuario no es programador.
+- Una versión a la vez (decisión 153): cada versión junta varios pasos del plan, hechos por agentes en paralelo,
+  cada uno en su copia (`git worktree`) y su parte del código; se juntan, se revisan y se instalan una sola vez.
+  Al terminar cada versión, parar y mostrar qué quedó, «Qué revisar» y lo pendiente.
+- Cada decisión se anota en `docs/contexto/08-decisiones.md`; cada librería nueva y su licencia en
+  `docs/contexto/09-licencias.md`.
+- Nada se da por terminado si falla algo de esto:
+  `cargo build --workspace --all-targets`, `cargo test --workspace`,
+  `cargo clippy --workspace --all-targets -- -D warnings` y `cargo fmt --all -- --check`.
+- Migraciones en `crates/nucleo/migraciones/NNNN_nombre.sql`, numeradas; una que ya corrió no se edita nunca.
+- Esquema apto para PostgreSQL: id UUID en texto, fechas ISO 8601 en texto, `organizacion_id` en todas las tablas.
+- Repositorio git (paso 4.4a; se sube a internet desde el 2026-12-15, decisión 161): solo código y documentos.
+  Antes de cada subida se revisa que no entre nada rastreable al PC o al usuario (rutas, cuentas de Windows,
+  nombres, correos, números, claves); nunca `programa\`, `config.toml` ni `CLAUDE.local.md`.
+
+## Estructura
+
+```
+crates/nucleo     carpeta de datos, config.toml, claves (DPAPI), base SQLite y migraciones, respaldos, días hábiles, registro
+                  etiquetas (y sus reglas), busqueda (FTS5) y personas (paso 4.3b: fichas que juntan correos y
+                  números, mi equipo, unión sola por el celular de la firma)
+crates/correo     paso 2: lectura IMAP (Gmail, hosting) y Microsoft Graph, MIME, clasificación, guardado sin duplicados;
+                  pendientes (paso 4.3c: contrato por remitente que aprende, correos hechos); envio (paso 4.3d:
+                  armar el correo, SMTP con lettre, Graph sendMail, copia en Enviados por IMAP)
+crates/whatsapp   paso 3: trait Canal; conector.rs lee el conector del PC; chats.rs (marcas); sincronizar.rs
+                  (guarda todos los chats; archivos solos en los de trabajo, «a pedido» en los demás);
+                  paso 4.2: motor.rs (motor propio con whatsapp-rust, un motor por número, buzón como Canal) y
+                  cuentas.rs (los números)
+apps/tablero      ejecutable de consola (servicio, estado, contrato, correo, whatsapp, regla, preguntas, mcp, exportar) y
+                  librería compartida con la app: servicio (correo + WhatsApp + respaldos), sesion (abrir la carpeta),
+                  claude (paso 4.3a: el conector MCP para Claude), propuestas (lo que Claude propone), exportar
+                  (paso 4.3c: lo de trabajo a CSV con sus archivos, en datos\exportes), envio (paso 4.3d: el
+                  interruptor, enviar WhatsApp y correo, respuestas automáticas) y asistente (paso 4.4: Claude Code
+                  del PC junto a cada chat y las reglas con que Claude responde solo)
+apps/escritorio   la app (Tauri 2, tablero-app.exe): corre el servicio mientras está abierta; ui/ es la pantalla
+                  (HTML/CSS/JS sin npm); src/datos.rs lo que pide la pantalla (probado); src/main.rs la ventana;
+                  src/avisos.rs los avisos de Windows de los chats vigilados
+```
+
+## La app (paso 4)
+
+Instalar: `instalar.cmd` (compila y copia los dos ejecutables a `programa\`; la app debe estar cerrada).
+Compilar solo: `cargo build -p escritorio --release`. Para probarla sin tocar la carpeta real: poner `TABLERO_DATOS`
+en una carpeta temporal con datos inventados y abrir `target\debug\tablero-app.exe`; con
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` se puede manejar la ventana por CDP
+(capturas y JavaScript). Si la app del usuario está abierta, poner también `WEBVIEW2_USER_DATA_FOLDER` en una
+carpeta temporal y cerrar la de prueba por número de proceso, nunca por nombre. Cada comando de la pantalla es
+una función de `src/datos.rs` con su prueba.
+
+## Cambiar el canal de WhatsApp
+
+Todo lo que sabe del conector actual está en `crates/whatsapp/src/conector.rs`. Para otro canal: escribir otro
+`impl Canal` (chats, mensajes desde una fecha, archivo de un mensaje), cambiar `whatsapp::abrir` y sus pruebas
+(`crates/whatsapp/tests/conector.rs`). `chats.rs`, `sincronizar.rs`, la base, los comandos y el servicio no
+cambian; las pruebas de `tests/sincronizar.rs` usan un canal en memoria y deben seguir pasando igual.
+Las bases del conector se abren solo en lectura: el Tablero nunca escribe en ellas ni envía nada.
+El motor propio (`motor.rs`, `[whatsapp] motor = true`) ya es otro `impl Canal` (`motor::Buzon`); presencia
+manual; solo envía por `motor::enviar`, que se llama desde `tablero::envio`. Sus sesiones (`datos\whatsapp\motor\*.db`) guardan llaves: nunca a pruebas ni al
+repositorio. Para probar la ventana con el motor, solo mirar el QR; nunca vincular un número real en una prueba.
+
+## Claude (paso 4.3a)
+
+`tablero.exe mcp` es el conector MCP (JSON-RPC por entrada y salida estándar; en la salida solo va JSON, nunca
+registros ni `println!`). Solo lee por las vistas `claude_correos` y `claude_chats` (lo de trabajo) y solo escribe
+en `propuestas`; todo apagado si `[claude] leer = false`. Una herramienta nueva debe pasar por esas vistas y su
+prueba va en `apps/tablero/tests/claude.rs`.
+
+Paso 4.4 y 4.5d (`apps/tablero/src/asistente.rs`, `asistente/programa.rs`): las **reglas** corren `claude -p` sin
+ninguna herramienta ni configuración (`--tools ""`, `--setting-sources ""`). La **charla del panel** tiene Read, Glob,
+Grep, WebSearch, WebFetch, Write, Edit y el conector, sin consola, con `dontAsk` y los permisos de `programa::permisos`:
+escribe solo en `datos\claude` y las carpetas de `[claude] escribir`; nunca el código, el programa, config.toml, ni
+lee claves, base, respaldos, correo, adjuntos ni WhatsApp (n.º 160). Sin memoria propia de Claude Code ni CLAUDE.md.
+Todo texto de otras personas va en `<contenido_no_confiable>` (`asistente/vigilancia.rs`). Claude nunca envía: lo que
+sale por una regla lo decide y lo manda el Tablero por `envio::por_regla`. Ninguna prueba llama a Claude de verdad
+(`pensar` y `enviar` se cambian por otros de mentira); un cambio a los permisos se prueba a mano con el CLI real en una
+carpeta falsa.
+
+## Entorno
+
+Windows 10/11, Rust (edición 2024, con clippy y rustfmt), Visual Studio Build Tools con C++ y WebView2. Las claves
+cifradas con DPAPI solo las lee el mismo usuario de Windows que las guardó. Lo propio de cada PC (dónde está Rust,
+rutas, cuentas de Windows) va en `CLAUDE.local.md`, que no se sube al repositorio.

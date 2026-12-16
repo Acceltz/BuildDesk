@@ -1,0 +1,601 @@
+//! `config.toml`: opciones de la app. Nunca lleva claves (esas van cifradas en `claves\`).
+
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Error, Resultado, archivo};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Config {
+    pub organizacion: Organizacion,
+    #[serde(default)]
+    pub respaldo: Respaldo,
+    #[serde(default)]
+    pub registro: Registro,
+    #[serde(default)]
+    pub correo: Correo,
+    #[serde(default)]
+    pub whatsapp: Whatsapp,
+    #[serde(default)]
+    pub claude: Claude,
+    #[serde(default)]
+    pub envio: Envio,
+    #[serde(default)]
+    pub propuestos: Propuestos,
+}
+
+/// Chats propuestos como de trabajo por reglas fijas, sin IA (paso 4.5c).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Propuestos {
+    /// Palabras de obra: en el nombre del chat o en sus mensajes, lo acercan a «de trabajo». Sin importar
+    /// mayúsculas ni tildes.
+    pub palabras_obra: Vec<String>,
+}
+
+impl Default for Propuestos {
+    fn default() -> Self {
+        Self {
+            palabras_obra: [
+                "obra",
+                "interventoría",
+                "contrato",
+                "frente",
+                "residente",
+                "ing.",
+                "ingeniero",
+                "sst",
+                "pmt",
+                "acta",
+                "comité",
+                "contratista",
+                "consorcio",
+                "unión temporal",
+                "avance",
+                "cronograma",
+                "presupuesto",
+                "cantidades",
+                "planos",
+                "concreto",
+                "vía",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
+        }
+    }
+}
+
+/// Enviar WhatsApp y correo desde el Tablero (paso 4.3d). Apagado hasta que el usuario lo prenda en Configuración →
+/// Envío; apagado, nada sale (ni lo que escriba el usuario ni las respuestas automáticas).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Envio {
+    pub prendido: bool,
+}
+
+/// Claude lee el Tablero por el conector MCP (`tablero mcp`, paso 4.3a). Apagado hasta que el usuario lo prenda en
+/// Configuración → Claude; aun prendido solo ve lo de trabajo y solo propone (08-decisiones, n.º 117-120).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Claude {
+    pub leer: bool,
+    /// Dónde está Claude Code, si el usuario lo escogió con «Buscar Claude Code…» (paso 4.5d). Vacío: se busca solo.
+    pub programa: String,
+    /// Carpetas donde Claude puede escribir, además de `datos\claude` (Configuración → Claude). Nunca las del
+    /// Tablero (el código, el programa ni los datos).
+    pub escribir: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Organizacion {
+    /// Identificador UUID; se crea una sola vez con el config.toml de fábrica.
+    pub id: String,
+    pub nombre: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Respaldo {
+    /// Hora del respaldo diario (0 a 23).
+    pub hora: u32,
+    /// Cuántos respaldos diarios se guardan.
+    pub conservar: usize,
+    /// Carpeta en otro disco o memoria USB para la copia semanal (paso 4.4c). Vacía: sin copia.
+    pub copia_externa: String,
+}
+
+impl Default for Respaldo {
+    fn default() -> Self {
+        Self {
+            hora: 2,
+            conservar: 14,
+            copia_externa: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Registro {
+    /// error, warn, info, debug o trace.
+    pub nivel: String,
+    /// Cuántos archivos diarios de registro se guardan.
+    pub conservar: usize,
+}
+
+impl Default for Registro {
+    fn default() -> Self {
+        Self {
+            nivel: "info".into(),
+            conservar: 30,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Correo {
+    /// Cuántos meses hacia atrás baja la primera descarga de cada cuenta; 0 = todo el historial.
+    pub meses_primera_descarga: u32,
+    /// Cada cuántos minutos se revisa lo nuevo.
+    pub minutos_entre_revisiones: u32,
+    /// Cuántas cuentas se leen al mismo tiempo.
+    pub cuentas_a_la_vez: usize,
+    /// Palabras que vuelven un correo P1 (urgente). Sin importar mayúsculas ni tildes.
+    pub palabras_p1: Vec<String>,
+    /// Palabras de un correo que pide una acción concreta (P2).
+    pub palabras_p2: Vec<String>,
+    pub microsoft: Microsoft,
+}
+
+impl Default for Correo {
+    fn default() -> Self {
+        let lista = |p: &[&str]| p.iter().map(|s| s.to_string()).collect();
+        Self {
+            meses_primera_descarga: 0,
+            minutos_entre_revisiones: 5,
+            cuentas_a_la_vez: 4,
+            palabras_p1: lista(&[
+                "requerimiento",
+                "incumplimiento",
+                "sancionatorio",
+                "multa",
+                "tutela",
+                "derecho de petición",
+                "póliza",
+                "siniestro",
+                "caducidad",
+                "urgente",
+            ]),
+            palabras_p2: lista(&[
+                "solicitamos",
+                "se solicita",
+                "favor remitir",
+                "allegar",
+                "requerimos",
+                "para su aprobación",
+                "para su revisión",
+                "citación",
+                "convocatoria",
+                "comité",
+            ]),
+            microsoft: Microsoft::default(),
+        }
+    }
+}
+
+/// Registro de la app en Microsoft Entra (se hace una sola vez; ver docs/contexto).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Microsoft {
+    /// «Id. de aplicación (cliente)» del registro en Microsoft Entra. Vacío: Microsoft 365 no se puede agregar.
+    pub client_id: String,
+    /// «organizations» (cuentas de trabajo de cualquier empresa) o el id del inquilino.
+    pub inquilino: String,
+}
+
+impl Default for Microsoft {
+    fn default() -> Self {
+        Self {
+            client_id: String::new(),
+            inquilino: "organizations".into(),
+        }
+    }
+}
+
+/// WhatsApp se lee del conector que ya corre en el PC o del motor propio del Tablero (paso 4.2, 08-decisiones).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Whatsapp {
+    /// Carpeta `store` del conector (donde están messages.db y whatsapp.db). Vacía: WhatsApp apagado.
+    pub carpeta_conector: String,
+    /// Dirección del conector en este PC, para bajar fotos, audios y documentos.
+    pub url_conector: String,
+    /// El motor propio del Tablero (vinculado con QR desde la app) en vez del conector.
+    pub motor: bool,
+}
+
+impl Whatsapp {
+    /// WhatsApp prendido: con el motor propio o con la carpeta del conector.
+    pub fn prendido(&self) -> bool {
+        self.motor || !self.carpeta_conector.trim().is_empty()
+    }
+}
+
+impl Default for Whatsapp {
+    fn default() -> Self {
+        Self {
+            carpeta_conector: String::new(),
+            url_conector: "http://127.0.0.1:8080/api".into(),
+            motor: false,
+        }
+    }
+}
+
+impl Config {
+    /// Valores de fábrica con un identificador de organización nuevo.
+    pub fn de_fabrica() -> Self {
+        Self {
+            organizacion: Organizacion {
+                id: uuid::Uuid::new_v4().to_string(),
+                nombre: "Mi organización".into(),
+            },
+            respaldo: Respaldo::default(),
+            registro: Registro::default(),
+            correo: Correo::default(),
+            whatsapp: Whatsapp::default(),
+            claude: Claude::default(),
+            envio: Envio::default(),
+            propuestos: Propuestos::default(),
+        }
+    }
+
+    /// Lee config.toml. Si falta y la base ya existe, trae el del respaldo más reciente de esa misma organización
+    /// (con las cuentas, el WhatsApp y los ajustes del usuario); si no hay ninguno, lo vuelve a crear con la
+    /// organización que está en la base (si no, la app abriría vacía con otra organización); sin base, el de fábrica
+    /// (4.4b, punto 9).
+    pub async fn cargar_o_rehacer(carpeta: &crate::carpeta::Carpeta) -> Resultado<Self> {
+        let ruta = carpeta.config();
+        if !ruta.exists() && carpeta.base().is_file() {
+            let pool = crate::base::abrir_solo_lectura(&carpeta.base()).await?;
+            // Si ya hay dos (un config.toml perdido antes de este arreglo), la que tiene más historia.
+            let org: Option<(String, String)> = sqlx::query_as(
+                "SELECT id, nombre FROM organizaciones o
+                 ORDER BY (SELECT COUNT(*) FROM auditoria a WHERE a.organizacion_id = o.id) DESC, creada
+                 LIMIT 1",
+            )
+            .fetch_optional(&pool)
+            .await
+            .unwrap_or(None);
+            pool.close().await;
+            let respaldado = org.as_ref().and_then(|(id, _)| {
+                crate::respaldo::lista(carpeta)
+                    .ok()?
+                    .into_iter()
+                    .filter(|c| c.completo && c.con_config)
+                    .map(|c| carpeta.respaldos().join(c.nombre).join("config.toml"))
+                    .find(|r| Self::cargar(r).is_ok_and(|v| v.organizacion.id == *id))
+            });
+            if let Some(copia) = respaldado {
+                tracing::warn!(
+                    "Faltaba config.toml: se trae el del respaldo {}",
+                    copia.display()
+                );
+                fs::copy(&copia, &ruta).map_err(archivo(&ruta))?;
+            } else if let Some((id, nombre)) = org {
+                tracing::warn!(
+                    "Faltaba config.toml: se vuelve a crear con la organización de la base"
+                );
+                let config = Self {
+                    organizacion: Organizacion { id, nombre },
+                    ..Self::de_fabrica()
+                };
+                config.guardar(&ruta)?;
+            }
+        }
+        Self::cargar_o_crear(&ruta)
+    }
+
+    /// Lee config.toml; si no existe, lo crea con los valores de fábrica.
+    pub fn cargar_o_crear(ruta: &Path) -> Resultado<Self> {
+        if !ruta.exists() {
+            let config = Self::de_fabrica();
+            // create_new: si otro proceso lo creó en el mismo instante, no se pisa.
+            match fs::File::create_new(ruta) {
+                Ok(mut f) => {
+                    f.write_all(config.a_texto().as_bytes())
+                        .map_err(archivo(ruta))?;
+                    return Ok(config);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(archivo(ruta)(e)),
+            }
+        }
+        Self::cargar(ruta)
+    }
+
+    pub fn cargar(ruta: &Path) -> Resultado<Self> {
+        let texto = fs::read_to_string(ruta).map_err(archivo(ruta))?;
+        let config: Self = toml::from_str(&texto).map_err(|e| Error::Config(e.to_string()))?;
+        config.validar()?;
+        Ok(config)
+    }
+
+    fn validar(&self) -> Resultado<()> {
+        if uuid::Uuid::parse_str(&self.organizacion.id).is_err() {
+            return Err(Error::Config("organizacion.id debe ser un UUID".into()));
+        }
+        if self.respaldo.hora > 23 {
+            return Err(Error::Config("respaldo.hora va de 0 a 23".into()));
+        }
+        if self.respaldo.conservar == 0 || self.registro.conservar == 0 {
+            return Err(Error::Config("«conservar» debe ser 1 o más".into()));
+        }
+        if !["error", "warn", "info", "debug", "trace"].contains(&self.registro.nivel.as_str()) {
+            return Err(Error::Config(
+                "registro.nivel: error, warn, info, debug o trace".into(),
+            ));
+        }
+        let c = &self.correo;
+        if c.meses_primera_descarga > 600 {
+            return Err(Error::Config(
+                "correo.meses_primera_descarga va de 0 (todo el historial) a 600".into(),
+            ));
+        }
+        if c.minutos_entre_revisiones == 0 || c.cuentas_a_la_vez == 0 {
+            return Err(Error::Config(
+                "correo.minutos_entre_revisiones y correo.cuentas_a_la_vez deben ser 1 o más"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Guarda los cambios hechos desde la app: revisa los valores y reemplaza el archivo de una vez
+    /// (se escribe aparte y se cambia de nombre, para no dejarlo a medias si se va la luz).
+    pub fn guardar(&self, ruta: &Path) -> Resultado<()> {
+        self.validar()?;
+        let nuevo = ruta.with_extension("toml.nuevo");
+        fs::write(&nuevo, self.a_texto()).map_err(archivo(&nuevo))?;
+        fs::rename(&nuevo, ruta).map_err(archivo(ruta))
+    }
+
+    /// El archivo con comentarios para quien lo abra (el de fábrica y el que guarda la app).
+    fn a_texto(&self) -> String {
+        format!(
+            r#"# Configuración del Tablero de obras.
+# Aquí NO van contraseñas ni tokens: esas se guardan cifradas en la carpeta «claves».
+
+[organizacion]
+# Identificador interno; no lo cambie (todas las tablas de la base lo usan).
+id = "{id}"
+nombre = {nombre}
+
+[respaldo]
+# Copia diaria de tablero.db en la carpeta «respaldos» (también al cerrar el servicio).
+hora = {hora}
+conservar = {conservar_respaldos}
+
+# Copia semanal a otro disco o memoria USB (por ejemplo E:\Copias). Vacía: sin copia.
+copia_externa = {copia_externa}
+
+[registro]
+# error, warn, info, debug o trace. El registro nunca muestra claves ni el texto de los mensajes.
+nivel = {nivel}
+conservar = {conservar_registro}
+
+[correo]
+# Primera lectura de cada cuenta: cuántos meses hacia atrás; 0 = todo el historial.
+meses_primera_descarga = {meses}
+minutos_entre_revisiones = {minutos}
+cuentas_a_la_vez = {a_la_vez}
+# Palabras que vuelven un correo urgente (P1) o que piden una acción (P2). No importan mayúsculas ni tildes.
+palabras_p1 = {p1}
+palabras_p2 = {p2}
+
+[correo.microsoft]
+# Para cuentas de Microsoft 365: el «Id. de aplicación (cliente)» del registro en Microsoft Entra.
+client_id = {client_id}
+inquilino = {inquilino}
+
+[whatsapp]
+# Carpeta «store» del conector de WhatsApp de este PC (la que tiene messages.db). Vacía: WhatsApp apagado.
+carpeta_conector = {carpeta_conector}
+url_conector = {url_conector}
+# true: el motor propio del Tablero, vinculado con un QR desde la app (Configuración); el conector ya no se lee.
+motor = {motor}
+
+[claude]
+# true: Claude puede leer lo de trabajo (correos sin la etiqueta Personal y chats de trabajo) y dejar propuestas
+# que usted acepta en la app. Nada se envía.
+leer = {claude_leer}
+# Dónde está Claude Code (claude.exe o claude.cmd). Vacío: el Tablero lo busca en los lugares de siempre.
+programa = {claude_programa}
+# Carpetas donde Claude puede escribir (además de datos\claude), por ejemplo una de informes.
+escribir = {claude_escribir}
+
+[envio]
+# true: el Tablero puede enviar WhatsApp y correo (lo que usted escribe y las respuestas automáticas que usted
+# escoja). false: no sale nada.
+prendido = {envio}
+
+[propuestos]
+# Palabras de obra: en el nombre de un chat o en sus mensajes, ayudan a proponerlo como de trabajo.
+palabras_obra = {palabras_obra}
+"#,
+            id = self.organizacion.id,
+            nombre = toml::Value::String(self.organizacion.nombre.clone()),
+            hora = self.respaldo.hora,
+            conservar_respaldos = self.respaldo.conservar,
+            nivel = toml::Value::String(self.registro.nivel.clone()),
+            conservar_registro = self.registro.conservar,
+            meses = self.correo.meses_primera_descarga,
+            minutos = self.correo.minutos_entre_revisiones,
+            a_la_vez = self.correo.cuentas_a_la_vez,
+            p1 = lista_toml(&self.correo.palabras_p1),
+            p2 = lista_toml(&self.correo.palabras_p2),
+            client_id = toml::Value::String(self.correo.microsoft.client_id.clone()),
+            inquilino = toml::Value::String(self.correo.microsoft.inquilino.clone()),
+            carpeta_conector = toml::Value::String(self.whatsapp.carpeta_conector.clone()),
+            url_conector = toml::Value::String(self.whatsapp.url_conector.clone()),
+            motor = self.whatsapp.motor,
+            claude_leer = self.claude.leer,
+            claude_programa = toml::Value::String(self.claude.programa.clone()),
+            claude_escribir = lista_toml(&self.claude.escribir),
+            envio = self.envio.prendido,
+            copia_externa = toml::Value::String(self.respaldo.copia_externa.clone()),
+            palabras_obra = lista_toml(&self.propuestos.palabras_obra),
+        )
+    }
+}
+
+fn lista_toml(palabras: &[String]) -> String {
+    let partes: Vec<String> = palabras
+        .iter()
+        .map(|p| toml::Value::String(p.clone()).to_string())
+        .collect();
+    format!("[{}]", partes.join(", "))
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn crea_el_de_fabrica_y_lo_vuelve_a_leer_igual() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ruta = tmp.path().join("config.toml");
+        let creada = Config::cargar_o_crear(&ruta).unwrap();
+        assert!(ruta.exists());
+        assert_eq!(
+            creada.respaldo,
+            Respaldo {
+                hora: 2,
+                conservar: 14,
+                copia_externa: String::new(),
+            }
+        );
+        // La segunda vez lee el mismo archivo: el identificador no cambia.
+        assert_eq!(Config::cargar_o_crear(&ruta).unwrap(), creada);
+    }
+
+    #[test]
+    fn lo_que_guarda_la_app_se_vuelve_a_leer_igual_y_lo_malo_no_se_guarda() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ruta = tmp.path().join("config.toml");
+        let mut config = Config::cargar_o_crear(&ruta).unwrap();
+        config.organizacion.nombre = r#"Consorcio "Vías" del Norte"#.into();
+        config.correo.microsoft.client_id = "11111111-2222-3333-4444-555555555555".into();
+        config.correo.palabras_p1.push("acción popular".into());
+        config.whatsapp.motor = true;
+        config.claude.leer = true;
+        config.envio.prendido = true;
+        config.respaldo.copia_externa = r"E:\Copias".into();
+        config.propuestos.palabras_obra = vec!["andén".into()];
+        config.guardar(&ruta).unwrap();
+        assert_eq!(Config::cargar(&ruta).unwrap(), config);
+
+        let mut malo = config.clone();
+        malo.respaldo.hora = 30;
+        assert!(malo.guardar(&ruta).is_err());
+        assert_eq!(Config::cargar(&ruta).unwrap(), config);
+    }
+
+    #[tokio::test]
+    async fn sin_config_toml_usa_la_organizacion_de_la_base() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = crate::carpeta::Carpeta::en(tmp.path()).unwrap();
+        let primera = Config::cargar_o_rehacer(&carpeta).await.unwrap();
+        let pool = crate::base::abrir(&carpeta.base()).await.unwrap();
+        crate::base::asegurar_organizacion(&pool, &primera.organizacion)
+            .await
+            .unwrap();
+        pool.close().await;
+        fs::remove_file(carpeta.config()).unwrap();
+        let otra_vez = Config::cargar_o_rehacer(&carpeta).await.unwrap();
+        assert_eq!(otra_vez.organizacion, primera.organizacion);
+        assert!(carpeta.config().is_file());
+    }
+
+    /// Si hay un respaldo de la misma organización, vuelve su config.toml entero (no uno de fábrica); el de otra
+    /// organización no se usa.
+    #[tokio::test]
+    async fn sin_config_toml_trae_el_del_respaldo_de_la_misma_organizacion() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = crate::carpeta::Carpeta::en(tmp.path()).unwrap();
+        let mut mia = Config::cargar_o_rehacer(&carpeta).await.unwrap();
+        mia.respaldo.conservar = 9;
+        mia.guardar(&carpeta.config()).unwrap();
+        let pool = crate::base::abrir(&carpeta.base()).await.unwrap();
+        crate::base::asegurar_organizacion(&pool, &mia.organizacion)
+            .await
+            .unwrap();
+        let dia = |d| chrono::NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+        crate::respaldo::respaldar(&pool, &carpeta, dia(13), 14)
+            .await
+            .unwrap();
+        // Un respaldo más nuevo, pero con config.toml de otra organización: no sirve.
+        let ajena = Config::de_fabrica();
+        ajena.guardar(&carpeta.config()).unwrap();
+        crate::respaldo::respaldar(&pool, &carpeta, dia(14), 14)
+            .await
+            .unwrap();
+        pool.close().await;
+        fs::remove_file(carpeta.config()).unwrap();
+        let vuelta = Config::cargar_o_rehacer(&carpeta).await.unwrap();
+        assert_eq!(vuelta, mia);
+    }
+
+    #[test]
+    fn una_ruta_de_windows_sobrevive_al_archivo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ruta = tmp.path().join("config.toml");
+        let mut config = Config::de_fabrica();
+        config.whatsapp.carpeta_conector = r#"C:\Usuarios\Prueba "x"\store"#.into();
+        fs::write(&ruta, config.a_texto()).unwrap();
+        assert_eq!(Config::cargar(&ruta).unwrap(), config);
+    }
+
+    #[test]
+    fn faltan_secciones_opcionales_y_usa_las_de_fabrica() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ruta = tmp.path().join("config.toml");
+        fs::write(
+            &ruta,
+            "[organizacion]\nid = \"6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5\"\nnombre = \"Prueba\"\n",
+        )
+        .unwrap();
+        let config = Config::cargar(&ruta).unwrap();
+        assert_eq!(config.respaldo, Respaldo::default());
+        assert_eq!(config.registro, Registro::default());
+        assert_eq!(config.correo, Correo::default());
+        assert_eq!(config.whatsapp, Whatsapp::default());
+        assert!(!config.envio.prendido, "el envío viene apagado");
+    }
+
+    #[test]
+    fn rechaza_valores_malos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ruta = tmp.path().join("config.toml");
+        let id = "6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5";
+        for malo in [
+            "[organizacion]\nid = \"no-es-uuid\"\nnombre = \"P\"\n".to_string(),
+            format!("[organizacion]\nid = \"{id}\"\nnombre = \"P\"\n[respaldo]\nhora = 24\n"),
+            format!("[organizacion]\nid = \"{id}\"\nnombre = \"P\"\n[respaldo]\nconservar = 0\n"),
+            format!(
+                "[organizacion]\nid = \"{id}\"\nnombre = \"P\"\n[registro]\nnivel = \"mucho\"\n"
+            ),
+            "esto no es toml".to_string(),
+        ] {
+            fs::write(&ruta, &malo).unwrap();
+            assert!(
+                matches!(Config::cargar(&ruta), Err(Error::Config(_))),
+                "{malo}"
+            );
+        }
+    }
+}

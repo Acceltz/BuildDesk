@@ -1,0 +1,479 @@
+//! `tablero.db`: SQLite en modo WAL. Solo el servicio escribe; la app abre en solo lectura.
+
+use std::path::Path;
+use std::time::Duration;
+
+pub use sqlx::SqlitePool;
+use sqlx::migrate::Migrator;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+
+use crate::Resultado;
+use crate::config::Organizacion;
+
+/// Migraciones de `crates/nucleo/migraciones/`, metidas en el ejecutable al compilar.
+pub static MIGRACIONES: Migrator = sqlx::migrate!("./migraciones");
+
+/// Espera máxima cuando otro proceso tiene la base ocupada.
+const ESPERA: Duration = Duration::from_secs(10);
+
+/// Abre (o crea) la base para escribir, en modo WAL, y corre las migraciones pendientes.
+pub async fn abrir(ruta: &Path) -> Resultado<SqlitePool> {
+    let pool = abrir_sin_migrar(ruta).await?;
+    MIGRACIONES.run(&pool).await?;
+    Ok(pool)
+}
+
+/// Abre la base para escribir sin tocar su estructura (el conector de Claude: las migraciones las corre la app).
+pub async fn abrir_sin_migrar(ruta: &Path) -> Resultado<SqlitePool> {
+    let opciones = SqliteConnectOptions::new()
+        .filename(ruta)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
+        .busy_timeout(ESPERA)
+        .foreign_keys(true);
+    Ok(SqlitePoolOptions::new()
+        .max_connections(4)
+        .connect_with(opciones)
+        .await?)
+}
+
+/// Abre la base existente sin poder escribir (lo que usan la app y `tablero estado`).
+pub async fn abrir_solo_lectura(ruta: &Path) -> Resultado<SqlitePool> {
+    let opciones = SqliteConnectOptions::new()
+        .filename(ruta)
+        .read_only(true)
+        .busy_timeout(ESPERA);
+    Ok(SqlitePoolOptions::new()
+        .max_connections(2)
+        .connect_with(opciones)
+        .await?)
+}
+
+/// Cuántas migraciones están aplicadas en la base.
+pub async fn migraciones_aplicadas(pool: &SqlitePool) -> Resultado<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations WHERE success")
+            .fetch_one(pool)
+            .await?,
+    )
+}
+
+/// Fecha y hora actual en ISO 8601 (UTC), como se guardan todas las fechas con hora.
+pub fn ahora() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+/// Crea la fila de la organización de config.toml si no existe; si cambió el nombre, lo actualiza.
+pub async fn asegurar_organizacion(pool: &SqlitePool, org: &Organizacion) -> Resultado<()> {
+    sqlx::query(
+        "INSERT INTO organizaciones (id, nombre, creada) VALUES (?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET nombre = excluded.nombre",
+    )
+    .bind(&org.id)
+    .bind(&org.nombre)
+    .bind(ahora())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Agrega una línea a la auditoría (nunca se cambia ni se borra).
+pub async fn auditar(
+    pool: &SqlitePool,
+    organizacion_id: &str,
+    actor: &str,
+    accion: &str,
+    detalle: Option<&str>,
+) -> Resultado<()> {
+    sqlx::query(
+        "INSERT INTO auditoria (id, organizacion_id, fecha, actor, accion, detalle)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(organizacion_id)
+    .bind(ahora())
+    .bind(actor)
+    .bind(accion)
+    .bind(detalle)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn org() -> Organizacion {
+        Organizacion {
+            id: "6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5".into(),
+            nombre: "Organización de prueba".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn base_vacia_corre_todas_las_migraciones_en_wal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ruta = tmp.path().join("tablero.db");
+        let pool = abrir(&ruta).await.unwrap();
+
+        let modo: String = sqlx::query_scalar("PRAGMA journal_mode")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(modo, "wal");
+
+        let corridas: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations WHERE success")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(corridas as usize, MIGRACIONES.iter().count());
+
+        for tabla in [
+            "organizaciones",
+            "empresas",
+            "contratos",
+            "festivos",
+            "preguntas",
+            "plazos",
+            "auditoria",
+            "propuestas",
+            "personas",
+            "persona_contactos",
+        ] {
+            let hay: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
+            )
+            .bind(tabla)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(hay, 1, "falta la tabla {tabla}");
+        }
+        pool.close().await;
+
+        // Abrir otra vez no vuelve a correr nada ni falla.
+        let pool = abrir(&ruta).await.unwrap();
+        pool.close().await;
+    }
+
+    /// La 0004 sobre una base que ya tenía correos: les pone su origen y descarta las preguntas sobrantes.
+    #[tokio::test]
+    async fn la_0004_separa_los_correos_que_ya_estaban() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ruta = tmp.path().join("tablero.db");
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&ruta)
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(3, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+             VALUES ('k', ?1, 'a@b.example', 'gmail', 'k', '2026-01-01')",
+            "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, ruta_eml, prioridad, prioridad_razon, creado) VALUES
+             ('b', ?1, 'k', 'mb', 'recibidos', 'x', 'P4', 'boletín o lista de correo', '2026-01-01'),
+             ('a', ?1, 'k', 'ma', 'recibidos', 'x', 'P3', 'notificación automática', '2026-01-01'),
+             ('p', ?1, 'k', 'mp', 'recibidos', 'x', 'P3', 'ninguna regla aplica', '2026-01-01')",
+            "INSERT INTO preguntas (id, organizacion_id, tipo, objeto_tipo, objeto_id, texto, creada) VALUES
+             ('qb', ?1, 'contrato_de_correo', 'correo', 'b', '¿?', '2026-01-01'),
+             ('qp', ?1, 'contrato_de_correo', 'correo', 'p', '¿?', '2026-01-01')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let origenes: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, origen FROM correos ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        let esperado = [("a", "automatico"), ("b", "boletin"), ("p", "persona")];
+        assert_eq!(
+            origenes,
+            esperado.map(|(i, o)| (i.to_string(), o.to_string()))
+        );
+        let abiertas: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM preguntas WHERE estado = 'abierta'")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(abiertas, vec!["qp".to_string()]);
+    }
+
+    /// La 0015 sobre una base con propuestas: las conserva, acepta las de la nota de cada chat y deja una sola
+    /// conversación abierta de Claude por chat.
+    #[tokio::test]
+    async fn la_0015_conserva_las_propuestas_y_una_conversacion_abierta_por_chat() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(14, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, creada)
+             VALUES ('p1', ?1, 'wa_chat', 'c1', 'persona', 'a@b.example', '2026-01-01')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let valor: String = sqlx::query_scalar("SELECT valor FROM propuestas WHERE id = 'p1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(valor, "a@b.example");
+        for sql in [
+            "INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, creada)
+             VALUES ('p2', ?1, 'wa_chat', 'c1', 'como_hablo', 'De usted', '2026-01-02')",
+            "INSERT INTO claude_conversaciones (id, organizacion_id, chat_id, creada) VALUES ('v1', ?1, 'c1', 'x')",
+            "INSERT INTO claude_notas (organizacion_id, chat_id, como_hablo, actualizada) VALUES (?1, 'c1', 'De tú', 'x')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        let otra = "INSERT INTO claude_conversaciones (id, organizacion_id, chat_id, creada) VALUES ('v2', ?1, 'c1', 'x')";
+        assert!(
+            sqlx::query(otra).bind(&o).execute(&pool).await.is_err(),
+            "una abierta por chat"
+        );
+        sqlx::query("UPDATE claude_conversaciones SET cerrada = 'y'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(otra).bind(&o).execute(&pool).await.unwrap();
+    }
+
+    /// La 0005 sobre una base con correos, mensajes y puntos de lectura: todo queda en el buscador y los
+    /// puntos de lectura siguen (no se vuelve a bajar nada).
+    #[tokio::test]
+    async fn la_0005_pone_lo_guardado_en_el_buscador_y_conserva_los_puntos_de_lectura() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ruta = tmp.path().join("tablero.db");
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&ruta)
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(4, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+             VALUES ('k', ?1, 'a@b.example', 'gmail', 'k', '2026-01-01')",
+            "INSERT INTO cuentas_carpetas VALUES ('k', ?1, 'recibidos', 7, 3376, NULL, '2026-01-01')",
+            "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, asunto, texto, ruta_eml, fecha, creado)
+             VALUES ('c', ?1, 'k', 'm', 'recibidos', 'Interventoría', 'cronograma', 'x', '2026-01-02', '2026-01-01')",
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+             VALUES ('w', ?1, 'g@g.us', 'Comité', 1, '2026-01-01')",
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+             VALUES ('m', ?1, 'w', 'M', '57', 0, '2026-01-03', 'Cronogramas listos', 'texto', '2026-01-01')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let cursor: i64 = sqlx::query_scalar("SELECT ultimo_uid FROM cuentas_carpetas")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(cursor, 3376);
+        let hallados: Vec<String> = sqlx::query_scalar(
+            "SELECT objeto_id FROM busqueda WHERE busqueda MATCH '\"cronograma\"*' ORDER BY fecha",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(hallados, ["c", "m"]);
+        let por_titulo: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM busqueda WHERE busqueda MATCH 'interventoria'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(por_titulo, 1, "sin tildes");
+    }
+
+    /// La 0006: un grupo que cambia de nombre se encuentra por el nombre nuevo (también lo guardado antes).
+    #[tokio::test]
+    async fn la_0006_el_buscador_sigue_el_nombre_nuevo_de_un_grupo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pool = abrir(&tmp.path().join("tablero.db")).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+             VALUES ('w', ?1, 'g@g.us', 'Comité', 1, '2026-01-01')",
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+             VALUES ('m', ?1, 'w', 'M', '57', 0, '2026-01-03', 'listos', 'texto', '2026-01-01')",
+            "UPDATE wa_chats SET nombre = 'Obra C002' WHERE id = 'w'",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        let hallados: Vec<String> =
+            sqlx::query_scalar("SELECT objeto_id FROM busqueda WHERE busqueda MATCH 'c002'")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(hallados, ["m"]);
+    }
+
+    #[tokio::test]
+    async fn la_0012_las_consultas_lentas_usan_su_indice() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pool = abrir(&tmp.path().join("tablero.db")).await.unwrap();
+        let plan = |sql: &'static str| {
+            let pool = pool.clone();
+            async move {
+                let filas: Vec<(i64, i64, i64, String)> =
+                    sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}")))
+                        .fetch_all(&pool)
+                        .await
+                        .unwrap();
+                filas
+                    .into_iter()
+                    .map(|f| f.3)
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            }
+        };
+        for (sql, indice) in [
+            (
+                "SELECT COUNT(*) FROM correo_copias WHERE cuenta_id = 'k'",
+                "correo_copias_por_cuenta",
+            ),
+            (
+                "SELECT MAX(remitente_nombre) FROM correos WHERE organizacion_id = 'o' AND LOWER(remitente) = 'a'",
+                "correos_por_remitente",
+            ),
+            (
+                "SELECT id FROM wa_mensajes WHERE chat_id = 'w' ORDER BY fecha",
+                "wa_mensajes_por_chat",
+            ),
+            (
+                "SELECT id FROM correos WHERE organizacion_id = 'o' ORDER BY fecha DESC LIMIT 300",
+                "correos_por_fecha",
+            ),
+            (
+                "SELECT COUNT(*) FROM claude_correos WHERE organizacion_id = 'o'",
+                "correos_por_hilo",
+            ),
+        ] {
+            let p = plan(sql).await;
+            assert!(p.contains(indice), "{sql}: {p}");
+        }
+        // La vista ya no recorre todas las etiquetas por cada correo.
+        let p = plan("SELECT COUNT(*) FROM claude_correos WHERE organizacion_id = 'o'").await;
+        assert!(!p.contains("SCAN x"), "{p}");
+    }
+
+    #[tokio::test]
+    async fn todas_las_tablas_salvo_organizaciones_tienen_organizacion_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pool = abrir(&tmp.path().join("tablero.db")).await.unwrap();
+        let tablas: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM sqlite_master WHERE type = 'table'
+             AND name NOT LIKE 'sqlite_%' AND name NOT IN ('_sqlx_migrations', 'organizaciones')
+             AND name NOT LIKE 'busqueda_%'", // tablas internas del buscador (FTS5)
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert!(!tablas.is_empty());
+        for tabla in tablas {
+            let columnas: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?)")
+                .bind(&tabla)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+            assert!(
+                columnas.iter().any(|c| c == "organizacion_id"),
+                "{tabla} sin organizacion_id"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn la_auditoria_solo_se_agrega() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pool = abrir(&tmp.path().join("tablero.db")).await.unwrap();
+        asegurar_organizacion(&pool, &org()).await.unwrap();
+        auditar(&pool, &org().id, "servicio", "prueba", None)
+            .await
+            .unwrap();
+        assert!(
+            sqlx::query("UPDATE auditoria SET accion = 'otra'")
+                .execute(&pool)
+                .await
+                .is_err()
+        );
+        assert!(
+            sqlx::query("DELETE FROM auditoria")
+                .execute(&pool)
+                .await
+                .is_err()
+        );
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM auditoria")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
+    }
+
+    #[tokio::test]
+    async fn las_claves_foraneas_se_cumplen() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pool = abrir(&tmp.path().join("tablero.db")).await.unwrap();
+        let sin_org = sqlx::query("INSERT INTO festivos (organizacion_id, fecha, nombre) VALUES ('no-existe', '2026-01-01', 'x')")
+            .execute(&pool)
+            .await;
+        assert!(sin_org.is_err());
+    }
+
+    #[tokio::test]
+    async fn solo_lectura_lee_pero_no_escribe() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ruta = tmp.path().join("tablero.db");
+        let escritor = abrir(&ruta).await.unwrap();
+        asegurar_organizacion(&escritor, &org()).await.unwrap();
+
+        let lector = abrir_solo_lectura(&ruta).await.unwrap();
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM organizaciones")
+            .fetch_one(&lector)
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
+        assert!(
+            sqlx::query("DELETE FROM organizaciones")
+                .execute(&lector)
+                .await
+                .is_err()
+        );
+
+        // Con el escritor abierto, el lector sigue leyendo (WAL).
+        asegurar_organizacion(
+            &escritor,
+            &Organizacion {
+                nombre: "Otro nombre".into(),
+                ..org()
+            },
+        )
+        .await
+        .unwrap();
+        let nombre: String = sqlx::query_scalar("SELECT nombre FROM organizaciones")
+            .fetch_one(&lector)
+            .await
+            .unwrap();
+        assert_eq!(nombre, "Otro nombre");
+    }
+}

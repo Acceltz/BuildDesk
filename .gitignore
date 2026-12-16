@@ -1,0 +1,28 @@
+# Compilación y copias de trabajo
+/target
+/.worktrees/
+/apps/escritorio/gen
+
+# El programa instalado y sus datos reales (base, claves, correos, chats, sesiones de WhatsApp)
+/programa/
+/local/
+
+# Nunca datos reales ni secretos en el repositorio
+*.db
+*.db-wal
+*.db-shm
+*.eml
+*.bin
+*.log
+*.pem
+*.key
+.env
+.env.*
+config.toml
+
+# …salvo los correos inventados de las pruebas
+!crates/correo/tests/correos/*.eml
+
+# Notas y ajustes propios de cada PC (rutas, cuentas de Windows): nunca al repositorio
+CLAUDE.local.md
+.claude/settings.local.json
