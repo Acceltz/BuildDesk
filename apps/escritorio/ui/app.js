@@ -1409,6 +1409,7 @@ async function pintarMensajes(mensajes, chat) {
     else if (m.tipo === "sticker") medio = m.adjunto && !m.error ? `<img class="sticker" alt="sticker" data-relativa="${esc(m.ruta)}">` : `<div class="faint small">[sticker]</div>`;
     else if (m.adjunto && m.error) medio = `<div class="small" style="color:var(--p1)">${esc(m.adjunto)}: no se pudo bajar (${esc(m.error)}) <button class="btn sm" data-pedir="${esc(m.adjunto_id)}">Intentar otra vez</button>${estado.whatsapp.motor ? ` <button class="btn sm" data-denuevo="${esc(m.adjunto_id)}" title="Si ya no está en WhatsApp: el teléfono de quien lo envió lo vuelve a subir (a esa persona no le llega ningún mensaje)">Pedir a quien lo envió</button>` : ""}</div>`;
     else if (m.adjunto && m.tipo === "image") medio = `<img alt="${esc(m.adjunto)}" data-relativa="${esc(m.ruta)}">`;
+    else if (m.adjunto && m.tipo === "audio") medio = audioDeChat(m, chat); // visor.js
     else if (m.adjunto) medio = `<button class="att" data-relativa="${esc(m.ruta)}">${{ audio: "🎤", video: "🎬" }[m.tipo] || "📎"} ${esc(m.adjunto)}</button>`;
     // En un grupo con varios de sus números, lo propio dice desde cuál salió (paso 4.5a).
     const quien = !m.mio ? `<div class="q">${esc(m.remitente_nombre || m.remitente)}</div>` : numerosDe(chat).length > 1 ? `<div class="q">desde ${esc(nombreNumero(m.remitente))}</div>` : "";
@@ -1425,6 +1426,7 @@ async function pintarMensajes(mensajes, chat) {
     })
   );
   await cargarImagenes(conv);
+  cargarSonidos(conv); // visor.js
   conv.querySelectorAll("[data-relativa]").forEach((b) => b.addEventListener("click", () => abrir(b.dataset)));
   conv.querySelectorAll("[data-pedir]").forEach((b) =>
     b.addEventListener("click", async () => {
@@ -1768,7 +1770,7 @@ const opciones = (pares, actual) => {
   return pares.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(actual) ? "selected" : ""}>${esc(t)}</option>`).join("");
 };
 
-const secciones = [["cuentas", "Cuentas de correo", "cuentas"], ["whatsapp", "WhatsApp", "whatsapp"], ["envio", "Envío", "enviar"], ["claude", "Claude", "propuestas"], ["etiquetas", "Etiquetas y sus reglas", "etiqueta"], ["reglas", "Reglas de contrato", "reglas"], ["general", "General", "configuracion"], ["espacio", "Espacio en disco", "disco"], ["respaldos", "Respaldos", "disco"], ["exportar", "Exportar", "exportar"]];
+const secciones = [["cuentas", "Cuentas de correo", "cuentas"], ["whatsapp", "WhatsApp", "whatsapp"], ["audios", "Audios a texto", "escribir"], ["envio", "Envío", "enviar"], ["claude", "Claude", "propuestas"], ["etiquetas", "Etiquetas y sus reglas", "etiqueta"], ["reglas", "Reglas de contrato", "reglas"], ["general", "General", "configuracion"], ["espacio", "Espacio en disco", "disco"], ["respaldos", "Respaldos", "disco"], ["exportar", "Exportar", "exportar"]];
 
 // ------------------------------------------------------------------ propuestas de Claude (paso 4.3a)
 
@@ -1908,7 +1910,7 @@ async function verConfiguracion() {
       verConfiguracion();
     })
   );
-  await { cuentas: confCuentas, general: confGeneral, whatsapp: confWhatsapp, claude: confClaude, etiquetas: confEtiquetas, reglas: confReglas, espacio: confEspacio, exportar: confExportar, envio: confEnvio, respaldos: confRespaldos }[estado.conf]();
+  await { cuentas: confCuentas, general: confGeneral, whatsapp: confWhatsapp, audios: confAudios, claude: confClaude, etiquetas: confEtiquetas, reglas: confReglas, espacio: confEspacio, exportar: confExportar, envio: confEnvio, respaldos: confRespaldos }[estado.conf]();
 }
 
 // Un botón que pide un segundo clic antes de hacer algo que no se deshace.

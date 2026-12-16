@@ -53,6 +53,15 @@ Agregadas en el paso 4.2 (motor propio de WhatsApp), revisado el 2026-12-14:
 | qrcode | 0.15.0 | MIT o Apache-2.0 | dibujar el QR para vincular |
 | lettre (y sus partes `email-encoding`, `email_address` MIT o Apache-2.0, `quoted_printable` 0BSD) | 0.11.26 | MIT | armar y enviar correo por SMTP (paso 4.3d) |
 | base64 | 0.22.1 | MIT o Apache-2.0 | el correo armado que se le pasa a Microsoft Graph |
+| ogg | 0.9.2 | BSD-3-Clause | separar los paquetes de las notas de voz de WhatsApp (Ogg) para pasarlas a texto (paso 4.5f) |
+| opus-decoder (y `thiserror`, ya usada) | 0.1.1 | MIT o Apache-2.0 | decodificar el sonido Opus de las notas de voz, en Rust puro, sin código en C (paso 4.5f) |
+
+Programas que no son librerías de Rust y no van en el repositorio (los copia `instalar.cmd` desde `local\whisper`):
+
+| Programa | Licencia | Para qué |
+|---|---|---|
+| whisper.cpp (`whisper-cli.exe` y sus DLL `whisper`, `ggml`) | MIT | pasar los audios de trabajo a texto en el PC, sin internet (paso 4.5f) |
+| Modelo `ggml-large-v3-turbo-q5_0.bin` (Whisper large-v3-turbo de OpenAI, cuantizado para whisper.cpp) | MIT | el modelo que usa whisper.cpp |
 
 Ninguna es GPL ni AGPL (se revisaron todas las del `Cargo.lock`; las únicas con MPL o GPL como alternativa son las
 de Tauri y las ya anotadas abajo).

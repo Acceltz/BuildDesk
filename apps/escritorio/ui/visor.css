@@ -1,0 +1,18 @@
+/* Visor (paso 4.5e) y audios de WhatsApp con su texto (paso 4.5f). */
+.visor{position:fixed;inset:0;z-index:30;background:var(--bg);display:flex;flex-direction:column;outline:none}
+.visor-cab{display:flex;align-items:center;gap:6px;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.visor-cab .nombre{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.visor-cab .pos{color:var(--faint);font-size:12px;white-space:nowrap}
+.visor-cuerpo{flex:1;min-height:0;overflow:auto;display:flex;padding:12px;background:var(--panel)}
+.visor-cuerpo>*{margin:auto}
+.visor-marco{position:relative;flex:none}
+.visor-marco img{position:absolute;left:50%;top:50%;max-width:none;transition:transform .15s}
+.visor-cuerpo iframe{width:100%;height:100%;border:0;background:#fff;margin:0}
+.visor-cuerpo video{max-width:100%;max-height:100%;background:#000;border-radius:var(--r-sm)}
+.visor-cuerpo audio{width:min(560px,90%)}
+.visor-cuerpo pre{margin:0;align-self:flex-start;width:100%;white-space:pre-wrap;word-break:break-word;font:12.5px/1.5 var(--mono);background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;user-select:text}
+.visor-aviso{text-align:center;max-width:460px;color:var(--muted)}
+.visor-aviso p{margin:0 0 14px}
+.globo audio{display:block;width:280px;max-width:100%;height:40px;margin:4px 0}
+.globo .transcripcion{font-size:12.5px;color:var(--muted);border-left:2px solid var(--line);padding-left:8px;margin:2px 0 4px;white-space:pre-wrap;word-break:break-word}
+.globo .transcripcion.faint{color:var(--faint);font-style:italic}

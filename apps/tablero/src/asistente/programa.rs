@@ -283,7 +283,7 @@ pub fn describir(evento: &Value) -> Vec<String> {
 /// Mete a Claude Code (y lo que él abra) en un «trabajo» de Windows que se cierra con el Tablero: si la app se
 /// cierra o se cae con Claude pensando, Windows cierra claude.exe y lo suyo (no quedan abiertos, 4.4b punto 15).
 #[cfg(windows)]
-fn al_trabajo(hijo: &tokio::process::Child) {
+pub(crate) fn al_trabajo(hijo: &tokio::process::Child) {
     use std::sync::OnceLock;
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::JobObjects::{
@@ -312,7 +312,7 @@ fn al_trabajo(hijo: &tokio::process::Child) {
     if let (Some(job), Some(proceso)) = (trabajo, hijo.raw_handle()) {
         // SAFETY: el trabajo es nuestro y el proceso sigue abierto (lo tiene `hijo`).
         if let Err(e) = unsafe { AssignProcessToJobObject(HANDLE(*job as _), HANDLE(proceso)) } {
-            tracing::warn!("Claude Code quedó fuera del trabajo de Windows: {e}");
+            tracing::warn!("Un programa quedó fuera del trabajo de Windows: {e}");
         }
     }
 }

@@ -145,7 +145,8 @@ fn herramientas() -> Vec<Value> {
         ),
         herramienta(
             "leer_chat",
-            "Mensajes de un chat de trabajo, en orden. Por defecto los últimos 100.",
+            "Mensajes de un chat de trabajo, en orden. Por defecto los últimos 100. Los audios ya pasados a texto \
+             traen lo que dicen en audio_en_texto.",
             json!({
                 "chat_id": texto("El id que da la herramienta chats o buscar."),
                 "desde": texto("Fecha ISO: solo desde ese día."),
@@ -375,7 +376,8 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
                 pool,
                 sqlx::query(
                     "SELECT m.fecha, m.mio, COALESCE(m.remitente_nombre, m.remitente) AS de, m.texto,
-                            (SELECT a.nombre FROM wa_adjuntos a WHERE a.mensaje_id = m.id LIMIT 1) AS archivo
+                            (SELECT a.nombre FROM wa_adjuntos a WHERE a.mensaje_id = m.id LIMIT 1) AS archivo,
+                            m.transcripcion AS audio_en_texto
                      FROM wa_mensajes m
                      WHERE m.chat_id = ? AND (? IS NULL OR m.fecha >= ?) AND (? IS NULL OR m.fecha <= ?)
                      ORDER BY m.fecha DESC, m.id DESC LIMIT ?",
@@ -400,7 +402,7 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
                 }
                 let quien = asistente::nombre_seguro(o.get("de").and_then(Value::as_str).unwrap_or("sin nombre"));
                 o.insert("de".into(), format!("otra persona: {quien}").into());
-                envolver(std::slice::from_mut(m), &["texto", "archivo"]);
+                envolver(std::slice::from_mut(m), &["texto", "archivo", "audio_en_texto"]);
             }
             mensajes
         }

@@ -209,7 +209,7 @@ pub async fn alertas_chat(pool: &SqlitePool, org: &str, chat_id: &str) -> Result
     let mensajes: Vec<DeOtro> = sqlx::query_as(
         "SELECT m.canal_id, m.remitente, m.fecha,
                 m.texto || ' ' || COALESCE((SELECT a.nombre FROM wa_adjuntos a WHERE a.mensaje_id = m.id LIMIT 1), '')
-                || ' ' || COALESCE(m.remitente_nombre, '')
+                || ' ' || COALESCE(m.remitente_nombre, '') || ' ' || COALESCE(m.transcripcion, '')
          FROM wa_mensajes m WHERE m.organizacion_id = ? AND m.chat_id = ? AND m.mio = 0
          ORDER BY m.fecha DESC LIMIT 500",
     )

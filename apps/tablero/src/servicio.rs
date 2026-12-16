@@ -70,6 +70,8 @@ pub async fn correr(
     let mut motores = whatsapp::Motores::default();
     let mut fuera_de_hora = respaldos::Turno::default();
     let mut proponiendo = None;
+    // Paso 4.5f: los audios de trabajo a texto, por detrás y uno a la vez (si Whisper está junto al programa).
+    let mut audios = crate::whisper::Turno::default();
     if let Some(b) = &buzon {
         if ::whatsapp::cuentas::lista(&s.pool, &org).await?.is_empty() {
             ::whatsapp::cuentas::agregar(&s.pool, &org, "Mi WhatsApp").await?;
@@ -98,6 +100,7 @@ pub async fn correr(
         tokio::select! {
             _ = pulso.tick() => {
                 fuera_de_hora.al_pulso(&s.pool, &s.carpeta, &config).await;
+                audios.lanzar(&s.pool, &s.carpeta, &org);
                 correos.lanzar(&s.pool, &s.carpeta, &config).await;
                 chats.lanzar(&s.pool, &s.carpeta, &config, buzon.clone());
                 if let Some(b) = &buzon {
@@ -158,6 +161,7 @@ pub async fn correr(
                 // Lo que estaba a medias queda bien: cada lote se guarda con su cursor.
                 correos.tareas.abort_all();
                 chats.tareas.abort_all();
+                audios.parar();
                 motores.cerrar().await;
                 hacer_respaldo(&s.pool, &s.carpeta, &config).await;
                 break;
