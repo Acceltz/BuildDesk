@@ -26,7 +26,7 @@ function pintarCable(e) {
   if (e.fase === "conectado" && e.copia) {
     const c = e.copia.cifrada;
     copia = c
-      ? `<div class="info mt">Está la copia cifrada de WhatsApp: ${esc(mbCable(c.tamano))}, hecha el ${esc(fechaCable(c.fecha))}. Si quiere lo más reciente, haga una copia ahora en WhatsApp (paso 2) y toque «Revisar otra vez».</div>`
+      ? `<div class="info mt">Está la copia cifrada de WhatsApp (${esc(mbCable(c.tamano))}, del ${esc(fechaCable(c.fecha))}). Si quiere lo más reciente, haga una copia ahora en WhatsApp (paso 2) y toque «Revisar otra vez».</div>`
       : `<div class="nota mt">${e.copia.otras ? "WhatsApp tiene copias en el celular, pero no la <b>cifrada de extremo a extremo</b>: el Tablero no las puede abrir." : "No hay ninguna copia de WhatsApp en el celular."} Haga el paso 2 y toque «Revisar otra vez».</div>`;
     copia += `<div class="row mt"><button class="btn sm" id="cb-revisar">Revisar otra vez</button><span class="grow"></span>${
       c && typeof escogerChatsCelular === "function" ? `<button class="btn primary" id="cb-seguir">Seguir: escoger los chats</button>` : ""
