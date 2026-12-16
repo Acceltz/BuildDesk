@@ -1445,6 +1445,7 @@ dependencies = [
  "tracing",
  "whatsapp",
  "windows 0.101.0",
+ "zeroize",
  "zip",
  "zune-heic",
 ]

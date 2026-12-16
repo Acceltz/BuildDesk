@@ -23,6 +23,7 @@ use whatsapp::chats::{self, FilaChat, FilaMensaje};
 pub mod borrar;
 #[cfg(test)]
 mod carga;
+pub mod celular;
 pub mod documentos;
 pub mod ediciones;
 pub mod espacio;

@@ -1,6 +1,6 @@
 //! «Buscar Claude Code…» (paso 4.5d): la ventana de Windows para escoger un archivo, solo `claude.exe` o
-//! `claude.cmd` (el de npm); y «Importar chat exportado» (paso 4.6c), un .zip o .txt. Se llama fuera del hilo de la
-//! ventana.
+//! `claude.cmd` (el de npm); «Importar chat exportado» (paso 4.6c), un .zip o .txt; y la copia del celular (paso
+//! 4.6d). Se llama fuera del hilo de la ventana.
 
 use std::path::PathBuf;
 
@@ -22,6 +22,14 @@ pub fn archivo_exportado() -> Option<PathBuf> {
     escoger(
         w!("Chat exportado de WhatsApp (.zip, .txt)\0*.zip;*.txt\0\0"),
         w!("Importar chat exportado de WhatsApp"),
+    )
+}
+
+/// Paso 4.6d: la copia de WhatsApp que el usuario copió del celular (`WhatsApp\Databases\msgstore.db.crypt15`).
+pub fn copia_del_celular() -> Option<PathBuf> {
+    escoger(
+        w!("Copia de WhatsApp (msgstore.db.crypt15)\0msgstore*.crypt15\0\0"),
+        w!("Escoja la copia de WhatsApp: carpeta WhatsApp, Databases, msgstore.db.crypt15"),
     )
 }
 
