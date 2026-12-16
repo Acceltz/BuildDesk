@@ -966,8 +966,8 @@ mod pruebas {
     use std::sync::{Arc, Mutex};
     use whatsapp::motor::salida::{Hecho, Mentira};
 
-    async fn base() -> (tempfile::TempDir, SqlitePool, Config) {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn base() -> (::pruebas::Temporal, SqlitePool, Config) {
+        let tmp = ::pruebas::carpeta();
         let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
         let mut config = Config::de_fabrica();
         config.envio.prendido = true;
@@ -1282,7 +1282,7 @@ mod pruebas {
     /// configuración de nadie, lo que pediría permiso se niega, y las reglas cercan el código, config, claves y base.
     #[test]
     fn la_charla_tiene_herramientas_sin_consola_y_cercada() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let codigo = tmp.path();
         for d in ["apps", "crates", "programa/datos/claude"] {
             std::fs::create_dir_all(codigo.join(d)).unwrap();
@@ -1297,7 +1297,7 @@ mod pruebas {
         }
         let tablero = codigo.join("programa").join("tablero.exe");
         let datos = codigo.join("programa").join("datos");
-        let fuera = tempfile::tempdir().unwrap();
+        let fuera = ::pruebas::carpeta();
         let informes = fuera.path().join("Informes");
         std::fs::create_dir_all(&informes).unwrap();
         let mut config = Config::de_fabrica();

@@ -37,7 +37,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn volver_a_vincular_y_el_codigo_sin_tocar_whatsapp() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let config = Config::de_fabrica();
         let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();

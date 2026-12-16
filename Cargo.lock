@@ -930,13 +930,13 @@ dependencies = [
  "mail-parser",
  "nucleo",
  "percent-encoding",
+ "pruebas",
  "regex",
  "reqwest",
  "serde",
  "serde_json",
  "sha2",
  "sqlx",
- "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -1537,6 +1537,7 @@ dependencies = [
  "lopdf",
  "nucleo",
  "pdf-writer",
+ "pruebas",
  "qrcode",
  "quick-xml",
  "serde",
@@ -3191,9 +3192,9 @@ version = "0.3.0"
 dependencies = [
  "chrono",
  "libsqlite3-sys",
+ "pruebas",
  "serde",
  "sqlx",
- "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "toml",
@@ -3915,6 +3916,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "pruebas"
+version = "0.3.0"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]
@@ -5131,6 +5139,7 @@ dependencies = [
  "ogg",
  "opus-decoder",
  "pdf-writer",
+ "pruebas",
  "rpassword",
  "serde",
  "serde_json",
@@ -5138,7 +5147,6 @@ dependencies = [
  "sqlx",
  "static_vcruntime",
  "subsetter",
- "tempfile",
  "tokio",
  "tracing",
  "ttf-parser",
@@ -6437,13 +6445,13 @@ dependencies = [
  "hmac",
  "md-5",
  "nucleo",
+ "pruebas",
  "regex",
  "rsadb",
  "serde",
  "serde_json",
  "sha2",
  "sqlx",
- "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "toml",

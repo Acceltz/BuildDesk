@@ -141,7 +141,7 @@ mod pruebas {
     use nucleo::carpeta::Carpeta;
     use nucleo::config::Config;
 
-    async fn datos(tmp: &tempfile::TempDir, leer: bool) -> Datos {
+    async fn datos(tmp: &::pruebas::Temporal, leer: bool) -> Datos {
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let mut config = Config::de_fabrica();
         config.claude.leer = leer;
@@ -170,7 +170,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn la_seccion_claude_y_la_etiqueta_de_un_chat() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp, true).await;
         let s = seccion(&d).await.unwrap();
         assert!(s.prendido);
@@ -195,7 +195,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn sin_permiso_claude_no_abre_nada() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp, false).await;
         assert!(!seccion(&d).await.unwrap().prendido);
         assert!(pendientes(&d).await.unwrap().is_empty());

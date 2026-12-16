@@ -67,7 +67,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn sin_motor_el_boton_lo_dice_y_no_deja_nada() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let panel = Panel::default();
         // Motor apagado.
         let d = datos(tmp.path(), false).await;
@@ -91,7 +91,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn se_ve_como_va_y_se_puede_detener() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(tmp.path(), true).await;
         // Como lo deja el botón con el número conectado (en las pruebas nunca se conecta).
         sqlx::query(

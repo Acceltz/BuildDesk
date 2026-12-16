@@ -187,7 +187,7 @@ mod pruebas {
 
     const ORG: &str = "6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5";
 
-    async fn base_con_correos(tmp: &tempfile::TempDir) -> SqlitePool {
+    async fn base_con_correos(tmp: &::pruebas::Temporal) -> SqlitePool {
         let pool = base::abrir(&tmp.path().join("tablero.db")).await.unwrap();
         base::asegurar_organizacion(
             &pool,
@@ -237,7 +237,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn se_responde_por_remitente_y_aprende_para_los_proximos() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = base_con_correos(&tmp).await;
         let grupos = por_remitente(&pool, ORG).await.unwrap();
         assert_eq!(
@@ -348,7 +348,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn hecho_se_lleva_lo_anterior_de_la_conversacion_y_se_deshace_uno() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = base_con_correos(&tmp).await;
         // a3 es del 2: se lleva a1 (del 1), no a4 (llegó después) ni lo enviado.
         assert_eq!(marcar_hecho(&pool, ORG, "a3", true).await.unwrap(), 2);

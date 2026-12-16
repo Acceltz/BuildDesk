@@ -662,8 +662,8 @@ mod pruebas {
         );
     }
 
-    async fn base_prueba() -> (tempfile::TempDir, SqlitePool) {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn base_prueba() -> (::pruebas::Temporal, SqlitePool) {
+        let tmp = ::pruebas::carpeta();
         let pool = base::abrir(&tmp.path().join("tablero.db")).await.unwrap();
         base::asegurar_organizacion(
             &pool,

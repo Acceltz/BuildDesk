@@ -68,7 +68,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn propuestos_y_sus_respuestas() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let config = Config::de_fabrica();
         let pool = base::abrir(&carpeta.base()).await.unwrap();

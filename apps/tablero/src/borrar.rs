@@ -1125,7 +1125,7 @@ mod pruebas {
 
     #[test]
     fn las_conversaciones_de_claude_code_se_borran_en_cualquier_proyecto() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let claude = tmp.path().join(".claude");
         let uno = claude.join("projects").join("C--datos-claude");
         let otro = claude.join("projects").join("otro-nombre");
@@ -1165,7 +1165,7 @@ mod pruebas {
 
     #[test]
     fn quita_las_carpetas_vacias_hasta_las_de_arriba() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let raiz = tmp.path();
         let archivo = raiz.join("correo/a@b.example/2026-12/x.eml");
         std::fs::create_dir_all(archivo.parent().unwrap()).unwrap();

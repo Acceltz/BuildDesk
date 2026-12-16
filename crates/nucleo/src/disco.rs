@@ -94,7 +94,7 @@ mod pruebas {
 
     #[test]
     fn el_disco_de_verdad_se_lee_y_el_de_mentira_avisa_y_para() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         #[cfg(windows)]
         {
             let d = estado(tmp.path());
@@ -110,7 +110,7 @@ mod pruebas {
         assert!(estado(tmp.path()).parado);
         assert!(poco_para_bajar(&tmp.path().join("whatsapp")));
         // Otra carpeta no se ve afectada.
-        let otra = tempfile::tempdir().unwrap();
+        let otra = ::pruebas::carpeta();
         assert!(!poco_para_bajar(otra.path()));
         simular(tmp.path(), None);
         assert!(!estado(tmp.path()).parado);

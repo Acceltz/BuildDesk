@@ -951,8 +951,8 @@ mod pruebas {
     );
 
     /// Una base temporal con lo de trabajo y lo que no: nada real, y ninguna prueba llama a Claude.
-    async fn base() -> (tempfile::TempDir, SqlitePool, Config) {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn base() -> (::pruebas::Temporal, SqlitePool, Config) {
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let mut config = Config::de_fabrica();
         config.claude.leer = true;
@@ -1422,7 +1422,7 @@ mod pruebas {
     #[tokio::test]
     async fn sin_nada_de_trabajo_no_se_le_pregunta_y_dos_a_la_vez_no() {
         let _fila = EN_FILA.lock().await;
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let mut config = Config::de_fabrica();
         config.claude.leer = true;

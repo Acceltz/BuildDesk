@@ -9,7 +9,7 @@ use super::*;
 use nucleo::carpeta::Carpeta;
 use nucleo::config::Config;
 
-async fn datos(tmp: &tempfile::TempDir) -> Datos {
+async fn datos(tmp: &::pruebas::Temporal) -> Datos {
     let carpeta = Carpeta::en(tmp.path()).unwrap();
     let mut config = Config::de_fabrica();
     config.claude.leer = true;
@@ -240,7 +240,7 @@ fn los_mensajes_no_llevan_enlaces() {
 /// respuestas → cuadro → borrar.
 #[tokio::test]
 async fn cotizaciones_de_punta_a_punta() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let d = datos(&tmp).await;
     let panel = whatsapp::motor::Panel::default();
     // Lo que ya hay: un chat con la ferretería y correos de Aceros.
@@ -258,7 +258,7 @@ async fn cotizaciones_de_punta_a_punta() {
              VALUES ('w1', ?, '573000000002@s.whatsapp.net', 'Ferretería Sur', 0, 'trabajo', '2026-01-01')").await;
 
     // Una carpeta de cotizaciones viejas (fuera de la carpeta de datos).
-    let viejas = tempfile::tempdir().unwrap();
+    let viejas = ::pruebas::carpeta();
     let v = viejas.path();
     std::fs::write(
         v.join("cot-concreto.pdf"),
@@ -656,9 +656,9 @@ async fn cotizaciones_de_punta_a_punta() {
 /// Hojas de vida: Word, texto y una foto; Claude propone quién encaja mejor. También desde una etiqueta.
 #[tokio::test]
 async fn hojas_de_vida_y_quien_encaja() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let mut d = datos(&tmp).await;
-    let cvs = tempfile::tempdir().unwrap();
+    let cvs = ::pruebas::carpeta();
     let c = cvs.path();
     std::fs::write(
         c.join("cv-ana.docx"),
@@ -843,7 +843,7 @@ async fn hojas_de_vida_y_quien_encaja() {
 /// «Que Claude busque»: solo adjuntos de trabajo (no los de Personal), y copia los que escoge.
 #[tokio::test]
 async fn claude_escoge_adjuntos_de_trabajo() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let d = datos(&tmp).await;
     sql(
         &d,
@@ -939,7 +939,7 @@ fn el_csv_no_deja_pasar_formulas() {
 /// La etiqueta Personal nunca entra a una lista; de otra etiqueta no entra lo que también es Personal.
 #[tokio::test]
 async fn lo_personal_no_entra_a_una_lista() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let d = datos(&tmp).await;
     let personal = nucleo::etiquetas::crear(&d.pool, d.org(), "Personal")
         .await
@@ -1008,7 +1008,7 @@ async fn lo_personal_no_entra_a_una_lista() {
 /// número no se leen respuestas.
 #[tokio::test]
 async fn por_el_nombre_solo_chats_de_trabajo() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let d = datos(&tmp).await;
     let panel = whatsapp::motor::Panel::default();
     sql(&d, "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
@@ -1120,7 +1120,7 @@ async fn por_el_nombre_solo_chats_de_trabajo() {
 /// tope común de Claude; con el tope cumplido no se le pregunta.
 #[tokio::test]
 async fn la_lista_prende_el_claude_de_su_etiqueta_y_cuenta_en_el_tope() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let mut d = datos(&tmp).await;
     d.config.claude.tope_dia = 1;
     let id = crear_lista(

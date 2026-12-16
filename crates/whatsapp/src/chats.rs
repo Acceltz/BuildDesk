@@ -331,7 +331,7 @@ const SQL_MENSAJES: &str = "SELECT m.id, m.fecha, m.remitente, m.remitente_nombr
 mod pruebas {
     #[tokio::test]
     async fn los_mensajes_de_un_chat_salen_por_su_indice_sin_ordenar_aparte() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = nucleo::base::abrir(&tmp.path().join("tablero.db"))
             .await
             .unwrap();

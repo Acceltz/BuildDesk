@@ -83,7 +83,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn agregar_buscar_y_no_repetir() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = crate::base::abrir(&tmp.path().join("tablero.db"))
             .await
             .unwrap();

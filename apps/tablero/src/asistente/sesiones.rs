@@ -126,7 +126,7 @@ mod pruebas {
 
     #[test]
     fn de_la_sesion_sale_solo_lo_que_dijeron_el_usuario_y_claude() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let dir = tmp.path().join("projects").join("C--x-datos-claude");
         std::fs::create_dir_all(&dir).unwrap();
         let s = "0b1f6a3e-0000-4000-8000-000000000001";

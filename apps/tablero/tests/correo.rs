@@ -65,7 +65,7 @@ async fn agregar_cuenta_leer_y_listar() {
         vec![],
     );
     let puerto = servidor(estado.clone()).await.to_string();
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let datos = tmp.path().join("TableroObras");
 
     tokio::task::spawn_blocking(move || {
@@ -160,7 +160,7 @@ async fn agregar_cuenta_leer_y_listar() {
 async fn el_servicio_lee_las_cuentas_y_los_comandos_que_escriben_esperan() {
     let estado = estado_con(vec![correo("02-peticion.eml")], vec![]);
     let puerto = servidor(estado.clone()).await.to_string();
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let datos = tmp.path().join("TableroObras");
 
     tokio::task::spawn_blocking(move || {

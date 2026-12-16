@@ -617,7 +617,7 @@ mod pruebas {
 
     #[test]
     fn el_modelo_se_busca_en_su_carpeta() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         assert!(en(tmp.path()).is_none());
         std::fs::write(tmp.path().join("otro.bin"), b"").unwrap();
         assert!(en(tmp.path()).is_none(), "solo modelos ggml-*.bin");
@@ -690,7 +690,7 @@ mod pruebas {
     /// decidir), uno a la vez; lo que falla queda marcado y no se repite; el texto entra al buscador y a Claude.
     #[tokio::test]
     async fn pasa_los_audios_de_trabajo_y_quedan_en_el_buscador() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let (pool, carpeta) = base_con_audios(tmp.path()).await;
         let pedidos = std::sync::Mutex::new(Vec::new());
         let transcriptor = |archivo: PathBuf| {
@@ -800,7 +800,7 @@ mod pruebas {
     /// El detector de órdenes para una IA también mira lo que dicen los audios de otras personas.
     #[tokio::test]
     async fn un_audio_con_una_orden_para_la_ia_queda_como_alerta() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let (pool, _carpeta) = base_con_audios(tmp.path()).await;
         assert!(
             crate::asistente::alertas_chat(&pool, ORG, "obra")
@@ -834,7 +834,7 @@ mod pruebas {
     /// seguida ese audio queda «no se pudo» y no tumba el programa en cada arranque.
     #[tokio::test]
     async fn un_audio_que_tumba_el_programa_dos_veces_no_se_repite() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let (pool, carpeta) = base_con_audios(tmp.path()).await;
         sqlx::query("UPDATE wa_mensajes SET transcripcion_estado = 'fallo' WHERE id <> 'a1'")
             .execute(&pool)
@@ -886,7 +886,7 @@ mod pruebas {
     /// antes conservan los suyos.
     #[tokio::test]
     async fn cerrar_bien_solo_perdona_el_audio_que_iba_a_mitad() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let (pool, _carpeta) = base_con_audios(tmp.path()).await;
         sqlx::query("UPDATE wa_mensajes SET transcripcion_intentos = 1 WHERE id IN ('a1', 'a2')")
             .execute(&pool)
@@ -918,7 +918,7 @@ mod pruebas {
     /// Si el chat deja de ser de trabajo mientras se pasa su audio, no se guarda nada y el intento no cuenta.
     #[tokio::test]
     async fn un_chat_que_deja_de_ser_de_trabajo_a_mitad_no_cuenta_el_intento() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let (pool, carpeta) = base_con_audios(tmp.path()).await;
         sqlx::query("UPDATE wa_mensajes SET transcripcion_estado = 'fallo' WHERE id <> 'a1'")
             .execute(&pool)
@@ -940,7 +940,7 @@ mod pruebas {
     /// Un chat que pasa a ser de trabajo: sus audios ya bajados entran a la fila sin hacer nada más.
     #[tokio::test]
     async fn un_chat_que_pasa_a_trabajo_entra_a_la_fila() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let (pool, carpeta) = base_con_audios(tmp.path()).await;
         sqlx::query("UPDATE wa_mensajes SET transcripcion_estado = 'fallo' WHERE chat_id = 'obra'")
             .execute(&pool)

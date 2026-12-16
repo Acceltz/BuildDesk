@@ -66,7 +66,7 @@ mod pruebas {
     /// El diario que se pasó se hace en el primer pulso (y una sola vez), y la copia semanal sale sola.
     #[tokio::test]
     async fn el_respaldo_atrasado_y_la_copia_se_hacen_en_el_pulso() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path().join("datos")).unwrap();
         let mut config = Config::de_fabrica();
         config.respaldo.hora = 0; // a esta hora de hoy ya debió hacerse

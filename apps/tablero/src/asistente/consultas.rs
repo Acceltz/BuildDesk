@@ -92,7 +92,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn el_tope_comun_frena_a_todos_y_al_otro_dia_vuelve_a_contar() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let mut config = Config::de_fabrica();
         assert_eq!(config.claude.tope_dia, 150, "de fábrica");

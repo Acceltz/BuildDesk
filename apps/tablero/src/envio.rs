@@ -378,8 +378,8 @@ pub async fn respuestas_auto(
 mod pruebas {
     use super::*;
 
-    async fn base() -> (tempfile::TempDir, SqlitePool, Config) {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn base() -> (::pruebas::Temporal, SqlitePool, Config) {
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let config = Config::de_fabrica();
         let pool = base::abrir(&carpeta.base()).await.unwrap();

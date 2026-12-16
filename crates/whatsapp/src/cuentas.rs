@@ -58,7 +58,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn agregar_y_quitar_numeros() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = nucleo::base::abrir(&tmp.path().join("tablero.db"))
             .await
             .unwrap();

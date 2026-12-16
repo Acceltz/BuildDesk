@@ -131,7 +131,7 @@ fn consultas_raras() -> Vec<String> {
 
 #[tokio::test]
 async fn el_buscador_nunca_falla_ni_se_deja_mandar() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let pool = base_con_datos(&tmp.path().join("tablero.db")).await;
     for q in consultas_raras() {
         let r = buscar(&pool, ORG, &q, None, 50).await;
@@ -172,7 +172,7 @@ async fn el_buscador_nunca_falla_ni_se_deja_mandar() {
 
 #[tokio::test]
 async fn una_regla_de_palabra_rara_no_rompe_las_etiquetas() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let pool = base_con_datos(&tmp.path().join("tablero.db")).await;
     let etiqueta = etiquetas::crear(&pool, ORG, "Rara").await.unwrap();
     for q in consultas_raras() {
@@ -210,7 +210,7 @@ fn la_consulta_de_fts_siempre_queda_entre_comillas() {
 
 #[test]
 fn config_danado_o_raro() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ruta = tmp.path().join("config.toml");
     let bueno = format!("[organizacion]\nid = \"{ORG}\"\nnombre = \"Prueba\"\n");
 
@@ -255,7 +255,7 @@ fn config_danado_o_raro() {
 
 #[tokio::test]
 async fn muchos_escribiendo_a_la_vez_desde_dos_procesos_no_dan_base_ocupada() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ruta = tmp.path().join("tablero.db");
     // Dos pools: la app (el servicio) y el conector de Claude, como dos procesos.
     let app = base_con_datos(&ruta).await;
@@ -318,7 +318,7 @@ fn uuid_simple(i: i32) -> String {
 
 #[tokio::test]
 async fn el_respaldo_mientras_otro_escribe_sale_completo_y_legible() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let carpeta = Carpeta::en(tmp.path().join("datos")).unwrap();
     let pool = base_con_datos(&carpeta.base()).await;
     let escritor = base::abrir_sin_migrar(&carpeta.base()).await.unwrap();
@@ -360,7 +360,7 @@ async fn el_respaldo_mientras_otro_escribe_sale_completo_y_legible() {
 
 #[test]
 fn el_candado_vale_entre_dos_aperturas_de_la_misma_carpeta() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let app = Carpeta::en(tmp.path()).unwrap();
     let cli = Carpeta::en(tmp.path()).unwrap();
     let candado = app.bloquear_servicio().unwrap();
@@ -378,7 +378,7 @@ fn el_candado_vale_entre_dos_aperturas_de_la_misma_carpeta() {
 
 #[test]
 fn nombres_de_archivo_que_windows_no_aceptaria_se_pueden_escribir() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let carpeta = Carpeta::en(tmp.path()).unwrap();
     for (i, nombre) in [
         "📄".repeat(150),
@@ -497,7 +497,7 @@ fn plazos_que_cruzan_el_fin_de_anio() {
 #[cfg(windows)]
 #[test]
 fn claves_vacias_o_largas() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let carpeta = Carpeta::en(tmp.path()).unwrap();
     for secreto in ["", "ñ", &"x".repeat(100_000), "con\0nulo"] {
         nucleo::claves::guardar(&carpeta, "prueba-1", secreto).unwrap();

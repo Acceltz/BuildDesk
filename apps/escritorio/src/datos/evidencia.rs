@@ -38,7 +38,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn sacar_pdf_de_un_chat_de_trabajo_y_no_de_uno_sin_decidir() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let config = Config::de_fabrica();
         let pool = base::abrir(&carpeta.base()).await.unwrap();

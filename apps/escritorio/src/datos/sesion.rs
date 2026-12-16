@@ -50,7 +50,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn sin_contrasena_o_sin_cuenta_lo_dice() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let config = Config::de_fabrica();
         let pool = base::abrir(&carpeta.base()).await.unwrap();

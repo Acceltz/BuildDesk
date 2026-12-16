@@ -359,7 +359,7 @@ mod pruebas {
 
     #[test]
     fn un_archivo_no_se_sale_de_la_carpeta() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let datos = tmp.path().join("datos");
         fs::create_dir_all(datos.join("correo")).unwrap();
         fs::write(tmp.path().join("secreto.txt"), "x").unwrap();

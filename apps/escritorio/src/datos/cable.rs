@@ -334,7 +334,7 @@ mod pruebas {
         });
         assert_eq!(estado_de(&p).fase, "conectado");
         // La otra mitad lo pide y trae; al terminar no queda barra de avance.
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let destino = tmp.path().join("msgstore.db.crypt15");
         let cel = celular_de(&p).unwrap();
         let d2 = destino.clone();

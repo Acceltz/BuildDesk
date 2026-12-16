@@ -116,7 +116,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn borrar_desde_la_pantalla() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(tmp.path()).await;
         for sql in [
             "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)

@@ -714,7 +714,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn el_respaldo_tiene_los_datos_y_se_reemplaza_el_mismo_dia() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let pool = base::abrir(&carpeta.base()).await.unwrap();
         let org = crate::config::Organizacion {
@@ -769,7 +769,7 @@ mod pruebas {
     /// sin `-wal` (se puede recuperar tal cual); la de antes de borrar guarda solo las dos más recientes.
     #[tokio::test(flavor = "multi_thread")]
     async fn la_copia_en_caliente_sale_sana_mientras_se_escribe() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let pool = base::abrir(&carpeta.base()).await.unwrap();
         let org = crate::config::Organizacion {
@@ -818,7 +818,7 @@ mod pruebas {
     /// respaldos buenos de antes.
     #[tokio::test]
     async fn una_base_danada_no_cuenta_como_respaldo_ni_borra_los_buenos() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let pool = base::abrir(&carpeta.base()).await.unwrap();
         sqlx::query("CREATE TABLE relleno (x TEXT)")
@@ -865,7 +865,7 @@ mod pruebas {
     /// copia no se hace (ni se borra nada).
     #[tokio::test]
     async fn lo_suelto_no_se_lleva_el_de_antes_de_borrar_una_cuenta_y_sin_espacio_no_se_copia() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let pool = base::abrir(&carpeta.base()).await.unwrap();
         let cuenta = antes_de_borrar(&pool, &carpeta, true).await.unwrap();
@@ -917,7 +917,7 @@ mod pruebas {
     /// «Borrar» un respaldo: nunca el único completo ni el más reciente sano.
     #[tokio::test]
     async fn borrar_un_respaldo_deja_siempre_el_mas_reciente_sano() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let pool = base::abrir(&carpeta.base()).await.unwrap();
         respaldar(&pool, &carpeta, d("2026-12-01"), 14)
@@ -945,7 +945,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn un_respaldo_que_falla_no_cuenta_como_hecho() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let pool = base::abrir(&carpeta.base()).await.unwrap();
         pool.close().await; // la base cerrada: la copia falla
@@ -961,7 +961,7 @@ mod pruebas {
 
     #[test]
     fn se_guardan_los_14_completos_mas_recientes_y_se_borran_los_a_medias() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let respaldos = tmp.path();
         for i in 0..20u64 {
             let dia = d("2026-12-01").checked_add_days(Days::new(i)).unwrap();
@@ -999,7 +999,7 @@ mod pruebas {
 
     #[test]
     fn el_respaldo_diario_atrasado_se_hace_al_despertar() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let t = |s: &str| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
         assert!(!atrasado(&carpeta, t("2026-12-15 01:59"), 2));
@@ -1012,7 +1012,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn antes_de_actualizar_la_base_queda_una_copia() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         assert_eq!(antes_de_actualizar(&carpeta).await.unwrap(), None);
         // Una base de una versión anterior (le faltan migraciones).
@@ -1031,7 +1031,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn recuperar_un_respaldo_de_verdad_deja_todo_como_estaba_ese_dia() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let pool = base::abrir(&carpeta.base()).await.unwrap();
         let org = "6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5";
@@ -1101,7 +1101,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn un_respaldo_danado_no_se_recupera() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         base::abrir(&carpeta.base()).await.unwrap().close().await;
         let dir = carpeta.respaldos().join("2026-12-14");
@@ -1118,7 +1118,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn la_copia_a_otro_disco_lleva_todo_y_solo_copia_lo_nuevo() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path().join("datos")).unwrap();
         let pool = base::abrir(&carpeta.base()).await.unwrap();
         fs::write(carpeta.config(), "config").unwrap();

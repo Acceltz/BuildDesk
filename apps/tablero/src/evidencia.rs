@@ -688,7 +688,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn un_chat_de_trabajo_sale_en_pdf_con_fotos_y_huellas_y_uno_personal_no() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let config = nucleo::config::Config::de_fabrica();
         let org = config.organizacion.id.clone();
@@ -921,7 +921,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn lo_editado_lo_borrado_y_los_audios_en_texto_salen_marcados() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let config = nucleo::config::Config::de_fabrica();
         let org = config.organizacion.id.clone();

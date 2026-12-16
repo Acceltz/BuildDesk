@@ -291,7 +291,7 @@ async fn medir<T, F: Future<Output = T>>(nombre: &str, mut f: impl FnMut() -> F)
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "prueba de carga: tarda minutos y ocupa más de 1 GB; se corre a mano"]
 async fn carga_grande() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let raiz = match std::env::var_os("TABLERO_CARGA") {
         Some(r) => {
             let r = PathBuf::from(r);

@@ -77,7 +77,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn borrar_un_respaldo_desde_la_pantalla() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp.path().join("datos")).await;
         for dia in [12, 13] {
             let dia = chrono::NaiveDate::from_ymd_opt(2026, 12, dia).unwrap();
@@ -104,7 +104,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn lista_recupera_y_copia_afuera() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp.path().join("datos")).await;
         assert!(respaldos(&d).unwrap().is_empty());
         let dia = chrono::NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();

@@ -60,7 +60,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn revisa_importa_y_se_ve_en_la_lista_de_chats() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp.path().join("datos")).await;
         assert!(revisar_exportado(&d, " ", None).await.is_err());
         let ruta = tmp.path().join("Chat de WhatsApp con Maestro de obra.txt");

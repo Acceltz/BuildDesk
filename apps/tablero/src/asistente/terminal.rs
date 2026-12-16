@@ -334,7 +334,7 @@ mod pruebas {
 
     #[test]
     fn la_terminal_lleva_lo_mismo_que_el_panel_sin_abrir_nada() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let cwd = tmp.path().join("datos").join("claude");
         let archivos = tmp.path().join("datos").join("claude-terminal");
         let claude = Programa {

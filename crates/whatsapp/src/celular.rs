@@ -66,7 +66,7 @@ mod pruebas {
 
     #[test]
     fn una_carpeta_sirve_de_celular_y_no_deja_salir() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = ::pruebas::carpeta();
         std::fs::create_dir_all(dir.path().join("Databases")).unwrap();
         std::fs::write(dir.path().join("Databases/msgstore.db.crypt15"), b"abc").unwrap();
         let c = Carpeta(dir.path().to_path_buf());

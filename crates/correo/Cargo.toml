@@ -28,7 +28,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+pruebas.workspace = true
 wiremock.workspace = true
 
 [lints]

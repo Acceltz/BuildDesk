@@ -182,8 +182,8 @@ mod pruebas {
 
     /// Un chat de trabajo con dos stickers iguales (uno animado), uno «Lottie» (no es .webp), un GIF con sonido, un
     /// video normal y un mensaje propio de hace 5 minutos. Todo inventado, en una carpeta temporal.
-    async fn base(prendido: bool) -> (tempfile::TempDir, Datos, Vec<u8>, Vec<u8>) {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn base(prendido: bool) -> (::pruebas::Temporal, Datos, Vec<u8>, Vec<u8>) {
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let mut config = Config::de_fabrica();
         config.envio.prendido = prendido;
@@ -199,7 +199,7 @@ mod pruebas {
         };
         let org = d.org().to_string();
         let animado = {
-            let tmp2 = tempfile::tempdir().unwrap();
+            let tmp2 = ::pruebas::carpeta();
             let g = tmp2.path().join("a.gif");
             std::fs::write(&g, tablero_gif()).unwrap();
             stickers::sticker_propio(&g).unwrap()

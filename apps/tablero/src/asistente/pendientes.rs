@@ -200,7 +200,7 @@ mod pruebas {
     /// respondido no sale.
     #[tokio::test]
     async fn lo_pendiente_es_solo_lo_de_trabajo_sin_responder() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
         let config = Config::de_fabrica();
         let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();

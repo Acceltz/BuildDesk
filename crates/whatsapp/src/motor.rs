@@ -1780,7 +1780,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn lo_anotado_se_lee_como_cualquier_canal_sin_repetir() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = nucleo::base::abrir(&tmp.path().join("tablero.db"))
             .await
             .unwrap();
@@ -1843,7 +1843,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn los_pedidos_a_mano_saben_desde_donde_y_sin_motor_no_salen() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = nucleo::base::abrir(&tmp.path().join("tablero.db"))
             .await
             .unwrap();
@@ -1930,7 +1930,7 @@ mod pruebas {
     #[tokio::test]
     async fn el_historial_viejo_que_llega_despues_tambien_se_pasa_y_lo_propio_lleva_el_numero_propio()
      {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let pool = nucleo::base::abrir(&tmp.path().join("tablero.db"))
             .await
@@ -2048,8 +2048,8 @@ mod pruebas {
         }
     }
 
-    async fn banco_motor() -> (tempfile::TempDir, Carpeta, SqlitePool, String) {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn banco_motor() -> (::pruebas::Temporal, Carpeta, SqlitePool, String) {
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let pool = nucleo::base::abrir(&tmp.path().join("tablero.db"))
             .await

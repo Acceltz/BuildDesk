@@ -582,7 +582,7 @@ fn lo_enorme_se_corta_con_aviso() {
 
 // ---------------------------------------------------------------- con la carpeta de datos
 
-async fn datos(tmp: &tempfile::TempDir) -> Datos {
+async fn datos(tmp: &::pruebas::Temporal) -> Datos {
     let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
     let config = nucleo::config::Config::de_fabrica();
     let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
@@ -595,7 +595,7 @@ async fn datos(tmp: &tempfile::TempDir) -> Datos {
 
 #[tokio::test]
 async fn solo_se_abren_adjuntos_y_archivos_de_whatsapp() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let d = datos(&tmp).await;
     let raiz = d.carpeta.raiz().to_path_buf();
     std::fs::create_dir_all(raiz.join("adjuntos/2026")).unwrap();

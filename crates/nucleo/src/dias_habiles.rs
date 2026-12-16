@@ -384,7 +384,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn la_base_guarda_y_devuelve_los_mismos_festivos() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = crate::base::abrir(&tmp.path().join("tablero.db"))
             .await
             .unwrap();

@@ -594,7 +594,7 @@ mod pruebas {
 
     #[test]
     fn el_claude_cmd_de_npm_se_abre_con_node_y_su_cli() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let cmd = tmp.path().join("claude.cmd");
         std::fs::write(&cmd, "@echo off\r\n").unwrap();
         // Sin el paquete: el .cmd tal cual.
@@ -620,7 +620,7 @@ mod pruebas {
     #[cfg(windows)]
     #[tokio::test]
     async fn buscar_claude_prueba_el_archivo_con_version() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let cmd = tmp.path().join("claude.cmd");
         std::fs::write(&cmd, "@echo 9.9.9 (Claude Code)\r\n").unwrap();
         let p = desde_archivo(&cmd, None);
@@ -652,7 +652,7 @@ mod pruebas {
     #[test]
     fn claude_no_puede_cambiar_el_codigo_ni_la_config_ni_las_claves_ni_la_base() {
         // Como en este PC: el código, y dentro programa\datos.
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let codigo = tmp.path();
         for d in ["apps", "crates", "docs", ".git", "programa/datos/claude"] {
             std::fs::create_dir_all(codigo.join(d)).unwrap();
@@ -732,7 +732,7 @@ mod pruebas {
             ])
         );
         // Instalado en otra parte (sin Cargo.toml arriba): sin reglas del código.
-        let otro = tempfile::tempdir().unwrap();
+        let otro = ::pruebas::carpeta();
         std::fs::create_dir_all(otro.path().join("p/datos")).unwrap();
         let v = permisos(
             &otro.path().join("p"),
@@ -756,7 +756,7 @@ mod pruebas {
     /// prohibiciones del panel (salen de la misma función), sin el conector y sin memoria; Claude no puede cambiarlo.
     #[test]
     fn la_carpeta_de_claude_lleva_las_mismas_prohibiciones_que_el_panel() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let codigo = tmp.path();
         for d in ["apps", "programa/datos/claude"] {
             std::fs::create_dir_all(codigo.join(d)).unwrap();
@@ -764,7 +764,7 @@ mod pruebas {
         std::fs::write(codigo.join("Cargo.toml"), "").unwrap();
         let programa = codigo.join("programa");
         let datos = programa.join("datos");
-        let fuera = tempfile::tempdir().unwrap();
+        let fuera = ::pruebas::carpeta();
         let mut config = Config::de_fabrica();
         config.claude.escribir = vec![
             fuera.path().display().to_string(),
@@ -874,7 +874,7 @@ mod pruebas {
 
     #[test]
     fn solo_se_deja_escribir_en_carpetas_fuera_del_tablero() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let codigo = tmp.path().join("codigo");
         let programa = codigo.join("programa");
         let datos = programa.join("datos");

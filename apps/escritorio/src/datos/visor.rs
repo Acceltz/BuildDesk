@@ -189,7 +189,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn el_visor_solo_lee_adjuntos_y_archivos_de_whatsapp() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(tmp.path()).await;
         let raiz = d.carpeta.raiz();
         let acta = raiz.join("adjuntos/obra@empresa.example/2026-12");
@@ -279,7 +279,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn cuenta_los_audios_de_los_chats_de_trabajo() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(tmp.path()).await;
         assert_eq!(
             estado_audios(&d, false, false, true).await.unwrap(),
