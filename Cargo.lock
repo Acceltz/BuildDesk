@@ -918,7 +918,7 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
 name = "correo"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-imap",
  "async-native-tls",
@@ -1524,7 +1524,7 @@ dependencies = [
 
 [[package]]
 name = "escritorio"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3187,7 +3187,7 @@ dependencies = [
 
 [[package]]
 name = "nucleo"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "libsqlite3-sys",
@@ -5118,7 +5118,7 @@ dependencies = [
 
 [[package]]
 name = "tablero"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6422,7 +6422,7 @@ checksum = "d4ca08e5ef825b65b056d9efbd95c8750683f0a6d0466d02e96dc2e4e360f3d2"
 
 [[package]]
 name = "whatsapp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aes",
  "aes-gcm",
