@@ -9,6 +9,7 @@
 //!
 //! Cambiar de canal = escribir otro `impl Canal` y cambiar [`abrir`]. Nada se envía desde aquí: solo se lee.
 
+pub mod celular;
 pub mod chats;
 pub mod conector;
 pub mod cuentas;
