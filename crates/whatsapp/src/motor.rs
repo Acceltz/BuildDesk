@@ -177,7 +177,7 @@ async fn mas_viejo(
     Ok(sqlx::query_as(
         "SELECT id, mio, fecha FROM (
              SELECT m.canal_id AS id, m.mio, m.fecha FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id
-             WHERE w.organizacion_id = ?1 AND w.canal_id = ?2
+             WHERE w.organizacion_id = ?1 AND w.canal_id = ?2 AND INSTR(m.canal_id, ':') = 0
              UNION ALL
              SELECT id, mio, fecha FROM wa_motor_mensajes WHERE organizacion_id = ?1 AND chat_jid = ?2)
          ORDER BY fecha, id LIMIT 1",
@@ -217,6 +217,12 @@ pub async fn pedir_historial(
 
 /// El chat como lo entiende WhatsApp (sin el número propio que el Tablero le pone detrás).
 fn jid_whatsapp(chat: &str) -> Resultado<Jid> {
+    // Paso 4.6c: un chat creado al importar una exportación no tiene dirección de WhatsApp.
+    if chat.starts_with(crate::importar::CHAT_IMPORTADO) {
+        return Err(Error::Canal(
+            "este chat vino de una exportación: WhatsApp no lo conoce todavía".into(),
+        ));
+    }
     numeros::jid_de(chat)
         .parse()
         .map_err(|_| Error::Canal(format!("no se entiende el chat {chat}")))

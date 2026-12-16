@@ -14,6 +14,7 @@ mod comandos_visor;
 mod datos;
 #[cfg(windows)]
 mod elegir;
+mod importar;
 mod vida;
 mod vincular;
 
@@ -299,6 +300,9 @@ fn main() {
             comandos_evidencia::actualizar_resumen,
             comandos_evidencia::correo_del_resumen,
             comandos_ediciones::versiones_mensaje,
+            importar::importar_elegir,
+            importar::importar_revisar,
+            importar::importar_chat,
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo abrir la ventana del Tablero");

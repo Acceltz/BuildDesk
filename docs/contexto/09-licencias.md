@@ -91,3 +91,10 @@ Agregadas en la versión 2, pasos 4.7a (PDF de un chat) y 4.7b (resumen del día
 
 La letra no va en el programa: se lee de `Windows\Fonts` (Arial; si falta, Segoe UI) al armar cada PDF y se mete
 recortada en él. Las dos permiten meterse en documentos para verlos e imprimirlos.
+
+Agregadas en el paso 4.6c (importar el chat exportado de WhatsApp), revisado el 2026-12-15:
+
+| Librería | Versión | Licencia | Para qué |
+|---|---|---|---|
+| zip | 9.9.0 | MIT | abrir dentro del programa el .zip que exporta WhatsApp (solo descomprimir con deflate; usa `flate2` y `zlib-rs`, que ya estaban) |
+| typed-path, constant_time_eq, zeroize_derive, cfg_aliases | 0.13.0 / 0.6.2 / 1.5.0 / 0.2.2 | MIT o Apache-2.0; constant_time_eq además CC0 o MIT-0 | partes que trae `zip` (`nix`, MIT, también, pero solo se compila fuera de Windows) |

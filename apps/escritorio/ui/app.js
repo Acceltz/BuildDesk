@@ -1000,6 +1000,7 @@ async function verWhatsapp() {
             <input class="buscar" style="margin:0" id="w-buscar" placeholder="Buscar un chat" value="${esc(w.buscar)}">
             <select id="w-etiqueta" style="padding:5px 6px">${opcionesEtiqueta(w.etiqueta, "Toda etiqueta")}</select>
             ${filtroNumero("w-numero", w.numero)}
+            <button class="btn sm" id="w-importar" title="Importar un chat que exportó desde el celular (.zip o .txt). También puede soltar el archivo en la ventana." aria-label="Importar chat exportado">${ico("importar")}</button>
           </div>
         </div>
         <div id="w-lista">${vistos.length ? vistos.map(itemChat).join("") : vacio("whatsapp", "No hay chats aquí")}</div>
@@ -1414,6 +1415,7 @@ async function pintarMensajes(mensajes, chat) {
     else if (m.adjunto && m.error) medio = `<div class="small" style="color:var(--p1)">${esc(m.adjunto)}: no se pudo bajar (${esc(m.error)}) <button class="btn sm" data-pedir="${esc(m.adjunto_id)}">Intentar otra vez</button>${estado.whatsapp.motor ? ` <button class="btn sm" data-denuevo="${esc(m.adjunto_id)}" title="Si ya no está en WhatsApp: el teléfono de quien lo envió lo vuelve a subir (a esa persona no le llega ningún mensaje)">Pedir a quien lo envió</button>` : ""}</div>`;
     else if (m.adjunto && m.tipo === "image") medio = `<img alt="${esc(m.adjunto)}" data-relativa="${esc(m.ruta)}">`;
     else if (m.adjunto && m.tipo === "audio") medio = audioDeChat(m, chat); // visor.js
+    else if (m.tipo !== "texto" && !m.adjunto) medio = `<div class="faint small">[${m.tipo === "image" ? "foto" : "archivo"} que no venía en el chat exportado]</div>`; // paso 4.6c
     else if (m.adjunto) medio = `<button class="att" data-relativa="${esc(m.ruta)}">${{ audio: "🎤", video: "🎬" }[m.tipo] || "📎"} ${esc(m.adjunto)}</button>`;
     // En un grupo con varios de sus números, lo propio dice desde cuál salió (paso 4.5a).
     const quien = !m.mio ? `<div class="q">${esc(m.remitente_nombre || m.remitente)}</div>` : numerosDe(chat).length > 1 ? `<div class="q">desde ${esc(nombreNumero(m.remitente))}</div>` : "";
