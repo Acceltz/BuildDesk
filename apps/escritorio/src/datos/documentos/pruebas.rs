@@ -1074,3 +1074,104 @@ fn una_hoja_de_libreoffice_se_ve_en_su_sitio() {
     );
     assert_eq!(h.filas[2], ["", "", "Frente 1", "16/12/2026", "07:00"]);
 }
+
+/// Una tercera lectura mientras van dos se rechaza con el aviso (con su propia cuenta, para no cruzarse con las
+/// otras pruebas).
+#[tokio::test]
+async fn una_tercera_lectura_a_la_vez_espera() {
+    static EN_PRUEBA: AtomicUsize = AtomicUsize::new(0);
+    let mut seguir = Vec::new();
+    let mut tareas = Vec::new();
+    for _ in 0..2 {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        seguir.push(tx);
+        tareas.push(tokio::spawn(en_hilo_con(&EN_PRUEBA, move || {
+            let _ = rx.recv();
+            no_se_puede("lista")
+        })));
+    }
+    while EN_PRUEBA.load(Ordering::Acquire) < 2 {
+        tokio::task::yield_now().await;
+    }
+    match en_hilo_con(&EN_PRUEBA, || no_se_puede("no debía leerse")).await {
+        Documento::NoSePuede { razon } => {
+            assert!(razon.contains("Todavía se están abriendo"), "{razon}")
+        }
+        otro => panic!("{otro:?}"),
+    }
+    drop(seguir);
+    for t in tareas {
+        assert!(matches!(t.await.unwrap(), Documento::NoSePuede { razon } if razon == "lista"));
+    }
+    // Ya terminaron: hay cupo otra vez.
+    assert_eq!(EN_PRUEBA.load(Ordering::Acquire), 0);
+    match en_hilo_con(&EN_PRUEBA, || no_se_puede("bien")).await {
+        Documento::NoSePuede { razon } => assert_eq!(razon, "bien"),
+        otro => panic!("{otro:?}"),
+    }
+}
+
+/// Miles de imágenes que no se pueden mostrar, o diagramas con mucho texto: el aviso y el texto cuentan contra el
+/// tope de texto.
+#[test]
+fn avisos_de_imagen_y_diagramas_respetan_el_tope() {
+    let fotos = format!(
+        "<w:p>{}</w:p>{}",
+        r#"<w:r><w:drawing><a:blip r:embed="rId5"/></w:drawing></w:r>"#.repeat(82_000),
+        p("después")
+    );
+    let (h, recortado) = html(ver_bytes(
+        &docx_completo(&fotos, NUMERACION, b"no es imagen", &[]),
+        "fotos.docx",
+        false,
+    ));
+    assert!(recortado && h.len() < MAX_HTML + 64 * 1024 && !h.contains("después"));
+
+    let puntos: String = (0..40_000)
+        .map(|i| format!("<dgm:pt><dgm:t><a:p><a:r><a:t>Cargo número {i} {}</a:t></a:r></a:p></dgm:t></dgm:pt>", "x".repeat(80)))
+        .collect();
+    let datos = format!(
+        r#"<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dgm:ptLst>{puntos}</dgm:ptLst></dgm:dataModel>"#
+    );
+    let diagrama = r#"<w:p><w:r><w:drawing><dgm:relIds xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" r:dm="rId8"/></w:drawing></w:r></w:p>"#;
+    let cuerpo = format!("{}{}", p(&"relleno ".repeat(100_000)), diagrama.repeat(10));
+    let (h, recortado) = html(ver_bytes(
+        &docx_completo(
+            &cuerpo,
+            NUMERACION,
+            &png(),
+            &[("word/diagrams/data1.xml", datos.as_bytes())],
+        ),
+        "organigrama.docx",
+        false,
+    ));
+    assert!(recortado && h.len() < MAX_HTML + 64 * 1024, "{}", h.len());
+    assert_eq!(h.matches("doc-diagrama").count(), 1);
+}
+
+/// Si se acaba el tiempo, las hojas que siguen no se leen y se avisa.
+#[test]
+fn sin_tiempo_no_se_leen_mas_hojas() {
+    let fila = r#"<row r="1"><c r="A1"><v>1</v></c></row>"#.to_string();
+    let libro = libro_xlsx(
+        &[
+            ("Uno", false, fila.clone()),
+            ("Dos", false, fila.clone()),
+            ("Tres", false, fila),
+        ],
+        "",
+        "",
+    );
+    let (hojas, recortado) = hojas_de(&libro, "a.xlsx");
+    assert!(!recortado && hojas.len() == 3);
+    let _plazo = Plazo::poner(Duration::ZERO);
+    let (hojas, recortado) = hojas_de(&libro, "a.xlsx");
+    assert!(recortado && hojas.len() == 1);
+}
+
+/// La celda unida hacia abajo no recupera su raya en la última fila (la regla de la última fila pesa más).
+#[test]
+fn la_celda_unida_tambien_en_la_ultima_fila() {
+    let css = include_str!("../../../ui/documentos.css");
+    assert!(css.contains(".doc-tabla tbody tr:last-child td.doc-sigue{border-top-style:hidden}"));
+}

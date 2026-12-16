@@ -15,7 +15,7 @@
 .doc-tabla td,.doc-tabla tbody tr:last-child td{border:1px solid #c8ced8;padding:4px 8px;vertical-align:top;color:inherit}
 .doc-tabla tbody tr:hover td{background:transparent}
 .doc-tabla td .doc-p{margin:0}
-.doc-tabla td.doc-sigue{border-top-style:hidden}
+.doc-tabla td.doc-sigue,.doc-tabla tbody tr:last-child td.doc-sigue{border-top-style:hidden}
 .doc-img{max-width:100%;height:auto;vertical-align:middle;margin:4px 0}
 .doc-falta{color:#8a94a6;font-size:12px}
 .doc-salto{border:0;border-top:2px dashed #c8ced8;margin:24px -56px}

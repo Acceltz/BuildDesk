@@ -145,7 +145,15 @@ pub async fn ver_en_zip(d: &Datos, relativa: &str, nombre: &str) -> R<Documento>
 /// Pasado el tope, el hilo deja de trabajar solo (tokio no puede pararlo desde afuera): los ciclos largos miran
 /// [`vencido`]. Y no se leen más de [`MAX_A_LA_VEZ`] archivos al mismo tiempo.
 async fn en_hilo(f: impl FnOnce() -> Documento + Send + 'static) -> Documento {
-    let Some(cupo) = Cupo::tomar() else {
+    en_hilo_con(&EN_CURSO, f).await
+}
+
+/// [`en_hilo`] con la cuenta de lecturas en curso aparte (las pruebas usan otra, para no cruzarse entre ellas).
+async fn en_hilo_con(
+    en_curso: &'static AtomicUsize,
+    f: impl FnOnce() -> Documento + Send + 'static,
+) -> Documento {
+    let Some(cupo) = Cupo::tomar(en_curso) else {
         return no_se_puede(
             "Todavía se están abriendo otros archivos: espere un momento y vuelva a intentar.",
         );
@@ -166,22 +174,22 @@ async fn en_hilo(f: impl FnOnce() -> Documento + Send + 'static) -> Documento {
 /// Las lecturas en curso.
 static EN_CURSO: AtomicUsize = AtomicUsize::new(0);
 
-struct Cupo;
+struct Cupo(&'static AtomicUsize);
 
 impl Cupo {
-    fn tomar() -> Option<Self> {
-        EN_CURSO
+    fn tomar(en_curso: &'static AtomicUsize) -> Option<Self> {
+        en_curso
             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < MAX_A_LA_VEZ).then_some(n + 1)
             })
             .ok()
-            .map(|_| Cupo)
+            .map(|_| Cupo(en_curso))
     }
 }
 
 impl Drop for Cupo {
     fn drop(&mut self) {
-        EN_CURSO.fetch_sub(1, Ordering::AcqRel);
+        self.0.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -648,8 +656,9 @@ impl<'a> Paquete<'a> {
     }
 
     /// El texto de un diagrama (SmartArt: organigramas, flujos), que está en otra parte del paquete
-    /// (`diagrams/dataN.xml`), un párrafo por cuadro. Si no se puede, un aviso.
-    fn diagrama(&mut self, parte: Option<&String>) -> String {
+    /// (`diagrams/dataN.xml`), un párrafo por cuadro. Si no se puede, un aviso. `tope`: lo que aún cabe de texto
+    /// en el documento; si se llega, el `bool` dice que el diagrama quedó cortado.
+    fn diagrama(&mut self, parte: Option<&String>, tope: usize) -> (String, bool) {
         const AVISO: &str =
             "<div class=\"doc-aviso\">[Diagrama: ábralo con Windows para verlo completo.]</div>";
         self.diagramas += 1;
@@ -658,9 +667,10 @@ impl<'a> Paquete<'a> {
             _ => None,
         };
         let Some(xml) = xml else {
-            return AVISO.into();
+            return (AVISO.into(), false);
         };
         let (mut html, mut linea, mut en_t) = (String::new(), String::new(), false);
+        let mut cortado = false;
         let _ = xml::recorrer(&xml, |ev| {
             match ev {
                 // Solo el texto que está directo en un `t` (`a:t`), no los espacios entre etiquetas.
@@ -675,12 +685,13 @@ impl<'a> Paquete<'a> {
                 xml::Ev::Cierra(_) => en_t = false,
                 xml::Ev::Texto(_) => {}
             }
-            html.len() + linea.len() < MAX_HTML
+            cortado = html.len() + linea.len() >= tope;
+            !cortado
         });
         if html.is_empty() {
-            return AVISO.into();
+            return (AVISO.into(), cortado);
         }
-        format!("<div class=\"doc-diagrama\">{html}</div>")
+        (format!("<div class=\"doc-diagrama\">{html}</div>"), cortado)
     }
 }
 

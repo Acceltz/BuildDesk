@@ -8,7 +8,10 @@ use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
 use super::xml::{self, Ev, esc};
-use super::{Documento, MAX_PARTE, MAX_PROFUNDIDAD, Paquete, Salida, danado, parrafos};
+use super::{
+    Documento, FALTA_IMAGEN, MAX_HTML, MAX_PARTE, MAX_PROFUNDIDAD, Paquete, Salida, danado,
+    parrafos,
+};
 
 #[derive(Default, Clone)]
 struct Estilo {
@@ -542,6 +545,10 @@ pub fn docx(bytes: &[u8]) -> Result<Documento, String> {
                         };
                         if let Some(parte) = id.and_then(|id| rels.get(&id)) {
                             let img = p.imagen(parte);
+                            // El aviso de la que falta sí es texto (miles de ellos no pasan del tope).
+                            if img == FALTA_IMAGEN {
+                                largo += img.len();
+                            }
                             if let Some(m) = pila.last_mut() {
                                 m.html.push_str(&img);
                             }
@@ -549,8 +556,15 @@ pub fn docx(bytes: &[u8]) -> Result<Documento, String> {
                     }
                     // Un diagrama (SmartArt): su texto está en otra parte del paquete.
                     "relIds" => {
-                        let html = p.diagrama(e.attr_r("dm").and_then(|id| rels.get(&id)));
+                        let (html, cortado) = p.diagrama(
+                            e.attr_r("dm").and_then(|id| rels.get(&id)),
+                            MAX_HTML.saturating_sub(largo),
+                        );
                         poner(&mut pila, &mut largo, &html);
+                        if cortado || !salida.cabe(largo) {
+                            salida.recortado = true;
+                            return false;
+                        }
                     }
                     _ => {}
                 }

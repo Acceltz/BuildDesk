@@ -17,6 +17,8 @@ const MAX_HOJAS: usize = 60;
 /// .xlsx/.xlsb no cuentan: se leen celda por celda y se cortan a las [`MAX_FILAS`]; tienen su propio tope.
 const MAX_DESCOMPRIMIDO: u64 = 300 * 1024 * 1024;
 const MAX_HOJA_XML: u64 = 200 * 1024 * 1024;
+/// Y entre todas las hojas (muchas hojas grandes de puro relleno no ocupan el hilo minutos).
+const MAX_HOJAS_XML: u64 = 400 * 1024 * 1024;
 
 pub fn libro(bytes: &[u8]) -> Result<Documento, String> {
     revisar_zip(bytes)?;
@@ -74,6 +76,8 @@ pub fn libro(bytes: &[u8]) -> Result<Documento, String> {
             }),
         };
         let combinadas = match &mut libro {
+            // Buscarlas recorre la hoja entera: si ya se acabó el tiempo, no.
+            _ if super::vencido() => vec![],
             Sheets::Xlsx(x) => x.merge_cells_by_sheet_name(&nombre).unwrap_or_default(),
             Sheets::Xls(x) => x.merge_cells_by_sheet_name(&nombre).unwrap_or_default(),
             _ => vec![],
@@ -88,6 +92,11 @@ pub fn libro(bytes: &[u8]) -> Result<Documento, String> {
         }
         hoja.combinadas = combinadas_que_se_ven(&combinadas);
         hojas.push(hoja);
+        // Se acabó el tiempo: las hojas que siguen no se leen (y se avisa que el libro sigue).
+        if super::vencido() {
+            recortado = true;
+            break;
+        }
     }
     if hojas.is_empty() {
         return Err(danado("libro sin hojas"));
@@ -119,30 +128,43 @@ fn combinadas_que_se_ven(dims: &[Dimensions]) -> Vec<[u32; 4]> {
 }
 
 /// Antes de dárselo a la librería: si es un zip (.xlsx, .xlsb, .ods), que lo que dice traer descomprimido no sea
-/// desmedido: ninguna parte pasa de [`MAX_PARTE`] (las cadenas compartidas y los estilos se leen enteros) ni las
-/// hojas de [`MAX_HOJA_XML`].
+/// desmedido (ver [`tamanos_aceptables`]).
 fn revisar_zip(bytes: &[u8]) -> Result<(), String> {
     if !bytes.starts_with(b"PK") {
         return Ok(());
     }
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(danado)?;
-    let mut total = 0u64;
+    let mut partes = Vec::new();
     for i in 0..zip.len() {
         let e = zip.by_index_raw(i).map_err(danado)?;
         let hoja = e
             .name()
             .is_ok_and(|n| n.to_lowercase().starts_with("xl/worksheets/"));
-        if e.size() > if hoja { MAX_HOJA_XML } else { MAX_PARTE } {
-            return Err("Este libro de Excel es muy grande para verlo aquí.".into());
+        partes.push((hoja, e.size()));
+    }
+    if tamanos_aceptables(&partes) {
+        Ok(())
+    } else {
+        Err("Este libro de Excel es muy grande para verlo aquí.".into())
+    }
+}
+
+/// Las partes de un libro (si es una hoja, y cuánto dice pesar descomprimida): ninguna pasa de [`MAX_PARTE`] (las
+/// cadenas compartidas y los estilos se leen enteros), ni todas juntas de [`MAX_DESCOMPRIMIDO`]; las hojas, de
+/// [`MAX_HOJA_XML`] cada una y [`MAX_HOJAS_XML`] entre todas.
+fn tamanos_aceptables(partes: &[(bool, u64)]) -> bool {
+    let (mut hojas, mut resto) = (0u64, 0u64);
+    for &(hoja, tamano) in partes {
+        if tamano > if hoja { MAX_HOJA_XML } else { MAX_PARTE } {
+            return false;
         }
-        if !hoja {
-            total += e.size();
+        if hoja {
+            hojas = hojas.saturating_add(tamano);
+        } else {
+            resto = resto.saturating_add(tamano);
         }
     }
-    if total > MAX_DESCOMPRIMIDO {
-        return Err("Este libro de Excel es muy grande para verlo aquí.".into());
-    }
-    Ok(())
+    hojas <= MAX_HOJAS_XML && resto <= MAX_DESCOMPRIMIDO
 }
 
 /// Las celdas de una hoja, una por una (fila, columna y lo que se ve), hasta que no quepan más.
@@ -432,6 +454,22 @@ mod pruebas {
         assert_eq!(con_formato(3.0, "0.00E+00"), None);
         assert_eq!(con_formato(46371.0, "dd/mm/yyyy"), None);
         assert_eq!(con_formato(3.0, "@"), None);
+    }
+
+    #[test]
+    fn libros_con_hojas_enormes_no_se_leen() {
+        const MB: u64 = 1024 * 1024;
+        assert!(tamanos_aceptables(&[
+            (true, 150 * MB),
+            (true, 150 * MB),
+            (false, 30 * MB)
+        ]));
+        // Una hoja sola de más de 200 MB, o entre todas más de 400 MB.
+        assert!(!tamanos_aceptables(&[(true, 201 * MB)]));
+        assert!(!tamanos_aceptables(&[(true, 150 * MB); 3]));
+        // Una parte que se lee entera, de más de 40 MB.
+        assert!(!tamanos_aceptables(&[(false, 41 * MB)]));
+        assert!(!tamanos_aceptables(&[(false, 39 * MB); 8]));
     }
 
     #[test]

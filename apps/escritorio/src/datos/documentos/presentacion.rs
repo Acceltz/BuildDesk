@@ -104,10 +104,17 @@ fn diapositiva(p: &mut Paquete<'_>, parte: &str, x: &str) -> Diapositiva {
                 }
                 // Un diagrama (SmartArt): su texto está en otra parte del paquete.
                 "relIds" => {
-                    let html = p.diagrama(e.attr_r("dm").and_then(|id| rels.get(&id)));
+                    let (html, corto) = p.diagrama(
+                        e.attr_r("dm").and_then(|id| rels.get(&id)),
+                        MAX_HTML.saturating_sub(largo + parrafo.len()),
+                    );
                     largo += html.len();
                     if let Some(arriba) = pila.last_mut() {
                         arriba.push_str(&html);
+                    }
+                    if corto {
+                        cortada = true;
+                        return false;
                     }
                 }
                 _ => {}
