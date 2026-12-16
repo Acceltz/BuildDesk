@@ -55,7 +55,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn actualizar_y_abrir_lo_de_cada_punto() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let mut config = Config::de_fabrica();
         config.claude.leer = true;

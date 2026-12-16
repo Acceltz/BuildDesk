@@ -491,8 +491,8 @@ mod pruebas {
 
     /// Datos inventados: un chat con su número en la firma de correos del contrato C001, un grupo con nombre de
     /// obra, alguien que escribe en el grupo de trabajo, el chat de mamá (aunque escriba de obra) y uno personal.
-    async fn base_prueba() -> (tempfile::TempDir, SqlitePool) {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn base_prueba() -> (::pruebas::Temporal, SqlitePool) {
+        let tmp = ::pruebas::carpeta();
         let pool = base::abrir(&tmp.path().join("tablero.db")).await.unwrap();
         base::asegurar_organizacion(
             &pool,

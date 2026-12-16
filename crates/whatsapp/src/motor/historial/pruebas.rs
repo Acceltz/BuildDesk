@@ -17,13 +17,13 @@ const OTRA: &str = "573000000002@s.whatsapp.net";
 const GRUPO: &str = "120363000000000009@g.us";
 
 struct Banco {
-    _tmp: tempfile::TempDir,
+    _tmp: ::pruebas::Temporal,
     carpeta: Carpeta,
     pool: SqlitePool,
 }
 
 async fn banco() -> Banco {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let carpeta = Carpeta::en(tmp.path()).unwrap();
     let pool = nucleo::base::abrir(&tmp.path().join("tablero.db"))
         .await

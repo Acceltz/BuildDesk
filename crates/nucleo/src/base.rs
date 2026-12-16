@@ -114,7 +114,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn base_vacia_corre_todas_las_migraciones_en_wal() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let ruta = tmp.path().join("tablero.db");
         let pool = abrir(&ruta).await.unwrap();
 
@@ -162,7 +162,7 @@ mod pruebas {
     /// La 0004 sobre una base que ya tenía correos: les pone su origen y descarta las preguntas sobrantes.
     #[tokio::test]
     async fn la_0004_separa_los_correos_que_ya_estaban() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let ruta = tmp.path().join("tablero.db");
         let pool = SqlitePool::connect_with(
             sqlx::sqlite::SqliteConnectOptions::new()
@@ -210,7 +210,7 @@ mod pruebas {
     /// sin entrar, y borrar el mensaje sigue borrando lo suyo.
     #[tokio::test]
     async fn la_0022_conserva_lo_juntado_y_acepta_el_conector_viejo() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = SqlitePool::connect_with(
             sqlx::sqlite::SqliteConnectOptions::new()
                 .filename(tmp.path().join("tablero.db"))
@@ -262,7 +262,7 @@ mod pruebas {
     /// Claude abierta y respuestas de reglas) migra hasta la última sin error y sin perder nada.
     #[tokio::test]
     async fn una_base_de_la_version_2_migra_hasta_la_ultima() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = SqlitePool::connect_with(
             sqlx::sqlite::SqliteConnectOptions::new()
                 .filename(tmp.path().join("tablero.db"))
@@ -331,7 +331,7 @@ mod pruebas {
     /// conversación abierta de Claude por chat.
     #[tokio::test]
     async fn la_0015_conserva_las_propuestas_y_una_conversacion_abierta_por_chat() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = SqlitePool::connect_with(
             sqlx::sqlite::SqliteConnectOptions::new()
                 .filename(tmp.path().join("tablero.db"))
@@ -378,7 +378,7 @@ mod pruebas {
     /// puntos de lectura siguen (no se vuelve a bajar nada).
     #[tokio::test]
     async fn la_0005_pone_lo_guardado_en_el_buscador_y_conserva_los_puntos_de_lectura() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let ruta = tmp.path().join("tablero.db");
         let pool = SqlitePool::connect_with(
             sqlx::sqlite::SqliteConnectOptions::new()
@@ -429,7 +429,7 @@ mod pruebas {
     /// el buscador de todos sus mensajes.
     #[tokio::test]
     async fn la_0020_el_nombre_de_los_chats_va_en_su_propio_buscador() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = SqlitePool::connect_with(
             sqlx::sqlite::SqliteConnectOptions::new()
                 .filename(tmp.path().join("tablero.db"))
@@ -549,7 +549,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn la_0012_las_consultas_lentas_usan_su_indice() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = abrir(&tmp.path().join("tablero.db")).await.unwrap();
         let plan = |sql: &'static str| {
             let pool = pool.clone();
@@ -611,7 +611,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn todas_las_tablas_salvo_organizaciones_tienen_organizacion_id() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = abrir(&tmp.path().join("tablero.db")).await.unwrap();
         let tablas: Vec<String> = sqlx::query_scalar(
             "SELECT name FROM sqlite_master WHERE type = 'table'
@@ -637,7 +637,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn la_auditoria_solo_se_agrega() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = abrir(&tmp.path().join("tablero.db")).await.unwrap();
         asegurar_organizacion(&pool, &org()).await.unwrap();
         auditar(&pool, &org().id, "servicio", "prueba", None)
@@ -664,7 +664,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn las_claves_foraneas_se_cumplen() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = abrir(&tmp.path().join("tablero.db")).await.unwrap();
         let sin_org = sqlx::query("INSERT INTO festivos (organizacion_id, fecha, nombre) VALUES ('no-existe', '2026-01-01', 'x')")
             .execute(&pool)
@@ -674,7 +674,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn solo_lectura_lee_pero_no_escribe() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let ruta = tmp.path().join("tablero.db");
         let escritor = abrir(&ruta).await.unwrap();
         asegurar_organizacion(&escritor, &org()).await.unwrap();

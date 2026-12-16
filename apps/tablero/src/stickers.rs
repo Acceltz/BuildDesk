@@ -664,7 +664,7 @@ pub(crate) mod pruebas {
 
     #[test]
     fn una_foto_pasa_a_sticker_de_512_y_un_gif_a_sticker_animado() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let foto = tmp.path().join("obra.png");
         RgbaImage::from_fn(800, 400, |x, y| {
             Rgba([(x % 256) as u8, (y % 256) as u8, 90, 255])
@@ -700,7 +700,7 @@ pub(crate) mod pruebas {
 
     #[test]
     fn un_video_no_se_vuelve_sticker_y_se_sabe_si_trae_sonido() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let con = tmp.path().join("con.mp4");
         let sin = tmp.path().join("sin.mp4");
         std::fs::write(&con, mp4_inventado(true)).unwrap();
@@ -730,7 +730,7 @@ pub(crate) mod pruebas {
 
     #[test]
     fn un_video_grande_no_se_lee_y_uno_danado_no_cierra_el_programa() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         // Más de 16 MB: se rechaza mirando solo el tamaño, antes de leerlo.
         let grande = tmp.path().join("grande.mp4");
         std::fs::File::create(&grande)

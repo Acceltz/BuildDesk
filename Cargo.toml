@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/nucleo", "crates/correo", "crates/whatsapp", "apps/tablero", "apps/escritorio"]
+members = ["crates/nucleo", "crates/correo", "crates/whatsapp", "apps/tablero", "apps/escritorio", "crates/pruebas"]
 # Copias de librerías de afuera con algún cambio (no son parte del Tablero: no se revisan con fmt ni clippy).
 exclude = ["vendor"]
 
@@ -36,6 +36,7 @@ clap = { version = "4.6.10", features = ["derive"] }
 serde = { version = "1.0.230", features = ["derive"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 tempfile = "3.27.0"
+pruebas = { path = "crates/pruebas" }
 thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["io-std", "io-util", "macros", "process", "rt-multi-thread", "signal", "time"] }
 toml = "1.2.3"

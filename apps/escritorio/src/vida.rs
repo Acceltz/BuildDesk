@@ -280,7 +280,7 @@ mod pruebas {
 
     #[test]
     fn se_avisa_si_la_vez_anterior_no_se_cerro_bien() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         assert!(marcar_abierta(tmp.path()).is_none(), "primera vez");
         marcar_cerrada(tmp.path());
         assert!(marcar_abierta(tmp.path()).is_none(), "se cerró bien");
@@ -295,7 +295,7 @@ mod pruebas {
     /// Si el servicio termina (o se cae) con la app abierta, la app sigue con el candado: otra no abre la base.
     #[tokio::test]
     async fn el_candado_sigue_con_la_app_aunque_el_servicio_termine() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
         let servicio = tablero::sesion::abrir(carpeta.clone(), "servicio")
             .await
@@ -310,7 +310,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn al_reabrir_se_espera_a_que_la_vez_anterior_suelte_la_carpeta() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
         let anterior = tablero::sesion::abrir(carpeta.clone(), "servicio")
             .await

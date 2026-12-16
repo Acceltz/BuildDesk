@@ -371,7 +371,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn abrir_escoger_traer_y_cerrar() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp.path().join("datos")).await;
         let wa = celular(tmp.path()).await;
         let e = Estado::en(tmp.path().join("temporal"));
@@ -437,7 +437,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn al_cerrar_la_app_se_borra_la_base_descifrada_aunque_este_guardando() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp.path().join("datos")).await;
         let wa = celular(tmp.path()).await;
         let e = Estado::en(tmp.path().join("temporal"));
@@ -476,7 +476,7 @@ mod pruebas {
     /// la copia y sin la foto) y se traen sus chats igual que desde la carpeta. Sin cable conectado, lo dice.
     #[tokio::test]
     async fn la_copia_se_abre_tambien_desde_el_cable() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp.path().join("datos")).await;
         let wa = celular(tmp.path()).await;
         let e = Estado::en(tmp.path().join("temporal"));

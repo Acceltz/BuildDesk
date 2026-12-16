@@ -73,7 +73,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn whatsapp_por_tipo_y_aviso_de_poco_espacio() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let config = Config::de_fabrica();
         let pool = base::abrir(&carpeta.base()).await.unwrap();

@@ -633,7 +633,7 @@ mod pruebas {
 
     #[test]
     fn trae_por_tandas_avisa_y_reemplaza() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let contenido: Vec<u8> = (0..=255).cycle().take(10_000).collect();
         let c = cable(&[("Databases/msgstore.db.crypt15", &contenido)], None);
         let vistos = Arc::new(Mutex::new(Vec::new()));
@@ -677,7 +677,7 @@ mod pruebas {
 
     #[test]
     fn si_se_suelta_el_cable_no_queda_nada_a_medias() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let c = cable(
             &[("Media/WhatsApp Images/IMG-1.jpg", b"0123456789")],
             Some(6),
@@ -704,7 +704,7 @@ mod pruebas {
 
     #[test]
     fn sin_espacio_no_trae() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let c = cable(&[("Databases/msgstore.db.crypt15", b"cifrada")], None);
         nucleo::disco::simular(tmp.path(), Some(nucleo::disco::PARAR + 3));
         let destino = tmp.path().join("msgstore.db.crypt15");
@@ -756,7 +756,7 @@ mod pruebas {
 
     #[test]
     fn solo_queda_con_su_nombre_si_llego_completo() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let destino = tmp.path().join("msgstore.db.crypt15");
         let parcial = tmp.path().join("msgstore.db.crypt15.parcial");
         // El celular dice 20 bytes y entrega 10 sin error.
@@ -785,7 +785,7 @@ mod pruebas {
 
     #[test]
     fn cerrar_desconecta_todos_los_clones() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let c = cable(&[("Databases/msgstore.db.crypt15", b"cifrada")], None);
         let otro: Box<dyn Celular> = Box::new(c.clone());
         assert!(c.vivo());
@@ -822,7 +822,7 @@ mod pruebas {
 
     #[test]
     fn la_llave_va_cifrada_y_se_reusa() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
         let k = llave(&carpeta).unwrap();
         let guardada = std::fs::read(tmp.path().join("claves").join("cable-adb.bin")).unwrap();

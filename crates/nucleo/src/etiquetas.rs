@@ -319,8 +319,8 @@ mod pruebas {
 
     const ORG: &str = "6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5";
 
-    async fn base_con_correos() -> (tempfile::TempDir, SqlitePool) {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn base_con_correos() -> (::pruebas::Temporal, SqlitePool) {
+        let tmp = ::pruebas::carpeta();
         let pool = base::abrir(&tmp.path().join("tablero.db")).await.unwrap();
         base::asegurar_organizacion(
             &pool,

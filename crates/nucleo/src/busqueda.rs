@@ -148,7 +148,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn encuentra_correos_y_mensajes_sin_tildes_ni_mayusculas() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let pool = base::abrir(&tmp.path().join("tablero.db")).await.unwrap();
         base::asegurar_organizacion(
             &pool,

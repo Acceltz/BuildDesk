@@ -141,7 +141,7 @@ async fn celular_con(dir: &Path, extra: &str) -> PathBuf {
 
 struct Prueba {
     b: Banco,
-    _dir: tempfile::TempDir,
+    _dir: ::pruebas::Temporal,
     temporal: PathBuf,
     celular: Arc<dyn Celular>,
 }
@@ -160,7 +160,7 @@ async fn preparar_con(extra: &str) -> Prueba {
     .execute(&b.pool)
     .await
     .unwrap();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = ::pruebas::carpeta();
     let wa = celular_con(dir.path(), extra).await;
     let temporal = dir.path().join("temporal");
     std::fs::create_dir_all(&temporal).unwrap();

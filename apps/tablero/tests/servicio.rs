@@ -60,7 +60,7 @@ fn texto(salida: &Output) -> String {
 
 #[test]
 fn el_servicio_arranca_y_crea_la_carpeta_completa() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let datos = tmp.path().join("TableroObras");
     let _servicio = arrancar_servicio(&datos);
 
@@ -124,7 +124,7 @@ fn el_servicio_arranca_y_crea_la_carpeta_completa() {
 
 #[test]
 fn se_niega_a_usar_una_carpeta_de_onedrive() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let datos = tmp.path().join("OneDrive").join("TableroObras");
     let salida = tablero(&datos).arg("servicio").output().unwrap();
     assert!(!salida.status.success());
@@ -134,7 +134,7 @@ fn se_niega_a_usar_una_carpeta_de_onedrive() {
 
 #[test]
 fn estado_sin_base_no_crea_nada() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let datos = tmp.path().join("TableroObras");
     let salida = tablero(&datos).arg("estado").output().unwrap();
     assert!(salida.status.success(), "{}", texto(&salida));

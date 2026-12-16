@@ -24,7 +24,7 @@ pub fn correo(nombre: &str) -> Vec<u8> {
 }
 
 pub struct Banco {
-    pub _tmp: tempfile::TempDir,
+    pub _tmp: ::pruebas::Temporal,
     pub datos: Carpeta,
     pub pool: SqlitePool,
     pub config: CorreoConfig,
@@ -32,7 +32,7 @@ pub struct Banco {
 
 /// Carpeta de datos temporal con la base, la organización, festivos y dos contratos (C001 obra, C002 interventoría).
 pub async fn banco() -> Banco {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let datos = Carpeta::en(tmp.path().join("TableroObras")).unwrap();
     let pool = nucleo::base::abrir(&datos.base()).await.unwrap();
     nucleo::base::asegurar_organizacion(

@@ -477,7 +477,7 @@ mod pruebas {
 
     #[test]
     fn clave_buena_abre_y_clave_mala_no() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = ::pruebas::carpeta();
         let clave = Clave::de_texto(CLAVE).unwrap();
         let base = base_de_mentira();
         let copia = dir.path().join("msgstore.db.crypt15");
@@ -541,7 +541,7 @@ mod pruebas {
 
     #[test]
     fn el_disco_lleno_no_se_confunde_con_la_clave_mala() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = ::pruebas::carpeta();
         let clave = Clave::de_texto(CLAVE).unwrap();
         let copia = dir.path().join("msgstore.db.crypt15");
         std::fs::write(&copia, cifrar(&base_de_mentira(), &clave, [3u8; 16], 0)).unwrap();

@@ -60,7 +60,7 @@ fn arrancar_y_cerrar_el_servicio(datos: &Path) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn lo_del_conector_viejo_llega_al_arrancar_y_se_marca_de_trabajo() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let carpeta_conector = tmp.path().join("conector").join("store");
     store::store(&carpeta_conector).await;
     let datos = tmp.path().join("TableroObras");

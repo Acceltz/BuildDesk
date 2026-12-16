@@ -42,7 +42,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn el_aviso_sale_una_vez_hasta_entendido() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let config = Config::de_fabrica();
         let pool = base::abrir(&carpeta.base()).await.unwrap();

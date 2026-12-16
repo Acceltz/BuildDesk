@@ -1175,7 +1175,7 @@ mod pruebas {
     use nucleo::base;
 
     /// Una carpeta temporal con la base vacía. Nada real.
-    async fn datos(tmp: &tempfile::TempDir) -> Datos {
+    async fn datos(tmp: &::pruebas::Temporal) -> Datos {
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let config = Config::de_fabrica();
         let pool = base::abrir(&carpeta.base()).await.unwrap();
@@ -1199,7 +1199,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn inicio_con_la_base_vacia() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         let i = inicio(&d).await.unwrap();
         assert!(i.cuentas.is_empty());
@@ -1210,7 +1210,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn claude_solo_con_permiso_y_en_chats_de_trabajo() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let mut d = datos(&tmp).await;
         sql(
             &d,
@@ -1261,7 +1261,7 @@ mod pruebas {
         assert_eq!(p.nota.que_contar, "Solo avances.");
         assert_eq!(p.nota.como_hablo, "De usted, formal.");
         // Carpetas donde Claude puede escribir: una de afuera sí, la de datos no.
-        let afuera = tempfile::tempdir().unwrap();
+        let afuera = ::pruebas::carpeta();
         assert!(carpeta_claude(&d, &afuera.path().display().to_string()).is_ok());
         assert!(carpeta_claude(&d, &d.carpeta.raiz().display().to_string()).is_err());
         assert!(
@@ -1291,7 +1291,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn las_propuestas_de_claude_se_cuentan_y_se_resuelven_una_vez() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         sql(
             &d,
@@ -1329,7 +1329,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn un_chat_vigilado_avisa_lo_nuevo_una_sola_vez() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         sql(
             &d,
@@ -1389,7 +1389,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn un_correo_a_cargo_de_alguien_del_equipo_con_su_nota() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
                  VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-x', '2026-12-14T00:00:00Z')").await;
@@ -1457,7 +1457,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn correo_con_su_texto_y_adjuntos() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         agregar_contrato(&d, "C001", "Vía de prueba", "obra")
             .await
@@ -1508,7 +1508,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn hoy_junta_lo_urgente_los_plazos_y_los_chats_que_esperan() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         let hace = |h: i64| (chrono::Utc::now() - chrono::TimeDelta::hours(h)).to_rfc3339();
         let manana = (chrono::Local::now().date_naive() + chrono::TimeDelta::days(1)).to_string();
@@ -1619,7 +1619,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn hechos_se_esconden_y_ver_mas_trae_lo_siguiente() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
                  VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-x', '2026-12-14T00:00:00Z')").await;
@@ -1653,7 +1653,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn con_el_envio_apagado_la_pantalla_no_deja_salir_nada() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let mut d = datos(&tmp).await;
         assert!(!inicio(&d).await.unwrap().envio, "viene apagado");
         sql(
@@ -1713,7 +1713,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn exportar_saca_solo_lo_de_trabajo_con_sus_archivos() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         agregar_contrato(&d, "C001", "Vía; de \"prueba\"", "obra")
             .await
@@ -1833,7 +1833,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn marcar_chats_desde_la_app() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         agregar_contrato(&d, "C001", "Vía de prueba", "obra")
             .await
@@ -1865,7 +1865,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn varios_numeros_de_whatsapp_cada_uno_con_su_estado() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         let panel = whatsapp::motor::Panel::default();
         agregar_numero(&d, "Celular de obra").await.unwrap();
@@ -1883,7 +1883,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn pedidos_a_mano_del_motor_sin_conexion_avisan_y_no_cambian_nada() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         let panel = whatsapp::motor::Panel::default();
         sql(
@@ -1914,7 +1914,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn etiquetas_buscar_personas_y_temas() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         agregar_contrato(&d, "C001", "Vía de prueba", "obra")
             .await
@@ -1999,7 +1999,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn solo_se_abren_archivos_de_la_carpeta_de_datos() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         d.carpeta
             .escribir("whatsapp/medios/x/foto.jpg", b"jpg")
@@ -2023,7 +2023,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn la_configuracion_se_guarda_sin_cambiar_la_organizacion() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         d.config.guardar(&d.carpeta.config()).unwrap();
         let mut nueva = d.config.clone();

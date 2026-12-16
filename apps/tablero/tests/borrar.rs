@@ -23,13 +23,13 @@ use wa::{Falso, ORG, con_medio, texto};
 use whatsapp::chats;
 
 struct Banco {
-    _tmp: tempfile::TempDir,
+    _tmp: ::pruebas::Temporal,
     carpeta: Carpeta,
     pool: SqlitePool,
 }
 
 async fn banco() -> Banco {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let carpeta = Carpeta::en(tmp.path().join("TableroObras")).unwrap();
     let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
     nucleo::base::asegurar_organizacion(
@@ -843,7 +843,7 @@ async fn restablecer_un_numero_lo_vuelve_a_llenar_igual_y_borrar_un_chat_suelto(
 /// su respaldo), borra con otra conexión y se reabre. No queda nada a medias ni vuelve nada de la cuenta borrada.
 #[tokio::test(flavor = "multi_thread")]
 async fn borrar_una_cuenta_mientras_el_servicio_la_lee() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let carpeta = Carpeta::en(tmp.path().join("TableroObras")).unwrap();
     // Muchos correos (inventados a partir de uno), para que la lectura siga cuando se pide cerrar.
     let base = String::from_utf8(correo("02-peticion.eml")).unwrap();

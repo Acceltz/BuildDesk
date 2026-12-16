@@ -346,7 +346,7 @@ mod pruebas {
 
     #[test]
     fn crea_todas_las_subcarpetas() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path().join("datos")).unwrap();
         for sub in SUBCARPETAS {
             assert!(carpeta.raiz().join(sub).is_dir(), "falta {sub}");
@@ -355,7 +355,7 @@ mod pruebas {
 
     #[test]
     fn un_solo_servicio_a_la_vez() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let candado = carpeta.bloquear_servicio().unwrap();
         assert!(matches!(
@@ -399,7 +399,7 @@ mod pruebas {
 
     #[test]
     fn escribe_creando_carpetas() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path().join("datos")).unwrap();
         carpeta.escribir("a/b/c.txt", b"hola").unwrap();
         assert_eq!(

@@ -181,7 +181,7 @@ mod pruebas {
 
     #[test]
     fn el_archivo_no_tiene_la_clave_en_texto_claro() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         guardar(&carpeta, "correo-prueba@ejemplo.invalid", SECRETO).unwrap();
         let bytes = fs::read(ruta(&carpeta, "correo-prueba@ejemplo.invalid").unwrap()).unwrap();
@@ -204,7 +204,7 @@ mod pruebas {
 
     #[test]
     fn una_clave_danada_al_guardar_usa_la_anterior() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let nombre = "correo-ms@ejemplo.invalid";
         guardar(&carpeta, nombre, "token-1").unwrap();
@@ -227,7 +227,7 @@ mod pruebas {
 
     #[test]
     fn nombres_que_se_salen_de_la_carpeta_se_rechazan() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         for malo in [
             "",

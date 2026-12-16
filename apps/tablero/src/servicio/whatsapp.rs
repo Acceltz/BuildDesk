@@ -279,7 +279,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn volver_a_vincular_borra_solo_la_sesion_de_ese_numero() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let panel = Panel::default();
         let sesiones = ["n1", "n2"].map(|n| whatsapp::motor::sesion(&carpeta, n));

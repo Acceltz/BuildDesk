@@ -41,6 +41,7 @@ flate2 = "1"
 uuid.workspace = true
 
 [dev-dependencies]
+pruebas.workspace = true
 tempfile.workspace = true
 pdf-writer.workspace = true
 

@@ -147,8 +147,8 @@ pub async fn cuentas_de(pool: &SqlitePool, org: &str, numero: &str) -> Resultado
 mod pruebas {
     use super::*;
 
-    async fn banco() -> (tempfile::TempDir, SqlitePool, String) {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn banco() -> (::pruebas::Temporal, SqlitePool, String) {
+        let tmp = ::pruebas::carpeta();
         let pool = nucleo::base::abrir(&tmp.path().join("tablero.db"))
             .await
             .unwrap();
@@ -314,7 +314,7 @@ mod pruebas {
             // Sin número vinculado (solo el conector): sin número hasta que alguno reciba algo.
             (vec![("c1", None)], vec![]),
         ] {
-            let tmp = tempfile::tempdir().unwrap();
+            let tmp = ::pruebas::carpeta();
             let pool = nucleo::base::abrir_sin_migrar(&tmp.path().join("tablero.db"))
                 .await
                 .unwrap();

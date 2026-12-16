@@ -794,8 +794,8 @@ mod pruebas {
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex as Cerrojo};
 
-    async fn base() -> (tempfile::TempDir, Carpeta, SqlitePool, Config) {
-        let tmp = tempfile::tempdir().unwrap();
+    async fn base() -> (::pruebas::Temporal, Carpeta, SqlitePool, Config) {
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let mut config = Config::de_fabrica();
         config.claude.leer = true;

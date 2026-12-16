@@ -122,7 +122,7 @@ async fn tablero_con_lo_de_antes(b: &Banco) {
 #[tokio::test]
 async fn trae_los_3_mensajes_y_el_archivo_que_faltaban_una_sola_vez() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let carpeta = tmp.path().join("whatsapp-bridge").join("store");
     store(&carpeta).await;
     tablero_con_lo_de_antes(&b).await;
@@ -267,7 +267,7 @@ async fn trae_los_3_mensajes_y_el_archivo_que_faltaban_una_sola_vez() {
 async fn sin_la_carpeta_o_con_la_base_danada_no_cambia_nada_y_se_intenta_despues() {
     let b = banco().await;
     tablero_con_lo_de_antes(&b).await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
 
     // Una copia que quedó de una lectura cortada (se cerró la app mientras se leía) se quita al arrancar, aunque
     // ya no haya conector en la config.
@@ -331,7 +331,7 @@ async fn sin_la_carpeta_o_con_la_base_danada_no_cambia_nada_y_se_intenta_despues
 #[tokio::test]
 async fn los_chats_que_faltan_se_crean_solo_si_el_usuario_nunca_borro_chats() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let carpeta = tmp.path().join("store");
     store(&carpeta).await;
     sql(
@@ -420,7 +420,7 @@ async fn huellas(b: &Banco, canal_id: &str) -> Vec<Option<String>> {
 #[tokio::test]
 async fn dos_fotos_del_mismo_minuto_quedan_cada_una_en_su_mensaje() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let carpeta = tmp.path().join("store");
     store(&carpeta).await;
     agregar(
@@ -496,7 +496,7 @@ async fn dos_fotos_del_mismo_minuto_quedan_cada_una_en_su_mensaje() {
 #[tokio::test]
 async fn un_mensaje_que_falta_no_se_pega_al_de_un_minuto_despues_de_la_misma_persona() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let carpeta = tmp.path().join("store");
     store(&carpeta).await;
     agregar(
@@ -543,7 +543,7 @@ async fn un_mensaje_que_falta_no_se_pega_al_de_un_minuto_despues_de_la_misma_per
 #[tokio::test]
 async fn un_chat_borrado_que_volvio_no_recupera_lo_borrado() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let carpeta = tmp.path().join("store");
     store(&carpeta).await;
     tablero_con_lo_de_antes(&b).await;
@@ -584,7 +584,7 @@ async fn un_chat_borrado_que_volvio_no_recupera_lo_borrado() {
 #[tokio::test]
 async fn dos_documentos_con_el_mismo_nombre_no_se_llevan_el_mismo_archivo() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let carpeta = tmp.path().join("store");
     store(&carpeta).await;
     agregar(
@@ -642,7 +642,7 @@ async fn dos_documentos_con_el_mismo_nombre_no_se_llevan_el_mismo_archivo() {
 #[tokio::test]
 async fn si_falla_a_mitad_un_solo_respaldo_y_el_aviso_cuenta_todo() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let carpeta = tmp.path().join("store");
     store(&carpeta).await;
     tablero_con_lo_de_antes(&b).await;

@@ -22,7 +22,7 @@ uuid.workspace = true
 windows.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+pruebas.workspace = true
 
 [lints]
 workspace = true

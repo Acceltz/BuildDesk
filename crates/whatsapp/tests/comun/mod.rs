@@ -14,7 +14,7 @@ use whatsapp::{Canal, Chat, Error, Medio, Mensaje, Resultado};
 pub const ORG: &str = "6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5";
 
 pub struct Banco {
-    pub _tmp: tempfile::TempDir,
+    pub _tmp: ::pruebas::Temporal,
     pub datos: Carpeta,
     pub pool: SqlitePool,
 }
@@ -52,7 +52,7 @@ impl Banco {
 
 /// Carpeta de datos temporal con la base, la organización y el contrato C001.
 pub async fn banco() -> Banco {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let datos = Carpeta::en(tmp.path().join("TableroObras")).unwrap();
     let pool = nucleo::base::abrir(&datos.base()).await.unwrap();
     nucleo::base::asegurar_organizacion(

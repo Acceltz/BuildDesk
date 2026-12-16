@@ -28,7 +28,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn el_chat_muestra_editado_eliminado_y_reacciones_y_las_versiones_se_ven() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let config = Config::de_fabrica();
         let pool = base::abrir(&carpeta.base()).await.unwrap();

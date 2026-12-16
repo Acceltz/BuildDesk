@@ -102,7 +102,7 @@ async fn usar(ctx: &Contexto, herramienta: &str, args: Value) -> (bool, String) 
 
 #[tokio::test]
 async fn sin_permiso_del_usuario_claude_no_lee_nada() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ctx = banco(tmp.path(), false).await;
     let lista = responder(
         &ctx,
@@ -118,7 +118,7 @@ async fn sin_permiso_del_usuario_claude_no_lee_nada() {
 
 #[tokio::test]
 async fn claude_solo_ve_lo_de_trabajo() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ctx = banco(tmp.path(), true).await;
 
     let (error, correos) = usar(&ctx, "correos", json!({})).await;
@@ -202,7 +202,7 @@ async fn claude_solo_ve_lo_de_trabajo() {
 
 #[tokio::test]
 async fn claude_propone_y_solo_cambia_algo_cuando_el_usuario_acepta() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ctx = banco(tmp.path(), true).await;
     let contrato = || async {
         sqlx::query_scalar::<_, Option<String>>(
@@ -375,7 +375,7 @@ async fn claude_propone_y_solo_cambia_algo_cuando_el_usuario_acepta() {
 
 #[tokio::test]
 async fn el_protocolo_responde_lo_que_pide_mcp() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ctx = banco(tmp.path(), true).await;
     let r = responder(
         &ctx,
@@ -409,7 +409,7 @@ async fn el_protocolo_responde_lo_que_pide_mcp() {
 /// confunde).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn el_ejecutable_habla_mcp_por_la_entrada_y_la_salida() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let datos = tmp.path().join("TableroObras");
     drop(banco(&datos, true).await);
     tokio::task::spawn_blocking(move || {
@@ -452,7 +452,7 @@ async fn el_ejecutable_habla_mcp_por_la_entrada_y_la_salida() {
 
 #[tokio::test]
 async fn claude_propone_de_quien_es_un_chat_y_al_aceptar_queda_una_ficha() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ctx = banco(tmp.path(), true).await;
     for (args, motivo) in [
         (
@@ -509,7 +509,7 @@ async fn claude_propone_de_quien_es_un_chat_y_al_aceptar_queda_una_ficha() {
 /// de cada chat se lee siempre; Claude solo la propone, y el usuario la acepta.
 #[tokio::test]
 async fn claude_sabe_quien_escribio_y_la_nota_solo_se_propone() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ctx = banco(tmp.path(), true).await;
     sql(
         &ctx,
@@ -598,7 +598,7 @@ async fn claude_sabe_quien_escribio_y_la_nota_solo_se_propone() {
 /// Paso 4.6e: Claude lee siempre la versión nueva de un mensaje editado y sabe que cambió o que lo borraron.
 #[tokio::test]
 async fn claude_lee_la_version_nueva_y_sabe_si_se_edito_o_se_borro() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ctx = banco(tmp.path(), true).await;
     sql(
         &ctx,
@@ -668,7 +668,7 @@ async fn claude_lee_la_version_nueva_y_sabe_si_se_edito_o_se_borro() {
 /// otras etiquetas no se ve con ninguna herramienta. El conector normal sigue viendo todo lo de trabajo.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn el_conector_de_una_etiqueta_solo_ve_lo_de_esa_etiqueta() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let datos = tmp.path().join("TableroObras");
     let ctx = banco(&datos, true).await;
     for q in [

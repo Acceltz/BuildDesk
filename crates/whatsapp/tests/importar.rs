@@ -104,7 +104,7 @@ fn archivos_en(dir: &Path) -> usize {
 #[tokio::test]
 async fn android_en_espanol_entra_completo_y_otra_vez_no_repite_nada() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let t = "15/12/26, 09:05 - Los mensajes y las llamadas están cifrados de extremo a extremo. Toca para obtener más información.\n\
              15/12/26, 09:06 - Residente: Buenos días, mañana fundimos la placa\n\
              del segundo piso\n\
@@ -212,7 +212,7 @@ async fn android_en_espanol_entra_completo_y_otra_vez_no_repite_nada() {
 #[tokio::test]
 async fn zip_de_android_con_fotos_sin_repetir_archivos() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let t = "15/12/2026, 10:31\u{202F}a.\u{202F}m. - +57 300 0000003: IMG-20261215-WA0001.jpg (archivo adjunto)\n\
              Vaciado columna C4\n\
              15/12/2026, 10:32\u{202F}a.\u{202F}m. - +57 300 0000003: IMG-20261215-WA0002.jpg (archivo adjunto)\n\
@@ -292,7 +292,7 @@ async fn zip_de_android_con_fotos_sin_repetir_archivos() {
 #[tokio::test]
 async fn sin_archivos_primero_y_con_archivos_despues_completa_las_fotos() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let sin = "15/12/26, 10:31 - Maestro: <Multimedia omitido>\n15/12/26, 10:32 - Maestro: listo\n";
     let con = "15/12/26, 10:31 - Maestro: IMG-20261215-WA0001.jpg (archivo adjunto)\n15/12/26, 10:32 - Maestro: listo\n";
     let r1 = escribir(tmp.path(), "Chat de WhatsApp con Maestro.txt", sin);
@@ -342,7 +342,7 @@ async fn sin_archivos_primero_y_con_archivos_despues_completa_las_fotos() {
 #[tokio::test]
 async fn iphone_en_espanol_y_en_ingles_con_archivos() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let es = "[15/12/26, 10:31:59] Obra C001 · Comité: \u{200E}Los mensajes y las llamadas están cifrados de extremo a extremo.\n\
               [15/12/26, 10:32:01] Residente: \u{200E}<adjunto: 00000012-PHOTO-2026-12-15-10-32-01.jpg>\n\
               [15/12/26, 10:33:00] ~\u{202F}Maestro: Vamos con\n\
@@ -459,7 +459,7 @@ async fn sobre_un_chat_con_mensajes_del_motor_no_repite_nada() {
         "Proveedor concretos",
         "IMG-20261214-WA0001.jpg (archivo adjunto)\nDespacho de hoy",
     );
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ruta = zip(
         tmp.path(),
         "WhatsApp Chat with Proveedor concretos.zip",
@@ -534,7 +534,7 @@ async fn el_celular_en_otra_zona_horaria_se_corrige() {
     for m in &c.mensajes[OBRA] {
         t += &android(m.fecha, celular, "Almacenista", &m.texto);
     }
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ruta = escribir(tmp.path(), "Chat de WhatsApp con Almacenista.txt", &t);
     let p = Pedido {
         chat_id: Some(chat_de(&b, OBRA).await),
@@ -550,7 +550,7 @@ async fn el_celular_en_otra_zona_horaria_se_corrige() {
 #[tokio::test]
 async fn lo_que_llega_despues_por_el_motor_toma_lo_importado() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let cuando = hace(1, 0);
     let t = android(
         cuando,
@@ -677,7 +677,7 @@ async fn en_un_grupo_los_nombres_se_vuelven_numeros_cuando_se_puede() {
         "Desconocido",
         "Saludos",
     );
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ruta = escribir(tmp.path(), "Chat de WhatsApp con Obra C001.txt", &t);
     let chat = chat_de(&b, GRUPO).await;
     let p = Pedido {
@@ -706,7 +706,7 @@ async fn en_un_grupo_los_nombres_se_vuelven_numeros_cuando_se_puede() {
 #[tokio::test]
 async fn un_zip_que_se_sale_de_su_carpeta_se_rechaza_sin_tocar_nada() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let t = "15/12/26, 10:31 - Alguien: IMG-1.jpg (archivo adjunto)\n";
     for malo in ["../IMG-1.jpg", "a/../../fuera.txt", "/raiz.jpg"] {
         let ruta = zip(
@@ -738,7 +738,7 @@ async fn un_zip_que_se_sale_de_su_carpeta_se_rechaza_sin_tocar_nada() {
 #[tokio::test]
 async fn nombres_de_archivo_raros_quedan_seguros() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     // Un nombre con el carácter que voltea el texto (decisión 144) y otro con caracteres que Windows no acepta.
     let raro = "factura\u{202E}fdp.exe";
     let t = format!(
@@ -789,7 +789,7 @@ async fn la_migracion_anota_el_origen_y_borra_en_cascada() {
         .execute(&b.pool)
         .await;
     assert!(mal.is_err(), "solo motor, exportacion o cable");
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ruta = escribir(tmp.path(), "x.txt", "15/12/26, 10:31 - Alguien: chao\n");
     let p = Pedido {
         chat_id: Some(chat_de(&b, "573000000008@s.whatsapp.net").await),
@@ -824,7 +824,7 @@ async fn lo_importado_no_avisa_como_nuevo_en_un_chat_vigilado() {
     );
     sincronizar(&b.destino(), &mut c).await.unwrap();
     c.chats.remove(1);
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let t = android(
         hace(0, 2),
         colombia(),
@@ -906,7 +906,7 @@ async fn un_mensaje_que_el_motor_no_tiene_no_se_lleva_la_pareja_del_siguiente() 
         "Residente",
         "Gracias",
     );
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ruta = escribir(tmp.path(), "Chat de WhatsApp con Residente.txt", &t);
     let p = Pedido {
         chat_id: Some(chat.clone()),
@@ -944,7 +944,7 @@ async fn varias_fotos_en_el_mismo_minuto_quedan_cada_una_en_su_mensaje() {
     c.chat(GRUPO, "Obra C013", vec![de_juan]);
     sincronizar(&b.destino(), &mut c).await.unwrap();
 
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let mut t = String::new();
     for n in 1..=3 {
         t += &android(
@@ -1025,7 +1025,7 @@ async fn lo_omitido_y_las_menciones_que_trae_despues_el_motor_no_se_repiten() {
             "+57 300 0000014",
             "@Juan Pérez revisa el acta",
         );
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ruta = escribir(tmp.path(), "Chat de WhatsApp con +57 300 0000014.txt", &t);
     let h = importar(&b.destino(), &pedido(&ruta), &colombia())
         .await
@@ -1082,7 +1082,7 @@ async fn en_un_grupo_el_motor_no_toma_la_foto_importada_de_otra_persona() {
         "IMG-B.jpg (archivo adjunto)",
     );
     let (fa, fb) = (foto(31), foto(32));
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ruta = zip(
         tmp.path(),
         "Chat de WhatsApp con Obra C015.zip",
@@ -1127,7 +1127,7 @@ async fn en_un_grupo_el_motor_no_toma_la_foto_importada_de_otra_persona() {
 #[tokio::test]
 async fn en_un_chat_de_una_persona_hay_que_decir_cual_es_usted() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let t = "15/12/26, 10:31 - Juan: hola\n15/12/26, 10:32 - Ing. Pérez: buenas\n";
     let ruta = escribir(tmp.path(), "obra.txt", t);
     let p = Pedido {
@@ -1156,7 +1156,7 @@ async fn en_un_chat_de_una_persona_hay_que_decir_cual_es_usted() {
 #[tokio::test]
 async fn un_archivo_nombrado_muchas_veces_se_saca_y_se_guarda_una_vez() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let t = "15/12/26, 10:31 - Alguien: IMG-1.jpg (archivo adjunto)\n\
              15/12/26, 10:32 - Alguien: IMG-1.jpg (archivo adjunto)\n\
              15/12/26, 10:33 - Alguien: IMG-1.jpg (archivo adjunto)\n";
@@ -1207,7 +1207,7 @@ fn cambiar_zip(ruta: &Path, nombre: &str, local: impl Fn(&mut [u8]), central: im
 #[tokio::test]
 async fn un_zip_que_miente_su_tamano_o_tiene_clave_no_entra() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let t = "15/12/26, 10:31 - Alguien: IMG-1.jpg (archivo adjunto)\n";
     let armar = |nombre: &str| {
         let ruta = tmp.path().join(nombre);
@@ -1265,7 +1265,7 @@ async fn lo_que_dejo_una_importacion_cortada_se_quita() {
     )
     .unwrap();
     std::fs::write(paso.join("3.parte"), b"a medias").unwrap();
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ruta = escribir(
         tmp.path(),
         "Chat de WhatsApp con Alguien.txt",
@@ -1281,7 +1281,7 @@ async fn lo_que_dejo_una_importacion_cortada_se_quita() {
 #[tokio::test]
 async fn dos_importaciones_a_la_vez_van_una_tras_otra() {
     let b = banco().await;
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let mut rutas = Vec::new();
     for (n, quien) in ["Uno", "Dos"].iter().enumerate() {
         let t = format!("15/12/26, 10:31 - {quien}: IMG-{n}.jpg (archivo adjunto)\n");
@@ -1321,7 +1321,7 @@ async fn el_motor_no_baja_otra_vez_una_foto_que_ya_se_importo() {
         .await
         .unwrap();
     let t0 = minuto_de_ayer();
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ruta = zip(
         tmp.path(),
         "Chat de WhatsApp con Residente.zip",
@@ -1387,7 +1387,7 @@ async fn en_el_borde_de_dos_tandas_tampoco_se_lleva_la_pareja_del_siguiente() {
         "Residente",
         "Gracias",
     );
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ruta = escribir(tmp.path(), "Chat de WhatsApp con Residente.txt", &t);
     let p = Pedido {
         chat_id: Some(chat.clone()),
@@ -1419,7 +1419,7 @@ async fn en_un_grupo_con_nombres_la_mencion_se_adopta() {
     let grupo = grupo_del_motor(&b, &mut c, GRUPO).await;
     let t0 = minuto_de_ayer();
     let t = android(t0, colombia(), "Juan Pérez", "@Pepe Gómez revisa el acta");
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ruta = escribir(tmp.path(), "Chat de WhatsApp con Obra.txt", &t);
     let p = Pedido {
         chat_id: Some(grupo.clone()),
@@ -1442,7 +1442,7 @@ async fn en_un_grupo_con_nombres_la_mencion_se_adopta() {
 async fn en_un_grupo_con_nombres_la_foto_va_a_su_autor_o_a_ninguno() {
     let b = banco().await;
     let t0 = minuto_de_ayer();
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let t = android(t0, colombia(), "Pepe", "IMG-A.jpg (archivo adjunto)")
         + &android(t0, colombia(), "Juan", "IMG-B.jpg (archivo adjunto)");
     let (fa, fb) = (foto(81), foto(82));
@@ -1502,7 +1502,7 @@ async fn si_falla_no_quita_el_numero_que_ya_tenia_el_chat() {
     ] {
         sqlx::query(sql).bind(ORG).execute(&b.pool).await.unwrap();
     }
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = ::pruebas::carpeta();
     let ruta = zip(
         tmp.path(),
         "Chat de WhatsApp con +57 300 0000030.zip",

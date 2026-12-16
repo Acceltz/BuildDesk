@@ -287,7 +287,7 @@ mod pruebas {
     /// Lo que hace la app al cerrar la ventana: el servicio se detiene, deja el respaldo y suelta el candado.
     #[tokio::test]
     async fn al_cerrar_hace_el_respaldo_y_suelta_la_carpeta() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let s = crate::sesion::abrir(carpeta.clone(), "servicio")
             .await

@@ -505,7 +505,7 @@ mod pruebas {
 
     #[test]
     fn crea_el_de_fabrica_y_lo_vuelve_a_leer_igual() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let ruta = tmp.path().join("config.toml");
         let creada = Config::cargar_o_crear(&ruta).unwrap();
         assert!(ruta.exists());
@@ -523,7 +523,7 @@ mod pruebas {
 
     #[test]
     fn lo_que_guarda_la_app_se_vuelve_a_leer_igual_y_lo_malo_no_se_guarda() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let ruta = tmp.path().join("config.toml");
         let mut config = Config::cargar_o_crear(&ruta).unwrap();
         config.organizacion.nombre = r#"Consorcio "Vías" del Norte"#.into();
@@ -545,7 +545,7 @@ mod pruebas {
 
     #[tokio::test]
     async fn sin_config_toml_usa_la_organizacion_de_la_base() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = crate::carpeta::Carpeta::en(tmp.path()).unwrap();
         let primera = Config::cargar_o_rehacer(&carpeta).await.unwrap();
         let pool = crate::base::abrir(&carpeta.base()).await.unwrap();
@@ -563,7 +563,7 @@ mod pruebas {
     /// organización no se usa.
     #[tokio::test]
     async fn sin_config_toml_trae_el_del_respaldo_de_la_misma_organizacion() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let carpeta = crate::carpeta::Carpeta::en(tmp.path()).unwrap();
         let mut mia = Config::cargar_o_rehacer(&carpeta).await.unwrap();
         mia.respaldo.conservar = 9;
@@ -590,7 +590,7 @@ mod pruebas {
 
     #[test]
     fn una_ruta_de_windows_sobrevive_al_archivo() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let ruta = tmp.path().join("config.toml");
         let mut config = Config::de_fabrica();
         config.whatsapp.carpeta_conector = r#"C:\Usuarios\Prueba "x"\store"#.into();
@@ -603,7 +603,7 @@ mod pruebas {
     /// que hace el servicio cuando ya trajo lo del conector viejo) ninguna de las dos queda en el archivo.
     #[test]
     fn la_config_vieja_del_conector_se_lee_y_al_guardarla_sin_carpeta_ya_no_las_tiene() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let ruta = tmp.path().join("config.toml");
         fs::write(
             &ruta,
@@ -632,7 +632,7 @@ mod pruebas {
 
     #[test]
     fn faltan_secciones_opcionales_y_usa_las_de_fabrica() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let ruta = tmp.path().join("config.toml");
         fs::write(
             &ruta,
@@ -662,7 +662,7 @@ mod pruebas {
 
     #[test]
     fn rechaza_valores_malos() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = ::pruebas::carpeta();
         let ruta = tmp.path().join("config.toml");
         let id = "6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5";
         for malo in [

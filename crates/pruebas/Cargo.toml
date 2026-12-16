@@ -1,0 +1,12 @@
+[package]
+name = "pruebas"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "Solo para las pruebas: carpetas temporales que se borran al terminar."
+
+[dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
