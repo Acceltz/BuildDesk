@@ -258,6 +258,17 @@ pub async fn cerrar(e: &Estado) -> R<()> {
     Ok(())
 }
 
+/// Al cerrar la app: aunque se estén guardando chats, para, cierra la copia y borra la base descifrada de este PC
+/// (`ESTADO` vive hasta el final del proceso y nunca se suelta solo).
+pub async fn cerrar_al_salir(e: &Estado) {
+    e.parar.store(true, Ordering::SeqCst);
+    let abierta = e.abierta.lock().await.take();
+    if let Some(a) = abierta {
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), a.copia.soltar()).await;
+    }
+    copia::limpiar_restos(&e.temporal);
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -391,6 +402,37 @@ mod pruebas {
         assert_eq!(chats[0].mensajes, 3);
         assert!(traer(&e, &d, vec![1]).await.is_err(), "ya cerrada");
         cerrar(&e).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn al_cerrar_la_app_se_borra_la_base_descifrada_aunque_este_guardando() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp.path().join("datos")).await;
+        let wa = celular(tmp.path()).await;
+        let e = Estado::en(tmp.path().join("temporal"));
+        abrir(&e, &d, &wa.display().to_string(), CLAVE.into(), None)
+            .await
+            .unwrap();
+        let hay = || {
+            std::fs::read_dir(tmp.path().join("temporal"))
+                .unwrap()
+                .next()
+                .is_some()
+        };
+        assert!(hay());
+        // Como si estuviera guardando (así `cerrar` no deja).
+        let trabajo = empezar(&e).await.unwrap();
+        assert!(cerrar(&e).await.is_err());
+        cerrar_al_salir(&e).await;
+        assert!(!hay(), "la base descifrada se borró");
+        assert!(
+            e.parar.load(Ordering::SeqCst),
+            "lo que estaba guardando para"
+        );
+        assert!(e.abierta.lock().await.is_none());
+        // Lo que seguía usándola falla sin romper nada.
+        assert!(trabajar(&e, &d, trabajo, vec![1]).await.is_err());
+        cerrar_al_salir(&e).await;
     }
 
     /// `traer` con «Detener» ya tocado (como si lo hubieran tocado apenas empezó).

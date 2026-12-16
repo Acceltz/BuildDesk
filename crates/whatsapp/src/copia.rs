@@ -469,6 +469,13 @@ impl Copia {
         self.pool.close().await;
         let _ = std::fs::remove_dir_all(&self.carpeta);
     }
+
+    /// Lo mismo, aunque otro todavía la tenga (al cerrar la app, con chats guardándose): lo que siga usándola
+    /// falla y para.
+    pub async fn soltar(&self) {
+        self.pool.close().await;
+        let _ = std::fs::remove_dir_all(&self.carpeta);
+    }
 }
 
 fn nombre_del_chat(

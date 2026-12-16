@@ -365,6 +365,10 @@ fn main() {
                     vida::anotar("El servicio no terminó en 90 segundos: la app se cierra igual.");
                 }
             }
+            // La copia del celular abierta: su base descifrada no puede quedar en la carpeta temporal.
+            tauri::async_runtime::block_on(datos::celular::cerrar_al_salir(
+                &datos::celular::ESTADO,
+            ));
             if let Some(r) = &e.registro
                 && e.cerrado_bien.load(std::sync::atomic::Ordering::SeqCst)
             {

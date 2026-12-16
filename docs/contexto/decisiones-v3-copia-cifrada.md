@@ -41,12 +41,14 @@ de 64 dígitos. La clave la escribe en el Tablero y no se guarda en ningún lado
 5. **Clave equivocada: «La clave no abre esta copia», sin más.** Se nota en el primer pedazo (lo descifrado no
    empieza como zlib) o al final (la etiqueta no cuadra). No se dice si fue la clave o un archivo dañado (no hay
    forma de saberlo y no ayuda a nadie a adivinar), y no queda nada escrito. Una clave que no tiene 64 dígitos
-   hexadecimales se rechaza antes con su propio mensaje; se aceptan espacios y guiones (WhatsApp la muestra en
+   hexadecimales se rechaza antes con su propio mensaje. Si lo que falla es escribir en el disco (lleno, por
+   ejemplo), se dice eso («revise que quede espacio en el disco»), no que la clave es mala; se aceptan espacios y guiones (WhatsApp la muestra en
    grupos de 4).
 
 6. **La base descifrada va solo a una carpeta temporal de este PC** (`%TEMP%\tablero-copia-celular\<id>`) y se abre
    solo para leer. Se borra: al terminar bien de traer los chats (la copia se cierra sola), con «Cerrar la copia», al
-   abrir otra copia, y al abrir la app si quedó algo de una vez que se cerró con la copia abierta. Antes de abrir se
+   abrir otra copia, al cerrar la app (aunque se estén guardando chats: para, cierra la base y la borra) y al abrir
+   la app si quedó algo (por ejemplo, si se apagó el PC). Antes de abrir se
    pide espacio libre de 4 veces lo que pesa la copia (va comprimida) más los 2 GB que se dejan siempre.
 
 7. **Cuál copia se abre.** `Databases/msgstore.db.crypt15` (la de siempre, la más nueva); si no está, la de fecha más
@@ -75,7 +77,9 @@ de 64 dígitos. La clave la escribe en el Tablero y no se guarda en ningún lado
 
 11. **En qué número quedan los chats** (como manda el plan: «en el número del celular de donde vino»): el usuario
     escoge de cuál de sus números es el celular si tiene varios; con uno solo, ese. El chat de una persona se busca o
-    se crea con `numeros::chat_de_persona` (sin mezclar números, decisión 147); un grupo es uno solo y queda anotado
+    se crea con `numeros::chat_de_persona` (sin mezclar números, decisión 147), buscando las dos formas en que
+    WhatsApp lo puede tener (el número y el «lid» de `jid_map`), para no repetir uno que el motor guardó con el
+    «lid»; uno nuevo queda con el número; un grupo es uno solo y queda anotado
     también en ese número. Los chats nuevos quedan «sin decidir», como cualquiera.
 
 12. **Nombres y autores.** Grupo: su nombre en la copia. Persona: el nombre que ya tiene en el Tablero, el de
@@ -94,7 +98,8 @@ de 64 dígitos. La clave la escribe en el Tablero y no se guarda en ningún lado
     (`whatsapp\medios\.importando-…`, la misma de 4.6c, con su lista para limpiar lo de una vez cortada), se saca su
     huella, se reutiliza uno igual si ya está y si no se pone en `whatsapp\medios\<chat>\<AAAA-MM>\`. Lo que no
     quede ligado a ningún mensaje se borra. Un archivo que no está en la copia (o en la carpeta) se cuenta como
-    «no está en la copia» sin romper nada; cualquier otro error al traer detiene todo con su aviso (el cable se
+    «no está en la copia» sin romper nada, y lo mismo una ruta que no puede ser en el PC («:», «\\», «*», un
+    nulo): si no, la importación se detendría ahí cada vez; cualquier otro error al traer detiene todo con su aviso (el cable se
     soltó): «Seguir» continúa.
 
 15. **Espacio.** Antes de traer cada archivo se mira el disco de la carpeta de datos (`nucleo::disco::espacio`): si
