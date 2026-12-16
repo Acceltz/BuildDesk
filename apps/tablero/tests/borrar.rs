@@ -1333,6 +1333,18 @@ async fn borrar_todo_whatsapp() {
         .unwrap();
     assert_eq!((hecho.chats, hecho.mensajes), (3, 6));
     whatsapp_vacio(&b).await;
+    // Los textos borrados tampoco quedan en el archivo de la base (ni en las páginas libres ni en la búsqueda).
+    sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+        .execute(&b.pool)
+        .await
+        .unwrap();
+    let crudo = std::fs::read(b.carpeta.base()).unwrap();
+    for texto in ["vecindad", "Reuni", "Cotizaci"] {
+        assert!(
+            !crudo.windows(texto.len()).any(|w| w == texto.as_bytes()),
+            "«{texto}» sigue en el archivo de la base"
+        );
+    }
     let config = nucleo::config::Config::cargar(&b.carpeta.config()).unwrap();
     assert!(config.whatsapp.carpeta_conector.is_empty());
     assert!(

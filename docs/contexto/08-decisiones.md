@@ -2209,3 +2209,12 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     archivo de más de 2 GB va con `large_file` (el crate zip exige esa opción para pasar de 4 GB en un archivo); las
     posiciones de más de 4 GB y el número de archivos los marca el crate zip solo. Se prueba que se pide `large_file`
     a los grandes y una copia de 70.000 archivos; no se crea un archivo real de 4 GB en las pruebas.
+387. *Versión 3.1, al borrar los datos reales de WhatsApp.* **Borrar deja de verdad nada en el archivo de la base.**
+    Pedido del usuario: «asegurate que el boton de borrar correo funcione por correo y que si borre todo». Al borrar
+    lo de WhatsApp del usuario, las tablas quedaron vacías pero el archivo seguía en 99 MB: SQLite deja lo borrado en
+    páginas libres y la búsqueda (FTS5) guarda los textos en sus segmentos hasta juntarlos. Desde ahora la base se abre
+    con `secure_delete` (lo borrado se sobrescribe con ceros) y, al terminar cada borrado, se juntan los segmentos de
+    `busqueda` y `busqueda_chats` (`optimize`). La prueba `borrar_todo_whatsapp` busca los textos inventados en los
+    bytes del archivo después de borrar (sin el arreglo falla). En la base real se hizo una vez a mano, con la app
+    cerrada: `optimize` y `VACUUM` (99 MB → 0,8 MB, `integrity_check` ok). Los respaldos anteriores sí conservan lo
+    borrado (el usuario los puede borrar en Configuración → Respaldos).

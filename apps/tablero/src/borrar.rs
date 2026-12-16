@@ -626,6 +626,15 @@ pub async fn hacer(
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        // La búsqueda (FTS5) guarda lo borrado en sus segmentos hasta que se juntan: se juntan ya, para que los
+        // textos borrados no queden en el archivo de la base.
+        for fts in ["busqueda", "busqueda_chats"] {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "INSERT INTO {fts}({fts}) VALUES ('optimize')"
+            )))
+            .execute(&mut *con)
+            .await?;
+        }
         Ok::<_, anyhow::Error>((hecho, sesiones, accion, detalle))
     }
     .await;

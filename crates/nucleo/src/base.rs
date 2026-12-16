@@ -31,7 +31,10 @@ pub async fn abrir_sin_migrar(ruta: &Path) -> Resultado<SqlitePool> {
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
         .busy_timeout(ESPERA)
-        .foreign_keys(true);
+        .foreign_keys(true)
+        // Lo borrado se sobrescribe con ceros: borrar un número o una cuenta no deja sus textos en el archivo de la
+        // base (pedido del usuario del 2026-12-16: «asegurate que … si borre todo»).
+        .pragma("secure_delete", "on");
     Ok(SqlitePoolOptions::new()
         .max_connections(4)
         .connect_with(opciones)
