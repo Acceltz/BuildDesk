@@ -12,6 +12,7 @@ mod comandos_cable;
 mod comandos_celular;
 mod comandos_claude;
 mod comandos_conector_viejo;
+mod comandos_copia;
 mod comandos_correo;
 mod comandos_documentos;
 mod comandos_ediciones;
@@ -46,8 +47,9 @@ struct Estado {
     caido: Arc<Mutex<Option<String>>>,
     /// Si la vez anterior la app no se cerró bien, el aviso.
     anterior: Mutex<Option<String>>,
-    /// Para pedirle al servicio que se cierre, y esperarlo.
-    servicio: Mutex<Option<(oneshot::Sender<()>, JoinHandle<()>)>>,
+    /// Para pedirle al servicio que se cierre (con el porqué: «app cerrada» o [`tablero::servicio::PAUSA`]), y
+    /// esperarlo.
+    servicio: Mutex<Option<(oneshot::Sender<&'static str>, JoinHandle<()>)>>,
     /// El candado de la carpeta, mientras la app esté abierta: si el servicio se cae, otra app no puede abrir la
     /// base y escribir a la vez.
     candado: Mutex<Option<std::fs::File>>,
@@ -59,9 +61,33 @@ struct Estado {
     motor: Arc<whatsapp::motor::Panel>,
     /// Versión 3.1: para pedirle al servicio que corre que borre una cuenta o un número (sin reiniciar la app).
     ordenes: Mutex<Option<tablero::servicio::cuentas::Ordenes>>,
+    /// Versión 3.1: lo largo que se está haciendo (la copia completa o borrar una cuenta entera), uno a la vez.
+    ocupado: Mutex<Option<&'static str>>,
+}
+
+/// Mientras vive, lo largo de [`Estado::tomar`] sigue en curso.
+struct Ocupado<'a>(&'a Mutex<Option<&'static str>>);
+
+impl Drop for Ocupado<'_> {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap_or_else(|x| x.into_inner()) = None;
+    }
 }
 
 impl Estado {
+    /// Versión 3.1: exportar o cargar la copia completa y borrar una cuenta o un número entero no van a la vez (la
+    /// pausa de la copia y el borrado se pisarían): el segundo se niega y dice por qué.
+    fn tomar(&self, que: &'static str) -> R<Ocupado<'_>> {
+        let mut o = self.ocupado.lock().unwrap_or_else(|x| x.into_inner());
+        if let Some(otro) = *o {
+            return Err(format!(
+                "{otro}: espere a que termine y vuelva a intentarlo."
+            ));
+        }
+        *o = Some(que);
+        Ok(Ocupado(&self.ocupado))
+    }
+
     fn datos(&self) -> R<&Datos> {
         match self.datos.get() {
             Some(d) => d.as_ref().map_err(Clone::clone),
@@ -127,13 +153,22 @@ fn arrancar_con(
         config: escritor.config.clone(),
         pool: escritor.pool.clone(),
     };
-    let (cerrar, cierre) = oneshot::channel::<()>();
+    #[cfg(windows)]
+    avisos::preparar();
+    lanzar(app, e, escritor, &datos);
+    Ok(datos)
+}
+
+/// Corre el servicio por detrás y lo deja en `e.servicio` (para detenerlo). Versión 3.1: también lo vuelve a
+/// arrancar después de la pausa de «Exportar todo» (`comandos_copia`), sin cerrar el Tablero.
+fn lanzar(app: &AppHandle, e: &Estado, escritor: tablero::sesion::Escritor, datos: &Datos) {
+    let (cerrar, cierre) = oneshot::channel::<&'static str>();
+    // Versión 3.1: las órdenes de borrar una cuenta o un número van al servicio que corre (también al que arranca
+    // de nuevo tras «Exportar todo»).
     let (ordenes, escuchar) = tablero::servicio::cuentas::Ordenes::nuevas();
     *e.ordenes.lock().unwrap() = Some(ordenes);
     let (ahora, motor) = (e.ahora.clone(), e.motor.clone());
     let ventana = app.clone();
-    #[cfg(windows)]
-    avisos::preparar();
     let para_avisos = datos.clone();
     let enlace = tablero::servicio::Enlace {
         ahora: ahora.clone(),
@@ -150,10 +185,7 @@ fn arrancar_con(
     };
     let (caido, aviso) = (e.caido.clone(), app.clone());
     let tarea = tauri::async_runtime::spawn(async move {
-        let cierre = async {
-            let _ = cierre.await;
-            "app cerrada"
-        };
+        let cierre = async { cierre.await.unwrap_or("app cerrada") };
         // Aparte, para enterarse también si se cae con una falla (panic) y avisar a la pantalla (punto 13).
         let servicio =
             tauri::async_runtime::spawn(tablero::servicio::correr(escritor, cierre, enlace));
@@ -167,7 +199,6 @@ fn arrancar_con(
         let _ = aviso.emit("servicio-caido", error);
     });
     *e.servicio.lock().unwrap() = Some((cerrar, tarea));
-    Ok(datos)
 }
 
 /// Un aviso de Windows por chat vigilado con algo nuevo; al tocarlo, la ventana sale al frente con ese chat.
@@ -228,6 +259,7 @@ fn main() {
                 ahora: Arc::new(Notify::new()),
                 motor: Arc::default(),
                 ordenes: Mutex::new(None),
+                ocupado: Mutex::new(None),
             });
             if let Some(v) = app.get_webview_window("main") {
                 vida::acomodar(&v);
@@ -292,6 +324,13 @@ fn main() {
             contrato_correo,
             hecho_correo,
             exportar,
+            comandos_copia::copia_destino,
+            comandos_copia::copia_elegir,
+            comandos_copia::copia_avance,
+            comandos_copia::copia_exportar,
+            comandos_copia::copia_revisar,
+            comandos_copia::copia_cargar,
+            comandos_copia::copia_reanudar,
             enviar_whatsapp,
             enviar_correo,
             respuesta_auto,
@@ -476,7 +515,7 @@ async fn detener_servicio(e: &Estado) {
     let pendiente = e.servicio.lock().unwrap().take();
     if let Some((cerrar, tarea)) = pendiente {
         // Si ya se había caído, no hay a quién avisar (o queda anotado en `caido`): no es un cierre bien hecho.
-        let avisado = cerrar.send(()).is_ok();
+        let avisado = cerrar.send("app cerrada").is_ok();
         let termino = tarea.await.is_ok();
         if avisado && termino && e.caido.lock().unwrap().is_none() {
             e.cerrado_bien

@@ -18,8 +18,13 @@ pub async fn borrar_suelto(e: Pedido<'_>, tipo: String, id: String) -> R<Cuanto>
     datos::borrar::borrar_suelto(e.datos()?, &tipo, &id).await
 }
 
+/// Lo que dice «Exportar todo» o «Cargar una copia» si se pide mientras se borra una cuenta.
+pub const BORRANDO: &str = "Se está borrando una cuenta o un número";
+
 /// Borra una cuenta de correo o un número entero sin reiniciar la app: el servicio para solo lo de esa cuenta,
 /// borra y sigue (versión 3.1).
+/// No va a la vez que la copia completa (`Estado::tomar`): en su pausa nadie escucha las órdenes y se borraría
+/// directo mientras se copia la base.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn borrar_cuenta(
     e: Pedido<'_>,
@@ -28,6 +33,7 @@ pub async fn borrar_cuenta(
     sin_numero: bool,
     confirmacion: String,
 ) -> R<Cuanto> {
+    let _turno = e.tomar(BORRANDO)?;
     let ordenes = e.ordenes.lock().unwrap().clone();
     datos::borrar::borrar_cuenta(
         e.datos()?,

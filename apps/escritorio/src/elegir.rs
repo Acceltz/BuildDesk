@@ -110,3 +110,34 @@ pub fn para_lista(carpetas: bool) -> Vec<PathBuf> {
         rutas
     }
 }
+
+/// Versión 3.1: la copia completa que se quiere cargar (`.tablero`).
+pub fn copia_completa() -> Option<PathBuf> {
+    escoger(
+        w!("Copia completa del Tablero (.tablero)\0*.tablero\0\0"),
+        w!("Escoger la copia completa del Tablero"),
+    )
+}
+
+/// Versión 3.1: dónde guardar la copia completa («Guardar como», con `nombre` ya escrito). `None` si canceló.
+pub fn guardar_copia(nombre: &str) -> Option<PathBuf> {
+    use windows::Win32::UI::Controls::Dialogs::{GetSaveFileNameW, OFN_OVERWRITEPROMPT};
+    let mut buf: Vec<u16> = nombre.encode_utf16().collect();
+    buf.resize(1024, 0);
+    let mut ofn = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        lpstrFilter: w!("Copia completa del Tablero (.tablero)\0*.tablero\0\0"),
+        lpstrFile: PWSTR(buf.as_mut_ptr()),
+        nMaxFile: buf.len() as u32,
+        lpstrTitle: w!("Guardar la copia completa del Tablero (por ejemplo en una memoria USB)"),
+        lpstrDefExt: w!("tablero"),
+        Flags: OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    // SAFETY: la estructura y el búfer del nombre viven mientras dura la llamada.
+    if !unsafe { GetSaveFileNameW(&mut ofn) }.as_bool() {
+        return None;
+    }
+    let largo = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
+    Some(PathBuf::from(String::from_utf16_lossy(&buf[..largo])))
+}

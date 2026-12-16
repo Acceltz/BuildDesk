@@ -2245,13 +2245,15 @@ async function confReglas() {
 
 async function confExportar() {
   $("conf").innerHTML = `
+    <div id="copia-completa"></div>
     <div class="card">
-      <h2>Exportar</h2>
-      <p class="sub">Saca el correo o WhatsApp, cada uno por separado o los dos juntos, para pasarlo a la app completa. Solo lo de trabajo: los correos con la etiqueta Personal y los chats que no son de trabajo no salen.</p>
+      <h2>Sacar a Excel lo de trabajo</h2>
+      <p class="sub">Saca el correo o WhatsApp, cada uno por separado o los dos juntos, en tablas para Excel o para pasarlo a la app completa. No sirve para cargarlo en otro Tablero (para eso, la copia completa de arriba). Solo lo de trabajo: los correos con la etiqueta Personal y los chats que no son de trabajo no salen.</p>
       <p class="small muted">Queda en una carpeta nueva dentro de la carpeta de datos («exportes»): cada tabla en un archivo que abre Excel (.csv) y, al lado, los archivos (los correos originales, los adjuntos, las fotos y documentos de WhatsApp). Nada sale de su PC.</p>
       <div class="row"><button class="btn primary" data-exportar="correo">Exportar el correo</button><button class="btn primary" data-exportar="whatsapp">Exportar WhatsApp</button><button class="btn primary" data-exportar="todo" title="El correo y WhatsApp en una sola carpeta, con una tabla (contenido.csv) que dice qué hay">Exportar todo junto</button></div>
       <div id="x-res" class="mt"></div>
     </div>`;
+  pintarCopia();
   const botones = document.querySelectorAll("[data-exportar]");
   botones.forEach((b) =>
     b.addEventListener("click", async () => {
