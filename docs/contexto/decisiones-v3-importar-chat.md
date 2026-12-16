@@ -25,7 +25,7 @@ Se numeran al juntarlas con `08-decisiones.md`.
    documento omitido» es texto. «<Se editó este mensaje.>» se quita del texto. Los omitidos
    («<Multimedia omitido>», «imagen omitida», «<Media omitted>»…) quedan como mensaje sin archivo y en la pantalla
    dicen «[foto que no venía en el chat exportado]».
-3. **Juntar sin repetir** (`crates/whatsapp/src/juntar.rs`, lo usarán también 4.6b y 4.6d; migración 0020): cada
+3. **Juntar sin repetir** (`crates/whatsapp/src/juntar.rs`, lo usarán también 4.6b y 4.6d; migración 0019, 0020 en su rama): cada
    mensaje guarda por dónde llegó primero (`wa_mensajes.origen`: motor, exportacion o cable; lo viejo queda
    «motor», que incluye el conector viejo), y cada camino deja en `wa_juntados` la clave con que lo entregó. La
    clave de un mensaje de la exportación es la huella de minuto (hora del celular) + autor + texto + cuántos
@@ -100,8 +100,9 @@ Se numeran al juntarlas con `08-decisiones.md`.
     había un aviso pendiente en ese chat, ese sí sale; lo que llega después por el motor avisa como siempre (lo que
     llegue a otros chats no cambia nada). Una importación cortada (se cerró la app) deja su carpeta de paso
     (`whatsapp\medios\.importando-…`) con la lista de lo que alcanzó a poner: la siguiente quita esos archivos si
-    no quedaron en ningún mensaje, y la carpeta. «<Se editó este mensaje.>» se lee pero aún no se guarda: la columna
-    llega con el paso de ediciones.
+    no quedaron en ningún mensaje, y la carpeta. «<Se editó este mensaje.>» se guarda (al juntar con ediciones)
+    en `wa_mensajes.editado` con la hora del mismo mensaje: la exportación no dice cuándo se editó ni qué decía
+    antes, y así el PDF, el resumen y las reglas dicen solo «editado» (ver decisiones-v2-juntar.md).
 13. **En la pantalla**: en WhatsApp, junto a los filtros de la lista, un botón pequeño con una flecha (abre el
     selector de archivos) y, en cualquier vista, soltar el .zip o el .txt sobre la ventana. Se abre un panel con lo
     que trae el archivo y tres preguntas (en qué chat va, cuál número propio si hay varios, cuál de los autores es

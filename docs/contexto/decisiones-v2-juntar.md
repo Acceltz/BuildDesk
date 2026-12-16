@@ -3,7 +3,7 @@
 Para numerar y pasar a `08-decisiones.md` con las de las ramas.
 
 1. **Migraciones seguidas en el orden de juntar**: 0016 audios a texto (Whisper), 0017 resumen del día, 0018
-   ediciones; después 0019 importar, 0020 rapidez y 0021 borrar. Ninguna base real tenía nada después de 0015, así
+   ediciones, 0019 importar (era 0020 en su rama); después 0020 rapidez y 0021 borrar. Ninguna base real tenía nada después de 0015, así
    que se renumeraron y se editaron en su sitio en vez de agregar otras.
 2. **Lo que dice un audio cuenta como lo escrito en todas partes**: el buscador (en la misma fila del mensaje,
    también al editarlo: `ediciones::al_buscador`), el conector de Claude, el PDF de evidencia («Audio en texto
@@ -25,3 +25,9 @@ Para numerar y pasar a `08-decisiones.md` con las de las ramas.
    exportación a CSV.
 6. **Ninguna ventana negra, comprobado por una prueba**: `apps/tablero/tests/sin_ventanas.rs` lee el código y falla
    si un `Command::new` no lleva `creation_flags(0x0800_0000)` (CREATE_NO_WINDOW).
+7. **Un mensaje editado que viene en un chat exportado** («<Se editó este mensaje.>») queda con
+   `wa_mensajes.editado` igual a la hora del mismo mensaje: la exportación no dice cuándo se editó ni qué decía
+   antes. Esa igualdad quiere decir «se sabe que se editó, no cuándo»: el PDF pone «(editado)», el resumen y las
+   reglas «editado» sin hora, y «editado» en el chat dice que el chat exportado no trae la versión anterior. Solo
+   se marca al guardar un mensaje nuevo: si ese mensaje ya estaba (llegó por el motor), se queda como lo dejó el
+   motor (con sus ediciones si llegaron en vivo). Prueba en `tests/importar.rs`.

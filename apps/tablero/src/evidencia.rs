@@ -555,7 +555,8 @@ fn quien(f: &Fila, chat: &Chat) -> String {
 }
 
 /// Paso 4.6e: «(editado HH:MM; decía: …)» y «(eliminado para todos HH:MM)». El texto del mensaje ya es el más
-/// nuevo y lo borrado se conserva: la marca dice qué pasó. La hora lleva el día si no es el del mensaje.
+/// nuevo y lo borrado se conserva: la marca dice qué pasó. La hora lleva el día si no es el del mensaje. Un mensaje
+/// importado de una exportación del chat solo sabe que se editó (`editado` = su propia hora): «(editado)».
 fn marcas_edicion(f: &Fila) -> Vec<String> {
     let dia = hora(&f.fecha).map(|c| c.date_naive());
     let cuando = |iso: &str| match hora(iso) {
@@ -565,13 +566,16 @@ fn marcas_edicion(f: &Fila) -> Vec<String> {
     };
     let mut marcas = Vec::new();
     if let Some(e) = &f.editado {
-        let decia = f.texto_original.as_deref().map(str::trim).unwrap_or("");
-        let decia = if decia.is_empty() {
-            "(sin texto)"
+        let hora = if *e == f.fecha {
+            String::new()
         } else {
-            decia
+            format!(" {}", cuando(e))
         };
-        marcas.push(format!("(editado {}; decía: {decia})", cuando(e)));
+        marcas.push(match f.texto_original.as_deref().map(str::trim) {
+            Some("") => format!("(editado{hora}; decía: (sin texto))"),
+            Some(decia) => format!("(editado{hora}; decía: {decia})"),
+            None => format!("(editado{hora})"),
+        });
     }
     if let Some(e) = &f.eliminado {
         // Quién lo borró si no fue su autor: «+» solo delante de un teléfono (el LID de WhatsApp no lo es).
@@ -941,7 +945,9 @@ mod pruebas {
                  ('m4', ?1, 'w1', 'x4', '573000000002', 'Inspectora', 0, '2026-12-14T14:00:00Z', '', 'audio', 'x',
                      NULL, NULL, NULL, NULL, 'La formaleta está lista', 'hecha'),
                  ('m5', ?1, 'w1', 'x5', '573000000002', 'Inspectora', 0, '2026-12-14T14:05:00Z', '', 'audio', 'x',
-                     NULL, NULL, NULL, NULL, NULL, 'fallo')",
+                     NULL, NULL, NULL, NULL, NULL, 'fallo'),
+                 ('m6', ?1, 'w1', 'x6', '573000000002', 'Inspectora', 0, '2026-12-14T14:10:00Z', 'Quedó a las 7',
+                     'texto', 'x', NULL, '2026-12-14T14:10:00Z', NULL, NULL, NULL, NULL)",
         )
         .bind(&org)
         .execute(&pool)
@@ -959,6 +965,10 @@ mod pruebas {
             "otro día lleva la fecha: {plano}"
         );
         assert!(plano.contains("Otra cosa (eliminado para todos 08:31 por +573000000004)"));
+        assert!(
+            plano.contains("Quedó a las 7 (editado)"),
+            "importado: no se sabe cuándo ni qué decía: {plano}"
+        );
         assert!(plano.contains(
             "Audio en texto (Whisper, en este PC; puede tener errores): «La formaleta está lista»"
         ));

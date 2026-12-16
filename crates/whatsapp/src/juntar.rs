@@ -64,8 +64,9 @@ pub struct Entrante {
     pub texto: String,
     /// texto, image, video, audio, document, sticker o «medio» (archivo omitido sin tipo).
     pub tipo: String,
-    // shortcut: «<Se editó este mensaje.>» se lee (exportado::Escrito::editado) pero no se guarda: la columna
-    // `wa_mensajes.editado` llega con el paso de ediciones; al juntar las dos ramas, se pasa aquí y en `guardar`.
+    /// «<Se editó este mensaje.>»: la exportación dice que se editó, pero no cuándo ni qué decía antes. Un mensaje
+    /// nuevo queda con `wa_mensajes.editado` = su propia hora (así se sabe que no se conoce la hora de la edición).
+    pub editado: bool,
     pub archivo: Option<Guardado>,
 }
 
@@ -530,8 +531,8 @@ async fn guardar(
         .unwrap_or_else(|| format!("{}:{}", origen.como_texto(), e.clave));
     sqlx::query(
         "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha,
-             texto, tipo, creado, origen)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             texto, tipo, creado, origen, editado)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(org)
@@ -545,6 +546,7 @@ async fn guardar(
     .bind(&e.tipo)
     .bind(ahora())
     .bind(origen.como_texto())
+    .bind(e.editado.then(|| iso(e.fecha)))
     .execute(&mut *con)
     .await?;
     if let Some(a) = &e.archivo {
@@ -749,6 +751,7 @@ async fn adoptable(
             conocido: es_numero(&x.remitente),
             texto: x.texto.clone(),
             tipo: x.tipo.clone(),
+            editado: false,
             archivo: None,
         };
         posibles.push((x, como_entrante, quien));
@@ -914,6 +917,7 @@ mod pruebas {
             conocido: false,
             texto: texto.into(),
             tipo: "texto".into(),
+            editado: false,
             archivo: None,
         }
     }

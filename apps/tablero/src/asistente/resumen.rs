@@ -384,6 +384,8 @@ async fn material(pool: &SqlitePool, org: &str, desde_nuevo: &str) -> Result<Mat
                     corto(&x.fecha),
                     corto(e)
                 ),
+                // Importado de una exportación: se sabe que se editó, no cuándo (`editado` = su hora).
+                (None, Some(e)) if *e == x.fecha => format!("{} · editado", corto(&x.fecha)),
                 (None, Some(e)) => format!("{} · editado {}", corto(&x.fecha), corto(e)),
                 (None, None) => corto(&x.fecha),
             };
@@ -1571,7 +1573,10 @@ mod pruebas {
         .unwrap();
         let m = material(&pool, &org, &ahora()).await.unwrap();
         let p = &m.pedido;
-        assert!(p.contains(" · editado "), "{p}");
+        assert!(
+            p.contains(" · editado] otra persona:"),
+            "importado (editado = su hora): sin hora de edición: {p}"
+        );
         assert!(
             p.contains("Residente: Llegan el martes"),
             "el texto nuevo: {p}"

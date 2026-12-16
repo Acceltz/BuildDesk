@@ -103,7 +103,8 @@ fn arrancar_con(
     // `exportes` (las exportaciones a CSV van en carpetas y no entran).
     let exportes = escritor.carpeta.raiz().join("exportes");
     std::fs::create_dir_all(&exportes)?;
-    app.asset_protocol_scope().allow_directory(exportes, false)?;
+    app.asset_protocol_scope()
+        .allow_directory(exportes, false)?;
     let datos = Datos {
         carpeta: escritor.carpeta.clone(),
         config: escritor.config.clone(),

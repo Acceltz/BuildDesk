@@ -154,6 +154,21 @@ async fn android_en_espanol_entra_completo_y_otra_vez_no_repite_nada() {
     assert!(m[1].2 && m[2].2 && m[3].2, "los del usuario quedan propios");
     assert_eq!((m[4].4.as_str(), m[4].3.as_str()), ("medio", ""));
     assert_eq!(m[5].3, "Quedó a las 7");
+    // «<Se editó este mensaje.>» queda marcado (con la hora del mensaje: la exportación no dice cuándo se editó).
+    let editados: Vec<(String, String)> = sqlx::query_as(
+        "SELECT texto, fecha FROM wa_mensajes WHERE chat_id = ? AND editado IS NOT NULL AND editado = fecha",
+    )
+    .bind(&h.chat_id)
+    .fetch_all(&b.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        editados,
+        [(
+            "Quedó a las 7".to_string(),
+            "2026-12-15T14:10:00Z".to_string()
+        )]
+    );
     // La hora de Colombia queda en UTC.
     let fecha: String = sqlx::query_scalar("SELECT MIN(fecha) FROM wa_mensajes WHERE chat_id = ?")
         .bind(&h.chat_id)

@@ -56,7 +56,9 @@ async function verVersiones(id) {
     const lista = await pedir("versiones_mensaje", { mensaje_id: id });
     cajon(
       "Versiones del mensaje",
-      `<p class="small muted">Quien lo escribió lo cambió después de mandarlo. Aquí están todas las versiones que llegaron, de la primera a la que se ve ahora.</p>` +
+      (lista.length === 1
+        ? `<p class="small muted">Quien lo escribió lo cambió después de mandarlo. Este mensaje vino de un chat exportado, que solo dice que se editó: no trae lo que decía antes ni cuándo se cambió.</p>`
+        : `<p class="small muted">Quien lo escribió lo cambió después de mandarlo. Aquí están todas las versiones que llegaron, de la primera a la que se ve ahora.</p>`) +
         lista
           .map(
             (v, i) => `<div class="ed-version${v.actual ? " actual" : ""}">

@@ -1,4 +1,4 @@
--- 0020 · Paso 4.6c: juntar mensajes que llegan por caminos distintos sin repetirlos (importar el «Exportar chat»;
+-- 0019 · Paso 4.6c: juntar mensajes que llegan por caminos distintos sin repetirlos (importar el «Exportar chat»;
 -- lo usan también 4.6b y 4.6d). NUNCA se edita una vez corrida.
 
 -- Por dónde llegó primero cada mensaje: el motor (o el conector viejo), una exportación del chat o el celular por

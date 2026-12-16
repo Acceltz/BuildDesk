@@ -625,6 +625,7 @@ where
             conocido,
             texto: m.texto.clone(),
             tipo: m.tipo.to_string(),
+            editado: m.editado,
             archivo: None,
         });
     }

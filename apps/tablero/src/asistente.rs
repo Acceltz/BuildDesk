@@ -632,6 +632,7 @@ async fn pedido(pool: &SqlitePool, org: &str, p: &PorDecidir) -> Result<String> 
     let mut mensajes: Vec<Linea> = sqlx::query_as(
         "SELECT mm.mio, mm.remitente_nombre, mm.fecha, COALESCE(x.texto, mm.texto), mm.medio_tipo, mm.medio_nombre,
                 CASE WHEN x.eliminado IS NOT NULL THEN ' (eliminado para todos: ya no vale como dicho)'
+                     WHEN x.editado = x.fecha THEN ' (editado)'
                      WHEN x.editado IS NOT NULL THEN ' (editado ' || x.editado || ')' ELSE '' END,
                 CASE WHEN x.transcripcion_estado = 'hecha' THEN x.transcripcion END
          FROM wa_motor_mensajes mm
