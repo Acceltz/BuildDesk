@@ -1,9 +1,14 @@
-// Paso 4.5h: en «Hoy», una vez, lo que se trajo del conector viejo de WhatsApp (hasta que toque «Entendido»).
+// Paso 4.5h: en «Hoy», una vez, lo que se trajo del conector viejo de WhatsApp (hasta que toque «Entendido»); o,
+// mientras no se pueda traer, que no se pudo (sin botón: sale hasta que funcione).
 // shortcut: se borra junto con el conector viejo (después del piloto).
 
 async function avisoConectorViejo() {
   const h = await pedir("aviso_conector_viejo").catch(() => null);
   if (!h) return "";
+  if (h.estado === "fallo") {
+    const texto = "No se pudo traer lo que faltaba del conector viejo de WhatsApp; se intenta otra vez al abrir el Tablero. No borre sus carpetas todavía.";
+    return `<div class="error mb row" style="white-space:normal">${ico("whatsapp")}<span class="grow">${esc(texto)}</span></div>`;
+  }
   const cuantos = (n, uno, varios) => `${n.toLocaleString("es-CO")} ${n === 1 ? uno : varios}`;
   let texto;
   if (h.mensajes) {

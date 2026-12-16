@@ -88,9 +88,6 @@ pub trait Canal: Send {
 pub enum Error {
     #[error("{0}")]
     Canal(String),
-    /// El canal no contesta (apagado): se reintenta en la próxima revisión, nada queda marcado como fallido.
-    #[error("WhatsApp no contesta: {0}")]
-    SinConexion(String),
     /// Ahora no se puede bajar el archivo (el motor está desconectado): queda pendiente, sin gastar un
     /// intento, y los mensajes se siguen guardando.
     #[error("{0}")]

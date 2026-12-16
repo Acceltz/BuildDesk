@@ -389,32 +389,6 @@ async fn solo_lo_nuevo_y_lo_que_llego_tarde() {
 }
 
 #[tokio::test]
-async fn si_el_conector_no_contesta_se_reintenta_sin_perder_el_archivo() {
-    let b = banco().await;
-    let mut c = canal();
-    revisar(&b.destino(), &mut c).await.unwrap();
-    let grupo = chats::buscar(&b.pool, ORG, "comit").await.unwrap();
-    chats::marcar_trabajo(&b.pool, ORG, &grupo, None)
-        .await
-        .unwrap();
-
-    c.apagado_para_archivos = true;
-    let error = revisar(&b.destino(), &mut c).await.unwrap_err();
-    assert!(matches!(error, whatsapp::Error::SinConexion(_)), "{error}");
-    assert_eq!(
-        b.contar("SELECT COUNT(*) FROM wa_adjuntos WHERE error IS NOT NULL OR intentos > 0")
-            .await,
-        0,
-        "nada marcado como fallido"
-    );
-
-    c.apagado_para_archivos = false;
-    let r = revisar(&b.destino(), &mut c).await.unwrap();
-    assert_eq!(r.adjuntos, 2);
-    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_mensajes").await, 7);
-}
-
-#[tokio::test]
 async fn con_el_motor_desconectado_los_mensajes_siguen_y_los_archivos_esperan() {
     let b = banco().await;
     let mut c = canal();

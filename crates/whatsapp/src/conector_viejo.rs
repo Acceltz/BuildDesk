@@ -11,7 +11,9 @@
 //!   bajar (`store\<chat>\<archivo>`) se copian como los de una exportación, sin repetir uno ya guardado.
 //! - Al terminar bien: la marca (con cuántos se trajeron, para el aviso de «Hoy»), la auditoría y config.toml sin
 //!   las líneas del conector. Si algo falla, la config se queda como estaba y se intenta en la próxima arrancada
-//!   (lo que alcanzó a entrar no se repite).
+//!   (lo que alcanzó a entrar no se repite). Mientras no termine bien, `datos\whatsapp\conector-viejo-intento.toml`
+//!   guarda hasta dónde llegaban los mensajes antes del primer intento (para contar todo lo que entró), el único
+//!   respaldo que se hace aunque se reintente y si falló (para que «Hoy» lo diga).
 //!
 //! shortcut: este archivo (y lo que lo llama: el servicio, el aviso de «Hoy», el permiso de Claude y el campo
 //! `carpeta_conector` de la config) se borra cuando el usuario quite las carpetas del conector viejo, después del
@@ -37,6 +39,8 @@ use crate::{Error, Resultado};
 
 /// La marca de que ya se trajo (en `datos\whatsapp\`).
 const MARCA: &str = "conector-viejo.toml";
+/// Un intento que todavía no termina bien (en `datos\whatsapp\`).
+const INTENTO: &str = "conector-viejo-intento.toml";
 /// Donde se copia `messages.db` para leerla (en `datos\whatsapp\`).
 const COPIA: &str = ".conector-viejo";
 /// Los medios que tienen archivo.
@@ -59,14 +63,44 @@ pub struct Hecho {
     pub aviso_visto: bool,
 }
 
+/// Un intento de traerlo que todavía no termina bien.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Intento {
+    /// El último mensaje que había (`rowid`) antes de guardar nada: lo que entró después se cuenta en el aviso,
+    /// aunque fuera en otro intento.
+    #[serde(default)]
+    pub tope: i64,
+    /// El respaldo de antes del primero. Uno solo aunque se reintente (los «antes de borrar» guardan solo 2).
+    #[serde(default)]
+    pub respaldo: Option<String>,
+    /// Archivos que quedaron ligados en intentos anteriores (chats completos).
+    #[serde(default)]
+    pub archivos: usize,
+    /// Cuándo falló el último: «Hoy» avisa que no se pudo hasta que salga bien.
+    #[serde(default)]
+    pub fallo: Option<String>,
+}
+
 fn ruta_marca(datos: &Path) -> PathBuf {
     datos.join("whatsapp").join(MARCA)
 }
 
+fn ruta_intento(datos: &Path) -> PathBuf {
+    datos.join("whatsapp").join(INTENTO)
+}
+
+fn leer_toml<T: serde::de::DeserializeOwned>(ruta: &Path) -> Option<T> {
+    toml::from_str(&std::fs::read_to_string(ruta).ok()?).ok()
+}
+
 /// Lo que se trajo, si ya se hizo.
 pub fn hecho(datos: &Path) -> Option<Hecho> {
-    let texto = std::fs::read_to_string(ruta_marca(datos)).ok()?;
-    toml::from_str(&texto).ok()
+    leer_toml(&ruta_marca(datos))
+}
+
+/// El intento que no ha terminado bien, si hay uno.
+pub fn intento(datos: &Path) -> Option<Intento> {
+    leer_toml(&ruta_intento(datos))
 }
 
 /// La carpeta del conector viejo que ya se trajo (sigue en el PC hasta que el usuario la quite).
@@ -77,19 +111,38 @@ pub fn carpeta_traida(datos: &Path) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn escribir_marca(datos: &Path, h: &Hecho) -> Resultado<()> {
-    let ruta = ruta_marca(datos);
+/// Escribe `valor` en `ruta` de una sola vez (a un `.nuevo` y luego se cambia el nombre).
+fn escribir_toml(ruta: &Path, encabezado: &str, valor: &impl Serialize) -> Resultado<()> {
     let nuevo = ruta.with_extension("toml.nuevo");
     let texto = format!(
-        "# Paso 4.5h: lo que faltaba del conector viejo de WhatsApp ya se trajo. No lo borre.\n{}",
-        toml::to_string(h).map_err(|e| Error::Datos(e.to_string()))?
+        "# {encabezado}\n{}",
+        toml::to_string(valor).map_err(|e| Error::Datos(e.to_string()))?
     );
     let error = |ruta: &Path| {
         let ruta = ruta.to_path_buf();
         move |fuente| Error::Archivo { ruta, fuente }
     };
+    if let Some(padre) = ruta.parent() {
+        std::fs::create_dir_all(padre).map_err(error(padre))?;
+    }
     std::fs::write(&nuevo, texto).map_err(error(&nuevo))?;
-    std::fs::rename(&nuevo, &ruta).map_err(error(&ruta))
+    std::fs::rename(&nuevo, ruta).map_err(error(ruta))
+}
+
+fn escribir_marca(datos: &Path, h: &Hecho) -> Resultado<()> {
+    escribir_toml(
+        &ruta_marca(datos),
+        "Paso 4.5h: lo que faltaba del conector viejo de WhatsApp ya se trajo. No lo borre.",
+        h,
+    )
+}
+
+fn escribir_intento(datos: &Path, i: &Intento) -> Resultado<()> {
+    escribir_toml(
+        &ruta_intento(datos),
+        "Paso 4.5h: traer lo que faltaba del conector viejo de WhatsApp todavía no termina bien. No lo borre.",
+        i,
+    )
 }
 
 /// «Entendido» en el aviso de «Hoy».
@@ -104,17 +157,44 @@ pub fn aviso_visto(datos: &Path) -> Resultado<()> {
 /// Al arrancar el servicio. `Ok(None)`: no había nada que hacer (o ya estaba hecho). `Err`: no se pudo; la config
 /// queda como estaba y se intenta en la próxima arrancada.
 pub async fn al_arrancar(d: &Destino<'_>) -> Resultado<Option<Hecho>> {
+    let raiz = d.datos.raiz();
+    // Lo que haya quedado de una lectura cortada (se cerró la app mientras se leía la copia).
+    let _ = std::fs::remove_dir_all(raiz.join("whatsapp").join(COPIA));
     let ruta_config = d.datos.config();
     let config = Config::cargar(&ruta_config)?;
     let carpeta = config.whatsapp.carpeta_conector.trim().to_string();
     if carpeta.is_empty() {
         return Ok(None);
     }
-    if hecho(d.datos.raiz()).is_none() {
+    if hecho(raiz).is_none() {
         let store = PathBuf::from(&carpeta);
-        let mut h = traer(d, &store).await?;
+        let mut intento = intento(raiz).unwrap_or_default();
+        let mut h = match traer(d, &store, &mut intento).await {
+            Ok(h) => h,
+            Err(e) => {
+                intento.fallo = Some(ahora());
+                if let Err(e) = escribir_intento(raiz, &intento) {
+                    tracing::warn!(
+                        "WhatsApp: no se pudo anotar que falló traer el conector viejo: {e}"
+                    );
+                }
+                return Err(e);
+            }
+        };
+        // Todo lo que entró desde el primer intento, aunque una vez anterior se haya cortado a mitad.
+        let mensajes: i64 = sqlx::query_scalar(
+            "SELECT COUNT(DISTINCT m.id) FROM wa_juntados j JOIN wa_mensajes m ON m.id = j.mensaje_id
+             WHERE j.organizacion_id = ? AND j.origen = 'conector' AND m.rowid > ?",
+        )
+        .bind(d.org)
+        .bind(intento.tope)
+        .fetch_one(d.pool)
+        .await?;
+        h.mensajes = usize::try_from(mensajes).unwrap_or_default();
+        h.archivos = intento.archivos;
         h.carpeta = carpeta;
-        escribir_marca(d.datos.raiz(), &h)?;
+        escribir_marca(raiz, &h)?;
+        let _ = std::fs::remove_file(ruta_intento(raiz));
         auditar(
             d.pool,
             d.org,
@@ -352,18 +432,27 @@ async fn contactos(ruta: &Path) -> (HashMap<String, String>, HashMap<String, Str
     (nombres, lids)
 }
 
-/// Lee el conector y guarda lo que falta. Devuelve cuánto se trajo (sin la carpeta).
-async fn traer(d: &Destino<'_>, store: &Path) -> Resultado<Hecho> {
+/// Lee el conector y guarda lo que falta. Devuelve cuánto se trajo (sin la carpeta; los mensajes y archivos los
+/// cuenta [`al_arrancar`] con `intento`, que suma los intentos anteriores).
+async fn traer(d: &Destino<'_>, store: &Path, intento: &mut Intento) -> Resultado<Hecho> {
     let leido = leer(d.datos, store).await?;
-    // Todo leído: antes de escribir nada, el respaldo (si no se puede, no se trae nada).
-    nucleo::respaldo::antes_de_borrar(d.pool, d.datos, false).await?;
+    // Todo leído: antes de escribir nada, el respaldo (si no se puede, no se trae nada). Uno solo: si un intento
+    // anterior ya lo hizo, no se hace otro (cada uno borraría uno de los «antes de borrar» del usuario).
+    if intento.respaldo.is_none() {
+        intento.tope = sqlx::query_scalar("SELECT COALESCE(MAX(rowid), 0) FROM wa_mensajes")
+            .fetch_one(d.pool)
+            .await?;
+        let r = nucleo::respaldo::antes_de_borrar(d.pool, d.datos, false).await?;
+        intento.respaldo = Some(r.display().to_string());
+        escribir_intento(d.datos.raiz(), intento)?;
+    }
 
     let _turno = importar::IMPORTANDO.lock().await;
     let medios = d.datos.raiz().join("whatsapp").join("medios");
     importar::limpiar_cortadas(d, &medios).await;
     let paso = medios.join(format!(".importando-{}", uuid::Uuid::new_v4()));
     let mut puestos = Vec::new();
-    let r = traer_chats(d, store, &leido, &paso, &mut puestos).await;
+    let r = traer_chats(d, store, &leido, &paso, &mut puestos, intento).await;
     // Los archivos que no quedaron ligados (su mensaje ya tenía el suyo, o algo falló) se quitan.
     importar::quitar_sueltos(d, &puestos).await;
     let _ = std::fs::remove_dir_all(&paso);
@@ -376,15 +465,18 @@ async fn traer_chats(
     leido: &Leido,
     paso: &Path,
     puestos: &mut Vec<String>,
+    intento: &mut Intento,
 ) -> Resultado<Hecho> {
     let mut hecho = Hecho {
         fecha: ahora(),
         ..Hecho::default()
     };
     // Mientras el Tablero leía el conector, todos sus chats quedaban en wa_chats: uno que falta es porque el usuario
-    // lo borró (o el número entero). Si alguna vez borró algo, no se crean chats: se volvería a traer lo borrado.
-    let borrados: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM auditoria WHERE organizacion_id = ?
+    // lo borró (o el número entero). Si alguna vez borró algo, no se crean chats: se volvería a traer lo borrado. Y
+    // un chat que el motor creó después del primer borrado puede ser uno borrado que volvió (la persona escribió
+    // otra vez): tampoco se le trae nada (la auditoría no dice cuál chat se borró).
+    let primer_borrado: Option<String> = sqlx::query_scalar(
+        "SELECT MIN(fecha) FROM auditoria WHERE organizacion_id = ?
              AND accion IN ('chat_borrado', 'numero_whatsapp_borrado')",
     )
     .bind(d.org)
@@ -401,7 +493,7 @@ async fn traer_chats(
     let propio = (numeros.len() == 1).then(|| numeros[0].clone());
     for chat in &leido.chats {
         let Some((chat_id, canal_id)) =
-            chat_del_tablero(d, chat, leido, propio.as_deref(), borrados == 0).await?
+            chat_del_tablero(d, chat, leido, propio.as_deref(), primer_borrado.as_deref()).await?
         else {
             hecho.chats_saltados += 1;
             continue;
@@ -431,20 +523,24 @@ async fn traer_chats(
             }
         }
         let r = juntar::juntar(d.pool, d.org, &chat_id, Origen::Conector, entrantes).await?;
-        hecho.mensajes += r.nuevos;
-        hecho.archivos += r.archivos;
+        if r.archivos > 0 {
+            // Se anota chat por chat: si después se corta o falla, el aviso igual los cuenta.
+            intento.archivos += r.archivos;
+            escribir_intento(d.datos.raiz(), intento)?;
+        }
     }
     Ok(hecho)
 }
 
 /// El chat del Tablero donde van los mensajes de `chat`: el mismo identificador, o (de una persona) el que el motor
-/// ya tiene con su otra forma (número o LID). Si no está: uno nuevo si `crear`; si no, `None`.
+/// ya tiene con su otra forma (número o LID). Si no está: uno nuevo si el usuario nunca borró chats ni números
+/// (`primer_borrado` vacío). Con borrados: `None` si no está o si se creó desde el primer borrado.
 async fn chat_del_tablero(
     d: &Destino<'_>,
     chat: &ChatViejo,
     leido: &Leido,
     propio: Option<&str>,
-    crear: bool,
+    primer_borrado: Option<&str>,
 ) -> Resultado<Option<(String, String)>> {
     let es_grupo = chat.jid.ends_with("@g.us");
     let canal_id = if es_grupo || !chat.jid.contains('@') {
@@ -469,16 +565,21 @@ async fn chat_del_tablero(
         let nueva = numero.map_or_else(|| chat.jid.clone(), |n| format!("{n}@s.whatsapp.net"));
         numeros::chat_de_persona(d.pool, d.org, propio, &formas, &nueva).await?
     };
-    let ya: Option<String> =
-        sqlx::query_scalar("SELECT id FROM wa_chats WHERE organizacion_id = ? AND canal_id = ?")
-            .bind(d.org)
-            .bind(&canal_id)
-            .fetch_optional(d.pool)
-            .await?;
-    if let Some(id) = ya {
+    let ya: Option<(String, String)> = sqlx::query_as(
+        "SELECT id, creado FROM wa_chats WHERE organizacion_id = ? AND canal_id = ?",
+    )
+    .bind(d.org)
+    .bind(&canal_id)
+    .fetch_optional(d.pool)
+    .await?;
+    if let Some((id, creado)) = ya {
+        // Las dos fechas salen de `ahora()` (ISO 8601 en UTC): se comparan como texto.
+        if primer_borrado.is_some_and(|b| creado.as_str() >= b) {
+            return Ok(None);
+        }
         return Ok(Some((id, canal_id)));
     }
-    if !crear {
+    if primer_borrado.is_some() {
         return Ok(None);
     }
     let nombre = chat
@@ -539,6 +640,13 @@ async fn entrantes(
     } else {
         Vec::new()
     };
+    // Un nombre que se repite en el chat («Acta.pdf» cada semana) no dice cuál de ellos es el del disco.
+    let mut veces: HashMap<&str, usize> = HashMap::new();
+    for f in &chat.mensajes {
+        if let Some(n) = &f.archivo {
+            *veces.entry(n.as_str()).or_default() += 1;
+        }
+    }
     let mut lista = Vec::with_capacity(chat.mensajes.len());
     let mut pedidos = Vec::new();
     for f in &chat.mensajes {
@@ -551,11 +659,15 @@ async fn entrantes(
         let u = usuario(&f.remitente);
         let remitente = leido.lids.get(u).cloned().unwrap_or_else(|| u.to_string());
         if CON_ARCHIVO.contains(&f.tipo.as_str()) && !con_archivo.contains(&f.id) {
-            let por_nombre = f.archivo.as_ref().filter(|n| en_disco.contains(n));
+            // Primero el que lleva el id del mensaje; por el nombre guardado, solo si ese nombre es único en el chat.
             let por_id = (f.id.len() >= 8)
                 .then(|| en_disco.iter().find(|n| n.contains(f.id.as_str())))
                 .flatten();
-            if let Some(n) = por_nombre.or(por_id).filter(|n| simple(n)) {
+            let por_nombre = f
+                .archivo
+                .as_ref()
+                .filter(|n| veces.get(n.as_str()) == Some(&1) && en_disco.contains(n));
+            if let Some(n) = por_id.or(por_nombre).filter(|n| simple(n)) {
                 pedidos.push((lista.len(), n.clone()));
             }
         }

@@ -4,9 +4,9 @@
 use crate::Pedido;
 use crate::datos::{self, R};
 
-/// Para «Hoy»: lo que se trajo, si el usuario todavía no vio el aviso.
+/// Para «Hoy»: lo que se trajo, si el usuario todavía no vio el aviso, o que no se pudo traer.
 #[tauri::command(rename_all = "snake_case")]
-pub fn aviso_conector_viejo(e: Pedido<'_>) -> R<Option<whatsapp::conector_viejo::Hecho>> {
+pub fn aviso_conector_viejo(e: Pedido<'_>) -> R<Option<datos::conector_viejo::Aviso>> {
     Ok(datos::conector_viejo::aviso(e.datos()?))
 }
 

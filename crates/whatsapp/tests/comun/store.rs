@@ -113,7 +113,7 @@ pub const MENSAJES: &[Fila] = &[
     ),
 ];
 
-/// Arma la carpeta `store`: `messages.db`, `whatsapp.db`, el token y los archivos que el conector alcanzó a bajar
+/// Arma la carpeta `store`: `messages.db`, `whatsapp.db` y los archivos que el conector alcanzó a bajar
 /// (`store\<chat>\<archivo>`, con el id del mensaje en el nombre, como los deja el conector).
 pub async fn store(carpeta: &Path) {
     std::fs::create_dir_all(carpeta).unwrap();
@@ -175,7 +175,6 @@ pub async fn store(carpeta: &Path) {
         sqlx::query(sql).execute(&mut w).await.unwrap();
     }
     w.close().await.unwrap();
-    std::fs::write(carpeta.join(".bridge-token"), "token-de-prueba\n").unwrap();
 
     let grupo = carpeta.join(GRUPO);
     std::fs::create_dir_all(&grupo).unwrap();
@@ -189,4 +188,31 @@ pub async fn store(carpeta: &Path) {
         ACTA_G4,
     )
     .unwrap();
+}
+
+/// Agrega mensajes a la `messages.db` de una carpeta `store` ya armada (para casos de una sola prueba).
+pub async fn agregar(carpeta: &Path, filas: &[Fila]) {
+    let mut m = SqliteConnectOptions::new()
+        .filename(carpeta.join("messages.db"))
+        .connect()
+        .await
+        .unwrap();
+    for (id, chat, quien, texto, hora, mio, tipo, archivo) in filas {
+        sqlx::query(
+            "INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me, media_type, filename)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(chat)
+        .bind(quien)
+        .bind(texto)
+        .bind(hora)
+        .bind(mio)
+        .bind(tipo)
+        .bind(archivo)
+        .execute(&mut m)
+        .await
+        .unwrap();
+    }
+    m.close().await.unwrap();
 }

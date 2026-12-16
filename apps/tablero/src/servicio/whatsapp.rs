@@ -274,7 +274,7 @@ mod pruebas {
     use super::*;
 
     fn apagado() -> Result<whatsapp::Resultado<Resumen>, JoinError> {
-        Ok(Err(whatsapp::Error::SinConexion("apagado".into())))
+        Ok(Err(whatsapp::Error::Canal("apagado".into())))
     }
 
     #[tokio::test]

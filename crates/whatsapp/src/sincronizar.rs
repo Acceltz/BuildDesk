@@ -247,8 +247,8 @@ pub(crate) async fn ya_guardado(d: &Destino<'_>, huella: &str) -> Resultado<Opti
 
 /// Baja el archivo de un mensaje a `ruta` (o, si ya hay uno igual guardado, usa ese). Devuelve huella,
 /// tamaño y la ruta donde quedó. `Ok(Some(Err(..)))`: no se pudo (queda anotado para reintentar);
-/// `Ok(None)`: ahora no se puede (el motor sin conexión), queda pendiente sin gastar un intento; `Err`: el
-/// canal no contesta y la revisión se corta para seguir después.
+/// `Ok(None)`: ahora no se puede (el motor sin conexión), queda pendiente sin gastar un intento; `Err`: no se
+/// pudo guardar en la base.
 async fn bajar<C: Canal>(
     d: &Destino<'_>,
     canal: &mut C,
@@ -262,7 +262,6 @@ async fn bajar<C: Canal>(
         return Ok(None);
     }
     match canal.medio(canal_id, mensaje).await {
-        Err(e @ Error::SinConexion(_)) => Err(e),
         Err(Error::Despues(_)) => Ok(None),
         Ok(bytes) => {
             let huella = hex::encode(Sha256::digest(&bytes));

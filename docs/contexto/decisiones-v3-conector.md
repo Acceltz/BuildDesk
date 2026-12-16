@@ -48,3 +48,28 @@ Se numeran al juntarlas en `08-decisiones.md`.
   el aviso de «Hoy» y la regla de Claude. Se borra cuando el usuario quite las carpetas del conector (después del
   piloto). Los textos que explican que un archivo «llegó por el conector» y no se puede pedir otra vez se quedan:
   hablan de lo ya guardado.
+
+## Arreglos de la revisión (13 hallazgos, aprobados por el usuario)
+
+- **1 y 3. Por contenido solo se junta con lo que no tiene id de WhatsApp.** Lo del conector trae su id de verdad:
+  un mensaje que falta ya no se queda con otro del mismo minuto que tiene otro id (dos fotos sin descripción, dos
+  «Ok»). Es la misma guarda `sin_otro_id` de la rama v3-copia-cifrada, en las reglas 3 y 4 de `juntar.rs`, para que
+  al juntar las ramas quede una sola.
+- **2. Un chat borrado que volvió no recupera lo borrado.** Si el usuario borró chats o números, a un chat que se
+  creó desde el primer borrado (fecha de la auditoría) no se le trae nada: puede ser uno borrado que el motor creó
+  otra vez cuando la persona escribió. Es prudente de más (salta también chats nuevos nunca borrados); el aviso
+  dice cuántos chats no se trajeron.
+- **4 y 5. El archivo se busca primero por el id del mensaje.** Por el nombre que guardó el conector, solo si ese
+  nombre aparece una vez en el chat: con «Informe semanal.pdf» repetido, no se sabe de qué semana es el del disco.
+- **6. Un solo respaldo aunque se reintente.** Mientras no termine bien, `datos\whatsapp\conector-viejo-intento.toml`
+  guarda el respaldo hecho, hasta dónde llegaban los mensajes antes de empezar, los archivos que ya entraron y si
+  falló. Se borra al escribir la marca.
+- **7.** Prueba de que una vuelta repetida (como tras un cierre a mitad) no repite mensajes ni archivos.
+- **8. Si falla, «Hoy» lo dice** (sin detalles técnicos y sin botón, hasta que salga bien): «No se pudo traer lo que
+  faltaba del conector viejo de WhatsApp; se intenta otra vez al abrir el Tablero. No borre sus carpetas todavía.»
+- **9.** Cada arranque quita la copia de `messages.db` que haya quedado de una lectura cortada, aunque ya no haya
+  conector en la config.
+- **10 y 11.** Se quitó `Error::SinConexion` (solo lo producía el conector) y las dos pruebas que probaban ese
+  camino; los demás errores de un archivo quedan anotados para reintentar, como antes.
+- **12.** El aviso cuenta todo lo que entró desde el primer intento, no solo lo de la última vuelta.
+- **13.** La carpeta de prueba ya no escribe el token del conector.
