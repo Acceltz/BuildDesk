@@ -997,7 +997,7 @@ async function verWhatsapp() {
             <input class="buscar" style="margin:0" id="w-buscar" placeholder="Buscar un chat" value="${esc(w.buscar)}">
             <select id="w-etiqueta" style="padding:5px 6px">${opcionesEtiqueta(w.etiqueta, "Toda etiqueta")}</select>
             ${filtroNumero("w-numero", w.numero)}
-            <button class="btn sm" id="w-importar" title="Traer un chat que exportó desde el celular (.zip o .txt). También puede soltar el archivo en la ventana.">Importar…</button>
+            <button class="btn sm" id="w-importar" title="Importar un chat que exportó desde el celular (.zip o .txt). También puede soltar el archivo en la ventana." aria-label="Importar chat exportado">${ico("importar")}</button>
           </div>
         </div>
         <div id="w-lista">${vistos.length ? vistos.map(itemChat).join("") : vacio("whatsapp", "No hay chats aquí")}</div>

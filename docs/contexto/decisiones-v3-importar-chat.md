@@ -69,3 +69,12 @@ Se numeran al juntarlas con `08-decisiones.md`.
     lo que haya en la base: si el motor guarda algo mientras tanto, se ve; el servicio espera poco. Lo importado
     queda en el buscador y en la auditoría (`whatsapp_importado`, sin contenido). No dispara respuestas automáticas
     ni reglas de Claude (esas solo miran lo que llega en vivo por el motor).
+12. **Sin avisos por lo importado**: en un chat vigilado, lo que entra por la exportación no sale como aviso de
+    Windows de «mensaje nuevo» (son mensajes viejos que el usuario ya vio en el celular). Si antes de importar ya
+    había un aviso pendiente, ese sí sale; lo que llega después por el motor avisa como siempre. Una carpeta de paso
+    (`whatsapp\medios\.importando-…`) que quedó de una importación cortada se borra en la siguiente.
+13. **En la pantalla**: en WhatsApp, junto a los filtros de la lista, un botón pequeño con una flecha (abre el
+    selector de archivos) y, en cualquier vista, soltar el .zip o el .txt sobre la ventana. Se abre un panel con lo
+    que trae el archivo y tres preguntas (en qué chat va, cuál número propio si hay varios, cuál de los autores es
+    el usuario); la de día/mes solo sale cuando ninguna fecha lo deja claro. Un mensaje con foto que no vino en la
+    exportación («sin archivos») se ve como «[foto que no venía en el chat exportado]».
