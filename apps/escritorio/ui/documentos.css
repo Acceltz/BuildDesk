@@ -15,14 +15,19 @@
 .doc-tabla td,.doc-tabla tbody tr:last-child td{border:1px solid #c8ced8;padding:4px 8px;vertical-align:top;color:inherit}
 .doc-tabla tbody tr:hover td{background:transparent}
 .doc-tabla td .doc-p{margin:0}
+.doc-tabla td.doc-sigue{border-top-style:hidden}
 .doc-img{max-width:100%;height:auto;vertical-align:middle;margin:4px 0}
 .doc-falta{color:#8a94a6;font-size:12px}
 .doc-salto{border:0;border-top:2px dashed #c8ced8;margin:24px -56px}
 .doc-aviso{background:#fef0c7;color:#7a2e0e;border-radius:6px;padding:6px 10px;margin:0 0 10px;font-size:12.5px}
 .doc-pre{margin:0;white-space:pre-wrap;font:12.5px/1.5 var(--mono)}
+/* En la hoja blanca, sin los colores del tema (oscuro incluido) que ponen app.css y el visor general. */
+.docv-pagina .doc-pre{background:transparent;border:0;border-radius:0;padding:0;color:inherit}
 .doc-correo{border-collapse:collapse;margin:0 0 16px;font-size:13px}
-.doc-correo th{text-align:left;color:#5b6577;font-weight:600;padding:2px 12px 2px 0;vertical-align:top}
-.doc-correo td{padding:2px 0}
+.doc-correo th{text-align:left;color:#5b6577;font-weight:600;padding:2px 12px 2px 0;vertical-align:top;background:transparent;border:0}
+.doc-correo td{padding:2px 0;border:0}
+.doc-correo tbody tr:hover td{background:transparent}
+.doc-diagrama{border-left:3px solid #c8ced8;padding-left:10px;margin:6px 0}
 
 /* Fotos HEIC y las de adentro de un .zip. */
 .docv-foto{margin:auto;text-align:center}

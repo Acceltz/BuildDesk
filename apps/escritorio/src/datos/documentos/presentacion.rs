@@ -4,7 +4,9 @@
 use std::io::Read;
 
 use super::xml::{self, Ev, esc};
-use super::{Diapositiva, Documento, MAX_HTML, MAX_PARTE, Paquete, danado};
+use super::{
+    Diapositiva, Documento, FALTA_IMAGEN, MAX_HTML, MAX_PARTE, MAX_PROFUNDIDAD, Paquete, danado,
+};
 
 /// Lo más de diapositivas que se muestran.
 const MAX_DIAPOSITIVAS: usize = 300;
@@ -45,14 +47,17 @@ pub fn pptx(bytes: &[u8]) -> Result<Documento, String> {
     }
     Ok(Documento::Diapositivas {
         diapositivas,
-        recortado,
+        recortado: recortado || p.sin_cupo,
     })
 }
 
 fn diapositiva(p: &mut Paquete<'_>, parte: &str, x: &str) -> Diapositiva {
     let rels = p.relaciones(parte);
-    // Pila de HTML: la diapositiva, y dentro las tablas, filas y celdas.
+    // Pila de HTML: la diapositiva, y dentro las tablas, filas y celdas. `largo`: lo que suma todo lo puesto (sin
+    // recorrer la pila a cada paso).
     let mut pila = vec![String::new()];
+    let mut largo = 0usize;
+    let mut cortada = false;
     let mut parrafo = String::new();
     let mut imagenes = Vec::new();
     let (mut saltar, mut titulo, mut en_t, mut negrita) = (0usize, false, false, false);
@@ -77,14 +82,32 @@ fn diapositiva(p: &mut Paquete<'_>, parte: &str, x: &str) -> Diapositiva {
                 "rPr" => negrita = matches!(e.attr("b").as_deref(), Some("1" | "true")),
                 "t" => en_t = true,
                 "br" => parrafo.push_str("<br>"),
+                // Tablas dentro de tablas sin fin (un archivo armado para trabar): hasta aquí se lee.
+                "tbl" | "tr" | "tc" if pila.len() >= MAX_PROFUNDIDAD => {
+                    cortada = true;
+                    return false;
+                }
                 "tbl" | "tr" | "tc" => pila.push(String::new()),
                 "blip" => {
-                    if let Some(src) = e
-                        .attr_r("embed")
-                        .and_then(|id| rels.get(&id))
-                        .and_then(|parte| p.imagen_src(parte))
-                    {
-                        imagenes.push(src);
+                    if let Some(parte) = e.attr_r("embed").and_then(|id| rels.get(&id)) {
+                        match p.imagen_src(parte) {
+                            Some(src) => imagenes.push(src),
+                            // Que se note que ahí iba una foto.
+                            None => {
+                                largo += FALTA_IMAGEN.len();
+                                if let Some(arriba) = pila.last_mut() {
+                                    arriba.push_str(FALTA_IMAGEN);
+                                }
+                            }
+                        }
+                    }
+                }
+                // Un diagrama (SmartArt): su texto está en otra parte del paquete.
+                "relIds" => {
+                    let html = p.diagrama(e.attr_r("dm").and_then(|id| rels.get(&id)));
+                    largo += html.len();
+                    if let Some(arriba) = pila.last_mut() {
+                        arriba.push_str(&html);
                     }
                 }
                 _ => {}
@@ -105,6 +128,7 @@ fn diapositiva(p: &mut Paquete<'_>, parte: &str, x: &str) -> Diapositiva {
                     } else {
                         format!("<div class=\"doc-p\">{parrafo}</div>")
                     };
+                    largo += html.len();
                     if let Some(arriba) = pila.last_mut() {
                         arriba.push_str(&html);
                     }
@@ -117,6 +141,8 @@ fn diapositiva(p: &mut Paquete<'_>, parte: &str, x: &str) -> Diapositiva {
                         "tr" => format!("<tr>{dentro}</tr>"),
                         _ => format!("<td>{dentro}</td>"),
                     };
+                    // Lo de adentro ya se contó: solo suman las etiquetas.
+                    largo += html.len() - dentro.len();
                     if let Some(arriba) = pila.last_mut() {
                         arriba.push_str(&html);
                     }
@@ -124,9 +150,15 @@ fn diapositiva(p: &mut Paquete<'_>, parte: &str, x: &str) -> Diapositiva {
                 _ => {}
             },
         }
-        pila.iter().map(String::len).sum::<usize>() < MAX_HTML
+        cortada = largo + parrafo.len() >= MAX_HTML;
+        !cortada
     });
     let mut html = pila.concat();
+    if cortada {
+        html.push_str(
+            "<div class=\"doc-aviso\">Esta diapositiva sigue: ábrala con Windows para verla completa.</div>",
+        );
+    }
     if leido.is_err() {
         html.push_str("<div class=\"doc-aviso\">Esta diapositiva está dañada: se muestra lo que se pudo leer.</div>");
     }
@@ -151,21 +183,33 @@ pub fn ppt(bytes: &[u8]) -> Result<Documento, String> {
         .read_to_end(&mut s)
         .map_err(danado)?;
     let mut textos: Vec<Vec<String>> = Vec::new();
+    let mut vueltas = 0u32;
     // Fin de cada contenedor abierto y si es la lista de diapositivas.
     let mut abiertos: Vec<(usize, bool)> = Vec::new();
+    // Cuántos de los abiertos son la lista (para no recorrer la pila a cada registro).
+    let mut listas = 0usize;
     let mut i = 0;
     while i + 8 <= s.len() {
-        while abiertos.last().is_some_and(|&(fin, _)| i >= fin) {
+        vueltas = vueltas.wrapping_add(1);
+        if vueltas.is_multiple_of(4096) && super::vencido() {
+            break;
+        }
+        while let Some(&(fin, lista)) = abiertos.last()
+            && i >= fin
+        {
             abiertos.pop();
+            listas -= usize::from(lista);
         }
         let ver_inst = u16::from_le_bytes([s[i], s[i + 1]]);
         let tipo = u16::from_le_bytes([s[i + 2], s[i + 3]]);
         let largo = u32::from_le_bytes([s[i + 4], s[i + 5], s[i + 6], s[i + 7]]) as usize;
         let cuerpo = i + 8;
         let fin = cuerpo.saturating_add(largo).min(s.len());
-        let en_lista = abiertos.iter().any(|&(_, l)| l);
+        let en_lista = listas > 0;
         if ver_inst & 0x0F == 0x0F {
-            abiertos.push((fin, tipo == SLIDE_LIST_WITH_TEXT && ver_inst >> 4 == 0));
+            let lista = tipo == SLIDE_LIST_WITH_TEXT && ver_inst >> 4 == 0;
+            listas += usize::from(lista);
+            abiertos.push((fin, lista));
             i = cuerpo;
             continue;
         }
@@ -201,8 +245,15 @@ pub fn ppt(bytes: &[u8]) -> Result<Documento, String> {
     let diapositivas = textos
         .into_iter()
         .take(MAX_DIAPOSITIVAS)
-        .map(|partes| {
+        .enumerate()
+        .map(|(n, partes)| {
             let mut html = String::new();
+            if n == 0 {
+                html.push_str(
+                    "<div class=\"doc-aviso\">Presentación antigua (.ppt): se muestra solo el texto de títulos y \
+                     cuerpo, sin imágenes ni cuadros de texto sueltos.</div>",
+                );
+            }
             for (k, t) in partes.iter().enumerate() {
                 for linea in t
                     .split(['\r', '\n', '\u{0b}'])

@@ -76,4 +76,10 @@ Agregadas en la versión 2 (visor de documentos de oficina), revisado el 2026-12
 | zune-heic (y `zune-core`, `zune-isobmff`, `zune-inflate`) | 0.5.1 | MIT o Apache-2.0 o Zlib | ver fotos de iPhone (.heic) |
 | jpeg-encoder | 0.7.1 | (MIT o Apache-2.0) e IJG | pasar la foto .heic a JPEG para mostrarla. La licencia IJG pide decir: «this software is based in part on the work of the Independent JPEG Group» |
 
+Estas traen indirectas: `fast-float2`, `typed-path`, `debug_unsafe`, `multiversion_no_op`, `zeroize_derive` y
+`core_detect` (MIT o Apache-2.0), `cfg_aliases` y `nix` (MIT; `nix` solo se compila en Linux y Mac, no entra en el
+programa de Windows), `zopfli` (Apache-2.0), `constant_time_eq` (CC0, MIT-0 o Apache-2.0) y `encoding_rs`
+((Apache-2.0 o MIT) y BSD-3-Clause, sin modificar: como con `brotli`, la parte BSD solo pide conservar su aviso de
+copyright).
+
 Ninguna es GPL ni AGPL. (El crate `heic`, que también lee HEIC, es AGPL: no se usa.)

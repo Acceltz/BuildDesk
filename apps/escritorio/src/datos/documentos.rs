@@ -9,10 +9,12 @@
 //!   estilos; las imágenes van como `data:` (solo PNG, JPEG, GIF, BMP y WebP); nunca se corren macros ni se siguen
 //!   enlaces externos (imágenes «vinculadas» incluidas).
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use serde::Serialize;
@@ -36,8 +38,14 @@ const MAX_HTML: usize = 3 * 1024 * 1024;
 /// Lo más de imágenes por documento (en bytes, antes de pasarlas a `data:`), y por imagen.
 const MAX_IMAGENES: usize = 25 * 1024 * 1024;
 const MAX_IMAGEN: u64 = 8 * 1024 * 1024;
-/// Lo más que se espera a que un archivo se lea.
+/// Lo más que se espera a que un archivo se lea (y lo más que trabaja el hilo que lo lee: ver [`vencido`]).
 const TIEMPO: Duration = Duration::from_secs(30);
+/// Cuántos archivos se pueden estar leyendo a la vez (cada lectura ocupa memoria y un núcleo).
+const MAX_A_LA_VEZ: usize = 2;
+/// Lo más de diagramas (SmartArt) que se leen por documento.
+const MAX_DIAGRAMAS: usize = 50;
+/// Lo más de párrafos, tablas, filas y celdas metidos unos dentro de otros (un documento normal no pasa de 20).
+const MAX_PROFUNDIDAD: usize = 64;
 
 /// Lo que ve la pantalla (`ui/documentos.js`).
 #[derive(Debug, Serialize)]
@@ -48,9 +56,10 @@ pub enum Documento {
         html: String,
         recortado: bool,
     },
-    /// Excel: una tabla por hoja.
+    /// Excel: una tabla por hoja. `recortado`: el libro trae más hojas o más celdas de las que se muestran.
     Hojas {
         hojas: Vec<Hoja>,
+        recortado: bool,
     },
     /// PowerPoint: cada diapositiva con su texto y sus imágenes.
     Diapositivas {
@@ -133,12 +142,73 @@ pub async fn ver_en_zip(d: &Datos, relativa: &str, nombre: &str) -> R<Documento>
 }
 
 /// Aparte de la ventana y con tope de tiempo; si se cae por dentro (un archivo armado para eso), la app sigue.
+/// Pasado el tope, el hilo deja de trabajar solo (tokio no puede pararlo desde afuera): los ciclos largos miran
+/// [`vencido`]. Y no se leen más de [`MAX_A_LA_VEZ`] archivos al mismo tiempo.
 async fn en_hilo(f: impl FnOnce() -> Documento + Send + 'static) -> Documento {
-    match tokio::time::timeout(TIEMPO, tokio::task::spawn_blocking(f)).await {
+    let Some(cupo) = Cupo::tomar() else {
+        return no_se_puede(
+            "Todavía se están abriendo otros archivos: espere un momento y vuelva a intentar.",
+        );
+    };
+    let tarea = tokio::task::spawn_blocking(move || {
+        // Se sueltan al terminar el hilo de verdad, también si se cae por dentro.
+        let _cupo = cupo;
+        let _plazo = Plazo::poner(TIEMPO);
+        f()
+    });
+    match tokio::time::timeout(TIEMPO, tarea).await {
         Ok(Ok(doc)) => doc,
         Ok(Err(_)) => no_se_puede("No se pudo leer este archivo (puede estar dañado)."),
         Err(_) => no_se_puede("Este archivo tarda demasiado en abrirse aquí."),
     }
+}
+
+/// Las lecturas en curso.
+static EN_CURSO: AtomicUsize = AtomicUsize::new(0);
+
+struct Cupo;
+
+impl Cupo {
+    fn tomar() -> Option<Self> {
+        EN_CURSO
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < MAX_A_LA_VEZ).then_some(n + 1)
+            })
+            .ok()
+            .map(|_| Cupo)
+    }
+}
+
+impl Drop for Cupo {
+    fn drop(&mut self) {
+        EN_CURSO.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+thread_local! {
+    /// Hasta cuándo puede trabajar la lectura de este hilo (`None`: sin tope, como en las pruebas).
+    static PLAZO: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// El tope de tiempo de la lectura de este hilo, mientras viva.
+struct Plazo;
+
+impl Plazo {
+    fn poner(tiempo: Duration) -> Self {
+        PLAZO.with(|p| p.set(Some(Instant::now() + tiempo)));
+        Plazo
+    }
+}
+
+impl Drop for Plazo {
+    fn drop(&mut self) {
+        PLAZO.with(|p| p.set(None));
+    }
+}
+
+/// A esta lectura se le acabó el tiempo: hay que dejar de trabajar (la pantalla ya dijo «tarda demasiado»).
+fn vencido() -> bool {
+    PLAZO.with(|p| p.get().is_some_and(|t| Instant::now() >= t))
 }
 
 fn leer_archivo(ruta: &Path, dentro: Option<&str>) -> Documento {
@@ -477,6 +547,10 @@ struct Paquete<'a> {
     zip: zip::ZipArchive<Cursor<&'a [u8]>>,
     /// Bytes de imágenes ya puestas (tope [`MAX_IMAGENES`]).
     imagenes: usize,
+    /// Alguna imagen se dejó de mostrar porque ya no cabían más (se avisa que el documento sigue).
+    sin_cupo: bool,
+    /// Diagramas (SmartArt) ya leídos.
+    diagramas: usize,
 }
 
 impl<'a> Paquete<'a> {
@@ -484,6 +558,8 @@ impl<'a> Paquete<'a> {
         Ok(Self {
             zip: zip::ZipArchive::new(Cursor::new(bytes)).map_err(danado)?,
             imagenes: 0,
+            sin_cupo: false,
+            diagramas: 0,
         })
     }
 
@@ -545,14 +621,20 @@ impl<'a> Paquete<'a> {
     }
 
     /// Una imagen del paquete como `data:`; `None` si no se puede mostrar (EMF, TIFF, muy grande, ya hay muchas).
+    /// Las imágenes cuentan solo contra su tope ([`MAX_IMAGENES`]), no contra el del texto.
     fn imagen_src(&mut self, parte: &str) -> Option<String> {
         tipo_imagen(&extension(parte))?;
         if self.imagenes >= MAX_IMAGENES {
+            self.sin_cupo = true;
             return None;
         }
         let datos = self.bytes(parte, MAX_IMAGEN)?;
         // El tipo lo dice el contenido, no el nombre de la parte.
         let tipo = imagen_real(&datos)?;
+        if self.imagenes + datos.len() > MAX_IMAGENES {
+            self.sin_cupo = true;
+            return None;
+        }
         self.imagenes += datos.len();
         Some(data_uri(tipo, &datos))
     }
@@ -561,10 +643,49 @@ impl<'a> Paquete<'a> {
     fn imagen(&mut self, parte: &str) -> String {
         match self.imagen_src(parte) {
             Some(src) => format!("<img class=\"doc-img\" alt=\"\" src=\"{src}\">"),
-            None => "<span class=\"doc-falta\">[imagen]</span>".into(),
+            None => FALTA_IMAGEN.into(),
         }
     }
+
+    /// El texto de un diagrama (SmartArt: organigramas, flujos), que está en otra parte del paquete
+    /// (`diagrams/dataN.xml`), un párrafo por cuadro. Si no se puede, un aviso.
+    fn diagrama(&mut self, parte: Option<&String>) -> String {
+        const AVISO: &str =
+            "<div class=\"doc-aviso\">[Diagrama: ábralo con Windows para verlo completo.]</div>";
+        self.diagramas += 1;
+        let xml = match parte {
+            Some(p) if self.diagramas <= MAX_DIAGRAMAS => self.texto(p).ok().flatten(),
+            _ => None,
+        };
+        let Some(xml) = xml else {
+            return AVISO.into();
+        };
+        let (mut html, mut linea, mut en_t) = (String::new(), String::new(), false);
+        let _ = xml::recorrer(&xml, |ev| {
+            match ev {
+                // Solo el texto que está directo en un `t` (`a:t`), no los espacios entre etiquetas.
+                xml::Ev::Abre(e) => en_t = e.nombre == "t",
+                xml::Ev::Texto(t) if en_t => linea.push_str(t),
+                xml::Ev::Cierra("p") => {
+                    if !linea.trim().is_empty() {
+                        html.push_str(&format!("<div class=\"doc-p\">{}</div>", esc(&linea)));
+                    }
+                    linea.clear();
+                }
+                xml::Ev::Cierra(_) => en_t = false,
+                xml::Ev::Texto(_) => {}
+            }
+            html.len() + linea.len() < MAX_HTML
+        });
+        if html.is_empty() {
+            return AVISO.into();
+        }
+        format!("<div class=\"doc-diagrama\">{html}</div>")
+    }
 }
+
+/// Lo que se pone donde iba una imagen que no se puede mostrar.
+const FALTA_IMAGEN: &str = "<span class=\"doc-falta\">[imagen]</span>";
 
 /// `word` + `media/image1.png` → `word/media/image1.png`; `ppt/slides` + `../media/a.png` → `ppt/media/a.png`;
 /// `/xl/x.xml` → `xl/x.xml`. Nunca sale de la raíz del paquete.

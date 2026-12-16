@@ -4,13 +4,24 @@
 use super::xml::esc;
 use super::{Documento, MAX_HTML, danado, parrafos};
 
-/// Texto plano: UTF-8, o Windows-1252 (como lo guarda Excel en español) si no es UTF-8.
+/// Texto plano: UTF-16 con su marca (el «Texto Unicode» de Excel y el Bloc de notas), UTF-8, o Windows-1252 (como
+/// lo guarda Excel en español) si no es UTF-8.
 pub fn plano(bytes: &[u8]) -> Documento {
     let b = &bytes[..bytes.len().min(MAX_HTML)];
-    let t = match std::str::from_utf8(b) {
-        Ok(t) => t.trim_start_matches('\u{feff}').to_string(),
-        Err(e) if e.error_len().is_none() => String::from_utf8_lossy(b).into_owned(),
-        Err(_) => b.iter().map(|&b| super::word::cp1252(b)).collect(),
+    let utf16 = |resto: &[u8], de: fn([u8; 2]) -> u16| {
+        let u: Vec<u16> = resto.as_chunks::<2>().0.iter().map(|p| de(*p)).collect();
+        String::from_utf16_lossy(&u)
+    };
+    let t = if let Some(resto) = b.strip_prefix(&[0xFF, 0xFE]) {
+        utf16(resto, u16::from_le_bytes)
+    } else if let Some(resto) = b.strip_prefix(&[0xFE, 0xFF]) {
+        utf16(resto, u16::from_be_bytes)
+    } else {
+        match std::str::from_utf8(b) {
+            Ok(t) => t.trim_start_matches('\u{feff}').to_string(),
+            Err(e) if e.error_len().is_none() => String::from_utf8_lossy(b).into_owned(),
+            Err(_) => b.iter().map(|&b| super::word::cp1252(b)).collect(),
+        }
     };
     Documento::Html {
         html: format!("<pre class=\"doc-pre\">{}</pre>", esc(&t)),
@@ -37,8 +48,7 @@ pub fn eml(bytes: &[u8]) -> Documento {
             "Fecha",
             l.fecha
                 .map(|f| {
-                    // Hora de Colombia (UTC menos 5).
-                    (f - chrono::Duration::hours(5))
+                    f.with_timezone(&correo::clasificar::colombia())
                         .format("%d/%m/%Y %H:%M")
                         .to_string()
                 })
@@ -109,21 +119,32 @@ pub fn rtf(bytes: &[u8]) -> Result<Documento, String> {
     Ok(Documento::Html { html, recortado })
 }
 
+/// Lo más de grupos `{…}` metidos unos dentro de otros que se llevan (un documento normal no pasa de 20).
+const MAX_GRUPOS: usize = 1000;
+
 fn texto_rtf(b: &[u8]) -> String {
     let mut s = String::new();
-    // Por grupo: si se salta, y cuántas letras de reemplazo van después de \uN.
+    // Por grupo: si se salta, y cuántas letras de reemplazo van después de \uN. Pasado el tope de grupos, los de
+    // más adentro se cuentan (`de_mas`) pero no se guardan: siguen como su grupo de afuera.
     let mut pila: Vec<(bool, usize)> = vec![(false, 1)];
+    let mut de_mas = 0usize;
     let mut saltar_letras = 0usize;
     let mut i = 0;
     while i < b.len() && s.len() < MAX_HTML {
         let (salta, uc) = *pila.last().unwrap_or(&(false, 1));
         match b[i] {
             b'{' => {
-                pila.push((salta, uc));
+                if pila.len() < MAX_GRUPOS {
+                    pila.push((salta, uc));
+                } else {
+                    de_mas += 1;
+                }
                 i += 1;
             }
             b'}' => {
-                if pila.len() > 1 {
+                if de_mas > 0 {
+                    de_mas -= 1;
+                } else if pila.len() > 1 {
                     pila.pop();
                 }
                 i += 1;

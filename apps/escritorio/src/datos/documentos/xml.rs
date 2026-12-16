@@ -48,10 +48,16 @@ pub enum Ev<'x> {
 
 /// Pasa cada pedazo del XML a `f`; `f` devuelve `false` para parar (por ejemplo, si ya hay demasiado). Un elemento
 /// vacío (`<w:br/>`) llega como `Abre` y `Cierra`. Si el XML está dañado devuelve el error, pero lo que ya pasó a `f`
-/// queda (se muestra lo que se pudo leer).
+/// queda (se muestra lo que se pudo leer). También para solo si a esta lectura se le acabó el tiempo
+/// ([`super::vencido`]).
 pub fn recorrer(xml: &str, mut f: impl FnMut(Ev<'_>) -> bool) -> Result<(), String> {
     let mut lector = Reader::from_str(xml);
+    let mut vueltas = 0u32;
     loop {
+        vueltas = vueltas.wrapping_add(1);
+        if vueltas.is_multiple_of(4096) && super::vencido() {
+            return Err("se acabó el tiempo".into());
+        }
         let seguir = match lector.read_event().map_err(|e| e.to_string())? {
             Event::Start(e) => {
                 let local = e.local_name();

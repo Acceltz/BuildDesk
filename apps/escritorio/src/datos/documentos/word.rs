@@ -4,11 +4,11 @@
 //! tablas (con celdas unidas a lo ancho), imágenes, saltos de línea y de página. Los encabezados, pies de página,
 //! notas al pie y comentarios no se muestran.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
 use super::xml::{self, Ev, esc};
-use super::{Documento, MAX_PARTE, Paquete, Salida, danado, parrafos};
+use super::{Documento, MAX_PARTE, MAX_PROFUNDIDAD, Paquete, Salida, danado, parrafos};
 
 #[derive(Default, Clone)]
 struct Estilo {
@@ -23,11 +23,18 @@ struct Nivel {
     texto: String,
 }
 
-/// Las listas numeradas (`numbering.xml`): cada lista apunta a un modelo con 9 niveles.
+/// Las listas numeradas (`numbering.xml`): cada lista (`num`) apunta a un modelo (`abstractNum`) con 9 niveles.
 #[derive(Default)]
 struct Numeracion {
     modelos: HashMap<String, Vec<Nivel>>,
+    /// Lista → modelo.
     listas: HashMap<String, String>,
+    /// «Establecer valor de numeración»: (lista, nivel) → con qué número empieza esa lista.
+    inicios: HashMap<(String, usize), u32>,
+    /// Las listas con inicio propio, y las que ya empezaron.
+    con_inicio: HashSet<String>,
+    arrancadas: HashSet<String>,
+    /// La cuenta va por modelo: varias listas del mismo modelo siguen una sola numeración, como en Word.
     cuentas: HashMap<String, [Option<u32>; 9]>,
 }
 
@@ -35,9 +42,30 @@ impl Numeracion {
     fn leer(xml: &str) -> Self {
         let mut n = Numeracion::default();
         let (mut modelo, mut nivel, mut lista) = (None::<String>, None::<usize>, None::<String>);
+        let mut cambiado = None::<usize>;
+        // Modelos que son solo un enlace a un estilo de lista (`numStyleLink`), y el modelo que define cada estilo.
+        let (mut enlaces, mut definidos) = (HashMap::new(), HashMap::new());
         let _ = xml::recorrer(xml, |ev| {
             match ev {
                 Ev::Abre(e) => match e.nombre {
+                    "numStyleLink" | "styleLink" => {
+                        if let (Some(m), Some(v)) = (&modelo, e.attr("val")) {
+                            if e.nombre == "numStyleLink" {
+                                enlaces.insert(m.clone(), v);
+                            } else {
+                                definidos.insert(v, m.clone());
+                            }
+                        }
+                    }
+                    "lvlOverride" => cambiado = e.attr("ilvl").and_then(|v| v.parse().ok()),
+                    "startOverride" => {
+                        if let (Some(l), Some(i), Some(v)) =
+                            (&lista, cambiado, e.attr("val").and_then(|v| v.parse().ok()))
+                        {
+                            n.inicios.insert((l.clone(), i.min(8)), v);
+                            n.con_inicio.insert(l.clone());
+                        }
+                    }
                     "abstractNum" => {
                         modelo = e.attr("abstractNumId");
                         if let Some(m) = &modelo {
@@ -72,21 +100,45 @@ impl Numeracion {
                 },
                 Ev::Cierra("abstractNum") => modelo = None,
                 Ev::Cierra("lvl") => nivel = None,
+                Ev::Cierra("lvlOverride") => cambiado = None,
                 Ev::Cierra("num") => lista = None,
                 _ => {}
             }
             true
         });
+        // Una lista hecha con un estilo de lista: sus niveles están en el modelo que define ese estilo.
+        for modelo in n.listas.values_mut() {
+            if let Some(real) = enlaces.get(modelo).and_then(|estilo| definidos.get(estilo)) {
+                *modelo = real.clone();
+            }
+        }
         n
     }
 
     /// El número o la viñeta de un párrafo de la lista `id`, nivel `ilvl` (y avanza la cuenta).
     fn siguiente(&mut self, id: &str, ilvl: usize) -> Option<String> {
         let ilvl = ilvl.min(8);
-        let niveles = self.modelos.get(self.listas.get(id)?)?;
+        let modelo = self.listas.get(id)?;
+        let niveles = self.modelos.get(modelo)?;
         let nv = niveles.get(ilvl)?;
-        let cuentas = self.cuentas.entry(id.to_string()).or_insert([None; 9]);
-        cuentas[ilvl] = Some(cuentas[ilvl].map_or(nv.inicio, |c| c + 1));
+        let cuentas = self.cuentas.entry(modelo.clone()).or_insert([None; 9]);
+        let inicios = &self.inicios;
+        let inicio = |k: usize, otro: &Nivel| {
+            inicios
+                .get(&(id.to_string(), k))
+                .copied()
+                .unwrap_or(otro.inicio)
+        };
+        // Una lista con inicio propio vuelve a empezar la cuenta la primera vez que aparece.
+        if self.con_inicio.contains(id) && self.arrancadas.insert(id.to_string()) {
+            for k in 0..9 {
+                if inicios.contains_key(&(id.to_string(), k)) {
+                    cuentas[k..].fill(None);
+                    break;
+                }
+            }
+        }
+        cuentas[ilvl] = Some(cuentas[ilvl].map_or(inicio(ilvl, nv), |c| c + 1));
         for c in cuentas.iter_mut().skip(ilvl + 1) {
             *c = None;
         }
@@ -97,7 +149,7 @@ impl Numeracion {
                 let mut texto = nv.texto.clone();
                 // De atrás para adelante, para que «%1» no se coma el principio de «%10».
                 for (k, otro) in niveles.iter().enumerate().take(ilvl + 1).rev() {
-                    let valor = cuentas[k].unwrap_or(otro.inicio);
+                    let valor = cuentas[k].unwrap_or(inicio(k, otro));
                     texto = texto.replace(&format!("%{}", k + 1), &numero(valor, &otro.formato));
                 }
                 Some(texto)
@@ -262,7 +314,8 @@ struct Formato {
 }
 
 /// Lo que se salta entero: la versión vieja repetida (`mc:Fallback`), los códigos de campo, lo borrado con control
-/// de cambios, y la configuración de la sección.
+/// de cambios y el formato de antes de cada cambio (`pPrChange`…: se ve el formato actual), y la configuración de
+/// la sección.
 const SALTAR: &[&str] = &[
     "Fallback",
     "instrText",
@@ -270,7 +323,33 @@ const SALTAR: &[&str] = &[
     "del",
     "moveFrom",
     "sectPr",
+    "pPrChange",
+    "rPrChange",
+    "tcPrChange",
+    "tblPrChange",
+    "trPrChange",
+    "tblGridChange",
+    "numberingChange",
+    "sectPrChange",
 ];
+
+/// Un símbolo insertado (`w:sym`) de las letras de símbolos, para las casillas de las listas de chequeo. Los
+/// demás no se muestran (sería adivinar).
+fn simbolo(fuente: &str, codigo: u32) -> Option<&'static str> {
+    // Word los guarda en la zona privada (F0FE) o sin ella (00FE).
+    let c = if codigo >= 0xF000 {
+        codigo - 0xF000
+    } else {
+        codigo
+    };
+    match (fuente.to_lowercase().as_str(), c) {
+        ("wingdings", 0xFE | 0x78 | 0xFD) | ("wingdings 2", 0x54 | 0x53) => Some("☒"),
+        ("wingdings", 0xA8 | 0x6F | 0x72) | ("wingdings 2", 0xA3 | 0xA0) => Some("☐"),
+        ("wingdings", 0xFC) | ("wingdings 2", 0x50) => Some("✓"),
+        ("wingdings", 0xFB) | ("wingdings 2", 0x4F) => Some("✗"),
+        _ => None,
+    }
+}
 
 pub fn docx(bytes: &[u8]) -> Result<Documento, String> {
     let mut p = Paquete::abrir(bytes)?;
@@ -299,6 +378,8 @@ pub fn docx(bytes: &[u8]) -> Result<Documento, String> {
     let mut salida = Salida { recortado: false };
     let (mut saltar, mut en_ppr, mut en_rpr, mut en_t) = (0usize, false, false, false);
     let mut formato = Formato::default();
+    // Una casilla de formulario (`w:checkBox`): si está marcada, y lo que trae de fábrica.
+    let mut casilla: Option<(Option<bool>, bool)> = None;
 
     let leido = xml::recorrer(&cuerpo, |ev| {
         if saltar > 0 {
@@ -332,6 +413,11 @@ pub fn docx(bytes: &[u8]) -> Result<Documento, String> {
                     }
                     saltar = 1;
                     return true;
+                }
+                // Tablas dentro de tablas sin fin (un archivo armado para trabar): hasta aquí se lee.
+                if matches!(e.nombre, "p" | "tbl" | "tr" | "tc") && pila.len() >= MAX_PROFUNDIDAD {
+                    salida.recortado = true;
+                    return false;
                 }
                 match e.nombre {
                     "p" => pila.push(Marco {
@@ -427,7 +513,27 @@ pub fn docx(bytes: &[u8]) -> Result<Documento, String> {
                         poner(&mut pila, &mut largo, html);
                     }
                     "noBreakHyphen" => poner(&mut pila, &mut largo, "-"),
-                    // Imágenes: solo las que vienen dentro del documento (`r:embed`), nunca las vinculadas.
+                    "sym" => {
+                        let codigo = e
+                            .attr("char")
+                            .and_then(|c| u32::from_str_radix(&c, 16).ok())
+                            .unwrap_or(0);
+                        if let Some(s) = simbolo(&e.attr("font").unwrap_or_default(), codigo) {
+                            poner(&mut pila, &mut largo, s);
+                        }
+                    }
+                    "checkBox" => casilla = Some((None, false)),
+                    "checked" | "default" if casilla.is_some() => {
+                        if let Some((marcada, de_fabrica)) = &mut casilla {
+                            if e.nombre == "checked" {
+                                *marcada = Some(!apagado());
+                            } else {
+                                *de_fabrica = !apagado();
+                            }
+                        }
+                    }
+                    // Imágenes: solo las que vienen dentro del documento (`r:embed`), nunca las vinculadas. Cuentan
+                    // contra su propio tope (en `Paquete`), no contra el del texto.
                     "blip" | "imagedata" => {
                         let id = if e.nombre == "blip" {
                             e.attr_r("embed")
@@ -436,8 +542,15 @@ pub fn docx(bytes: &[u8]) -> Result<Documento, String> {
                         };
                         if let Some(parte) = id.and_then(|id| rels.get(&id)) {
                             let img = p.imagen(parte);
-                            poner(&mut pila, &mut largo, &img);
+                            if let Some(m) = pila.last_mut() {
+                                m.html.push_str(&img);
+                            }
                         }
+                    }
+                    // Un diagrama (SmartArt): su texto está en otra parte del paquete.
+                    "relIds" => {
+                        let html = p.diagrama(e.attr_r("dm").and_then(|id| rels.get(&id)));
+                        poner(&mut pila, &mut largo, &html);
                     }
                     _ => {}
                 }
@@ -472,6 +585,16 @@ pub fn docx(bytes: &[u8]) -> Result<Documento, String> {
                 "pPr" => en_ppr = false,
                 "rPr" => en_rpr = false,
                 "t" => en_t = false,
+                "checkBox" => {
+                    if let Some((marcada, de_fabrica)) = casilla.take() {
+                        let marca = if marcada.unwrap_or(de_fabrica) {
+                            "☒"
+                        } else {
+                            "☐"
+                        };
+                        poner(&mut pila, &mut largo, marca);
+                    }
+                }
                 "p" | "tbl" | "tr" | "tc" if pila.len() > 1 => {
                     let m = pila.pop().expect("hay marco");
                     let dentro = m.html.len();
@@ -491,7 +614,7 @@ pub fn docx(bytes: &[u8]) -> Result<Documento, String> {
         true
     });
 
-    // Lo que quedó abierto (documento cortado o dañado) también se muestra.
+    // Lo que quedó abierto (documento cortado o dañado) también se muestra (son pocos: hay tope de profundidad).
     while pila.len() > 1 {
         let m = pila.pop().expect("hay marco");
         let html = cerrar(m, &estilos, &mut numeracion);
@@ -505,7 +628,7 @@ pub fn docx(bytes: &[u8]) -> Result<Documento, String> {
     }
     Ok(Documento::Html {
         html,
-        recortado: salida.recortado,
+        recortado: salida.recortado || p.sin_cupo,
     })
 }
 
@@ -521,9 +644,12 @@ fn cerrar(m: Marco, estilos: &HashMap<String, Estilo>, numeracion: &mut Numeraci
             } else {
                 String::new()
             };
-            // La continuación de una celda unida hacia abajo va vacía.
-            let html = if sigue { String::new() } else { m.html };
-            format!("<td{span}>{html}</td>")
+            // La continuación de una celda unida hacia abajo va vacía y sin la raya de arriba (se ve unida).
+            if sigue {
+                format!("<td class=\"doc-sigue\"{span}></td>")
+            } else {
+                format!("<td{span}>{}</td>", m.html)
+            }
         }
         Clase::Parrafo {
             estilo,
@@ -675,23 +801,39 @@ fn texto_doc(bytes: &[u8]) -> Result<String, String> {
 }
 
 /// Las marcas de Word en el texto: fin de párrafo, celdas, saltos y campos (se deja solo el resultado del campo).
-fn limpiar_doc(t: &str) -> String {
+pub(super) fn limpiar_doc(t: &str) -> String {
     let mut s = String::with_capacity(t.len());
-    // Pila de campos: true mientras se está en el código del campo (antes del separador).
+    // Pila de campos: true mientras se está en el código del campo (antes del separador); y cuántos de la pila
+    // están en el código (para no recorrerla a cada letra).
     let mut campos: Vec<bool> = Vec::new();
+    let mut en_codigo = 0usize;
+    // En una tabla cada celda termina con 0x07 y la fila con otro 0x07: dos seguidos son fin de fila. (Una celda
+    // vacía también parte la fila; para leer el texto basta.)
+    let mut celda_antes = false;
     for c in t.chars() {
+        let fin_de_fila = c == '\u{07}' && celda_antes;
+        celda_antes = c == '\u{07}' && !fin_de_fila;
         match c {
-            '\u{13}' => campos.push(true),
+            '\u{13}' => {
+                campos.push(true);
+                en_codigo += 1;
+            }
             '\u{14}' => {
-                if let Some(c) = campos.last_mut() {
+                if let Some(c) = campos.last_mut()
+                    && *c
+                {
                     *c = false;
+                    en_codigo -= 1;
                 }
             }
             '\u{15}' => {
-                campos.pop();
+                if campos.pop() == Some(true) {
+                    en_codigo -= 1;
+                }
             }
-            _ if campos.iter().any(|&c| c) => {}
+            _ if en_codigo > 0 => {}
             '\r' | '\u{0b}' | '\u{0c}' => s.push('\n'),
+            '\u{07}' if fin_de_fila => s.push('\n'),
             '\u{07}' => s.push('\t'),
             '\t' => s.push('\t'),
             c if (c as u32) < 0x20 => {}

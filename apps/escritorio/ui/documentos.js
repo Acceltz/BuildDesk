@@ -47,7 +47,7 @@ window.visorDocumentos = (() => {
       const pagina = nodo(/\.(heic|heif|png|jpe?g|gif|bmp|webp)$/i.test(nombre || "") ? "docv-foto" : "docv-pagina", doc.html);
       return doc.recortado ? [pagina, sigue("El documento")] : [pagina];
     }
-    if (doc.tipo === "hojas") return [libro(doc.hojas)];
+    if (doc.tipo === "hojas") return doc.recortado ? [libro(doc.hojas), sigue("El libro")] : [libro(doc.hojas)];
     if (doc.tipo === "diapositivas") return diapositivas(doc);
     if (doc.tipo === "lista") return [listaZip(doc, relativa, nombre)];
     return [avisoDoc(doc.razon || "Este archivo no se puede ver aquí.", true)];
@@ -87,10 +87,14 @@ window.visorDocumentos = (() => {
   function hoja(h) {
     const filas = h.filas.length;
     const cols = Math.max(1, ...h.filas.map((f) => f.length));
-    // Celdas combinadas: la primera se estira y las demás no se pintan.
+    // Celdas combinadas: la primera se estira y las demás no se pintan. La app ya las manda revisadas y con tope;
+    // aquí además no pasan de la tabla que se pinta.
     const inicio = new Map();
     const tapada = new Set();
-    for (const [f, c, nf, nc] of h.combinadas || []) {
+    for (const [f, c, n1, n2] of h.combinadas || []) {
+      if (!(f >= 0 && c >= 0 && f < filas && c < cols && n1 >= 1 && n2 >= 1)) continue;
+      const nf = Math.min(n1, filas - f);
+      const nc = Math.min(n2, cols - c);
       inicio.set(`${f},${c}`, [nf, nc]);
       for (let i = f; i < f + nf; i++) for (let j = c; j < c + nc; j++) if (i !== f || j !== c) tapada.add(`${i},${j}`);
     }
@@ -111,7 +115,8 @@ window.visorDocumentos = (() => {
     }
     html += `</tbody></table>`;
     const caja = nodo("", html);
-    if (!filas) caja.replaceChildren(avisoDoc("Esta hoja está vacía."));
+    // Sin filas y recortada: tiene datos que ya no cupieron (no está vacía).
+    if (!filas) caja.replaceChildren(...(h.recortado ? [] : [avisoDoc("Esta hoja está vacía.")]));
     if (h.recortado) caja.append(sigue("La hoja"));
     return caja;
   }
@@ -153,10 +158,15 @@ window.visorDocumentos = (() => {
       <table class="docv-tabla docv-lista"><thead><tr><th>Archivo</th><th>Tamaño</th><th></th></tr></thead><tbody>${filas}</tbody></table>`;
     if (!doc.archivos.length) caja.append(avisoDoc("El .zip está vacío."));
     if (doc.recortado) caja.append(sigue("La lista"));
+    // Cada «Ver» cuenta: si llega tarde la respuesta de uno anterior, no se pinta.
+    let turno = 0;
     caja.addEventListener("click", async (ev) => {
       const b = ev.target.closest("[data-zip]");
       if (!b) return;
       const a = doc.archivos[+b.dataset.zip];
+      // La lista se guarda antes de cambiar nada, y mientras se lee se ve «Abriendo…» (sin la lista no hay doble clic).
+      const antes = [...caja.childNodes];
+      const t = ++turno;
       const volver = document.createElement("button");
       volver.className = "btn sm";
       volver.textContent = "‹ Volver a la lista";
@@ -164,9 +174,13 @@ window.visorDocumentos = (() => {
       const titulo = document.createElement("b");
       titulo.textContent = a.nombre;
       cab.append(volver, titulo);
+      volver.addEventListener("click", () => {
+        turno++;
+        caja.replaceChildren(...antes);
+      });
+      caja.replaceChildren(cab, avisoDoc("Abriendo…"));
       const vista = await mostrar(relativa, a.nombre, a.nombre);
-      const antes = [...caja.childNodes];
-      volver.addEventListener("click", () => caja.replaceChildren(...antes));
+      if (t !== turno) return;
       caja.replaceChildren(cab, vista);
     });
     return caja;
