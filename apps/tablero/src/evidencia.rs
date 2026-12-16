@@ -286,8 +286,11 @@ fn armar(
     doc.parrafo(
         &format!(
             "Fin de la conversación. Sacado el {} con {programa}, desde lo guardado en el Tablero de este \
-             computador: {n_mensajes} mensajes, {fotos} fotos y {archivos} archivos en lista{}.",
+             computador: {}, {} y {} en lista{}.",
             fecha_hora(&ahora),
+            cuantos(n_mensajes, "mensaje", "mensajes"),
+            cuantos(fotos, "foto", "fotos"),
+            cuantos(archivos, "archivo", "archivos"),
             if faltan > 0 {
                 format!(" ({faltan} no están en este PC)")
             } else {
@@ -375,6 +378,10 @@ fn quien(f: &Fila, chat: &Chat) -> String {
     }
 }
 
+fn cuantos(n: usize, uno: &str, varios: &str) -> String {
+    format!("{n} {}", if n == 1 { uno } else { varios })
+}
+
 fn nombre_tipo(tipo: &str) -> &'static str {
     match tipo {
         "image" => "Foto",
@@ -451,5 +458,100 @@ mod pruebas {
         assert_eq!(fecha_hora(&f), "14/12/2026 a las 21:30");
         assert_eq!(dia_largo(f.date_naive()), "lunes 14 de diciembre de 2026");
         assert_eq!(tamano(2_621_440), " (2,5 MB)");
+    }
+
+    /// Una foto inventada, grande (se debe reducir).
+    fn foto_de_prueba() -> Vec<u8> {
+        let img = image::RgbImage::from_fn(1600, 1200, |x, y| {
+            image::Rgb([(x % 256) as u8, (y % 256) as u8, 120])
+        });
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
+            .encode_image(&img)
+            .unwrap();
+        jpeg
+    }
+
+    #[tokio::test]
+    async fn un_chat_de_trabajo_sale_en_pdf_con_fotos_y_huellas_y_uno_personal_no() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let config = nucleo::config::Config::de_fabrica();
+        let org = config.organizacion.id.clone();
+        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
+        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO contratos (id, organizacion_id, codigo, nombre, lado, creado)
+                 VALUES ('k1', ?1, 'C001', 'Vía de prueba', 'obra', 'x');
+             INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, contrato_id, creado) VALUES
+                 ('w1', ?1, '120000000000000001@g.us', 'Comité de obra 🚧', 1, 'trabajo', 'k1', 'x'),
+                 ('w2', ?1, '570000000009@s.whatsapp.net', 'Familia', 0, 'sin_decidir', NULL, 'x');
+             INSERT INTO wa_chat_numeros (organizacion_id, chat_jid, numero)
+                 VALUES (?1, '120000000000000001@g.us', '573000000001');
+             INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha,
+                 texto, tipo, creado) VALUES
+                 ('m1', ?1, 'w1', 'x1', '573000000002', 'Inspectora', 0, '2026-12-14T13:05:00Z',
+                     '¿Mañana llegan los planos? ¡Necesitamos el acta! 👍🏽', 'texto', 'x'),
+                 ('m2', ?1, 'w1', 'x2', '573000000001', NULL, 1, '2026-12-14T13:10:00Z', 'Foto del frente 2', 'image', 'x'),
+                 ('m3', ?1, 'w1', 'x3', '573000000002', 'Inspectora', 0, '2026-12-15T02:30:00Z', '', 'audio', 'x'),
+                 ('m4', ?1, 'w1', 'x4', '573000000002', 'Inspectora', 0, '2026-12-15T15:00:00Z', 'Acta', 'document', 'x'),
+                 ('m5', ?1, 'w2', 'x5', '570000000009', 'Tía', 0, '2026-12-14T13:00:00Z', 'Hola', 'texto', 'x');
+             INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella) VALUES
+                 ('a2', ?1, 'm2', 'frente2.jpg', 'image/jpeg', 300000, 'whatsapp/medios/w1/frente2.jpg', 'h'),
+                 ('a3', ?1, 'm3', 'nota.ogg', 'audio/ogg', 2048, 'whatsapp/medios/w1/nota.ogg', 'h3'),
+                 ('a4', ?1, 'm4', 'Acta 7.pdf', 'application/pdf', 5000, 'whatsapp/medios/w1/no-esta.pdf', 'abc')",
+        )
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .unwrap();
+        // Un texto muy largo: se parte en renglones y páginas.
+        let largo = "El concreto del frente 2 se vació hoy con todas las pruebas de asentamiento. ".repeat(120);
+        sqlx::query(
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+             VALUES ('m6', ?, 'w1', 'x6', '573000000002', 0, '2026-12-15T16:00:00Z', ?, 'texto', 'x')",
+        )
+        .bind(&org)
+        .bind(&largo)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let medios = tmp.path().join("whatsapp/medios/w1");
+        std::fs::create_dir_all(&medios).unwrap();
+        let foto = foto_de_prueba();
+        std::fs::write(medios.join("frente2.jpg"), &foto).unwrap();
+        std::fs::write(medios.join("nota.ogg"), b"audio inventado").unwrap();
+
+        let e = exportar_chat(&pool, &carpeta, &org, "w1", None, None).await.unwrap();
+        assert_eq!((e.mensajes, e.fotos, e.archivos, e.faltan), (5, 1, 2, 1));
+        assert!(e.paginas >= 2, "el texto largo pasa de página");
+        assert!(e.ruta.starts_with("exportes") && e.ruta.ends_with("chat Comité de obra 🚧.pdf"), "{}", e.ruta);
+        let pdf = std::fs::read(tmp.path().join(&e.ruta)).unwrap();
+        assert!(pdf.starts_with(b"%PDF-1.7"));
+        let texto = String::from_utf8_lossy(&pdf);
+        // Para mirarlo a mano: TABLERO_PDF_PRUEBA=<archivo> al correr la prueba.
+        if let Some(copia) = std::env::var_os("TABLERO_PDF_PRUEBA") {
+            std::fs::write(copia, &pdf).unwrap();
+        }
+        assert!(texto.contains("/DCTDecode") && texto.contains("/FontFile2") && texto.contains("/ToUnicode"));
+        // La foto va reducida: el PDF pesa menos que la foto original más la letra completa.
+        assert!(pdf.len() < foto.len() + 400_000, "{} bytes", pdf.len());
+        // Sin rutas del PC.
+        assert!(!texto.contains(&tmp.path().display().to_string()));
+
+        // Solo una parte: del 15 (Colombia) en adelante; el mensaje de las 21:30 del 14 (hora de Colombia) no va.
+        let dia = |d: &str| d.parse::<NaiveDate>().ok();
+        let e = exportar_chat(&pool, &carpeta, &org, "w1", dia("2026-12-15"), dia("2026-12-15"))
+            .await
+            .unwrap();
+        assert_eq!(e.mensajes, 2);
+        assert!(exportar_chat(&pool, &carpeta, &org, "w1", dia("2027-01-01"), None).await.is_err());
+        assert!(exportar_chat(&pool, &carpeta, &org, "w1", dia("2026-12-15"), dia("2026-12-14")).await.is_err());
+
+        // Un chat que no es de trabajo no sale.
+        let e = exportar_chat(&pool, &carpeta, &org, "w2", None, None).await.unwrap_err();
+        assert!(format!("{e}").contains("trabajo"));
     }
 }
