@@ -1,0 +1,210 @@
+//! Paso 4.5i: la sección «Claude» de la pantalla (la conversación principal y una por etiqueta, el tope de consultas
+//! del día, «Abrir en terminal») y la conversación de la etiqueta de un chat. Lo que hacen está en
+//! `tablero::asistente::fijas`, con sus pruebas; aquí lo que pide la pantalla.
+
+use serde::Serialize;
+use tablero::asistente::consultas::{self, Cuenta};
+use tablero::asistente::fijas::{self, Ambito, Anterior, Conversacion, EtiquetaClaude};
+use tablero::asistente::pendientes::{self, Pendiente};
+use tablero::asistente::{Charla, MensajeClaude, terminal};
+
+use super::{Datos, R};
+
+fn texto(e: anyhow::Error) -> String {
+    format!("{e:#}")
+}
+
+fn ambito(a: &str) -> R<Ambito> {
+    Ambito::leer(a).map_err(texto)
+}
+
+/// Lo que se ve al abrir la sección Claude.
+#[derive(Debug, Serialize)]
+pub struct SeccionClaude {
+    /// Si Claude puede leer (Configuración → Claude).
+    pub prendido: bool,
+    /// La principal primero y luego las de cada etiqueta con Claude.
+    pub conversaciones: Vec<Conversacion>,
+    /// Todas las etiquetas (menos Personal), para prender o apagar «Claude para esta etiqueta».
+    pub etiquetas: Vec<EtiquetaClaude>,
+    /// «Hoy: 23 de 150».
+    pub cuenta: Cuenta,
+    /// Las que ya no se siguen (cerradas y las de cada chat de antes): solo para leer.
+    pub anteriores: Vec<Anterior>,
+    /// Si no se encuentra Claude Code, por qué (el botón «Abrir en terminal» lo dice).
+    pub sin_claude: Option<String>,
+}
+
+pub async fn seccion(d: &Datos) -> R<SeccionClaude> {
+    let org = d.org();
+    let hecho = async {
+        anyhow::Ok(SeccionClaude {
+            prendido: d.config.claude.leer,
+            conversaciones: fijas::lista(&d.pool, org).await?,
+            etiquetas: fijas::etiquetas(&d.pool, org).await?,
+            cuenta: consultas::de_hoy(&d.pool, &d.config).await?,
+            anteriores: fijas::anteriores(&d.pool, org).await?,
+            sin_claude: tablero::asistente::buscar_programa(&d.config.claude.programa)
+                .err()
+                .map(texto),
+        })
+    };
+    hecho.await.map_err(texto)
+}
+
+pub async fn mensajes(d: &Datos, a: &str) -> R<Vec<MensajeClaude>> {
+    fijas::mensajes(&d.pool, d.org(), &ambito(a)?)
+        .await
+        .map_err(texto)
+}
+
+/// Una pregunta a la principal o a la de una etiqueta (desde la sección, o desde un chat con `chat_id`).
+pub async fn preguntar(
+    d: &Datos,
+    a: &str,
+    chat_id: Option<&str>,
+    pregunta: &str,
+    paso: &(dyn Fn(String) + Send + Sync),
+) -> R<Charla> {
+    let tablero = std::path::PathBuf::from(super::conector_claude()?);
+    fijas::charla(
+        &d.pool,
+        &d.carpeta,
+        &d.config,
+        &tablero,
+        &ambito(a)?,
+        chat_id.filter(|c| !c.is_empty()),
+        pregunta,
+        paso,
+    )
+    .await
+    .map_err(texto)
+}
+
+/// «Empezar otra conversación»: la abierta queda guardada (en «Conversaciones anteriores»).
+pub async fn otra(d: &Datos, a: &str) -> R<()> {
+    fijas::nueva(&d.pool, d.org(), &ambito(a)?)
+        .await
+        .map_err(texto)
+}
+
+/// Prende o apaga «Claude para esta etiqueta» y deja al día la carpeta de cada conversación (cada una con la suya y
+/// sin leer las de las otras etiquetas).
+pub async fn prender_etiqueta(d: &Datos, etiqueta_id: &str, prender: bool) -> R<()> {
+    fijas::prender(&d.pool, d.org(), etiqueta_id, prender)
+        .await
+        .map_err(texto)?;
+    let tablero = std::path::PathBuf::from(super::conector_claude()?);
+    fijas::preparar(&d.pool, &d.carpeta, &d.config, &tablero, &Ambito::Principal)
+        .await
+        .map(|_| ())
+        .map_err(texto)
+}
+
+/// Las etiquetas con Claude de un chat (para el botón de Claude del chat: una, varias o ninguna).
+pub async fn de_chat(d: &Datos, chat_id: &str) -> R<Vec<EtiquetaClaude>> {
+    fijas::de_chat(&d.pool, d.org(), chat_id)
+        .await
+        .map_err(texto)
+}
+
+pub async fn leer_anterior(d: &Datos, id: &str) -> R<Vec<MensajeClaude>> {
+    fijas::leer(&d.pool, d.org(), id).await.map_err(texto)
+}
+
+/// Lo pendiente que mira el Claude principal (en «Hoy» y en su conversación).
+pub async fn pendientes(d: &Datos) -> R<Vec<Pendiente>> {
+    if !d.config.claude.leer {
+        return Ok(Vec::new());
+    }
+    pendientes::armar(&d.pool, &d.config).await.map_err(texto)
+}
+
+/// La orden para «Abrir en terminal» (sin abrir nada).
+pub async fn orden_terminal(d: &Datos, a: &str) -> R<terminal::Orden> {
+    let tablero = std::path::PathBuf::from(super::conector_claude()?);
+    fijas::orden_terminal(&d.pool, &d.carpeta, &d.config, &tablero, &ambito(a)?)
+        .await
+        .map_err(texto)
+}
+
+/// «Abrir en terminal»: la única ventana que abre el Tablero, y solo con este botón.
+pub async fn abrir_terminal(d: &Datos, a: &str) -> R<()> {
+    let orden = orden_terminal(d, a).await?;
+    terminal::abrir(&orden).map_err(texto)
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use nucleo::base;
+    use nucleo::carpeta::Carpeta;
+    use nucleo::config::Config;
+
+    async fn datos(tmp: &tempfile::TempDir, leer: bool) -> Datos {
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let mut config = Config::de_fabrica();
+        config.claude.leer = leer;
+        let pool = base::abrir(&carpeta.base()).await.unwrap();
+        base::asegurar_organizacion(&pool, &config.organizacion)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES
+                 ('cot', ?1, 'Cotizaciones', 'x'), ('per', ?1, 'Personal', 'x');
+             INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
+                 ('prov', ?1, '573000000001@s.whatsapp.net', 'Proveedor', 0, 'trabajo', 'x');
+             INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
+                 (?1, 'cot', 'wa_chat', 'prov', 'manual', 'x')",
+        )
+        .bind(&config.organizacion.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        Datos {
+            carpeta,
+            config,
+            pool,
+        }
+    }
+
+    #[tokio::test]
+    async fn la_seccion_claude_y_la_etiqueta_de_un_chat() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp, true).await;
+        let s = seccion(&d).await.unwrap();
+        assert!(s.prendido);
+        assert_eq!(s.conversaciones.len(), 1, "solo la principal");
+        assert_eq!(s.conversaciones[0].ambito, "principal");
+        assert_eq!(s.etiquetas.len(), 1, "sin Personal");
+        assert_eq!((s.cuenta.hoy, s.cuenta.tope), (0, 150));
+        assert!(de_chat(&d, "prov").await.unwrap().is_empty());
+        assert!(prender_etiqueta(&d, "per", true).await.is_err());
+        prender_etiqueta(&d, "cot", true).await.unwrap();
+        assert_eq!(de_chat(&d, "prov").await.unwrap()[0].nombre, "Cotizaciones");
+        let s = seccion(&d).await.unwrap();
+        assert_eq!(s.conversaciones[1].ambito, "etiqueta:cot");
+        assert!(mensajes(&d, "etiqueta:cot").await.unwrap().is_empty());
+        otra(&d, "principal").await.unwrap();
+        assert!(leer_anterior(&d, "no-hay").await.unwrap().is_empty());
+        assert!(pendientes(&d).await.unwrap().is_empty());
+        assert!(mensajes(&d, "chat:prov").await.is_err());
+        prender_etiqueta(&d, "cot", false).await.unwrap();
+        assert_eq!(seccion(&d).await.unwrap().conversaciones.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn sin_permiso_claude_no_abre_nada() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp, false).await;
+        assert!(!seccion(&d).await.unwrap().prendido);
+        assert!(pendientes(&d).await.unwrap().is_empty());
+        // Ni se busca Claude Code (ninguna prueba lo llama).
+        let e = preguntar(&d, "principal", None, "Hola", &|_| {})
+            .await
+            .unwrap_err();
+        assert!(e.contains("Configuración → Claude"), "{e}");
+        let e = orden_terminal(&d, "principal").await.unwrap_err();
+        assert!(e.contains("Configuración → Claude"), "{e}");
+    }
+}

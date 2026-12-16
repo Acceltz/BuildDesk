@@ -2,12 +2,19 @@
 //! externo que lance el código de producción va con `creation_flags(0x0800_0000)` (CREATE_NO_WINDOW), como
 //! `asistente/programa.rs`. Esta prueba lee el código de `apps/*/src` y `crates/*/src` y falla si un
 //! `Command::new` no lo tiene cerca.
+//!
+//! Una sola excepción (paso 4.5i): «Abrir en terminal» abre a propósito una terminal de Windows, y solo cuando el
+//! usuario toca ese botón. Vale únicamente para el `Command::new` de `apps/tablero/src/asistente/terminal.rs` que
+//! lleva la marca en su mismo renglón; la marca en cualquier otro lugar no sirve, y una segunda también falla.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Renglones después de `Command::new` en que debe estar la bandera (el armado de la orden).
 const CERCA: usize = 25;
+
+/// La única ventana pedida: el archivo y la marca que lleva su `Command::new` en el mismo renglón.
+const EXCEPCION: (&str, &str) = ("apps/tablero/src/asistente/terminal.rs", "VENTANA PEDIDA");
 
 fn archivos_rs(carpeta: &Path, lista: &mut Vec<PathBuf>) {
     let Ok(entradas) = fs::read_dir(carpeta) else {
@@ -39,6 +46,7 @@ fn todo_programa_externo_se_abre_sin_ventana() {
     );
 
     let mut vistos = 0;
+    let mut excepciones = Vec::new();
     let mut sin_bandera = Vec::new();
     for archivo in &archivos {
         let codigo = fs::read_to_string(archivo).unwrap();
@@ -55,14 +63,23 @@ fn todo_programa_externo_se_abre_sin_ventana() {
                     r.contains("creation_flags(")
                         && (r.contains("0x0800_0000") || r.contains("CREATE_NO_WINDOW"))
                 });
-            if !tiene {
-                sin_bandera.push(format!("{}:{}", archivo.display(), n + 1));
+            let donde = format!("{}:{}", archivo.display(), n + 1);
+            let ruta = archivo.to_string_lossy().replace('\\', "/");
+            if !tiene && ruta.ends_with(EXCEPCION.0) && renglon.contains(EXCEPCION.1) {
+                excepciones.push(donde);
+            } else if !tiene {
+                sin_bandera.push(donde);
             }
         }
     }
     assert!(
         vistos >= 2,
         "debería ver por lo menos los de asistente/programa.rs"
+    );
+    assert_eq!(
+        excepciones.len(),
+        1,
+        "la única ventana que el programa abre es la de «Abrir en terminal»: {excepciones:?}"
     );
     assert!(
         sin_bandera.is_empty(),

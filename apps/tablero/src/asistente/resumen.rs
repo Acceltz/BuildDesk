@@ -626,10 +626,15 @@ where
         fila.puntos = Some(&[]);
         return guardar(pool, org, fila).await;
     }
-    let respuesta = match pensar(m.pedido.clone()).await {
-        Ok(v) => revisar_respuesta(pool, org, v, &m).await,
-        Err(e) => Err(e),
-    };
+    // Paso 4.5i: cuenta en el tope común de todo Claude; si ya se llegó, queda como fallo con el aviso.
+    let respuesta =
+        match super::consultas::contar(pool, config, super::consultas::Uso::Resumen).await {
+            Err(e) => Err(e),
+            Ok(()) => match pensar(m.pedido.clone()).await {
+                Ok(v) => revisar_respuesta(pool, org, v, &m).await,
+                Err(e) => Err(e),
+            },
+        };
     match respuesta {
         Ok((resumen, puntos, descartados)) => {
             info!(

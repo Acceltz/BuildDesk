@@ -81,9 +81,17 @@ pub async fn para_claude() -> Result<crate::claude::Contexto> {
         bail!("todavía no hay base de datos: abra el Tablero una vez");
     }
     let config = Config::cargar(&carpeta.config())?;
-    let pool = base::abrir_sin_migrar(&carpeta.base())
-        .await
-        .context("al abrir tablero.db")?;
+    // Paso 4.5i: el conector de la conversación de una etiqueta solo ve lo de esa etiqueta.
+    let pool = match std::env::var("TABLERO_ETIQUETA")
+        .ok()
+        .filter(|e| !e.trim().is_empty())
+    {
+        Some(e) => crate::claude::abrir_para_etiqueta(&carpeta.base(), e.trim()).await,
+        None => base::abrir_sin_migrar(&carpeta.base())
+            .await
+            .map_err(Into::into),
+    }
+    .context("al abrir tablero.db")?;
     // Las migraciones son de la app; el conector solo trabaja con una base igual a la que conoce.
     let tiene = base::migraciones_aplicadas(&pool).await?;
     let conoce = base::MIGRACIONES.iter().count() as i64;

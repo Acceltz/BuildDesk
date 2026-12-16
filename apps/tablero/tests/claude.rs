@@ -662,3 +662,127 @@ async fn claude_lee_la_version_nueva_y_sabe_si_se_edito_o_se_borro() {
     );
     assert!(hallados[0].get("eliminado").is_none());
 }
+
+/// Paso 4.5i: el conector de la conversación de una etiqueta (`tablero mcp` con `TABLERO_ETIQUETA`) solo ve los
+/// chats y correos con esa etiqueta, dentro de lo de trabajo: ponerle la etiqueta a algo Personal no lo abre, y lo de
+/// otras etiquetas no se ve con ninguna herramienta. El conector normal sigue viendo todo lo de trabajo.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn el_conector_de_una_etiqueta_solo_ve_lo_de_esa_etiqueta() {
+    let tmp = tempfile::tempdir().unwrap();
+    let datos = tmp.path().join("TableroObras");
+    let ctx = banco(&datos, true).await;
+    for q in [
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada)
+         VALUES ('cot', ?1, 'Cotizaciones', '2026-12-01'), ('otra', ?1, 'Tramo 2', '2026-12-01')",
+        "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
+             (?1, 'cot', 'wa_chat', 'ing', 'manual', 'x'), (?1, 'cot', 'wa_chat', 'mixto', 'manual', 'x'),
+             (?1, 'cot', 'correo', 'personal', 'manual', 'x'), (?1, 'otra', 'wa_chat', 'obra', 'manual', 'x'),
+             (?1, 'otra', 'correo', 'trabajo', 'manual', 'x')",
+        "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+         VALUES ('w4', ?1, 'ing', 'W4', '573001112233', 0, '2026-12-12T09:00:00Z', 'Mando la cotización del acta',
+             'texto', '2026-12-12')",
+    ] {
+        sql(&ctx, q).await;
+    }
+    // Una propuesta que dejó otra conversación sobre un chat de otra etiqueta.
+    let (error, _) = usar(
+        &ctx,
+        "proponer",
+        json!({"sobre": "chat", "id": "obra", "tipo": "respuesta", "valor": "Listo"}),
+    )
+    .await;
+    assert!(!error);
+    let etiqueta = Contexto {
+        carpeta: Carpeta::en(&datos).unwrap(),
+        pool: tablero::claude::abrir_para_etiqueta(&Carpeta::en(&datos).unwrap().base(), "cot")
+            .await
+            .unwrap(),
+        org: ctx.org.clone(),
+    };
+    let (_, chats) = usar(&etiqueta, "chats", json!({})).await;
+    assert!(
+        chats.contains("Ing. de la entidad")
+            && !chats.contains("Obra tramo 2")
+            && !chats.contains("Primo"),
+        "{chats}"
+    );
+    let (error, correos) = usar(&etiqueta, "correos", json!({})).await;
+    assert!(
+        !error && !correos.contains("vecindad") && !correos.contains("bautizo"),
+        "{correos}"
+    );
+    for (herramienta, args) in [
+        ("leer_chat", json!({"chat_id": "obra"})),
+        ("leer_chat", json!({"chat_id": "mixto"})),
+        ("leer_correo", json!({"id": "trabajo"})),
+        ("leer_correo", json!({"id": "personal"})),
+        ("nota", json!({"chat_id": "obra"})),
+        (
+            "proponer",
+            json!({"sobre": "chat", "id": "obra", "tipo": "respuesta", "valor": "x"}),
+        ),
+    ] {
+        let (error, texto) = usar(&etiqueta, herramienta, args.clone()).await;
+        assert!(error, "{herramienta} {args}: {texto}");
+    }
+    let (error, mensajes) = usar(&etiqueta, "leer_chat", json!({"chat_id": "ing"})).await;
+    assert!(
+        !error && mensajes.contains("cotización del acta"),
+        "{mensajes}"
+    );
+    // «acta» está en todo: solo sale lo de la etiqueta.
+    let (_, hallazgos) = usar(&etiqueta, "buscar", json!({"texto": "acta"})).await;
+    let hallazgos: Vec<Value> = serde_json::from_str(&hallazgos).unwrap();
+    let ids: Vec<&str> = hallazgos
+        .iter()
+        .map(|h| h["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["ing"], "{hallazgos:?}");
+    let (_, propuestas) = usar(&etiqueta, "propuestas", json!({})).await;
+    assert!(!propuestas.contains("obra"), "{propuestas}");
+    let (error, _) = usar(
+        &etiqueta,
+        "proponer",
+        json!({"sobre": "chat", "id": "ing", "tipo": "respuesta", "valor": "Recibido"}),
+    )
+    .await;
+    assert!(!error);
+    // El conector normal (el principal) sigue viendo todo lo de trabajo.
+    let (_, chats) = usar(&ctx, "chats", json!({})).await;
+    assert!(chats.contains("Obra tramo 2") && chats.contains("Ing. de la entidad"));
+    etiqueta.pool.close().await;
+    ctx.pool.close().await;
+
+    // El ejecutable, como lo lanza la conversación de la etiqueta.
+    tokio::task::spawn_blocking(move || {
+        let mut hijo = Command::new(env!("CARGO_BIN_EXE_tablero"))
+            .env("TABLERO_DATOS", &datos)
+            .env("TABLERO_ETIQUETA", "cot")
+            .arg("mcp")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut entrada = hijo.stdin.take().unwrap();
+        writeln!(
+            entrada,
+            "{}",
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "chats", "arguments": {}}})
+        )
+        .unwrap();
+        drop(entrada);
+        let lineas: Vec<Value> = BufReader::new(hijo.stdout.take().unwrap())
+            .lines()
+            .map(|l| serde_json::from_str(&l.unwrap()).unwrap())
+            .collect();
+        assert!(hijo.wait().unwrap().success());
+        let texto = lineas[0]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            texto.contains("Ing. de la entidad") && !texto.contains("Obra tramo 2"),
+            "{texto}"
+        );
+    })
+    .await
+    .unwrap();
+}

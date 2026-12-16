@@ -11,6 +11,7 @@ mod comandos_borrar;
 mod comandos_conector_viejo;
 mod comandos_cable;
 mod comandos_celular;
+mod comandos_claude;
 mod comandos_correo;
 mod comandos_documentos;
 mod comandos_ediciones;
@@ -284,9 +285,7 @@ fn main() {
             enviar_correo,
             respuesta_auto,
             poner_respuesta_auto,
-            claude_charla,
             panel_claude,
-            claude_nueva,
             poner_nota_claude,
             revisar_alertas,
             claude_programa,
@@ -352,6 +351,15 @@ fn main() {
             comandos_cable::cable_estado,
             comandos_cable::cable_soltar,
             comandos_cable::cable_revisar,
+            comandos_claude::claude_seccion,
+            comandos_claude::claude_mensajes,
+            comandos_claude::claude_preguntar,
+            comandos_claude::claude_otra,
+            comandos_claude::claude_etiqueta,
+            comandos_claude::claude_de_chat,
+            comandos_claude::claude_anterior,
+            comandos_claude::claude_pendientes,
+            comandos_claude::claude_terminal,
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo abrir la ventana del Tablero");
@@ -585,41 +593,9 @@ async fn poner_respuesta_auto(e: Pedido<'_>, chat_id: String, texto: String) -> 
     datos::poner_respuesta_auto(e.datos()?, &chat_id, &texto).await
 }
 
-/// Lo que va haciendo Claude en la charla de un chat (para mostrarlo mientras piensa).
-#[derive(Clone, Serialize)]
-struct PasoClaude {
-    chat_id: String,
-    texto: String,
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn claude_charla(
-    app: AppHandle,
-    e: Pedido<'_>,
-    chat_id: String,
-    pregunta: String,
-) -> R<tablero::asistente::Charla> {
-    let id = chat_id.clone();
-    let paso = move |texto: String| {
-        let _ = app.emit(
-            "claude-paso",
-            PasoClaude {
-                chat_id: id.clone(),
-                texto,
-            },
-        );
-    };
-    datos::claude_charla(e.datos()?, &chat_id, &pregunta, &paso).await
-}
-
 #[tauri::command(rename_all = "snake_case")]
 async fn panel_claude(e: Pedido<'_>, chat_id: String) -> R<datos::PanelClaude> {
     datos::panel_claude(e.datos()?, &chat_id).await
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn claude_nueva(e: Pedido<'_>, chat_id: String) -> R<()> {
-    datos::claude_nueva(e.datos()?, &chat_id).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

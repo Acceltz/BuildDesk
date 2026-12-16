@@ -469,7 +469,7 @@ pub async fn hacer(
 }
 
 /// Dónde guarda Claude Code sus conversaciones en este PC: `CLAUDE_CONFIG_DIR` o `~\.claude`.
-fn dir_de_claude_code() -> Option<std::path::PathBuf> {
+pub(crate) fn dir_de_claude_code() -> Option<std::path::PathBuf> {
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(std::path::PathBuf::from)
         .or_else(|| {
