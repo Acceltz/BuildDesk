@@ -169,9 +169,17 @@ async fn claude_solo_ve_lo_de_trabajo() {
     );
     let (_, hallazgos) = usar(&ctx, "buscar", json!({"texto": "formaleteo"})).await;
     let hallazgos: Vec<Value> = serde_json::from_str(&hallazgos).unwrap();
-    assert_eq!(hallazgos.len(), 1, "solo el del chat de trabajo: {hallazgos:?}");
+    assert_eq!(
+        hallazgos.len(),
+        1,
+        "solo el del chat de trabajo: {hallazgos:?}"
+    );
     assert_eq!(hallazgos[0]["id"], "obra");
-    sql(&ctx, "DELETE FROM wa_mensajes WHERE organizacion_id = ?1 AND id IN ('voz1', 'voz2')").await;
+    sql(
+        &ctx,
+        "DELETE FROM wa_mensajes WHERE organizacion_id = ?1 AND id IN ('voz1', 'voz2')",
+    )
+    .await;
 
     // «acta» está en los seis; solo salen los dos de trabajo.
     let (error, hallazgos) = usar(&ctx, "buscar", json!({"texto": "acta"})).await;

@@ -7,7 +7,8 @@ Para numerar y pasar a `08-decisiones.md` al juntar las ramas.
    «Ajustar», girar, pantalla completa y anterior/siguiente entre las fotos del mismo chat o correo (flechas). Videos
    y audios con el reproductor de la app. `.txt`, `.csv` y `.log` tal cual (si no es UTF-8 se lee como lo guarda
    Excel, Windows-1252; de uno muy grande se ve el principio, 2 MB). Word, Excel y lo demás dicen que no se pueden ver
-   aquí y ofrecen «Abrir con Windows», que también está arriba para todo. El correo original (.eml) sigue abriendo
+   aquí y ofrecen «Abrir con Windows», que también está arriba para todo (Word, Excel, PowerPoint y zip los hace otro
+   agente, «visor-oficina», que se conecta a este visor al juntar). El correo original (.eml) sigue abriendo
    el programa de correo. Por qué: el usuario pidió no salir de la app para mirar.
 2. **PDF con el visor que ya trae WebView2, sin PDF.js** (cambia el plan, que decía PDF.js): el PDF se muestra dentro
    de la app en un marco, con el visor de PDF de Edge, que ya tiene zoom, páginas, buscar e imprimir. Por qué: no hay
@@ -25,21 +26,22 @@ Para numerar y pasar a `08-decisiones.md` al juntar las ramas.
 5. **Whisper va dentro del programa; solo el modelo queda aparte** (pedido del usuario el 2026-12-15: «al final la
    meta es que el programa ejecute todo el código que necesita internamente»): whisper.cpp se compila dentro del
    Tablero con la librería `whisper-rs` (Unlicense; whisper.cpp y ggml son MIT), sin GPU, y corre en un hilo aparte
-   del servicio, sin ninguna ventana ni programa externo. Lo único de afuera es el modelo `ggml-large-v3-turbo-q5_0.bin`
-   (574 MB, no va en el repositorio): `instalar.cmd` lo copia de `local\whisper\` (ignorada por git) a
-   `programa\whisper\` (solo si cambió); la app lo busca en `whisper\` junto a su ejecutable y, si no está, no pasa
-   nada a texto y Configuración → Audios a texto lo dice. Para probar a mano se puede apuntar a otra carpeta con la
-   variable `TABLERO_WHISPER`. Español, búsqueda en haz de 5 (como whisper-cli), la mitad de los núcleos (máximo 8) y el
-   hilo que lo llama con prioridad «por debajo de lo normal»; los hilos de cálculo de ggml quedan con prioridad normal
-   (whisper.cpp no deja cambiarla desde afuera), por eso se limita a la mitad de los núcleos. Probado con una nota de
-   voz inventada de 11 s: 2 s para cargar el modelo y unos 20-25 s para el texto, igual al de whisper-cli. El modelo se carga (unos
-   segundos, 600 MB de memoria) solo cuando hay audios en espera y se suelta al terminar la fila; si no carga (archivo
-   dañado), no se reintenta hasta volver a abrir el Tablero. Al cerrar, Whisper para al terminar el pedazo que está
-   calculando (señal de corte de whisper.cpp; con este modelo puede tardar hasta unos 20 s, que la app no espera porque
-   sale del todo) y ese audio queda pendiente, sin marcarse «no se pudo». La señal se pone con la función sin envoltorio
-   de whisper-rs: la «segura» (`set_abort_callback_safe`) tiene un error en la 0.16 y corta siempre (probado). Compilar pide CMake (viene con Visual Studio Build Tools): `instalar.cmd` y
-   `tools/publicar.py` lo buscan con vswhere si no está en el PATH. Ojo: un error interno de whisper.cpp cerraría la
-   app entera (antes, con whisper-cli aparte, solo cerraba ese programa).
+   del servicio, sin ninguna ventana ni programa externo. Lo único de afuera es el modelo
+   `ggml-large-v3-turbo-q5_0.bin` (574 MB, no va en el repositorio): `instalar.cmd` lo copia de `local\whisper\`
+   (ignorada por git) a `programa\whisper\` (solo si cambió); la app lo busca en `whisper\` junto a su ejecutable y,
+   si no está, no pasa nada a texto y Configuración → Audios a texto lo dice. Para probar a mano se puede apuntar a
+   otra carpeta con la variable `TABLERO_WHISPER`. Español, búsqueda en haz de 5 (como whisper-cli), la mitad de los
+   núcleos (máximo 8) y el hilo que lo llama con prioridad «por debajo de lo normal»; los hilos de cálculo de ggml
+   quedan con prioridad normal (whisper.cpp no deja cambiarla desde afuera), por eso se limita a la mitad de los
+   núcleos. Probado con una nota de voz inventada de 11 s: 2 s para cargar el modelo y unos 20-25 s para el texto,
+   igual al de whisper-cli. El modelo se carga (unos segundos, 600 MB de memoria) solo cuando hay audios en espera y
+   se suelta al terminar la fila; si no carga (archivo dañado), no se reintenta hasta volver a abrir el Tablero. Al
+   cerrar, Whisper para al terminar el pedazo que está calculando (señal de corte de whisper.cpp; con este modelo
+   puede tardar hasta unos 20 s, que la app no espera porque sale del todo) y ese audio queda pendiente, sin marcarse
+   «no se pudo». La señal se pone con la función sin envoltorio de whisper-rs: la «segura» (`set_abort_callback_safe`)
+   tiene un error en la 0.16 y corta siempre (probado). Compilar pide CMake (viene con Visual Studio Build Tools):
+   `instalar.cmd` y `tools/publicar.py` lo buscan con vswhere si no está en el PATH. Ojo: un error interno de
+   whisper.cpp cerraría la app entera (antes, con whisper-cli aparte, solo cerraba ese programa).
    **Copia corregida de `whisper-rs-sys` en `vendor/`** (con `[patch.crates-io]` en el `Cargo.toml` de la raíz): los
    enlaces de Rust a whisper.cpp que trae la librería se hicieron en Linux y en Windows no compilan (las pruebas de
    tamaño de tres tipos de la biblioteca de C de Linux, `FILE` y `fpos_t`, fallan porque `long` mide distinto);

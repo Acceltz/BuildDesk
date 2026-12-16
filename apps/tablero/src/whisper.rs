@@ -91,7 +91,8 @@ impl Turno {
                 Err(e) => return error!("No se pudo mirar si hay audios por pasar a texto: {e:#}"),
             }
             let p = parar.clone();
-            let motor = match tokio::task::spawn_blocking(move || Motor::cargar(&w.modelo, p)).await {
+            let motor = match tokio::task::spawn_blocking(move || Motor::cargar(&w.modelo, p)).await
+            {
                 Ok(Ok(m)) => Arc::new(m),
                 Ok(Err(e)) => {
                     malo.store(true, Ordering::Relaxed);
@@ -102,7 +103,9 @@ impl Turno {
             let transcribir = |archivo: PathBuf| {
                 let (motor, parar) = (motor.clone(), parar.clone());
                 async move {
-                    let r = tokio::task::spawn_blocking(move || motor.transcribir_archivo(&archivo)).await?;
+                    let r =
+                        tokio::task::spawn_blocking(move || motor.transcribir_archivo(&archivo))
+                            .await?;
                     // Cortado por el cierre: no se guarda nada (ni «fallo»); el audio sigue pendiente.
                     if parar.load(Ordering::Relaxed) {
                         std::future::pending::<()>().await;
@@ -246,7 +249,10 @@ impl Motor {
     /// para que el PC siga andando.
     pub fn transcribir(&self, muestras: &[f32]) -> Result<String> {
         use whisper_rs::{FullParams, SamplingStrategy};
-        let mut estado = self.ctx.create_state().map_err(|e| anyhow::anyhow!("{e}"))?;
+        let mut estado = self
+            .ctx
+            .create_state()
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
         // Como el whisper-cli de whisper.cpp: búsqueda en haz de 5, que acierta más que la voraz.
         let mut p = FullParams::new(SamplingStrategy::BeamSearch {
             beam_size: 5,
@@ -278,7 +284,11 @@ impl Motor {
         let mut partes = Vec::new();
         for i in 0..estado.full_n_segments() {
             if let Some(s) = estado.get_segment(i) {
-                partes.push(s.to_str_lossy().map_err(|e| anyhow::anyhow!("{e}"))?.into_owned());
+                partes.push(
+                    s.to_str_lossy()
+                        .map_err(|e| anyhow::anyhow!("{e}"))?
+                        .into_owned(),
+                );
             }
         }
         Ok(limpiar(&partes.join("\n")))
@@ -348,10 +358,7 @@ pub fn opus_a_muestras(datos: &[u8]) -> Result<Vec<f32>> {
         bail!("solo se pasan a texto las notas de voz (Ogg Opus)");
     }
     let mut lector = ogg::PacketReader::new(std::io::Cursor::new(datos));
-    let cabecera = lector
-        .read_packet()?
-        .context("el audio está vacío")?
-        .data;
+    let cabecera = lector.read_packet()?.context("el audio está vacío")?.data;
     if !cabecera.starts_with(b"OpusHead") || cabecera.len() < 19 {
         bail!("no es un audio Opus");
     }
@@ -529,13 +536,20 @@ mod pruebas {
         assert_eq!(*pedidos.lock().unwrap(), ["a2.ogg", "a1.ogg"]);
         assert_eq!(hechos, 2);
         let texto = Some("El vaciado de la losa queda para el viernes".to_string());
-        assert_eq!(estado(&pool, "a5").await, (texto.clone(), Some("hecha".into())));
+        assert_eq!(
+            estado(&pool, "a5").await,
+            (texto.clone(), Some("hecha".into()))
+        );
         assert_eq!(estado(&pool, "a2").await, (texto, Some("hecha".into())));
         assert_eq!(estado(&pool, "a3").await, (None, Some("fallo".into())));
         assert_eq!(estado(&pool, "a1").await, (None, Some("fallo".into())));
         assert_eq!(estado(&pool, "a4").await, (None, None), "sin bajar todavía");
         assert_eq!(estado(&pool, "c1").await, (None, None), "chat sin decidir");
-        assert_eq!(estado(&pool, "e1").await, (None, None), "chat con la etiqueta Personal");
+        assert_eq!(
+            estado(&pool, "e1").await,
+            (None, None),
+            "chat con la etiqueta Personal"
+        );
 
         // Otra vuelta: nada se repite (ni lo que falló).
         pedidos.lock().unwrap().clear();
@@ -603,7 +617,10 @@ mod pruebas {
         .unwrap();
         assert_eq!(hechos, 1);
         // Un audio sin palabras queda «hecho» con el texto vacío (no se repite) y no ensucia el buscador.
-        assert_eq!(estado(&pool, "c1").await, (Some(String::new()), Some("hecha".into())));
+        assert_eq!(
+            estado(&pool, "c1").await,
+            (Some(String::new()), Some("hecha".into()))
+        );
         let filas: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM busqueda WHERE objeto_id = 'c1'")
             .fetch_one(&pool)
             .await
