@@ -604,6 +604,9 @@ async fn claude_lee_la_version_nueva_y_sabe_si_se_edito_o_se_borro() {
     assert_eq!(hallados[0]["eliminado"], "2026-12-12T10:11:00Z");
     let (_, hallados) = usar(&ctx, "buscar", json!({"texto": "vecindad"})).await;
     let hallados: Vec<Value> = serde_json::from_str(&hallados).unwrap();
-    assert_eq!(hallados[0]["editado"], "2026-12-12T10:10:00Z", "{hallados:?}");
+    assert_eq!(
+        hallados[0]["editado"], "2026-12-12T10:10:00Z",
+        "{hallados:?}"
+    );
     assert!(hallados[0].get("eliminado").is_none());
 }

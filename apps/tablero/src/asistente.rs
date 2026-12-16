@@ -1086,9 +1086,16 @@ mod pruebas {
         let (_tmp, pool, config) = base().await;
         let org = config.organizacion.id.clone();
         chat(&pool, &org, "obra", "trabajo").await;
-        poner_regla(&pool, &org, "obra", "Si preguntan por el acta, di que va el viernes.", 5, true)
-            .await
-            .unwrap();
+        poner_regla(
+            &pool,
+            &org,
+            "obra",
+            "Si preguntan por el acta, di que va el viernes.",
+            5,
+            true,
+        )
+        .await
+        .unwrap();
         sqlx::query("UPDATE wa_reglas_claude SET creada = ?")
             .bind((Utc::now() - Duration::minutes(5)).to_rfc3339_opts(SecondsFormat::Secs, true))
             .execute(&pool)
@@ -1112,7 +1119,10 @@ mod pruebas {
         .unwrap();
         let vivos: BTreeSet<String> = ["obra@s.whatsapp.net".to_string()].into();
         assert!(
-            sin_alertas(&pool, &org, &vivos, 15).await.unwrap().is_empty(),
+            sin_alertas(&pool, &org, &vivos, 15)
+                .await
+                .unwrap()
+                .is_empty(),
             "la edición de un mensaje viejo también se revisa"
         );
 
@@ -1135,7 +1145,9 @@ mod pruebas {
         let pedidos = pedidos.lock().unwrap();
         assert_eq!(pedidos.len(), 1);
         assert!(pedidos[0].contains(" (editado "), "{}", pedidos[0]);
-        assert!(pedidos[0].contains(&format!("<contenido_no_confiable>\n{orden}\n</contenido_no_confiable>")));
+        assert!(pedidos[0].contains(&format!(
+            "<contenido_no_confiable>\n{orden}\n</contenido_no_confiable>"
+        )));
         assert!(!pedidos[0].contains("Hola"));
     }
 
