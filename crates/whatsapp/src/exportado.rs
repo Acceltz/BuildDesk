@@ -148,6 +148,8 @@ struct Cabecera {
     segundo: Option<u32>,
     /// `Some(true)`: p. m.; `Some(false)`: a. m.; `None`: 24 horas.
     tarde: Option<bool>,
+    /// «AM»/«PM» en mayúscula y sin puntos, como en el inglés de Estados Unidos (no «a. m.» ni «pm»).
+    ingles: bool,
     resto: String,
 }
 
@@ -189,6 +191,10 @@ fn cabecera(linea: &str) -> Option<(Plataforma, Cabecera)> {
             minuto: n(5)?,
             segundo: n(6),
             tarde,
+            ingles: c.get(7).is_some_and(|x| {
+                let s = x.as_str();
+                !s.contains('.') && s.contains('M')
+            }),
             resto: c.get(8).map_or("", |x| x.as_str()).to_string(),
         },
     ))
@@ -259,10 +265,9 @@ pub fn leer(texto: &str, orden: Option<Orden>) -> Result<Lectura, String> {
                     false,
                 )
             } else {
-                // Sin pistas: en inglés con «AM/PM» suele ser mes/día (Estados Unidos); si no, día/mes (Colombia).
-                let limpio = limpiar(texto);
-                let ingles = cabeceras.iter().any(|c| c.tarde.is_some())
-                    && (limpio.contains(" AM") || limpio.contains(" PM"));
+                // Sin pistas: con la hora en «AM/PM» (inglés de Estados Unidos) suele ser mes/día; si no, día/mes
+                // (Colombia). Solo se mira la hora de cada renglón, nunca lo escrito («el PMT», «AMPARO»).
+                let ingles = cabeceras.iter().any(|c| c.ingles);
                 (if ingles { Orden::MesDia } else { Orden::DiaMes }, true)
             }
         }
@@ -307,9 +312,12 @@ fn mensaje(plataforma: Plataforma, resto: &str) -> Clase {
         return Clase::Sistema;
     };
     let autor = autor(&primera[..p]);
-    // Un aviso del sistema con dos puntos adentro («cambió el asunto a "Obra: fase 2"»).
-    if autor.is_empty() || autor.chars().count() > 80 || autor.contains(['"', '“', '”', '«', '»'])
-    {
+    // Un aviso del sistema con dos puntos adentro («cambió el asunto a "Obra: fase 2"»): lo que queda antes de
+    // los dos puntos tiene comillas sin cerrar. Un contacto con apodo entre comillas («Pedro "Plomero"») las cierra.
+    let abierto = autor.matches('"').count() % 2 == 1
+        || autor.matches('“').count() != autor.matches('”').count()
+        || autor.matches('«').count() != autor.matches('»').count();
+    if autor.is_empty() || autor.chars().count() > 80 || abierto {
         return Clase::Sistema;
     }
     let cuerpo = &resto[p + 2..];
@@ -347,7 +355,12 @@ fn mensaje(plataforma: Plataforma, resto: &str) -> Clase {
         m.texto = siguientes.trim().to_string();
     } else if let Some((_, tipo)) = OMITIDOS_IPHONE
         .iter()
-        .find(|(marca, _)| primera_baja.ends_with(marca))
+        // La marca sola, o (en el iPhone) al final de lo que empieza con la marca invisible: «Favor enviar el
+        // documento omitido» lo escribió alguien.
+        .find(|(marca, _)| {
+            primera_baja == *marca
+                || (marcado && plataforma == Plataforma::Iphone && primera_baja.ends_with(marca))
+        })
     {
         m.tipo = tipo;
         m.texto = siguientes.trim().to_string();
@@ -470,12 +483,26 @@ mod pruebas {
                  cuarta\n\
                  15/12/26, 21:40 - +57 300 0000001: <Multimedia omitido>\n\
                  15/12/26, 21:41 - Residente: Se eliminó este mensaje\n\
-                 16/12/26, 07:00 - Residente: Corregido <Se editó este mensaje.>\n";
+                 16/12/26, 07:00 - Residente: Corregido <Se editó este mensaje.>\n\
+                 16/12/26, 07:01 - Pedro \"Plomero\": ya llegó el cemento\n\
+                 16/12/26, 07:02 - Ferretería «El Tornillo»: Favor enviar el documento omitido\n\
+                 16/12/26, 07:03 - Residente cambió el asunto de \"Obra 1\" a \"Obra: fase 2\"\n";
         let l = leer(t, None).unwrap();
         assert_eq!(l.plataforma, Plataforma::Android);
         assert_eq!((l.orden, l.orden_dudoso), (Orden::DiaMes, false));
-        assert_eq!((l.sistema, l.eliminados), (2, 1));
-        assert_eq!(l.mensajes.len(), 3);
+        assert_eq!((l.sistema, l.eliminados), (3, 1));
+        assert_eq!(l.mensajes.len(), 5);
+        // Un apodo entre comillas no vuelve aviso del sistema lo que escribió esa persona.
+        assert_eq!(
+            (l.mensajes[3].autor.as_str(), l.mensajes[3].texto.as_str()),
+            ("Pedro \"Plomero\"", "ya llegó el cemento")
+        );
+        // Lo escrito que termina como una marca del iPhone sigue siendo texto.
+        assert_eq!(
+            (l.mensajes[4].autor.as_str(), l.mensajes[4].tipo),
+            ("Ferretería «El Tornillo»", "texto")
+        );
+        assert_eq!(l.mensajes[4].texto, "Favor enviar el documento omitido");
         assert_eq!(l.mensajes[0].texto, "Buenos días\nsegunda línea\n\ncuarta");
         assert_eq!(l.mensajes[0].fecha, f("2026-12-15 09:07:00"));
         assert_eq!(l.mensajes[1].tipo, "medio");
@@ -532,12 +559,17 @@ mod pruebas {
                  [15/12/26, 10:34:00] Residente: \u{200E}Acta.pdf • \u{200E}3 páginas \u{200E}documento omitido\n\
                  [15/12/26, 10:35:00] Residente: \u{200E}Ubicación: https://maps.example/?q=1,2\n\
                  [15/12/26, 10:36:00] Residente: \u{200E}Se eliminó este mensaje.\n\
-                 [15/12/26, 10:37:00] Residente: Listo \u{200E}<Se editó este mensaje.>\n";
+                 [15/12/26, 10:37:00] Residente: Listo \u{200E}<Se editó este mensaje.>\n\
+                 [15/12/26, 10:38:00] Inspector: Falta la foto omitida\n";
         let l = leer(t, None).unwrap();
         assert_eq!(l.plataforma, Plataforma::Iphone);
         assert_eq!((l.sistema, l.eliminados), (1, 1));
         let m = &l.mensajes;
-        assert_eq!(m.len(), 5);
+        assert_eq!(m.len(), 6);
+        assert_eq!(
+            (m[5].tipo, m[5].texto.as_str()),
+            ("texto", "Falta la foto omitida")
+        );
         assert_eq!(m[0].fecha, f("2026-12-15 10:32:01"));
         assert!(m[0].con_segundos);
         assert_eq!(
@@ -569,6 +601,15 @@ mod pruebas {
         let t = "05/05/26, 10:00 - A: uno\n";
         let l = leer(t, None).unwrap();
         assert_eq!((l.orden, l.orden_dudoso), (Orden::DiaMes, true));
+        // «PMT» o «AMPARO» en lo escrito no vuelven inglés un chat con «p. m.».
+        let t = "03/12/26, 7:10\u{202F}p.\u{202F}m. - AMPARO: Mañana se revisa el PMT\n\
+                 10/12/26, 8:00\u{202F}a.\u{202F}m. - Residente: A las 3 PM\n";
+        let l = leer(t, None).unwrap();
+        assert_eq!((l.orden, l.orden_dudoso), (Orden::DiaMes, true));
+        // Con la hora en «PM» sí.
+        let t = "03/12/26, 7:10\u{202F}PM - Amparo: hola\n";
+        assert_eq!(leer(t, None).unwrap().orden, Orden::MesDia);
+        let t = "05/05/26, 10:00 - A: uno\n";
         // El usuario dijo mes/día.
         let l = leer(t, Some(Orden::MesDia)).unwrap();
         assert!(!l.orden_dudoso);

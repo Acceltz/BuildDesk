@@ -311,6 +311,17 @@ async fn sin_archivos_primero_y_con_archivos_despues_completa_las_fotos() {
             .await,
         1
     );
+    // Lo que era «<Multimedia omitido>» ya se sabe qué es: se ve como foto.
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM wa_mensajes WHERE tipo = 'image'")
+            .await,
+        1
+    );
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM wa_adjuntos WHERE tipo = 'image'")
+            .await,
+        1
+    );
 }
 
 #[tokio::test]
@@ -539,6 +550,12 @@ async fn lo_que_llega_despues_por_el_motor_toma_lo_importado() {
     );
     let ruta = escribir(tmp.path(), "Chat de WhatsApp con +57 300 0000006.txt", &t);
     escribir(tmp.path(), "IMG-1.jpg", "foto de la volqueta");
+    // Con un .txt suelto se dice qué archivos se toman de su carpeta.
+    let v = revisar(&b.destino(), &ruta, None).await.unwrap();
+    assert_eq!(
+        (v.de_la_carpeta, v.de_la_carpeta_mas),
+        (vec!["IMG-1.jpg".to_string()], 0)
+    );
     let h = importar(&b.destino(), &pedido(&ruta), &colombia())
         .await
         .unwrap();
@@ -784,6 +801,14 @@ async fn lo_importado_no_avisa_como_nuevo_en_un_chat_vigilado() {
     whatsapp::chats::vigilar(&b.pool, ORG, &chat, true)
         .await
         .unwrap();
+    // Mientras tanto llega algo a otro chat.
+    c.chat(
+        "573000000020@s.whatsapp.net",
+        "Otro",
+        vec![texto("O1", 0, 1, "De otro chat")],
+    );
+    sincronizar(&b.destino(), &mut c).await.unwrap();
+    c.chats.remove(1);
     let tmp = tempfile::tempdir().unwrap();
     let t = android(
         hace(0, 2),
@@ -816,6 +841,499 @@ async fn lo_importado_no_avisa_como_nuevo_en_un_chat_vigilado() {
     sincronizar(&b.destino(), &mut c).await.unwrap();
     assert_eq!(
         whatsapp::chats::avisos(&b.pool, ORG).await.unwrap().len(),
+        1
+    );
+}
+
+/// El comienzo de un minuto de hace un día (las exportaciones de Android no traen segundos).
+fn minuto_de_ayer() -> DateTime<Utc> {
+    let t = hace(1, 0).timestamp();
+    DateTime::from_timestamp(t - t.rem_euclid(60), 0).unwrap()
+}
+
+fn huella(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    hex::encode(sha2::Sha256::digest(bytes))
+}
+
+/// La huella del archivo de cada mensaje (por su id de WhatsApp o el que le puso la importación).
+async fn huellas(b: &Banco, chat_id: &str) -> Vec<(String, Option<String>)> {
+    sqlx::query_as(
+        "SELECT m.canal_id, a.huella FROM wa_mensajes m LEFT JOIN wa_adjuntos a ON a.mensaje_id = m.id
+         WHERE m.chat_id = ? ORDER BY m.fecha, m.rowid",
+    )
+    .bind(chat_id)
+    .fetch_all(&b.pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn un_mensaje_que_el_motor_no_tiene_no_se_lleva_la_pareja_del_siguiente() {
+    let b = banco().await;
+    const CHAT: &str = "573000000011@s.whatsapp.net";
+    let t0 = minuto_de_ayer();
+    // El historial del motor empieza en «Gracias».
+    let mut gracias = texto("R1", 0, 0, "Gracias");
+    gracias.fecha = t0 + TimeDelta::seconds(130);
+    let mut c = Falso::default();
+    c.chat(CHAT, "Residente", vec![gracias]);
+    sincronizar(&b.destino(), &mut c).await.unwrap();
+    let chat = chat_de(&b, CHAT).await;
+    let t = android(
+        t0 + TimeDelta::minutes(1),
+        colombia(),
+        "Residente",
+        "Mañana vaciamos",
+    ) + &android(
+        t0 + TimeDelta::minutes(2),
+        colombia(),
+        "Residente",
+        "Gracias",
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let ruta = escribir(tmp.path(), "Chat de WhatsApp con Residente.txt", &t);
+    let p = Pedido {
+        chat_id: Some(chat.clone()),
+        ..pedido(&ruta)
+    };
+    let h = importar(&b.destino(), &p, &colombia()).await.unwrap();
+    assert_eq!((h.resumen.nuevos, h.resumen.juntados), (1, 1));
+    let textos: Vec<String> = mensajes_de(&b, &chat)
+        .await
+        .into_iter()
+        .map(|m| m.3)
+        .collect();
+    assert_eq!(textos, ["Mañana vaciamos", "Gracias"]);
+}
+
+#[tokio::test]
+async fn varias_fotos_en_el_mismo_minuto_quedan_cada_una_en_su_mensaje() {
+    let b = banco().await;
+    let t0 = minuto_de_ayer();
+    // Chat de una persona: tres fotos sin descripción en un minuto, sin bajar (no es de trabajo).
+    const CHAT: &str = "573000000012@s.whatsapp.net";
+    let mut motor = Vec::new();
+    for (id, s) in [("P1", 5), ("P2", 20), ("P3", 45)] {
+        let mut m = con_medio(id, 0, "image", None);
+        m.fecha = t0 + TimeDelta::seconds(s);
+        motor.push(m);
+    }
+    // Grupo: la foto de Pepe se borró para todos; solo queda la de Juan.
+    const GRUPO: &str = "120000000000000013@g.us";
+    let mut de_juan = con_medio("GJ", 0, "image", None);
+    de_juan.fecha = t0 + TimeDelta::seconds(40);
+    de_juan.remitente = "570000000005".into();
+    let mut c = Falso::default();
+    c.chat(CHAT, "Residente", motor);
+    c.chat(GRUPO, "Obra C013", vec![de_juan]);
+    sincronizar(&b.destino(), &mut c).await.unwrap();
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut t = String::new();
+    for n in 1..=3 {
+        t += &android(
+            t0,
+            colombia(),
+            "Residente",
+            &format!("IMG-20261215-WA000{n}.jpg (archivo adjunto)"),
+        );
+    }
+    let (f1, f2, f3) = (foto(11), foto(12), foto(13));
+    let ruta = zip(
+        tmp.path(),
+        "Chat de WhatsApp con Residente.zip",
+        &[
+            ("Chat de WhatsApp con Residente.txt", t.as_bytes()),
+            ("IMG-20261215-WA0001.jpg", &f1),
+            ("IMG-20261215-WA0002.jpg", &f2),
+            ("IMG-20261215-WA0003.jpg", &f3),
+        ],
+    );
+    let chat = chat_de(&b, CHAT).await;
+    let p = Pedido {
+        chat_id: Some(chat.clone()),
+        ..pedido(&ruta)
+    };
+    let h = importar(&b.destino(), &p, &colombia()).await.unwrap();
+    assert_eq!((h.resumen.juntados, h.resumen.archivos), (3, 3));
+    assert_eq!(
+        huellas(&b, &chat).await,
+        [
+            ("P1".to_string(), Some(huella(&f1))),
+            ("P2".to_string(), Some(huella(&f2))),
+            ("P3".to_string(), Some(huella(&f3))),
+        ]
+    );
+
+    let t = android(
+        t0,
+        colombia(),
+        "+57 000 0000004",
+        "IMG-A.jpg (archivo adjunto)",
+    ) + &android(
+        t0,
+        colombia(),
+        "+57 000 0000005",
+        "IMG-B.jpg (archivo adjunto)",
+    );
+    let (fa, fb) = (foto(21), foto(22));
+    let ruta = zip(
+        tmp.path(),
+        "Chat de WhatsApp con Obra C013.zip",
+        &[
+            ("Chat de WhatsApp con Obra C013.txt", t.as_bytes()),
+            ("IMG-A.jpg", &fa),
+            ("IMG-B.jpg", &fb),
+        ],
+    );
+    let grupo = chat_de(&b, GRUPO).await;
+    let p = Pedido {
+        chat_id: Some(grupo.clone()),
+        ..pedido(&ruta)
+    };
+    let h = importar(&b.destino(), &p, &colombia()).await.unwrap();
+    assert_eq!((h.resumen.nuevos, h.resumen.juntados), (1, 1));
+    let m = huellas(&b, &grupo).await;
+    assert!(m.contains(&("GJ".to_string(), Some(huella(&fb)))), "{m:?}");
+    assert_eq!(m.len(), 2);
+}
+
+#[tokio::test]
+async fn lo_omitido_y_las_menciones_que_trae_despues_el_motor_no_se_repiten() {
+    let b = banco().await;
+    let t0 = minuto_de_ayer();
+    let t = android(t0, colombia(), "+57 300 0000014", "<Multimedia omitido>")
+        + &android(
+            t0 + TimeDelta::minutes(1),
+            colombia(),
+            "+57 300 0000014",
+            "@Juan Pérez revisa el acta",
+        );
+    let tmp = tempfile::tempdir().unwrap();
+    let ruta = escribir(tmp.path(), "Chat de WhatsApp con +57 300 0000014.txt", &t);
+    let h = importar(&b.destino(), &pedido(&ruta), &colombia())
+        .await
+        .unwrap();
+    assert_eq!(h.resumen.nuevos, 2);
+
+    // El motor trae la foto (con su descripción) y la mención con el número.
+    let mut foto_motor = con_medio("F1", 0, "image", None);
+    foto_motor.texto = "Fisura viga eje 3".into();
+    foto_motor.remitente = "573000000014".into();
+    foto_motor.fecha = t0 + TimeDelta::seconds(20);
+    let mut mencion = texto("F2", 0, 0, "@570000000001 revisa el acta");
+    mencion.remitente = "573000000014".into();
+    mencion.fecha = t0 + TimeDelta::seconds(65);
+    let mut c = Falso::default();
+    c.chat(
+        "573000000014@s.whatsapp.net",
+        "Maestro",
+        vec![foto_motor, mencion],
+    );
+    sincronizar(&b.destino(), &mut c).await.unwrap();
+    let m = mensajes_de(&b, &h.chat_id).await;
+    assert_eq!(m.len(), 2, "{m:?}");
+    assert_eq!(
+        (m[0].0.as_str(), m[0].3.as_str(), m[0].4.as_str()),
+        ("F1", "Fisura viga eje 3", "image")
+    );
+    assert_eq!(m[1].0, "F2");
+    // La descripción que llegó después también se busca.
+    let r = nucleo::busqueda::buscar(&b.pool, ORG, "fisura", None, 10)
+        .await
+        .unwrap();
+    assert_eq!(r.len(), 1);
+}
+
+#[tokio::test]
+async fn en_un_grupo_el_motor_no_toma_la_foto_importada_de_otra_persona() {
+    let b = banco().await;
+    const GRUPO: &str = "120000000000000015@g.us";
+    let mut c = Falso::default();
+    c.chat(GRUPO, "Obra C015", vec![texto("G0", 2, 0, "Buenos días")]);
+    sincronizar(&b.destino(), &mut c).await.unwrap();
+    let grupo = chat_de(&b, GRUPO).await;
+    let t0 = minuto_de_ayer();
+    let t = android(
+        t0,
+        colombia(),
+        "+57 000 0000004",
+        "IMG-A.jpg (archivo adjunto)",
+    ) + &android(
+        t0,
+        colombia(),
+        "+57 000 0000005",
+        "IMG-B.jpg (archivo adjunto)",
+    );
+    let (fa, fb) = (foto(31), foto(32));
+    let tmp = tempfile::tempdir().unwrap();
+    let ruta = zip(
+        tmp.path(),
+        "Chat de WhatsApp con Obra C015.zip",
+        &[
+            ("Chat de WhatsApp con Obra C015.txt", t.as_bytes()),
+            ("IMG-A.jpg", &fa),
+            ("IMG-B.jpg", &fb),
+        ],
+    );
+    let p = Pedido {
+        chat_id: Some(grupo.clone()),
+        ..pedido(&ruta)
+    };
+    assert_eq!(
+        importar(&b.destino(), &p, &colombia())
+            .await
+            .unwrap()
+            .resumen
+            .nuevos,
+        2
+    );
+    // La de Pepe se borró para todos: el motor solo trae la de Juan.
+    let mut de_juan = con_medio("GB", 0, "image", None);
+    de_juan.remitente = "570000000005".into();
+    de_juan.fecha = t0 + TimeDelta::seconds(40);
+    c.chat(GRUPO, "Obra C015", vec![de_juan]);
+    c.chats.remove(0);
+    sincronizar(&b.destino(), &mut c).await.unwrap();
+    let m = huellas(&b, &grupo).await;
+    assert_eq!(m.len(), 3, "{m:?}");
+    assert!(m.contains(&("GB".to_string(), Some(huella(&fb)))), "{m:?}");
+    let quien: String = sqlx::query_scalar(
+        "SELECT remitente FROM wa_mensajes WHERE chat_id = ? AND canal_id = 'GB'",
+    )
+    .bind(&grupo)
+    .fetch_one(&b.pool)
+    .await
+    .unwrap();
+    assert_eq!(quien, "570000000005");
+}
+
+#[tokio::test]
+async fn en_un_chat_de_una_persona_hay_que_decir_cual_es_usted() {
+    let b = banco().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let t = "15/12/26, 10:31 - Juan: hola\n15/12/26, 10:32 - Ing. Pérez: buenas\n";
+    let ruta = escribir(tmp.path(), "obra.txt", t);
+    let p = Pedido {
+        nombre: Some("Obra".into()),
+        ..pedido(&ruta)
+    };
+    let e = importar(&b.destino(), &p, &colombia()).await.unwrap_err();
+    assert!(e.to_string().contains("cuál de los autores"), "{e}");
+    // No queda un chat vacío.
+    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_chats").await, 0);
+    // En un grupo sí se puede no ser ninguno.
+    let p = Pedido {
+        es_grupo: true,
+        ..p
+    };
+    assert_eq!(
+        importar(&b.destino(), &p, &colombia())
+            .await
+            .unwrap()
+            .resumen
+            .nuevos,
+        2
+    );
+}
+
+#[tokio::test]
+async fn un_archivo_nombrado_muchas_veces_se_saca_y_se_guarda_una_vez() {
+    let b = banco().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let t = "15/12/26, 10:31 - Alguien: IMG-1.jpg (archivo adjunto)\n\
+             15/12/26, 10:32 - Alguien: IMG-1.jpg (archivo adjunto)\n\
+             15/12/26, 10:33 - Alguien: IMG-1.jpg (archivo adjunto)\n";
+    let ruta = zip(
+        tmp.path(),
+        "Chat de WhatsApp con Alguien.zip",
+        &[("_chat.txt", t.as_bytes()), ("IMG-1.jpg", &foto(41))],
+    );
+    let h = importar(&b.destino(), &pedido(&ruta), &colombia())
+        .await
+        .unwrap();
+    assert_eq!((h.resumen.nuevos, h.resumen.archivos), (3, 3));
+    assert_eq!(
+        b.contar("SELECT COUNT(DISTINCT ruta) FROM wa_adjuntos")
+            .await,
+        1
+    );
+    assert_eq!(
+        archivos_en(&b.datos.raiz().join("whatsapp").join("medios")),
+        1
+    );
+}
+
+/// Cambia bytes de las cabeceras de una entrada del .zip (la local y la del directorio central).
+fn cambiar_zip(ruta: &Path, nombre: &str, local: impl Fn(&mut [u8]), central: impl Fn(&mut [u8])) {
+    let mut z = std::fs::read(ruta).unwrap();
+    let n = nombre.as_bytes();
+    let u16_en = |z: &[u8], i: usize| u16::from_le_bytes([z[i], z[i + 1]]) as usize;
+    let mut i = 0;
+    while i + 46 < z.len() {
+        if z[i..i + 4] == [0x50, 0x4B, 0x03, 0x04]
+            && z[i + 30..].starts_with(n)
+            && u16_en(&z, i + 26) == n.len()
+        {
+            local(&mut z[i..i + 30]);
+        }
+        if z[i..i + 4] == [0x50, 0x4B, 0x01, 0x02]
+            && z[i + 46..].starts_with(n)
+            && u16_en(&z, i + 28) == n.len()
+        {
+            central(&mut z[i..i + 46]);
+        }
+        i += 1;
+    }
+    std::fs::write(ruta, z).unwrap();
+}
+
+#[tokio::test]
+async fn un_zip_que_miente_su_tamano_o_tiene_clave_no_entra() {
+    let b = banco().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let t = "15/12/26, 10:31 - Alguien: IMG-1.jpg (archivo adjunto)\n";
+    let armar = |nombre: &str| {
+        let ruta = tmp.path().join(nombre);
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&ruta).unwrap());
+        let sin_comprimir = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        z.start_file("_chat.txt", sin_comprimir).unwrap();
+        z.write_all(t.as_bytes()).unwrap();
+        z.start_file("IMG-1.jpg", sin_comprimir).unwrap();
+        z.write_all(&foto(51)).unwrap();
+        z.finish().unwrap();
+        ruta
+    };
+    // Dice que la foto mide 1 byte (y trae más).
+    let mentiroso = armar("Chat de WhatsApp con Alguien.zip");
+    cambiar_zip(
+        &mentiroso,
+        "IMG-1.jpg",
+        |h| h[22..26].copy_from_slice(&1u32.to_le_bytes()),
+        |h| h[24..28].copy_from_slice(&1u32.to_le_bytes()),
+    );
+    let e = importar(&b.destino(), &pedido(&mentiroso), &colombia())
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("más grande de lo que dice"), "{e}");
+    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_mensajes").await, 0);
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM wa_chats").await,
+        0,
+        "el chat nuevo no queda vacío"
+    );
+    assert_eq!(archivos_en(&b.datos.raiz().join("whatsapp")), 0);
+
+    // Con clave.
+    let con_clave = armar("con clave.zip");
+    cambiar_zip(&con_clave, "IMG-1.jpg", |h| h[6] |= 1, |h| h[8] |= 1);
+    let e = revisar(&b.destino(), &con_clave, None).await.unwrap_err();
+    assert!(e.to_string().contains("tiene clave"), "{e}");
+}
+
+#[tokio::test]
+async fn lo_que_dejo_una_importacion_cortada_se_quita() {
+    let b = banco().await;
+    // Como si la app se hubiera cerrado a mitad: la carpeta de paso con su lista, y un archivo ya puesto que no
+    // quedó en ningún mensaje.
+    let medios = b.datos.raiz().join("whatsapp").join("medios");
+    let paso = medios.join(".importando-viejo");
+    std::fs::create_dir_all(&paso).unwrap();
+    let suelto = "whatsapp/medios/x/2026-12/abc_suelto.jpg";
+    std::fs::create_dir_all(medios.join("x").join("2026-12")).unwrap();
+    std::fs::write(b.datos.raiz().join(suelto), b"suelto").unwrap();
+    std::fs::write(
+        paso.join("puestos.txt"),
+        format!("{suelto}\n../../fuera.txt\n"),
+    )
+    .unwrap();
+    std::fs::write(paso.join("3.parte"), b"a medias").unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let ruta = escribir(
+        tmp.path(),
+        "Chat de WhatsApp con Alguien.txt",
+        "15/12/26, 10:31 - Alguien: hola\n",
+    );
+    importar(&b.destino(), &pedido(&ruta), &colombia())
+        .await
+        .unwrap();
+    assert!(!paso.exists());
+    assert!(!b.datos.raiz().join(suelto).exists());
+}
+
+#[tokio::test]
+async fn dos_importaciones_a_la_vez_van_una_tras_otra() {
+    let b = banco().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut rutas = Vec::new();
+    for (n, quien) in ["Uno", "Dos"].iter().enumerate() {
+        let t = format!("15/12/26, 10:31 - {quien}: IMG-{n}.jpg (archivo adjunto)\n");
+        let nombre_img = format!("IMG-{n}.jpg");
+        rutas.push(zip(
+            tmp.path(),
+            &format!("Chat de WhatsApp con {quien}.zip"),
+            &[
+                ("_chat.txt", t.as_bytes()),
+                (nombre_img.as_str(), &foto(60 + n as u8)),
+            ],
+        ));
+    }
+    let d = b.destino();
+    let (p1, p2) = (pedido(&rutas[0]), pedido(&rutas[1]));
+    let z = colombia();
+    let (a, c) = tokio::join!(importar(&d, &p1, &z), importar(&d, &p2, &z));
+    assert_eq!(a.unwrap().resumen.archivos, 1);
+    assert_eq!(c.unwrap().resumen.archivos, 1);
+    assert_eq!(
+        archivos_en(&b.datos.raiz().join("whatsapp").join("medios")),
+        2
+    );
+}
+
+#[tokio::test]
+async fn el_motor_no_baja_otra_vez_una_foto_que_ya_se_importo() {
+    let b = banco().await;
+    const CHAT: &str = "573000000016@s.whatsapp.net";
+    let mut c = Falso::default();
+    c.chat(CHAT, "Residente", vec![texto("T0", 2, 0, "Buenas")]);
+    sincronizar(&b.destino(), &mut c).await.unwrap();
+    let chat = chat_de(&b, CHAT).await;
+    sqlx::query("UPDATE wa_chats SET marca = 'trabajo' WHERE id = ?")
+        .bind(&chat)
+        .execute(&b.pool)
+        .await
+        .unwrap();
+    let t0 = minuto_de_ayer();
+    let tmp = tempfile::tempdir().unwrap();
+    let ruta = zip(
+        tmp.path(),
+        "Chat de WhatsApp con Residente.zip",
+        &[
+            (
+                "_chat.txt",
+                android(t0, colombia(), "Residente", "IMG-9.jpg (archivo adjunto)").as_bytes(),
+            ),
+            ("IMG-9.jpg", &foto(70)),
+        ],
+    );
+    let p = Pedido {
+        chat_id: Some(chat.clone()),
+        ..pedido(&ruta)
+    };
+    importar(&b.destino(), &p, &colombia()).await.unwrap();
+    // El celular la tiene recomprimida (otros bytes).
+    let mut del_motor = con_medio("F9", 0, "image", Some("IMG-9.jpg"));
+    del_motor.fecha = t0 + TimeDelta::seconds(10);
+    c.archivos.insert("F9".into(), foto(71));
+    c.chat(CHAT, "Residente", vec![del_motor]);
+    c.chats.remove(0);
+    sincronizar(&b.destino(), &mut c).await.unwrap();
+    assert_eq!(mensajes_de(&b, &chat).await.len(), 2);
+    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_adjuntos").await, 1);
+    assert_eq!(
+        archivos_en(&b.datos.raiz().join("whatsapp").join("medios")),
         1
     );
 }

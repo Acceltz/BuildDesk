@@ -5827,6 +5827,7 @@ dependencies = [
  "tracing",
  "uuid",
  "whatsapp-rust",
+ "windows 0.101.0",
  "wiremock",
  "zip",
 ]

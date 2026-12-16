@@ -57,7 +57,7 @@ pub struct Destino<'a> {
     pub org: &'a str,
 }
 
-fn iso(f: DateTime<Utc>) -> String {
+pub(crate) fn iso(f: DateTime<Utc>) -> String {
     f.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
@@ -232,7 +232,7 @@ pub async fn revisar<C: Canal>(d: &Destino<'_>, canal: &mut C) -> Resultado<Resu
 }
 
 /// La ruta de un archivo igual (misma huella) que ya está en la carpeta.
-async fn ya_guardado(d: &Destino<'_>, huella: &str) -> Resultado<Option<String>> {
+pub(crate) async fn ya_guardado(d: &Destino<'_>, huella: &str) -> Resultado<Option<String>> {
     let ruta: Option<String> = sqlx::query_scalar(
         "SELECT ruta FROM wa_adjuntos WHERE organizacion_id = ? AND huella = ? LIMIT 1",
     )
@@ -389,9 +389,14 @@ async fn guardar<C: Canal>(
         };
         // Ya guardado: nada que bajar. Fuera de los chats de trabajo, o sin cupo: queda pendiente (sin
         // huella, sin intentos) y lo baja una revisión siguiente si es de trabajo o si el usuario lo pide.
+        // Paso 4.6c: si ya se importó con su archivo, tampoco se baja (lo toma `adoptar`).
         let bajado = if let Some((h, r)) = igual {
             Some(Ok((h, x.tamano.unwrap_or(0), r)))
-        } else if !trabajo || *cupo == 0 {
+        } else if !trabajo
+            || *cupo == 0
+            || crate::juntar::importado_con_archivo(&mut *d.pool.acquire().await?, chat_id, m)
+                .await?
+        {
             None
         } else {
             *cupo -= 1;
@@ -403,10 +408,17 @@ async fn guardar<C: Canal>(
     let mut tx = d.pool.begin_with("BEGIN IMMEDIATE").await?;
     // Paso 4.6c: si ya estaba porque se importó de una exportación, ese toma este id en vez de repetirse.
     let adoptado = crate::juntar::adoptar(&mut tx, chat_id, m).await?;
+    // Lo que se bajó para nada (se importó con su archivo mientras tanto) se quita después de guardar.
+    let mut sobra = None;
     if adoptado
         .as_ref()
         .is_some_and(|(_, con_archivo)| *con_archivo)
     {
+        if let Some((_, _, ruta, Some(Ok((_, _, r))))) = &adjunto
+            && r == ruta
+        {
+            sobra = Some(r.clone());
+        }
         adjunto = None;
     }
     let mensaje_id = match &adoptado {
@@ -463,6 +475,19 @@ async fn guardar<C: Canal>(
         .await?;
     }
     tx.commit().await?;
+    if let Some(r) = sobra {
+        let usado: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM wa_adjuntos WHERE organizacion_id = ? AND ruta = ?",
+        )
+        .bind(d.org)
+        .bind(&r)
+        .fetch_one(d.pool)
+        .await
+        .unwrap_or(1);
+        if usado == 0 {
+            let _ = std::fs::remove_file(d.datos.raiz().join(&r));
+        }
+    }
     resumen.mensajes += 1;
     Ok(())
 }

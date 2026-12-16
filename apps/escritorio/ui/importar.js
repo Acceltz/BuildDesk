@@ -32,6 +32,9 @@ async function importarRevisar(ruta, orden) {
   const trae = [
     `${v.mensajes} mensaje(s) del ${fecha(v.desde)} al ${fecha(v.hasta)}`,
     v.archivos ? `${v.archivos} foto(s) o archivo(s)` : "",
+    v.de_la_carpeta.length
+      ? `Los archivos salen de la misma carpeta del .txt: ${v.de_la_carpeta.join(", ")}${v.de_la_carpeta_mas ? ` y ${v.de_la_carpeta_mas} más` : ""}. Revise que sean de este chat.`
+      : "",
     v.archivos_faltan ? `${v.archivos_faltan} archivo(s) que el chat nombra pero no vienen en el archivo` : "",
     v.omitidos ? `${v.omitidos} foto(s) o archivo(s) que WhatsApp dejó por fuera («sin archivos»)` : "",
     v.sistema + v.eliminados ? `${v.sistema + v.eliminados} aviso(s) del sistema o mensajes eliminados, que no se guardan` : "",
@@ -61,7 +64,7 @@ async function importarRevisar(ruta, orden) {
           : ""
       }
       <label for="i-yo">¿Cuál es usted?</label>
-      <select id="i-yo"><option value="">Ninguno: no escribí en este chat</option>${v.autores
+      <select id="i-yo"><option value="">${v.autores.length > 1 ? "Escoja… (Ninguno: solo en un grupo donde no escribió)" : "Ninguno: no escribí en este chat"}</option>${v.autores
         .map((a) => `<option value="${esc(a.nombre)}" ${a.nombre === v.yo ? "selected" : ""}>${esc(a.nombre)} (${a.mensajes} mensaje${a.mensajes === 1 ? "" : "s"})</option>`)
         .join("")}</select>
       <div class="ayuda">En la exportación sus mensajes salen con su nombre; así quedan como suyos.</div>
@@ -74,8 +77,15 @@ async function importarRevisar(ruta, orden) {
   $("i-orden")?.addEventListener("change", (e) => importarRevisar(ruta, e.target.value));
   $("i-importar").addEventListener("click", async (ev) => {
     const b = ev.target;
+    // El resultado va en este panel aunque mientras tanto se abra otro (si ya no se ve, sale como aviso).
+    const res = $("i-res");
+    const grupo = $("i-chat").value ? !!chats.find((c) => c.id === $("i-chat").value)?.es_grupo : $("i-grupo").checked;
+    if (!grupo && v.autores.length > 1 && !$("i-yo").value) {
+      res.innerHTML = `<div class="error">Escoja cuál de los autores es usted: en un chat de una persona, uno de los dos es usted.</div>`;
+      return;
+    }
     b.disabled = true;
-    $("i-res").innerHTML = `<div class="empty">Importando… con muchas fotos puede tardar unos minutos.</div>`;
+    res.innerHTML = `<div class="empty">Importando… con muchas fotos puede tardar unos minutos.</div>`;
     const pedido = {
       ruta,
       orden: $("i-orden")?.value || v.orden,
@@ -95,8 +105,9 @@ async function importarRevisar(ruta, orden) {
         h.archivos_faltan ? `${h.archivos_faltan} archivo(s) no venían` : "",
         h.zona_minutos ? `la hora se corrió ${h.zona_minutos / 60} hora(s) para que coincida (el celular estaba en otra zona horaria)` : "",
       ].filter(Boolean);
-      $("i-res").innerHTML = `<div class="info">Listo: ${partes.map(esc).join("; ")}.</div><div class="row mt"><button class="btn primary" id="i-ver">Ver el chat</button></div>`;
-      $("i-ver").addEventListener("click", () => {
+      if (!res.isConnected) aviso(`Chat importado: ${partes.join("; ")}.`);
+      res.innerHTML = `<div class="info">Listo: ${partes.map(esc).join("; ")}.</div><div class="row mt"><button class="btn primary" id="i-ver">Ver el chat</button></div>`;
+      res.querySelector("#i-ver").addEventListener("click", () => {
         Object.assign(estado.whatsapp, { marca: "", etiqueta: "", buscar: "", numero: "", sel: h.chat_id });
         cerrarCajon();
         ir("whatsapp");
@@ -104,7 +115,8 @@ async function importarRevisar(ruta, orden) {
       if (estado.vista === "whatsapp") verWhatsapp();
     } catch (e) {
       b.disabled = false;
-      $("i-res").innerHTML = `<div class="error">No se pudo importar: ${esc(e)}</div>`;
+      if (!res.isConnected) aviso(`No se pudo importar el chat: ${e}`, true);
+      res.innerHTML = `<div class="error">No se pudo importar: ${esc(e)}</div>`;
     }
   });
 }

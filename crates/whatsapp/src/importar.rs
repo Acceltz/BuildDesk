@@ -39,6 +39,13 @@ const TOPE_ARCHIVO: u64 = 2 * 1024 * 1024 * 1024;
 const TOPE_TOTAL: u64 = 32 * 1024 * 1024 * 1024;
 /// Archivos dentro del .zip (WhatsApp exporta hasta 10.000 mensajes con archivos).
 const TOPE_ENTRADAS: usize = 100_000;
+/// Lo que debe quedar libre en el disco después de sacar los archivos (para la base, los respaldos y Windows).
+const MARGEN_DISCO: u64 = 1024 * 1024 * 1024;
+/// Los nombres de archivo que se muestran antes de importar un .txt suelto (los toma de su misma carpeta).
+const NOMBRES_A_LA_VISTA: usize = 20;
+
+/// Una importación a la vez: la siguiente espera (así una no borra la carpeta de paso de la otra).
+static IMPORTANDO: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn mal(t: impl Into<String>) -> Error {
     Error::Datos(t.into())
@@ -230,6 +237,9 @@ pub struct Vista {
     pub archivos: usize,
     /// Archivos que el chat nombra pero no vienen.
     pub archivos_faltan: usize,
+    /// Con un .txt suelto, los archivos se toman de su misma carpeta: cuáles (los primeros) y cuántos más.
+    pub de_la_carpeta: Vec<String>,
+    pub de_la_carpeta_mas: usize,
     /// Fotos y archivos que la exportación dejó por fuera («<Multimedia omitido>»).
     pub omitidos: usize,
     pub sistema: usize,
@@ -282,6 +292,16 @@ pub async fn revisar(d: &Destino<'_>, ruta: &Path, orden: Option<Orden>) -> Resu
         .filter_map(|m| m.archivo.as_ref())
         .collect();
     let archivos = nombrados.iter().filter(|n| a.fuente.tiene(n)).count();
+    let mut de_la_carpeta: Vec<String> = Vec::new();
+    if matches!(a.fuente, Fuente::Carpeta(_)) {
+        for n in nombrados.iter().filter(|n| a.fuente.tiene(n)) {
+            if !de_la_carpeta.contains(n) {
+                de_la_carpeta.push((*n).clone());
+            }
+        }
+    }
+    let de_la_carpeta_mas = de_la_carpeta.len().saturating_sub(NOMBRES_A_LA_VISTA);
+    de_la_carpeta.truncate(NOMBRES_A_LA_VISTA);
 
     let propuesto = chat_propuesto(d, a.nombre.as_deref()).await?;
     let es_grupo = match &propuesto {
@@ -314,6 +334,8 @@ pub async fn revisar(d: &Destino<'_>, ruta: &Path, orden: Option<Orden>) -> Resu
         autores,
         archivos,
         archivos_faltan: nombrados.len() - archivos,
+        de_la_carpeta,
+        de_la_carpeta_mas,
         omitidos: l
             .mensajes
             .iter()
@@ -457,12 +479,68 @@ pub async fn importar<Z>(d: &Destino<'_>, p: &Pedido, zona: &Z) -> Resultado<Hec
 where
     Z: TimeZone,
 {
+    let _turno = IMPORTANDO.lock().await;
     let ruta = PathBuf::from(&p.ruta);
     let orden = p.orden;
     let a = tokio::task::spawn_blocking(move || abrir(&ruta, orden))
         .await
         .map_err(|e| mal(e.to_string()))??;
-    let (chat_id, canal_id, es_grupo, numero) = chat_destino(d, p, &a).await?;
+    let destino = chat_destino(d, p, &a).await?;
+    let resultado = importar_en(d, p, zona, &a, &destino).await;
+    if resultado.is_err() && destino.creado {
+        // Si no se importó nada, el chat nuevo tampoco queda.
+        quitar_chat_vacio(d, &destino).await;
+    }
+    resultado
+}
+
+/// El chat donde va.
+struct ChatDestino {
+    id: String,
+    canal_id: String,
+    es_grupo: bool,
+    /// El número propio.
+    numero: Option<String>,
+    /// Se creó en esta importación.
+    creado: bool,
+}
+
+async fn quitar_chat_vacio(d: &Destino<'_>, c: &ChatDestino) {
+    let quitado = sqlx::query(
+        "DELETE FROM wa_chats WHERE organizacion_id = ?1 AND id = ?2
+             AND NOT EXISTS (SELECT 1 FROM wa_mensajes WHERE chat_id = ?2)",
+    )
+    .bind(d.org)
+    .bind(&c.id)
+    .execute(d.pool)
+    .await
+    .map_or(0, |r| r.rows_affected());
+    if quitado > 0 {
+        let _ =
+            sqlx::query("DELETE FROM wa_chat_numeros WHERE organizacion_id = ? AND chat_jid = ?")
+                .bind(d.org)
+                .bind(&c.canal_id)
+                .execute(d.pool)
+                .await;
+    }
+}
+
+async fn importar_en<Z>(
+    d: &Destino<'_>,
+    p: &Pedido,
+    zona: &Z,
+    a: &Abierto,
+    destino: &ChatDestino,
+) -> Resultado<Hecho>
+where
+    Z: TimeZone,
+{
+    let (chat_id, canal_id, es_grupo, numero) = (
+        destino.id.clone(),
+        destino.canal_id.clone(),
+        destino.es_grupo,
+        destino.numero.clone(),
+    );
     let mut hecho = Hecho {
         chat_id: chat_id.clone(),
         resumen: juntar::Resumen::default(),
@@ -473,6 +551,21 @@ where
 
     // Quién es quién: el usuario por el autor que escogió; los demás por su número cuando se sabe.
     let yo = p.yo.as_deref().map(str::trim).filter(|y| !y.is_empty());
+    // En un chat de una persona con dos autores, uno es el usuario: sin decir cuál, lo suyo quedaría a nombre del
+    // otro (y no se podría corregir importando otra vez).
+    if !es_grupo && yo.is_none() {
+        let autores: HashSet<&str> = a
+            .lectura
+            .mensajes
+            .iter()
+            .map(|m| m.autor.as_str())
+            .collect();
+        if autores.len() >= 2 {
+            return Err(mal(
+                "escoja cuál de los autores es usted: en un chat de una persona, uno de los dos es usted",
+            ));
+        }
+    }
     let contacto = (!es_grupo).then(|| numero_del_chat(&canal_id)).flatten();
     let por_nombre = numeros_por_nombre(d, &chat_id).await?;
 
@@ -524,23 +617,14 @@ where
             conocido,
             texto: m.texto.clone(),
             tipo: m.tipo.to_string(),
-            editado: m.editado,
             archivo: None,
         });
     }
 
     // Los archivos: primero a una carpeta de paso (sin la base), después a su lugar sin repetir los que ya están.
-    // Una carpeta de paso que quedó de una importación cortada (se cerró la app) se quita.
+    // Lo que quedó de una importación cortada (se cerró la app) se quita antes.
     let medios = d.datos.raiz().join("whatsapp").join("medios");
-    for vieja in std::fs::read_dir(&medios).into_iter().flatten().flatten() {
-        if vieja
-            .file_name()
-            .to_string_lossy()
-            .starts_with(".importando-")
-        {
-            let _ = std::fs::remove_dir_all(vieja.path());
-        }
-    }
+    limpiar_cortadas(d, &medios).await;
     let paso = medios.join(format!(".importando-{}", uuid::Uuid::new_v4()));
     let puestos = poner_archivos(
         d,
@@ -551,7 +635,6 @@ where
         &pedir_archivos,
     )
     .await;
-    let _ = std::fs::remove_dir_all(&paso);
     let (puestos, resultado) = match puestos {
         Ok(puestos) => {
             let r = juntar::juntar(d.pool, d.org, &chat_id, Origen::Exportacion, entrantes).await;
@@ -559,20 +642,10 @@ where
         }
         Err((puestos, e)) => (puestos, Err(e)),
     };
-    // Los archivos que no quedaron ligados a ningún mensaje (su mensaje ya tenía el suyo, o algo falló) se quitan.
-    for ruta in puestos {
-        let usado: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM wa_adjuntos WHERE organizacion_id = ? AND ruta = ?",
-        )
-        .bind(d.org)
-        .bind(&ruta)
-        .fetch_one(d.pool)
-        .await
-        .unwrap_or(1);
-        if usado == 0 {
-            let _ = std::fs::remove_file(d.datos.raiz().join(&ruta));
-        }
-    }
+    // Los archivos que no quedaron ligados a ningún mensaje (su mensaje ya tenía el suyo, o algo falló) se quitan; la
+    // carpeta de paso (con la lista de lo puesto) va al final, por si se cierra la app antes.
+    quitar_sueltos(d, &puestos).await;
+    let _ = std::fs::remove_dir_all(&paso);
     hecho.resumen = resultado?;
     auditar(
         d.pool,
@@ -593,11 +666,7 @@ where
 }
 
 /// El chat donde va: el escogido o uno nuevo. Devuelve id, identificador del canal, si es grupo y el número propio.
-async fn chat_destino(
-    d: &Destino<'_>,
-    p: &Pedido,
-    a: &Abierto,
-) -> Resultado<(String, String, bool, Option<String>)> {
+async fn chat_destino(d: &Destino<'_>, p: &Pedido, a: &Abierto) -> Resultado<ChatDestino> {
     let elegido = p.numero.as_deref().map(str::trim).filter(|n| !n.is_empty());
     if let Some(n) = elegido {
         let vinculado: i64 = sqlx::query_scalar(
@@ -628,7 +697,13 @@ async fn chat_destino(
             (varios, Some(e)) if varios.iter().any(|v| v == e) => Some(e.to_string()),
             _ => return Err(mal("escoja por cuál de sus números escribió en ese grupo")),
         };
-        return Ok((id.to_string(), canal_id, es_grupo, numero));
+        return Ok(ChatDestino {
+            id: id.to_string(),
+            canal_id,
+            es_grupo,
+            numero,
+            creado: false,
+        });
     }
     // Uno nuevo: con su número de WhatsApp si el nombre es un número (así el motor lo reconoce después); si no, con
     // un identificador propio.
@@ -657,6 +732,7 @@ async fn chat_destino(
     .bind(&canal_id)
     .fetch_optional(&mut *tx)
     .await?;
+    let creado = ya.is_none();
     let (id, es_grupo) = match ya {
         Some(x) => x,
         None => {
@@ -678,7 +754,13 @@ async fn chat_destino(
         numeros::anotar(&mut *tx, d.org, &canal_id, n).await?;
     }
     tx.commit().await?;
-    Ok((id, canal_id, es_grupo, elegido.map(str::to_string)))
+    Ok(ChatDestino {
+        id,
+        canal_id,
+        es_grupo,
+        numero: elegido.map(str::to_string),
+        creado,
+    })
 }
 
 /// Nombre (en minúsculas) → número, de los que ya escribieron en el chat con ese nombre y de Personas, solo cuando
@@ -698,6 +780,49 @@ async fn numeros_por_nombre(d: &Destino<'_>, chat_id: &str) -> Resultado<HashMap
     .fetch_all(d.pool)
     .await?;
     Ok(filas.into_iter().collect())
+}
+
+/// La lista de lo que una importación puso en su lugar, dentro de su carpeta de paso.
+const PUESTOS: &str = "puestos.txt";
+
+/// Quita los archivos puestos que no quedaron ligados a ningún mensaje.
+async fn quitar_sueltos(d: &Destino<'_>, puestos: &[String]) {
+    for ruta in puestos {
+        let usado: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM wa_adjuntos WHERE organizacion_id = ? AND ruta = ?",
+        )
+        .bind(d.org)
+        .bind(ruta)
+        .fetch_one(d.pool)
+        .await
+        .unwrap_or(1);
+        if usado == 0 {
+            let _ = std::fs::remove_file(d.datos.raiz().join(ruta));
+        }
+    }
+}
+
+/// Lo que quedó de una importación cortada (se cerró la app a mitad): los archivos que alcanzó a poner y no quedaron
+/// ligados, y su carpeta de paso. Solo con el turno de importar tomado (si no, sería la de otra en curso).
+async fn limpiar_cortadas(d: &Destino<'_>, medios: &Path) {
+    for vieja in std::fs::read_dir(medios).into_iter().flatten().flatten() {
+        if !vieja
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".importando-")
+        {
+            continue;
+        }
+        let lista = std::fs::read_to_string(vieja.path().join(PUESTOS)).unwrap_or_default();
+        let puestos: Vec<String> = lista
+            .lines()
+            .map(str::trim)
+            .filter(|r| r.starts_with("whatsapp/medios/") && !r.contains(".."))
+            .map(str::to_string)
+            .collect();
+        quitar_sueltos(d, &puestos).await;
+        let _ = std::fs::remove_dir_all(vieja.path());
+    }
 }
 
 /// Saca del .zip (o de la carpeta) los archivos que nombra el chat y los pone en `whatsapp\medios\<chat>\<AAAA-MM>\`
@@ -737,7 +862,7 @@ async fn poner_archivos(
         let nombre = nombre_seguro(&nombre_original, &format!("{}-{}", e.tipo, &e.clave[..8]));
         let ya = match por_huella.get(&huella) {
             Some(r) => Some(r.clone()),
-            None => ya_guardado(d, &huella)
+            None => crate::sincronizar::ya_guardado(d, &huella)
                 .await
                 .map_err(|x| (puestos.clone(), x))?,
         };
@@ -755,9 +880,14 @@ async fn poner_archivos(
                     nombre
                 );
                 let destino = d.datos.raiz().join(&ruta);
-                let movido = destino
-                    .parent()
-                    .map_or(Ok(()), std::fs::create_dir_all)
+                // Primero se anota en la lista de la carpeta de paso: si la app se cierra, la siguiente importación
+                // sabe qué quitar.
+                let movido = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(paso.join(PUESTOS))
+                    .and_then(|mut f| writeln!(f, "{ruta}"))
+                    .and_then(|()| destino.parent().map_or(Ok(()), std::fs::create_dir_all))
                     .and_then(|()| std::fs::rename(&temporal, &destino));
                 if let Err(x) = movido {
                     return Err((
@@ -783,18 +913,6 @@ async fn poner_archivos(
     Ok(puestos)
 }
 
-/// La ruta de un archivo igual (misma huella) que ya está en la carpeta.
-async fn ya_guardado(d: &Destino<'_>, huella: &str) -> Resultado<Option<String>> {
-    let ruta: Option<String> = sqlx::query_scalar(
-        "SELECT ruta FROM wa_adjuntos WHERE organizacion_id = ? AND huella = ? LIMIT 1",
-    )
-    .bind(d.org)
-    .bind(huella)
-    .fetch_optional(d.pool)
-    .await?;
-    Ok(ruta.filter(|r| d.datos.raiz().join(r).is_file()))
-}
-
 /// Copia cada archivo pedido a la carpeta de paso mientras saca su huella. Devuelve (mensaje, archivo de paso,
 /// huella, tamaño). Se cuenta lo que de verdad sale: más de lo que dice el .zip, o más del tope, es un error.
 fn sacar(
@@ -818,8 +936,40 @@ fn sacar(
         }
         None => None,
     };
+    // Antes de sacar nada: ¿cabe en el disco? (cada archivo una vez, por lo que dice el .zip o la carpeta)
+    let mut necesario = 0u64;
+    let mut contados = HashSet::new();
+    for (_, nombre) in pedidos {
+        if !contados.insert(nombre.as_str()) {
+            continue;
+        }
+        let tamano = match (&mut archivo_zip, &zip, &carpeta) {
+            (Some(z), Some((_, nombres)), _) => nombres
+                .get(nombre)
+                .and_then(|&k| z.by_index_raw(k).ok().map(|e| e.size())),
+            (_, _, Some(dir)) if nombre_simple(nombre) => {
+                std::fs::metadata(dir.join(nombre)).ok().map(|m| m.len())
+            }
+            _ => None,
+        };
+        necesario = necesario.saturating_add(tamano.unwrap_or(0));
+    }
+    if !cabe(necesario, libre(paso)) {
+        return Err(mal(format!(
+            "no hay espacio en el disco para los archivos de la exportación ({} MB, y deben quedar {} MB libres)",
+            necesario / (1024 * 1024),
+            MARGEN_DISCO / (1024 * 1024)
+        )));
+    }
     let mut hechos = Vec::new();
+    // Un archivo que el chat nombra varias veces se saca una sola vez.
+    let mut sacados: HashMap<&str, (PathBuf, String, u64)> = HashMap::new();
+    let mut total = 0u64;
     for (n, (i, nombre)) in pedidos.iter().enumerate() {
+        if let Some((temporal, huella, tamano)) = sacados.get(nombre.as_str()) {
+            hechos.push((*i, temporal.clone(), huella.clone(), *tamano));
+            continue;
+        }
         let temporal = paso.join(format!("{n}.parte"));
         let (lector, declarado): (Box<dyn Read + '_>, u64) =
             match (&mut archivo_zip, &zip, &carpeta) {
@@ -850,9 +1000,46 @@ fn sacar(
                 "el .zip trae un archivo más grande de lo que dice: por seguridad no se importa nada",
             ));
         }
+        total = total.saturating_add(tamano);
+        if total > TOPE_TOTAL {
+            return Err(mal(
+                "la exportación trae demasiados archivos para ser de WhatsApp",
+            ));
+        }
+        sacados.insert(nombre.as_str(), (temporal.clone(), huella.clone(), tamano));
         hechos.push((*i, temporal, huella, tamano));
     }
     Ok(hechos)
+}
+
+/// ¿Caben `necesario` bytes dejando el margen? (si no se sabe cuánto queda libre, sí)
+fn cabe(necesario: u64, libre: Option<u64>) -> bool {
+    libre.is_none_or(|l| necesario.saturating_add(MARGEN_DISCO) <= l)
+}
+
+/// Espacio libre en el disco de `ruta` (o de la primera carpeta de arriba que exista).
+#[cfg(windows)]
+fn libre(ruta: &Path) -> Option<u64> {
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    use windows::core::HSTRING;
+    let existente = ruta.ancestors().find(|r| r.exists())?;
+    let mut libre = 0u64;
+    // SAFETY: la ruta termina en cero y el número vive durante la llamada.
+    unsafe {
+        GetDiskFreeSpaceExW(
+            &HSTRING::from(existente.as_os_str()),
+            Some(&mut libre),
+            None,
+            None,
+        )
+    }
+    .ok()?;
+    Some(libre)
+}
+
+#[cfg(not(windows))]
+fn libre(_ruta: &Path) -> Option<u64> {
+    None
 }
 
 fn copiar(mut lector: impl Read, destino: &Path) -> Resultado<(String, u64)> {
@@ -865,9 +1052,14 @@ fn copiar(mut lector: impl Read, destino: &Path) -> Resultado<(String, u64)> {
     let mut buf = vec![0u8; 64 * 1024];
     let mut total = 0u64;
     loop {
-        let n = lector
-            .read(&mut buf)
-            .map_err(|e| mal(format!("no se pudo leer un archivo de la exportación: {e}")))?;
+        let n = lector.read(&mut buf).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::InvalidData {
+                // La librería también revisa que no salga más de lo que dice el .zip (y la suma de comprobación).
+                mal("el .zip trae un archivo más grande de lo que dice o dañado: por seguridad no se importa nada")
+            } else {
+                mal(format!("no se pudo leer un archivo de la exportación: {e}"))
+            }
+        })?;
         if n == 0 {
             break;
         }
@@ -900,5 +1092,9 @@ mod pruebas {
         );
         assert_eq!(numero_del_chat("120000000000000001@g.us"), None);
         assert_eq!(numero_del_chat("importado:abc"), None);
+        assert!(cabe(10, None));
+        assert!(cabe(10, Some(MARGEN_DISCO + 10)));
+        assert!(!cabe(10, Some(MARGEN_DISCO + 9)));
+        assert!(libre(Path::new(".")).is_some_and(|l| l > 0) || cfg!(not(windows)));
     }
 }
