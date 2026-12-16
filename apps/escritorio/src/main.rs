@@ -286,6 +286,7 @@ fn main() {
             comandos_borrar::disco,
             comandos_correo::respaldos,
             comandos_correo::recuperar_respaldo,
+            comandos_correo::borrar_respaldo,
             comandos_correo::copia_externa,
             comandos_correo::copiar_ahora,
             comandos_correo::chats_propuestos,

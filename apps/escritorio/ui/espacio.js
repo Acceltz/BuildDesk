@@ -9,10 +9,18 @@ async function avisoEspacio() {
   const texto = d.parado
     ? `Queda muy poco espacio en el disco de los datos (${tamanoGrande(d.libre)} libres): se detuvieron las descargas de fotos, archivos y correos. Los mensajes de WhatsApp se siguen guardando; lo demás sigue solo cuando haya espacio.`
     : `Queda poco espacio en el disco de los datos (${tamanoGrande(d.libre)} libres). Si baja de 2 GB, las descargas de fotos, archivos y correos se detienen solas.`;
-  return `<div class="error mb row" style="white-space:normal">${ico("alerta")}<span class="grow">${esc(texto)}</span><button class="btn sm" id="ir-espacio">Ver qué ocupa</button></div>`;
+  return `<div class="error mb row" style="white-space:normal">${ico("alerta")}<span class="grow">${esc(texto)}</span><button class="btn sm" id="ir-espacio">Ver qué ocupa</button><button class="btn sm" data-ir-conf="respaldos">Respaldos</button></div>`;
 }
 
 document.addEventListener("click", (ev) => {
+  const a = ev.target.closest("[data-ir-conf]");
+  if (a) {
+    // Configuración → Respaldos (para borrar respaldos viejos y liberar espacio).
+    estado.conf = a.dataset.irConf;
+    cerrarCajon();
+    ir("configuracion");
+    return;
+  }
   if (!ev.target.closest("#ir-espacio")) return;
   estado.conf = "espacio";
   ir("configuracion");
@@ -35,5 +43,5 @@ async function confEspacio() {
       <table><tbody>${partes.map(([n, v]) => fila(esc(n), v, mayor)).join("")}</tbody></table>
     </div>
     ${wa.length ? `<div class="card mb"><h2>WhatsApp, por tipo</h2><table><tbody>${wa.map((t) => fila(esc(t.tipo), t.bytes, mayorWa, esc(`${t.archivos.toLocaleString("es-CO")} archivo(s)`))).join("")}</tbody></table></div>` : ""}
-    <div class="info">Para ocupar menos: un archivo que llega repetido (el mismo formato en varios correos, la misma foto reenviada a varios grupos) se guarda una sola vez. De los chats que no son de trabajo se guardan los mensajes, pero sus fotos y archivos se bajan solo si usted los pide. Para liberar espacio puede borrar un chat o un correo (botón «Borrar» al abrirlo; el espacio se libera la próxima vez que abra el Tablero), o una cuenta o un número entero (en Cuentas de correo y en WhatsApp). Antes de borrar se guarda una copia de la base: necesita espacio para ella.</div>`;
+    <div class="info">Para ocupar menos: un archivo que llega repetido (el mismo formato en varios correos, la misma foto reenviada a varios grupos) se guarda una sola vez. De los chats que no son de trabajo se guardan los mensajes, pero sus fotos y archivos se bajan solo si usted los pide. Para liberar espacio puede borrar un chat o un correo (botón «Borrar» al abrirlo; el espacio se libera la próxima vez que abra el Tablero), o una cuenta o un número entero (en Cuentas de correo y en WhatsApp). Antes de borrar se guarda una copia de la base: necesita espacio para ella. Los respaldos viejos también se pueden borrar. <button class="btn sm" data-ir-conf="respaldos">Ir a Respaldos</button></div>`;
 }

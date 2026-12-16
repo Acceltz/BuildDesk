@@ -375,27 +375,42 @@ async fn un_correo_borrado_suelto_no_vuelve_al_releer_la_cuenta() {
         .fetch_one(&b.pool)
         .await
         .unwrap();
-    // Una ficha que el Tablero juntó solo con ese remitente (y uno del equipo con el mismo, que no se toca).
+    // Una ficha que el Tablero juntó sola con ese remitente y su WhatsApp (con el nombre sacado del correo), y una
+    // del equipo, que no se toca.
     for (persona, equipo) in [("pa", 0), ("pe", 1)] {
         sqlx::query(
-            "INSERT INTO personas (id, organizacion_id, nombre, equipo, creada) VALUES (?, ?, 'Alguien', ?, 'x')",
+            "INSERT INTO personas (id, organizacion_id, nombre, equipo, creada)
+             SELECT ?, ?, COALESCE(remitente_nombre, LOWER(remitente)), ?, 'x' FROM correos WHERE id = ?",
         )
         .bind(persona)
         .bind(ORG)
         .bind(equipo)
+        .bind(&id)
         .execute(&b.pool)
         .await
         .unwrap();
     }
     sqlx::query(
         "INSERT INTO persona_contactos (organizacion_id, persona_id, tipo, valor, origen, creado)
-         VALUES (?1, 'pa', 'correo', ?2, 'auto', 'x'), (?1, 'pe', 'correo', 'otro@equipo.example', 'manual', 'x')",
+         VALUES (?1, 'pa', 'correo', ?2, 'auto', 'x'), (?1, 'pa', 'wa', '570000000077', 'auto', 'x'),
+                (?1, 'pe', 'correo', 'otro@equipo.example', 'manual', 'x')",
     )
     .bind(ORG)
     .bind(&remitente)
     .execute(&b.pool)
     .await
     .unwrap();
+    b.sql(
+        "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+         VALUES ('w77', ?1, '570000000077@s.whatsapp.net', 'Ing. de obra', 0, 'x')",
+    )
+    .await;
+    b.sql(
+        "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha,
+                                  texto, tipo, creado)
+         VALUES ('m77', ?1, 'w77', 'M77', '570000000077', 'Ing. por WhatsApp', 0, 'x', 'hola', 'texto', 'x')",
+    )
+    .await;
     let ids = [id];
     hacer(
         &b.pool,
@@ -414,12 +429,31 @@ async fn un_correo_borrado_suelto_no_vuelve_al_releer_la_cuenta() {
         0,
         "solo la huella, nada legible"
     );
+    // La ficha mixta se queda por su WhatsApp, sin el correo borrado y con el nombre que da su WhatsApp; la del
+    // equipo, igual.
+    let fichas: Vec<(String, String)> =
+        sqlx::query_as("SELECT id, nombre FROM personas ORDER BY id")
+            .fetch_all(&b.pool)
+            .await
+            .unwrap();
     assert_eq!(
-        b.contar("SELECT COUNT(*) FROM personas").await,
-        1,
-        "solo queda la del equipo"
+        fichas[0],
+        ("pa".to_string(), "Ing. por WhatsApp".to_string())
     );
-    assert_eq!(b.contar("SELECT COUNT(*) FROM persona_contactos").await, 1);
+    assert_eq!(fichas.len(), 2);
+    assert_ne!(fichas[1].1, "Ing. por WhatsApp", "la del equipo no se toca");
+    let contactos: Vec<(String, String)> =
+        sqlx::query_as("SELECT persona_id, tipo FROM persona_contactos ORDER BY persona_id, tipo")
+            .fetch_all(&b.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        contactos,
+        [
+            ("pa".to_string(), "wa".to_string()),
+            ("pe".to_string(), "correo".to_string())
+        ]
+    );
     // Lo suelto deja sus archivos apuntados para cuando arranque el servicio.
     assert!(b.contar("SELECT COUNT(*) FROM archivos_por_borrar").await > 0);
     let (borrados, quedan) = tablero::borrar::borrar_archivos(&b.pool, &b.carpeta, ORG)

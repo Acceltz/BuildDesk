@@ -71,7 +71,7 @@ async function pedirBorrar(tipo, id, restablecer, despues) {
       aviso(tipo === "correo" ? "Correo borrado." : `Chat borrado${hecho.mensajes ? ` (${plural(hecho.mensajes, "mensaje", "mensajes")})` : ""}.`);
       if (despues) await despues();
     } catch (e) {
-      $("b-res").innerHTML = `<div class="error">${esc(e)}</div>`;
+      $("b-res").innerHTML = `<div class="error">${esc(e)}${String(e).includes("Respaldos") ? ` <button class="btn sm" data-ir-conf="respaldos">Ir a Respaldos</button>` : ""}</div>`;
       $("b-no").disabled = false;
     }
   });

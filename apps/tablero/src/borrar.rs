@@ -75,7 +75,8 @@ const TEMPORALES: &[&str] = &[
     "CREATE TEMP TABLE IF NOT EXISTS b_chats (id TEXT PRIMARY KEY)",
     "CREATE TEMP TABLE IF NOT EXISTS b_jids (jid TEXT PRIMARY KEY)",
     "CREATE TEMP TABLE IF NOT EXISTS b_mensajes (id TEXT PRIMARY KEY)",
-    "CREATE TEMP TABLE IF NOT EXISTS b_contactos (tipo TEXT NOT NULL, valor TEXT NOT NULL, PRIMARY KEY (tipo, valor))",
+    "CREATE TEMP TABLE IF NOT EXISTS b_contactos (tipo TEXT NOT NULL, valor TEXT NOT NULL, nombre TEXT,
+                                                  PRIMARY KEY (tipo, valor))",
     "CREATE TEMP TABLE IF NOT EXISTS b_personas (id TEXT PRIMARY KEY)",
     "DELETE FROM temp.b_correos",
     "DELETE FROM temp.b_chats",
@@ -695,11 +696,14 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, modo: Modo) 
 }
 
 /// Antes de borrar: los contactos que el Tablero juntó solo (`origen = 'auto'`) y que salen de lo que se borra (el
-/// remitente de un correo, el número de un chat o de quien escribe en un grupo).
+/// remitente de un correo, el número de un chat o de quien escribe en un grupo), con el nombre que daban (el que el
+/// Tablero le puso a la ficha al juntarla).
 async fn contactos_marcar(c: &mut SqliteConnection, org: &str) -> Result<()> {
     sqlx::query(
-        "INSERT OR IGNORE INTO temp.b_contactos (tipo, valor)
-         SELECT 'correo', p.valor FROM persona_contactos p
+        "INSERT OR IGNORE INTO temp.b_contactos (tipo, valor, nombre)
+         SELECT 'correo', p.valor,
+                (SELECT MAX(remitente_nombre) FROM correos x WHERE x.organizacion_id = ?1 AND LOWER(x.remitente) = p.valor)
+         FROM persona_contactos p
          WHERE p.organizacion_id = ?1 AND p.tipo = 'correo' AND p.origen = 'auto'
            AND p.valor IN (SELECT LOWER(remitente) FROM correos WHERE id IN (SELECT id FROM temp.b_correos))",
     )
@@ -724,10 +728,15 @@ async fn contactos_marcar(c: &mut SqliteConnection, org: &str) -> Result<()> {
     .await?;
     let numeros = solo_numeros(&de_lo_marcado);
     for valor in auto.into_iter().filter(|v| numeros.contains(v)) {
-        sqlx::query("INSERT OR IGNORE INTO temp.b_contactos (tipo, valor) VALUES ('wa', ?)")
-            .bind(valor)
-            .execute(&mut *c)
-            .await?;
+        sqlx::query(
+            "INSERT OR IGNORE INTO temp.b_contactos (tipo, valor, nombre)
+             VALUES ('wa', ?2, (SELECT MAX(remitente_nombre) FROM wa_mensajes
+                                WHERE organizacion_id = ?1 AND mio = 0 AND remitente = ?2))",
+        )
+        .bind(org)
+        .bind(valor)
+        .execute(&mut *c)
+        .await?;
     }
     Ok(())
 }
@@ -741,17 +750,18 @@ fn solo_numeros(lista: &[String]) -> std::collections::HashSet<String> {
 }
 
 /// Después de borrar: quita los contactos marcados que ya nada usa y las fichas que quedaron vacías (fuera del
-/// equipo, sin nota y sin contactos), como al quitar un contacto a mano.
+/// equipo, sin nota y sin contactos), como al quitar un contacto a mano. Una ficha juntada sola que se queda por
+/// otro contacto (su WhatsApp) y que tenía el nombre sacado de lo borrado toma el nombre de lo que le queda.
 async fn contactos_quitar(c: &mut SqliteConnection, org: &str) -> Result<()> {
-    let marcados: Vec<(String, String)> =
-        sqlx::query_as("SELECT tipo, valor FROM temp.b_contactos")
+    let marcados: Vec<(String, String, Option<String>)> =
+        sqlx::query_as("SELECT tipo, valor, nombre FROM temp.b_contactos")
             .fetch_all(&mut *c)
             .await?;
     if marcados.is_empty() {
         return Ok(());
     }
     // Los números que todavía usa algo que se queda (solo si hay alguno de WhatsApp por mirar).
-    let en_uso_wa = if marcados.iter().any(|(t, _)| t == "wa") {
+    let en_uso_wa = if marcados.iter().any(|(t, _, _)| t == "wa") {
         let quedan: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT remitente FROM wa_mensajes WHERE organizacion_id = ?1 AND mio = 0
                AND remitente IS NOT NULL
@@ -764,7 +774,9 @@ async fn contactos_quitar(c: &mut SqliteConnection, org: &str) -> Result<()> {
     } else {
         Default::default()
     };
-    for (tipo, valor) in marcados {
+    // (ficha, los nombres que le pudo haber puesto el Tablero por el contacto quitado)
+    let mut renombrar: Vec<(String, Vec<String>)> = Vec::new();
+    for (tipo, valor, nombre) in marcados {
         let sigue = if tipo == "correo" {
             sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM correos WHERE organizacion_id = ? AND LOWER(remitente) = ?)",
@@ -779,15 +791,29 @@ async fn contactos_quitar(c: &mut SqliteConnection, org: &str) -> Result<()> {
         if sigue {
             continue;
         }
-        sqlx::query(
-            "INSERT OR IGNORE INTO temp.b_personas (id) SELECT persona_id FROM persona_contactos
-             WHERE organizacion_id = ? AND tipo = ? AND valor = ?",
+        let Some(persona): Option<String> = sqlx::query_scalar(
+            "SELECT persona_id FROM persona_contactos
+             WHERE organizacion_id = ? AND tipo = ? AND valor = ? AND origen = 'auto'",
         )
         .bind(org)
         .bind(&tipo)
         .bind(&valor)
-        .execute(&mut *c)
-        .await?;
+        .fetch_optional(&mut *c)
+        .await?
+        else {
+            continue;
+        };
+        sqlx::query("INSERT OR IGNORE INTO temp.b_personas (id) VALUES (?)")
+            .bind(&persona)
+            .execute(&mut *c)
+            .await?;
+        let mut nombres = vec![valor.clone(), format!("+{valor}")];
+        nombres.extend(
+            nombre
+                .map(|n| n.trim().to_string())
+                .filter(|n| !n.is_empty()),
+        );
+        renombrar.push((persona, nombres));
         sqlx::query(
             "DELETE FROM persona_contactos WHERE organizacion_id = ? AND tipo = ? AND valor = ? AND origen = 'auto'",
         )
@@ -805,6 +831,32 @@ async fn contactos_quitar(c: &mut SqliteConnection, org: &str) -> Result<()> {
     .bind(org)
     .execute(&mut *c)
     .await?;
+    // El nombre de lo que le queda: el de su WhatsApp, el de sus correos, o el contacto mismo. Solo si todos sus
+    // contactos son juntados solos y el nombre es el que salía de lo borrado (uno puesto a mano se respeta).
+    for (persona, nombres) in renombrar {
+        for viejo in nombres {
+            sqlx::query(
+                "UPDATE personas SET nombre = COALESCE(
+                     (SELECT NULLIF(TRIM(MAX(m.remitente_nombre)), '') FROM persona_contactos k
+                      JOIN wa_mensajes m ON m.organizacion_id = k.organizacion_id AND m.mio = 0 AND m.remitente = k.valor
+                      WHERE k.persona_id = personas.id AND k.tipo = 'wa'),
+                     (SELECT NULLIF(TRIM(MAX(x.remitente_nombre)), '') FROM persona_contactos k
+                      JOIN correos x ON x.organizacion_id = k.organizacion_id AND LOWER(x.remitente) = k.valor
+                      WHERE k.persona_id = personas.id AND k.tipo = 'correo'),
+                     (SELECT CASE k.tipo WHEN 'wa' THEN '+' || k.valor ELSE k.valor END FROM persona_contactos k
+                      WHERE k.persona_id = personas.id ORDER BY k.tipo DESC LIMIT 1),
+                     nombre)
+                 WHERE organizacion_id = ?1 AND id = ?2 AND nombre = ?3
+                   AND NOT EXISTS (SELECT 1 FROM persona_contactos k WHERE k.persona_id = personas.id
+                                     AND k.origen <> 'auto')",
+            )
+            .bind(org)
+            .bind(&persona)
+            .bind(&viejo)
+            .execute(&mut *c)
+            .await?;
+        }
+    }
     Ok(())
 }
 

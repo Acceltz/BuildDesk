@@ -333,7 +333,17 @@ pub async fn antes_de_borrar(
     carpeta: &Carpeta,
     entera: bool,
 ) -> Resultado<PathBuf> {
-    cabe_antes_de_borrar(carpeta, entera)?;
+    if let Err(e) = cabe_antes_de_borrar(carpeta, entera) {
+        // Con poco disco, borrar un correo o un chat suelto es justo lo que libera espacio. Si ya hay respaldo diario
+        // de hoy (completo y revisado al hacerlo), ese sirve de respaldo de antes: se pierde a lo sumo lo que llegó
+        // desde entonces de lo que se borra. Una cuenta o un número entero siempre necesitan su copia.
+        let hoy = Local::now().date_naive();
+        if !entera && existe(carpeta, hoy) {
+            tracing::warn!("{e}; se borra con el respaldo diario de hoy como respaldo de antes");
+            return Ok(archivo_del_dia(carpeta, hoy));
+        }
+        return Err(e);
+    }
     let (prefijo, saltar) = clase_antes_de_borrar(entera);
     // Con milésimas: dos seguidos (o uno justo después de podar) no repiten nombre y se ordenan bien.
     let fecha = Local::now().format("%Y-%m-%d-%H%M%S-%3f").to_string();
@@ -357,6 +367,39 @@ pub async fn antes_de_borrar(
         tracing::warn!("No se pudieron borrar respaldos de antes de borrar viejos: {e}");
     }
     Ok(dir.join("tablero.db"))
+}
+
+/// «Borrar» un respaldo (Configuración → Respaldos), para liberar espacio. Nunca el único completo ni el más reciente
+/// que está sano (el más nuevo que pasa `quick_check`); uno a medias sí.
+pub async fn borrar(carpeta: &Carpeta, nombre: &str) -> Resultado<()> {
+    let todos = lista(carpeta)?;
+    let Some(escogido) = todos.iter().find(|c| c.nombre == nombre) else {
+        return Err(Error::Datos(format!("no hay un respaldo «{nombre}»")));
+    };
+    if escogido.completo {
+        let completos: Vec<&Copia> = todos.iter().filter(|c| c.completo).collect();
+        if completos.len() <= 1 {
+            return Err(Error::Datos(
+                "es el único respaldo completo: no se borra".into(),
+            ));
+        }
+        // La lista va del más nuevo al más viejo.
+        for c in completos {
+            if revisada(&carpeta.respaldos().join(&c.nombre).join("tablero.db"))
+                .await
+                .is_ok()
+            {
+                if c.nombre == nombre {
+                    return Err(Error::Datos(
+                        "es el respaldo sano más reciente: no se borra".into(),
+                    ));
+                }
+                break;
+            }
+        }
+    }
+    let dir = carpeta.respaldos().join(&escogido.nombre);
+    fs::remove_dir_all(&dir).map_err(archivo(&dir))
 }
 
 /// Deja las `conservar` carpetas más recientes (por nombre) que empiezan con `prefijo` (y no con `saltar`).
@@ -850,7 +893,6 @@ mod pruebas {
 
         crate::disco::simular(carpeta.raiz(), Some(crate::disco::PARAR));
         let e = antes_de_borrar(&pool, &carpeta, false).await.unwrap_err();
-        crate::disco::simular(carpeta.raiz(), None);
         assert!(e.to_string().contains("no hay espacio"), "{e}");
         assert_eq!(
             sueltos(),
@@ -858,7 +900,47 @@ mod pruebas {
             "antes de mirar se deja una sola de las de antes"
         );
         assert!(cuenta.is_file());
+        // Con el respaldo diario de hoy, lo suelto sigue (sin copia nueva); una cuenta entera, no.
+        crate::disco::simular(carpeta.raiz(), None);
+        let hoy = Local::now().date_naive();
+        respaldar(&pool, &carpeta, hoy, 14).await.unwrap();
+        crate::disco::simular(carpeta.raiz(), Some(crate::disco::PARAR));
+        assert_eq!(
+            antes_de_borrar(&pool, &carpeta, false).await.unwrap(),
+            archivo_del_dia(&carpeta, hoy)
+        );
+        assert!(antes_de_borrar(&pool, &carpeta, true).await.is_err());
+        crate::disco::simular(carpeta.raiz(), None);
         pool.close().await;
+    }
+
+    /// «Borrar» un respaldo: nunca el único completo ni el más reciente sano.
+    #[tokio::test]
+    async fn borrar_un_respaldo_deja_siempre_el_mas_reciente_sano() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let pool = base::abrir(&carpeta.base()).await.unwrap();
+        respaldar(&pool, &carpeta, d("2026-12-01"), 14)
+            .await
+            .unwrap();
+        assert!(borrar(&carpeta, "2026-12-01").await.is_err(), "el único");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        respaldar(&pool, &carpeta, d("2026-12-02"), 14)
+            .await
+            .unwrap();
+        pool.close().await;
+        // El más nuevo está dañado: el sano más reciente es el de antes, que no se borra; el dañado sí.
+        fs::write(
+            carpeta.respaldos().join("2026-12-02").join("tablero.db"),
+            b"esto no es una base",
+        )
+        .unwrap();
+        let e = borrar(&carpeta, "2026-12-01").await.unwrap_err();
+        assert!(e.to_string().contains("sano más reciente"), "{e}");
+        borrar(&carpeta, "2026-12-02").await.unwrap();
+        assert!(!carpeta.respaldos().join("2026-12-02").exists());
+        assert!(existe(&carpeta, d("2026-12-01")));
+        assert!(borrar(&carpeta, "no-existe").await.is_err());
     }
 
     #[tokio::test]

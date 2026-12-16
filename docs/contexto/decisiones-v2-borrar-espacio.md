@@ -18,7 +18,15 @@ Se juntan con `08-decisiones.md` al cerrar la versión. Cada una con su porqué.
    este». Antes de copiar se deja una sola de las anteriores y se mira que quepa (lo que mide la base más los 2 GB de
    la decisión 19); si no cabe o el respaldo falla, no se borra nada y se dice qué hacer. En una cuenta o número
    entero eso se mira antes de detener el servicio; si algo falla ya detenido, la app igual se reabre (es la única
-   forma de que el servicio vuelva) y el error se muestra al abrir. Los archivos borrados (.eml, adjuntos, fotos) no van en ese respaldo: copiarlos
+   forma de que el servicio vuelva) y el error se muestra al abrir. Para hacer lugar, **Configuración → Respaldos
+   tiene «Borrar» en cada respaldo** (con confirmación); nunca deja borrar el único completo ni el más reciente que
+   está sano (el más nuevo que pasa `quick_check`). El aviso de poco espacio de «Hoy», la pantalla de Espacio y el
+   error de «no cabe el respaldo» llevan un botón a Respaldos. Con poco disco, **un correo o un chat suelto se puede
+   borrar igual si ya hay respaldo diario de hoy** (completo y revisado al hacerlo): ese hace de respaldo de antes;
+   lo único que no quedaría respaldado es lo que llegó de ese chat o correo después del respaldo diario. Se escogió
+   así porque borrar lo suelto es justo la forma de liberar espacio desde la app, y obligar a una copia nueva lo
+   impediría. Una cuenta o un número entero siempre necesitan su copia. (No hay botón para borrar solo los archivos
+   grandes de WhatsApp; eso queda para otro paso.) Los archivos borrados (.eml, adjuntos, fotos) no van en ese respaldo: copiarlos
    ocuparía el mismo espacio que se quiere liberar; sí están en la copia a otro disco si el usuario la tiene.
 4. **Todo lo de la base en una sola transacción; los archivos después.** Los archivos a borrar se apuntan en la tabla
    `archivos_por_borrar` (migración 0018) dentro de la misma transacción, y se borran del disco después del commit.
@@ -68,7 +76,10 @@ Se juntan con `08-decisiones.md` al cerrar la versión. Cada una con su porqué.
     remitente de un correo, el número de un chat o de quien escribe) y que ya nada de lo que queda usa se quitan, y
     las fichas que quedan vacías (fuera del equipo, sin nota y sin contactos) también, como al quitar un contacto a
     mano. Los números se comparan solo por sus dígitos (como se guardan). Lo puesto a mano o aceptado de Claude no se
-    toca.
+    toca. Una ficha juntada sola que se queda por otro contacto (por ejemplo, su WhatsApp, al borrar la cuenta de
+    correo de donde salió su nombre) toma el nombre de lo que le queda: el de su WhatsApp, si no el de sus correos, si
+    no el contacto mismo. Solo si todos sus contactos son juntados solos y su nombre es el que salía de lo borrado:
+    un nombre que el usuario cambió a mano se respeta.
 11c. **Un correo borrado suelto no vuelve** aunque la cuenta se lea otra vez desde el principio («Reintentar», un
     cambio en el servidor): queda su huella en `correos_borrados` (migración 0018: el SHA-256 del Message-ID, nada
     legible), que la descarga mira antes de bajar y antes de guardar. No se llena al borrar o restablecer una cuenta
