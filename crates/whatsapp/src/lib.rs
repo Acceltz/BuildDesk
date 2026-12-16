@@ -10,6 +10,7 @@
 //! Cambiar de canal = escribir otro `impl Canal`. Desde aquí solo envía `motor::enviar` (lo llama `tablero::envio`).
 //! El conector viejo (whatsapp-mcp) ya no se lee: [`conector_viejo`] trae una sola vez lo que le faltaba al Tablero.
 
+pub mod cable;
 pub mod celular;
 pub mod chats;
 pub mod conector_viejo;

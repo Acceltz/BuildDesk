@@ -103,3 +103,11 @@ Lo que no va en el repositorio (lo copia `instalar.cmd` desde `local\whisper`):
 | Modelo `ggml-large-v3-turbo-q5_0.bin` (Whisper large-v3-turbo de OpenAI, cuantizado para whisper.cpp) | MIT | el modelo que usa Whisper |
 
 Ninguna es GPL ni AGPL. (El crate `heic`, que también lee HEIC, es AGPL: no se usa.)
+
+Agregadas en la versión 3, paso 4.6d (el celular por cable), revisado el 2026-12-16:
+
+| Librería | Versión | Licencia | Para qué |
+|---|---|---|---|
+| rsadb | 0.1.1 | MIT o Apache-2.0 | hablar ADB con el celular Android por USB dentro del programa (sin adb.exe, sin libusb, sin C) |
+
+Indirectas de rsadb, todas MIT o Apache-2.0 (algunas también BSD-2-Clause como alternativa): `nusb` (USB en Rust puro: en Windows usa WinUSB, que viene con Windows), `rsa`, `pkcs1`, `pkcs8`, `spki`, `der`, `pem-rfc7468`, `base64ct`, `const-oid`, `signature`, `sha1`, `digest`, `block-buffer`, `crypto-common`, `cpufeatures`, `num-bigint-dig`, `num-integer`, `num-iter`, `libm` (MIT), `rand`, `rand_chacha`, `rand_core`, `ppv-lite86`, `zerocopy`, `zerocopy-derive`, y solo para Mac `io-kit-sys` y `mach2`. Ninguna es GPL ni LGPL. (Se descartó `adb_client`: su USB usa libusb, que es LGPL y va metida dentro del programa.)
