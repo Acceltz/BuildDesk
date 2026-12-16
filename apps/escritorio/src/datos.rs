@@ -27,6 +27,7 @@ pub mod documentos;
 pub mod ediciones;
 pub mod espacio;
 pub mod evidencia;
+pub mod historial;
 pub mod importar;
 pub mod propuestos;
 pub mod respaldos;

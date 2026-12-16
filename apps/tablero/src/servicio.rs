@@ -86,6 +86,11 @@ pub async fn correr(
             .al_dia(&s.pool, &s.carpeta, b, &org, &enlace.motor)
             .await;
     }
+    // Paso 4.6b: el historial de un año que el usuario pidió en un chat, por detrás y de a una tanda.
+    let historial = buzon.as_ref().map(|_| {
+        let (pool, org, panel) = (s.pool.clone(), org.clone(), enlace.motor.clone());
+        tokio::spawn(::whatsapp::motor::historial::trabajar(pool, org, panel))
+    });
     let mut pulso = tokio::time::interval(PULSO);
 
     // Lo ya guardado también se junta (la primera vez lee las firmas de todo el correo).
@@ -93,6 +98,7 @@ pub async fn correr(
         _ = unir_personas(&s.pool, &org) => {}
         senal = &mut cierre => {
             info!("Cerrando ({senal}) mientras arrancaba");
+            historial.iter().for_each(|h| h.abort());
             motores.cerrar().await;
             return terminar(&s, &org).await;
         }
@@ -172,6 +178,7 @@ pub async fn correr(
                 // Lo que estaba a medias queda bien: cada lote se guarda con su cursor.
                 correos.tareas.abort_all();
                 chats.tareas.abort_all();
+                historial.iter().for_each(|h| h.abort());
                 audios.cerrar(&s.pool).await;
                 motores.cerrar().await;
                 hacer_respaldo(&s.pool, &s.carpeta, &config).await;

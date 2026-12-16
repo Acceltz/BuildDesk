@@ -1117,6 +1117,7 @@ async function abrirChat(c) {
   $("w-personal")?.addEventListener("click", () => marcarChat(c, "personal"));
   cajaPropuesto(c);
   window.botonPdf?.(c); // pdf.js (paso 4.7a)
+  window.botonHistorial?.(c); // historial.js (paso 4.6b)
   $("w-vigilar").addEventListener("click", async () => {
     try {
       await pedir("vigilar_chat", { id: c.id, si: !c.vigilado });
@@ -1427,6 +1428,7 @@ async function pintarMensajes(mensajes, chat) {
     partes.push(`<div class="globo ${m.mio ? "mio" : ""}${ed.clase}">${chat.es_grupo ? quien : ""}${marcaAlerta(m, alertas)}${ed.arriba}${medio}${m.texto ? `<div class="t">${esc(m.texto)}</div>` : ""}<div class="h">${ed.hora}${hora}</div>${ed.abajo}</div>`);
   }
   conv.innerHTML = partes.join("");
+  window.verAnteriores?.(conv, mensajes, chat); // historial.js (paso 4.6b)
   avisoAlertas(conv, chat, alertas);
   activarEdiciones(conv); // ediciones.js
   // Las fotos crecen al cargar: mientras tanto se sigue mostrando lo último (si no se ha subido a leer).

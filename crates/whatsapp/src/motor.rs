@@ -29,6 +29,8 @@ use whatsapp_rust::{
 
 use crate::ediciones::{self, Cambio};
 use crate::numeros;
+
+pub mod historial;
 use crate::{Canal, Chat, Error, Medio, Mensaje, Resultado};
 
 /// Lo que comparten los motores (uno por número), el servicio y la pantalla.
@@ -46,6 +48,8 @@ pub struct Panel {
     /// Lo que pidió la pantalla por número: `true` «Volver a vincular» (borra la sesión), `false` «Volver a
     /// conectar». El servicio lo hace en su próxima vuelta.
     pedidos: Mutex<BTreeMap<String, bool>>,
+    /// Paso 4.6b: respuestas del celular a un pedido de historial (aunque vengan vacías), ya anotadas en el buzón.
+    respuestas: std::sync::atomic::AtomicU64,
 }
 
 impl Panel {
@@ -149,6 +153,17 @@ impl Panel {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(chat.to_string());
+    }
+
+    /// Paso 4.6b: el celular respondió un pedido de historial (lo que trajo ya está en el buzón).
+    fn respondio(&self) {
+        self.respuestas
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Cuántas respuestas a pedidos de historial han llegado desde que arrancó la app.
+    pub fn respuestas(&self) -> u64 {
+        self.respuestas.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Los chats a los que les escribieron en vivo desde la última vez, y se vacía.
@@ -660,7 +675,7 @@ impl HistorySyncCaptureHook for Guardian {
         &self,
         cliente: Arc<Client>,
         _id: &str,
-        _tipo: Option<wa::message::HistorySyncType>,
+        tipo: Option<wa::message::HistorySyncType>,
         comprimido: &[u8],
     ) -> Result<(), HookError> {
         let tanda = LazyHistorySync::new(
@@ -678,7 +693,12 @@ impl HistorySyncCaptureHook for Guardian {
         let mut intento = 0;
         loop {
             match anotar_historial(&self.buzon, &self.cuenta, &cliente, historial).await {
-                Ok(()) => return Ok(()),
+                Ok(()) => {
+                    if tipo == Some(wa::message::HistorySyncType::ON_DEMAND) {
+                        self.buzon.panel.respondio();
+                    }
+                    return Ok(());
+                }
                 Err(e) if intento < 2 => {
                     warn!("WhatsApp: no se pudo anotar una tanda de historial; se reintenta: {e}");
                     intento += 1;
