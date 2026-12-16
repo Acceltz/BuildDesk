@@ -7,7 +7,7 @@
 // El icono del botón de WhatsApp (un celular).
 I.celular = '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>';
 
-const fechaCorta = (t) => (t ? new Date(t).toLocaleDateString("es-CO", { dateStyle: "medium" }) : "—");
+const celularFecha = (t) => (t ? new Date(t).toLocaleDateString("es-CO", { dateStyle: "medium" }) : "—");
 let celularSondeo = null;
 // Los chats escogidos la última vez (para «Seguir»).
 let celularEscogidos = [];
@@ -81,7 +81,7 @@ function celularLista(v) {
           <td><input type="checkbox" data-chat="${c.id}" aria-label="Traer ${esc(c.nombre)}"></td>
           <td><b>${esc(c.nombre)}</b> ${c.es_grupo ? `<span class="pill GRIS">grupo</span>` : ""}${c.numero && !c.nombre.includes(c.numero) ? `<div class="small faint">+${esc(c.numero)}</div>` : ""}</td>
           <td class="num">${c.mensajes}</td>
-          <td class="small">${esc(fechaCorta(c.desde))} – ${esc(fechaCorta(c.hasta))}</td>
+          <td class="small">${esc(celularFecha(c.desde))} – ${esc(celularFecha(c.hasta))}</td>
           <td class="small">${c.en_tablero ? `Ya está (${c.en_tablero_mensajes} mensajes): lo que falte se agrega sin repetir` : "Nuevo"}</td></tr>`
       )
       .join("")}
