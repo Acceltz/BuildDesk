@@ -15,10 +15,11 @@ function botonHistorial(c) {
   else $("w-conv")?.insertAdjacentHTML("beforebegin", `<div class="row" style="justify-content:center;padding:8px">${boton}</div>`);
   $("w-anio").parentElement.insertAdjacentHTML("afterend", `<div class="small muted" id="w-anio-va" aria-live="polite" style="text-align:center;padding:0 12px 8px"></div>`);
   $("w-anio").addEventListener("click", async () => {
+    const sumando = !!$("w-anio-parar"); // ya estaba trayendo
     try {
       const v = await pedir("traer_anio", { chat_id: c.id });
       pintarHistorial(c, v);
-      aviso(v.tandas ? `Se sumó otro año: ahora hasta el ${diaLargo(v.hasta)}.` : `Pedido al celular: trae hasta el ${diaLargo(v.hasta)}, despacio. Puede seguir trabajando o cerrar la app; sigue sola.`);
+      aviso(sumando ? `Se sumó otro año: ahora hasta el ${diaLargo(v.hasta)}.` : `Pedido al celular: trae hasta el ${diaLargo(v.hasta)}, despacio. Puede seguir trabajando o cerrar la app; sigue sola.`);
     } catch (e) {
       fallo(e);
     }
@@ -41,12 +42,13 @@ function pintarHistorial(c, v) {
   if (!v) return (caja.innerHTML = "");
   const tandas = `${v.tandas} tanda${v.tandas === 1 ? "" : "s"}`;
   const llego = diaLargo(v.llego);
-  const detalle = v.detalle ? ` (${esc(v.detalle)})` : "";
+  // Lo último que pasó, como una frase aparte («Esperando que el número de este chat se conecte.»).
+  const detalle = v.detalle ? ` ${esc(v.detalle[0].toUpperCase() + v.detalle.slice(1))}.` : "";
   const texto = {
     trayendo: `Trayendo historial hasta el ${esc(diaLargo(v.hasta))}: va en el ${esc(llego)}, ${tandas}.${v.esperando ? " Esperando la respuesta del celular…" : ""}${detalle} <button class="btn sm" id="w-anio-parar">Detener</button>`,
-    listo: `Listo: llegó al ${esc(llego)} (${tandas}). Toque «Traer 1 año más» para otro año.`,
-    sin_mas: `El celular no tiene más de este chat: llegó al ${esc(llego)} (${tandas}). Si estaba apagado o sin internet, toque «Traer 1 año más» para intentar otra vez.`,
-    detenido: `Detenido en el ${esc(llego)} (${tandas})${detalle}.`,
+    listo: `Listo: llegó al ${esc(llego)} (${tandas}). Toque «Traer 1 año más de historial» para otro año.`,
+    sin_mas: `El celular no tiene más de este chat: llegó al ${esc(llego)} (${tandas}). Si estaba apagado o sin internet, toque «Traer 1 año más de historial» para intentar otra vez.`,
+    detenido: `Detenido en el ${esc(llego)} (${tandas}).${detalle}`,
   }[v.estado];
   caja.innerHTML = texto || "";
   $("w-anio-parar")?.addEventListener("click", async () => {

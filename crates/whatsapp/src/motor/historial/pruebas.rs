@@ -374,11 +374,10 @@ async fn un_corte_a_mitad_sigue_al_reabrir_sin_contar_lo_que_no_pudo_responder()
     assert!(b.vista(ANA).await.esperando);
     // Se cierra la app; el celular alcanzó a responder antes (queda en el buzón).
     cel.responder(ANA).await;
-    drop(t);
 
     // Se abre otra vez, todavía sin conexión: espera, sin pedir ni contar nada.
     reanudar(&b.pool, ORG).await.unwrap();
-    let mut t = Trabajo::default();
+    t = Trabajo::default(); // lo que recordaba el servicio se pierde al cerrar
     cel.conectado.store(false, Ordering::SeqCst);
     cel.modo(Modo::Responde);
     andar(&b, &cel, &mut t, &mut ahora, 30).await;
