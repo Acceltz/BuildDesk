@@ -258,6 +258,8 @@ pub async fn pedir_archivo(pool: &SqlitePool, org: &str, adjunto_id: &str) -> Re
 
 #[derive(Debug, Clone, FromRow, serde::Serialize)]
 pub struct FilaMensaje {
+    /// id en wa_mensajes (para ver sus versiones si se editó).
+    pub id: String,
     pub fecha: String,
     pub remitente: String,
     pub remitente_nombre: Option<String>,
@@ -276,6 +278,14 @@ pub struct FilaMensaje {
     /// Paso 4.5f: lo que dice el audio (Whisper) y si ya se pasó ('hecha') o no se pudo ('fallo').
     pub transcripcion: Option<String>,
     pub transcripcion_estado: Option<String>,
+    /// Paso 4.6e: cuándo se editó por última vez (el texto ya es el nuevo) y cuándo lo borraron para todos (el
+    /// texto se conserva).
+    pub editado: Option<String>,
+    pub eliminado: Option<String>,
+    /// En un grupo, quién lo borró si no fue su autor (un administrador; vacío si no se sabe quién).
+    pub eliminado_por: Option<String>,
+    /// Las reacciones que tiene ahora, separadas por espacio.
+    pub reacciones: Option<String>,
 }
 
 /// Los últimos mensajes guardados de un chat, del más viejo al más nuevo.
@@ -288,10 +298,18 @@ pub async fn mensajes(
     limite: i64,
 ) -> Resultado<Vec<FilaMensaje>> {
     let mut lista: Vec<FilaMensaje> = sqlx::query_as(
-        "SELECT m.fecha, m.remitente, m.remitente_nombre, m.mio, m.texto, m.tipo,
+        "SELECT m.id, m.fecha, m.remitente, m.remitente_nombre, m.mio, m.texto, m.tipo,
                 a.id AS adjunto_id, a.nombre AS adjunto, a.tamano, a.ruta, a.error, a.huella IS NOT NULL AS bajado,
-                COALESCE(a.a_pedido = 1 AND a.huella IS NULL, 0) AS a_pedido, m.transcripcion, m.transcripcion_estado
-         FROM wa_mensajes m LEFT JOIN wa_adjuntos a ON a.mensaje_id = m.id
+                COALESCE(a.a_pedido = 1 AND a.huella IS NULL, 0) AS a_pedido, m.transcripcion, m.transcripcion_estado,
+                m.editado, m.eliminado, m.eliminado_por,
+                (SELECT GROUP_CONCAT(r.texto, ' ') FROM wa_cambios r
+                 WHERE r.organizacion_id = m.organizacion_id AND r.chat_canal_id = w.canal_id
+                   AND r.mensaje = m.canal_id AND r.tipo = 'reaccion' AND r.texto <> ''
+                   AND NOT EXISTS (SELECT 1 FROM wa_cambios r2
+                       WHERE r2.organizacion_id = r.organizacion_id AND r2.chat_canal_id = r.chat_canal_id
+                         AND r2.mensaje = r.mensaje AND r2.tipo = 'reaccion' AND r2.autor = r.autor
+                         AND (r2.fecha > r.fecha OR (r2.fecha = r.fecha AND r2.id > r.id)))) AS reacciones
+         FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id LEFT JOIN wa_adjuntos a ON a.mensaje_id = m.id
          WHERE m.chat_id = ? AND (? IS NULL OR m.fecha <= ?) ORDER BY m.fecha DESC LIMIT ?",
     )
     .bind(chat_id)

@@ -10,6 +10,7 @@ mod avisos;
 mod comandos_correo;
 mod comandos_visor;
 mod comandos_evidencia;
+mod comandos_ediciones;
 mod datos;
 #[cfg(windows)]
 mod elegir;
@@ -292,6 +293,7 @@ fn main() {
             comandos_evidencia::resumen_dia,
             comandos_evidencia::actualizar_resumen,
             comandos_evidencia::correo_del_resumen,
+            comandos_ediciones::versiones_mensaje,
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo abrir la ventana del Tablero");

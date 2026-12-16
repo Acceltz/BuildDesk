@@ -57,7 +57,7 @@ pub struct Destino<'a> {
     pub org: &'a str,
 }
 
-fn iso(f: DateTime<Utc>) -> String {
+pub(crate) fn iso(f: DateTime<Utc>) -> String {
     f.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
@@ -228,6 +228,8 @@ pub async fn revisar<C: Canal>(d: &Destino<'_>, canal: &mut C) -> Resultado<Resu
                 .await?;
         }
     }
+    // Paso 4.6e: las ediciones y borrados que llegaron, ya con sus mensajes guardados.
+    crate::ediciones::aplicar(d.pool, d.org).await?;
     Ok(resumen)
 }
 

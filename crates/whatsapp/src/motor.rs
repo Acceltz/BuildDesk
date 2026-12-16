@@ -27,6 +27,7 @@ use whatsapp_rust::{
     MediaReuploadRequest, MessageId, MessageRef, PresencePolicy,
 };
 
+use crate::ediciones::{self, Cambio};
 use crate::numeros;
 use crate::{Canal, Chat, Error, Medio, Mensaje, Resultado};
 
@@ -698,15 +699,20 @@ async fn anotar_llegados<'a>(
     let filas = {
         let _turno = b.panel.anotando.lock().await;
         let propio = numero_propio(pool, org, cuenta).await;
-        let mut filas = Vec::new();
+        let (mut filas, mut cambios) = (Vec::new(), Vec::new());
         for m in lote {
-            if let Some(f) =
-                de_vivo(pool, org, cliente, propio.as_deref(), &m.info, &m.message).await
-            {
-                filas.push(f);
+            match de_vivo(pool, org, cliente, propio.as_deref(), &m.info, &m.message).await {
+                Some(Ok(f)) => filas.push(f),
+                Some(Err(c)) => cambios.push(c),
+                None => {}
             }
         }
         guardar(pool, org, cuenta, &filas).await?;
+        // Paso 4.6e: ediciones, borrados para todos y reacciones; se aplican en la revisión.
+        ediciones::anotar(pool, org, propio.as_deref(), &cambios).await?;
+        if !cambios.is_empty() {
+            b.panel.llego.notify_one();
+        }
         filas
     };
     for f in filas.iter().filter(|f| !f.mio && !f.es_grupo) {
@@ -729,8 +735,10 @@ async fn anotar_historial(
     let n = {
         let _turno = b.panel.anotando.lock().await;
         let propio = numero_propio(pool, org, cuenta).await;
-        let filas = del_historial(pool, org, cliente, propio.as_deref(), historial).await;
+        let (filas, cambios) =
+            del_historial(pool, org, cliente, propio.as_deref(), historial).await;
         guardar(pool, org, cuenta, &filas).await?;
+        ediciones::anotar(pool, org, propio.as_deref(), &cambios).await?;
         filas.len()
     };
     info!("WhatsApp: el celular mandó historial ({n} mensajes)");
@@ -896,7 +904,9 @@ struct Fila {
 /// Texto, medio (con el mensaje para bajarlo después) y mensaje citado. `None`: no es para guardar
 /// (reacciones, avisos del sistema, llamadas…).
 #[allow(clippy::type_complexity)]
-fn contenido(msg: &wa::Message) -> Option<(String, Option<(Medio, Vec<u8>)>, Option<String>)> {
+pub(crate) fn contenido(
+    msg: &wa::Message,
+) -> Option<(String, Option<(Medio, Vec<u8>)>, Option<String>)> {
     let base = msg.get_base_message();
     let mut texto = base
         .text_content()
@@ -1105,12 +1115,21 @@ async fn jid_chat(
 
 /// Quién escribió, sin @servidor: el número cuando se sabe.
 async fn quien(cliente: &Client, jid: &Jid) -> String {
-    if jid.server.is_lid_family()
-        && let Ok(Some(e)) = cliente.get_lid_pn_entry(jid).await
-    {
-        return e.phone_number.to_string();
+    formas(cliente, jid).await.0
+}
+
+/// Quién escribió (como [`quien`]) y su otra forma, si se sabe: el identificador nuevo («LID») si salió el número,
+/// o el número si salió el LID. Un aviso de edición puede llegar con una forma y su mensaje haber quedado con la otra.
+async fn formas(cliente: &Client, jid: &Jid) -> (String, Option<String>) {
+    let crudo = jid.user.to_string();
+    if !(jid.server.is_lid_family() || jid.server.is_pn_family()) {
+        return (crudo, None);
     }
-    jid.user.to_string()
+    match cliente.get_lid_pn_entry(jid).await {
+        Ok(Some(e)) if jid.server.is_lid_family() => (e.phone_number.to_string(), Some(crudo)),
+        Ok(Some(e)) => (crudo, Some(e.lid.to_string())),
+        _ => (crudo, None),
+    }
 }
 
 async fn de_vivo(
@@ -1120,7 +1139,7 @@ async fn de_vivo(
     propio: Option<&str>,
     info: &MessageInfo,
     msg: &wa::Message,
-) -> Option<Fila> {
+) -> Option<Result<Fila, Cambio>> {
     let s = &info.source;
     if s.chat.server.as_str() != "s.whatsapp.net"
         && s.chat.server.as_str() != "lid"
@@ -1128,8 +1147,24 @@ async fn de_vivo(
     {
         return None; // estados, canales y difusiones no se guardan
     }
-    let (texto, medio, citado) = contenido(msg)?;
-    Some(Fila {
+    let fecha = DateTime::from_timestamp(info.timestamp.as_secs(), 0).unwrap_or_else(Utc::now);
+    let Some((texto, medio, citado)) = contenido(msg) else {
+        // Paso 4.6e: una edición, un borrado para todos o una reacción a otro mensaje.
+        let a = ediciones::aviso(msg)?;
+        let (autor, autor_alterno) = formas(cliente, &s.sender).await;
+        return Some(Err(Cambio {
+            chat: jid_chat(pool, org, cliente, propio, &s.chat).await,
+            id: info.id.to_string(),
+            mensaje: a.mensaje,
+            tipo: a.tipo,
+            texto: a.texto,
+            autor,
+            autor_alterno,
+            mio: s.is_from_me,
+            fecha,
+        }));
+    };
+    Some(Ok(Fila {
         chat: jid_chat(pool, org, cliente, propio, &s.chat).await,
         chat_nombre: None,
         es_grupo: s.is_group,
@@ -1138,12 +1173,12 @@ async fn de_vivo(
         remitente_nombre: (!s.is_from_me && !info.push_name.is_empty())
             .then(|| info.push_name.to_string()),
         mio: s.is_from_me,
-        fecha: DateTime::from_timestamp(info.timestamp.as_secs(), 0).unwrap_or_else(Utc::now),
+        fecha,
         texto,
         citado,
         medio,
         remitente_jid: Some(s.sender.to_non_ad_string()),
-    })
+    }))
 }
 
 async fn del_historial(
@@ -1152,8 +1187,13 @@ async fn del_historial(
     cliente: &Client,
     propio: Option<&str>,
     h: &wa::HistorySync,
-) -> Vec<Fila> {
-    let mut filas = Vec::new();
+) -> (Vec<Fila>, Vec<Cambio>) {
+    let (mut filas, mut cambios) = (Vec::new(), Vec::new());
+    let fecha_de = |segundos: Option<u64>| {
+        segundos
+            .and_then(|t| DateTime::from_timestamp(i64::try_from(t).ok()?, 0))
+            .unwrap_or_else(Utc::now)
+    };
     for conv in &h.conversations {
         let Ok(jid) = conv.id.parse::<Jid>() else {
             continue;
@@ -1167,35 +1207,116 @@ async fn del_historial(
             let Some(w) = hm.message.as_option() else {
                 continue;
             };
-            let (Some(msg), Some(clave)) = (w.message.as_option(), w.key.as_option()) else {
+            let Some(clave) = w.key.as_option() else {
                 continue;
             };
-            let Some((texto, medio, citado)) = contenido(msg) else {
+            let id = clave.id.clone().unwrap_or_default();
+            if id.is_empty() {
                 continue;
-            };
+            }
             let mio = clave.from_me.unwrap_or(false);
+            let fecha = fecha_de(w.message_timestamp);
+            // Paso 4.6e: las reacciones que tiene el mensaje (quién y cuál).
+            for r in &w.reactions {
+                let Some(k) = r.key.as_option() else { continue };
+                let de = if es_grupo {
+                    k.participant.as_deref()
+                } else {
+                    k.remote_jid.as_deref()
+                };
+                let (autor, autor_alterno) = match de.and_then(|d| d.parse::<Jid>().ok()) {
+                    Some(j) => formas(cliente, &j).await,
+                    None => (String::new(), None),
+                };
+                cambios.push(Cambio {
+                    chat: chat.clone(),
+                    id: k
+                        .id
+                        .clone()
+                        .filter(|i| !i.is_empty())
+                        .unwrap_or_else(|| format!("{id}:reaccion:{autor}")),
+                    mensaje: id.clone(),
+                    tipo: ediciones::Tipo::Reaccion,
+                    texto: r.text.clone().unwrap_or_default(),
+                    autor,
+                    autor_alterno,
+                    mio: k.from_me.unwrap_or(false),
+                    fecha: r
+                        .sender_timestamp_ms
+                        .and_then(DateTime::from_timestamp_millis)
+                        .unwrap_or(fecha),
+                });
+            }
             let de = if es_grupo {
                 w.participant.as_deref().or(clave.participant.as_deref())
             } else {
                 clave.remote_jid.as_deref()
             };
             let de = de.and_then(|d| d.parse::<Jid>().ok());
-            let remitente = match &de {
-                Some(j) => quien(cliente, j).await,
-                None => String::new(),
+            let (remitente, alterno) = match &de {
+                Some(j) => formas(cliente, j).await,
+                None => (String::new(), None),
+            };
+            // Borrado para todos: el celular lo manda como un aviso en el lugar del mensaje, con su mismo id. Si lo
+            // borró un administrador del grupo, el aviso dice quién cuando lo trae (si no, queda «un administrador»).
+            use wa::web_message_info::StubType;
+            if matches!(
+                w.message_stub_type,
+                Some(StubType::REVOKE | StubType::ADMIN_REVOKE)
+            ) {
+                let admin = w.message_stub_type == Some(StubType::ADMIN_REVOKE);
+                let (autor, autor_alterno) = match w
+                    .message_stub_parameters
+                    .first()
+                    .and_then(|d| d.parse::<Jid>().ok())
+                {
+                    Some(j) if admin => formas(cliente, &j).await,
+                    _ if admin => (String::new(), None),
+                    _ => (remitente, alterno),
+                };
+                cambios.push(Cambio {
+                    chat: chat.clone(),
+                    id: format!("{id}:borrado"),
+                    mensaje: id,
+                    tipo: ediciones::Tipo::Eliminado,
+                    texto: String::new(),
+                    autor,
+                    autor_alterno,
+                    mio: mio && !admin,
+                    fecha: w
+                        .revoke_message_timestamp
+                        .map_or(fecha, |t| fecha_de(Some(t))),
+                });
+                continue;
+            }
+            let Some(msg) = w.message.as_option() else {
+                continue;
+            };
+            let Some((texto, medio, citado)) = contenido(msg) else {
+                if let Some(a) = ediciones::aviso(msg) {
+                    cambios.push(Cambio {
+                        chat: chat.clone(),
+                        id,
+                        mensaje: a.mensaje,
+                        tipo: a.tipo,
+                        texto: a.texto,
+                        autor: remitente,
+                        autor_alterno: alterno,
+                        mio,
+                        fecha,
+                    });
+                }
+                continue;
             };
             filas.push(Fila {
                 chat: chat.clone(),
                 chat_nombre: conv.name.clone().filter(|n| !n.is_empty()),
                 es_grupo,
-                id: clave.id.clone().unwrap_or_default(),
+                id,
                 remitente,
                 remitente_nombre: w.push_name.clone().filter(|n| !mio && !n.is_empty()),
                 mio,
-                fecha: w
-                    .message_timestamp
-                    .and_then(|t| DateTime::from_timestamp(i64::try_from(t).ok()?, 0))
-                    .unwrap_or_else(Utc::now),
+                fecha,
                 texto,
                 citado,
                 medio,
@@ -1203,8 +1324,7 @@ async fn del_historial(
             });
         }
     }
-    filas.retain(|f| !f.id.is_empty());
-    filas
+    (filas, cambios)
 }
 
 /// Los nombres de todos los grupos (una consulta al conectar; los mensajes en vivo no traen el nombre). Cada grupo
@@ -1259,23 +1379,11 @@ async fn guardar(
     }
     let ahora = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let propio = numero_propio(pool, org, cuenta_id).await;
-    let propios: BTreeSet<String> = sqlx::query_scalar(
-        "SELECT numero FROM wa_cuentas WHERE organizacion_id = ? AND numero IS NOT NULL",
-    )
-    .bind(org)
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .collect();
+    let propios = ediciones::numeros_propios(pool, org).await?;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     for f in filas {
-        let (remitente, mio) = match (&propio, f.mio) {
-            (Some(p), true) => (p, true),
-            _ => (
-                &f.remitente,
-                f.mio || (f.es_grupo && propios.contains(&f.remitente)),
-            ),
-        };
+        let (remitente, mio) =
+            ediciones::autor_y_mio(propio.as_deref(), &propios, f.mio, f.es_grupo, &f.remitente);
         let fecha = f.fecha.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         sqlx::query(
             "INSERT INTO wa_motor_chats (organizacion_id, jid, nombre, es_grupo, ultimo) VALUES (?, ?, ?, ?, ?)
@@ -2289,6 +2397,357 @@ mod pruebas {
                 .await
                 .is_err()
         );
+    }
+
+    /// Paso 4.6e: avisos de edición (suelto, en «editado» y en el tipo MESSAGE_EDIT), de borrado para todos y
+    /// reacciones; lo que no dice a qué mensaje, o es otro aviso del protocolo, no cuenta.
+    #[test]
+    fn se_leen_los_avisos_de_edicion_borrado_y_reaccion() {
+        use crate::ediciones::{Aviso, Tipo, aviso};
+        use wa::message::protocol_message::Type;
+        let clave = |id: &str| {
+            let mut k = wa::MessageKey::default();
+            k.id = Some(id.into());
+            k
+        };
+        let protocolo = |id: Option<&str>, tipo: Option<Type>, nuevo: Option<&str>| {
+            let mut pm = wa::message::ProtocolMessage::default();
+            if let Some(id) = id {
+                pm.key = MessageField::some(clave(id));
+            }
+            pm.r#type = tipo;
+            if let Some(t) = nuevo {
+                pm.edited_message = MessageField::some(texto(t));
+            }
+            let mut m = wa::Message::default();
+            m.protocol_message = MessageField::some(pm);
+            m
+        };
+        let editado = |id: &str, t: &str| Aviso {
+            tipo: Tipo::Editado,
+            mensaje: id.into(),
+            texto: t.into(),
+        };
+        assert_eq!(
+            aviso(&protocolo(
+                Some("A1"),
+                Some(Type::MESSAGE_EDIT),
+                Some("nuevo")
+            )),
+            Some(editado("A1", "nuevo"))
+        );
+        // Sin tipo pero con el texto nuevo (así llegan algunos), y envuelto en «editado».
+        let mut envuelto = wa::message::FutureProofMessage::default();
+        envuelto.message = MessageField::some(protocolo(Some("A2"), None, Some("otra vez")));
+        let mut m = wa::Message::default();
+        m.edited_message = MessageField::some(envuelto);
+        assert_eq!(aviso(&m), Some(editado("A2", "otra vez")));
+        assert_eq!(
+            aviso(&protocolo(Some("A3"), Some(Type::REVOKE), None)).map(|a| a.tipo),
+            Some(Tipo::Eliminado)
+        );
+        assert_eq!(
+            aviso(&protocolo(None, Some(Type::REVOKE), None)),
+            None,
+            "sin a qué mensaje"
+        );
+        assert_eq!(aviso(&protocolo(Some(""), Some(Type::REVOKE), None)), None);
+        assert_eq!(
+            aviso(&protocolo(Some("A4"), Some(Type::EPHEMERAL_SETTING), None)),
+            None
+        );
+        assert_eq!(aviso(&wa::Message::default()), None);
+        assert_eq!(aviso(&texto("hola")), None);
+        let mut r = wa::message::ReactionMessage::default();
+        r.key = MessageField::some(clave("A5"));
+        r.text = Some("👍".into());
+        let mut m = wa::Message::default();
+        m.reaction_message = MessageField::some(r);
+        assert_eq!(
+            aviso(&m),
+            Some(Aviso {
+                tipo: Tipo::Reaccion,
+                mensaje: "A5".into(),
+                texto: "👍".into()
+            })
+        );
+    }
+
+    /// Paso 4.6e de punta a punta con el motor armado (sin conectarse nunca): llegan por el guardián mensajes,
+    /// ediciones (una de un mensaje que todavía no está, dos seguidas, una vieja que llega tarde), un borrado de un
+    /// editado y una reacción; la revisión los deja en el chat. Y el historial trae los borrados y reacciones.
+    #[tokio::test]
+    async fn las_ediciones_y_borrados_que_llegan_quedan_en_el_chat() {
+        use crate::ediciones::Tipo;
+        use wa::message::protocol_message::Type;
+        use whatsapp_rust::wacore::types::message::{MessageInfo, MessageSource};
+        let (tmp, carpeta, pool, org) = banco_motor().await;
+        sqlx::query(
+            "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
+             VALUES ('n1', ?, 'Obra', '573000000002', 'x')",
+        )
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let panel = Arc::new(Panel::default());
+        let mut buzon = Buzon::nuevo(pool.clone(), org.clone(), panel.clone());
+        let bot = armar(&tmp.path().join("sesion-prueba.db"), &buzon, "n1")
+            .await
+            .unwrap();
+        let cliente = bot.client();
+        let ana: Jid = "573000000001@s.whatsapp.net".parse().unwrap();
+        let llegado = |id: &str, segundo: i64, m: wa::Message| {
+            let info = MessageInfo {
+                source: MessageSource {
+                    chat: ana.clone(),
+                    sender: ana.clone(),
+                    ..Default::default()
+                },
+                id: id.into(),
+                timestamp: whatsapp_rust::wacore::Timestamp::from_secs(1_797_000_000 + segundo)
+                    .unwrap(),
+                ..Default::default()
+            };
+            InboundMessage::builder()
+                .message(Arc::new(m))
+                .info(Arc::new(info))
+                .build()
+        };
+        let aviso = |de: &str, tipo: Type, nuevo: Option<&str>| {
+            let mut k = wa::MessageKey::default();
+            k.id = Some(de.into());
+            let mut pm = wa::message::ProtocolMessage::default();
+            pm.key = MessageField::some(k);
+            pm.r#type = Some(tipo);
+            if let Some(t) = nuevo {
+                pm.edited_message = MessageField::some(texto(t));
+            }
+            let mut m = wa::Message::default();
+            m.protocol_message = MessageField::some(pm);
+            m
+        };
+        let edicion = |de: &str, t: &str| aviso(de, Type::MESSAGE_EDIT, Some(t));
+        let mut reaccion = wa::message::ReactionMessage::default();
+        let mut k = wa::MessageKey::default();
+        k.id = Some("A1".into());
+        reaccion.key = MessageField::some(k);
+        reaccion.text = Some("👍".into());
+        let mut con_reaccion = wa::Message::default();
+        con_reaccion.reaction_message = MessageField::some(reaccion);
+
+        let guardian = Guardian {
+            buzon: buzon.clone(),
+            cuenta: "n1".into(),
+        };
+        guardian
+            .on_messages(
+                cliente.clone(),
+                &[
+                    llegado("A1", 0, texto("Fundimos el lunes")),
+                    llegado("A2", 10, texto("Mándeme el acta")),
+                    llegado("E1", 60, edicion("A1", "Fundimos el martes")),
+                    llegado("E2", 120, edicion("A1", "Fundimos el miércoles")),
+                    llegado("E3", 70, edicion("A2", "Mándeme el acta 7")),
+                    llegado("B1", 130, aviso("A2", Type::REVOKE, None)),
+                    llegado("E4", 80, edicion("A9", "de un mensaje que no está")),
+                    llegado("R1", 90, con_reaccion),
+                ],
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM wa_motor_mensajes")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            2,
+            "los avisos no son mensajes nuevos"
+        );
+        let destino = crate::sincronizar::Destino {
+            pool: &pool,
+            datos: &carpeta,
+            org: &org,
+        };
+        crate::ediciones::PASADAS.set(0);
+        crate::sincronizar::revisar(&destino, &mut buzon)
+            .await
+            .unwrap();
+        assert_eq!(
+            crate::ediciones::PASADAS.get(),
+            1,
+            "tres ediciones, una sola pasada por el buscador"
+        );
+        let hallados = |q: &'static str| nucleo::busqueda::buscar(&pool, &org, q, None, 10);
+        assert_eq!(hallados("miércoles").await.unwrap().len(), 1);
+        assert!(hallados("lunes").await.unwrap().is_empty());
+        type Fila = (String, Option<String>, Option<String>, Option<String>);
+        let leer = |id: &'static str| {
+            sqlx::query_as::<_, Fila>(
+                "SELECT texto, texto_original, editado, eliminado FROM wa_mensajes WHERE canal_id = ?",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+        };
+        let (t, original, editado, eliminado) = leer("A1").await.unwrap();
+        assert_eq!(t, "Fundimos el miércoles");
+        assert_eq!(original.as_deref(), Some("Fundimos el lunes"));
+        assert_eq!(editado.as_deref(), Some("2026-12-11T14:42:00Z"));
+        assert!(eliminado.is_none());
+        let (t, _, _, eliminado) = leer("A2").await.unwrap();
+        assert_eq!(
+            t, "Mándeme el acta 7",
+            "borrar un editado conserva lo último que decía"
+        );
+        assert_eq!(eliminado.as_deref(), Some("2026-12-11T14:42:10Z"));
+
+        // La edición vieja que llega tarde queda como versión, sin pisar la nueva; la del mensaje que no estaba se
+        // aplica cuando el mensaje llega.
+        guardian
+            .on_messages(
+                cliente.clone(),
+                &[
+                    llegado("E0", 30, edicion("A1", "Fundimos el domingo")),
+                    llegado("A9", 5, texto("viejo")),
+                ],
+            )
+            .await
+            .unwrap();
+        crate::sincronizar::revisar(&destino, &mut buzon)
+            .await
+            .unwrap();
+        assert_eq!(leer("A1").await.unwrap().0, "Fundimos el miércoles");
+        assert_eq!(leer("A9").await.unwrap().0, "de un mensaje que no está");
+        let id: String = sqlx::query_scalar("SELECT id FROM wa_mensajes WHERE canal_id = 'A1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let v = crate::ediciones::versiones(&pool, &org, &id).await.unwrap();
+        let textos: Vec<&str> = v.iter().map(|x| x.texto.as_str()).collect();
+        assert_eq!(
+            textos,
+            [
+                "Fundimos el lunes",
+                "Fundimos el domingo",
+                "Fundimos el martes",
+                "Fundimos el miércoles"
+            ]
+        );
+        let chat: String =
+            sqlx::query_scalar("SELECT chat_id FROM wa_mensajes WHERE canal_id = 'A1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let lista = crate::chats::mensajes(&pool, &chat, None, 10)
+            .await
+            .unwrap();
+        assert_eq!(lista[0].reacciones.as_deref(), Some("👍"));
+
+        // El historial que manda el celular: un borrado (en el lugar del mensaje, con su mismo id) y una reacción.
+        let mut stub = wa::WebMessageInfo::default();
+        let mut k = wa::MessageKey::default();
+        k.id = Some("A9".into());
+        k.remote_jid = Some(ana.to_string());
+        k.from_me = Some(false);
+        stub.key = MessageField::some(k);
+        stub.message_timestamp = Some(1_797_000_200);
+        stub.message_stub_type = Some(wa::web_message_info::StubType::REVOKE);
+        let mut r = wa::Reaction::default();
+        let mut rk = wa::MessageKey::default();
+        rk.id = Some("R9".into());
+        rk.remote_jid = Some(ana.to_string());
+        rk.from_me = Some(true);
+        r.key = MessageField::some(rk);
+        r.text = Some("✅".into());
+        stub.reactions.push(r);
+        let mut hm = wa::HistorySyncMsg::default();
+        hm.message = MessageField::some(stub);
+        let mut conv = wa::Conversation::default();
+        conv.id = ana.to_string();
+        conv.messages.push(hm);
+        let mut h = wa::HistorySync::default();
+        h.conversations.push(conv);
+        let (filas, cambios) = del_historial(&pool, &org, &cliente, Some("573000000002"), &h).await;
+        assert!(filas.is_empty());
+        let tipos: Vec<(Tipo, &str, bool)> = cambios
+            .iter()
+            .map(|c| (c.tipo, c.mensaje.as_str(), c.mio))
+            .collect();
+        assert_eq!(
+            tipos,
+            [(Tipo::Reaccion, "A9", true), (Tipo::Eliminado, "A9", false)]
+        );
+        // Y una edición que viene dentro del historial: las dos se aplican al revisar.
+        let mut ed = wa::WebMessageInfo::default();
+        let mut k = wa::MessageKey::default();
+        k.id = Some("E7".into());
+        k.remote_jid = Some(ana.to_string());
+        k.from_me = Some(false);
+        ed.key = MessageField::some(k);
+        ed.message_timestamp = Some(1_797_000_150);
+        ed.message = MessageField::some(edicion("A1", "Fundimos el jueves"));
+        let mut hm = wa::HistorySyncMsg::default();
+        hm.message = MessageField::some(ed);
+        h.conversations[0].messages.push(hm);
+        anotar_historial(&buzon, "n1", &cliente, &h).await.unwrap();
+        crate::sincronizar::revisar(&destino, &mut buzon)
+            .await
+            .unwrap();
+        let (t, _, _, eliminado) = leer("A9").await.unwrap();
+        assert_eq!(t, "de un mensaje que no está", "lo borrado se conserva");
+        assert_eq!(eliminado.as_deref(), Some("2026-12-11T14:43:20Z"));
+        assert_eq!(leer("A1").await.unwrap().0, "Fundimos el jueves");
+        assert_eq!(hallados("jueves").await.unwrap().len(), 1);
+
+        // En un grupo, el borrado que hizo un administrador (del historial) queda con quién lo borró.
+        let grupo = "120000000000000009@g.us";
+        let historial_de_grupo = |w: wa::WebMessageInfo| {
+            let mut hm = wa::HistorySyncMsg::default();
+            hm.message = MessageField::some(w);
+            let mut conv = wa::Conversation::default();
+            conv.id = grupo.into();
+            conv.messages.push(hm);
+            let mut h = wa::HistorySync::default();
+            h.conversations.push(conv);
+            h
+        };
+        let clave = || {
+            let mut k = wa::MessageKey::default();
+            k.id = Some("G1".into());
+            k.remote_jid = Some(grupo.into());
+            k.participant = Some("573000000005@s.whatsapp.net".into());
+            k.from_me = Some(false);
+            k
+        };
+        let mut g1 = wa::WebMessageInfo::default();
+        g1.key = MessageField::some(clave());
+        g1.message_timestamp = Some(1_797_000_400);
+        g1.message = MessageField::some(texto("Mañana no hay acceso"));
+        anotar_historial(&buzon, "n1", &cliente, &historial_de_grupo(g1))
+            .await
+            .unwrap();
+        let mut borrado = wa::WebMessageInfo::default();
+        borrado.key = MessageField::some(clave());
+        borrado.message_timestamp = Some(1_797_000_400);
+        borrado.message_stub_type = Some(wa::web_message_info::StubType::ADMIN_REVOKE);
+        borrado
+            .message_stub_parameters
+            .push("573000000007@s.whatsapp.net".into());
+        anotar_historial(&buzon, "n1", &cliente, &historial_de_grupo(borrado))
+            .await
+            .unwrap();
+        crate::sincronizar::revisar(&destino, &mut buzon)
+            .await
+            .unwrap();
+        let (eliminado, por): (Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT eliminado, eliminado_por FROM wa_mensajes WHERE canal_id = 'G1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(eliminado.is_some());
+        assert_eq!(por.as_deref(), Some("573000000007"));
+        pool.close().await;
     }
 
     /// Paso 4.5a: lo que se le pide al celular sobre un chat va por el número de ese chat, nunca por otro.
