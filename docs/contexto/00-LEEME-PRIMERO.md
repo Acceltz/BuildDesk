@@ -29,8 +29,13 @@ programa\datos\
   listas\<lista>\             copia de los documentos de cada lista (paso 4.7d)
   claude-fijas\<conversación>\ carpeta de trabajo del Claude principal y de cada etiqueta (paso 4.5i)
   claude-terminal\            lo que necesita «Abrir en terminal» (paso 4.5i)
-  respaldos\<AAAA-MM-DD>\     copia diaria de tablero.db (se guardan 14); antes-de-borrar-… (paso 4.5i)
+  respaldos\<AAAA-MM-DD>\     copia diaria de tablero.db (se guardan 14); antes-de-borrar-… (paso 4.5i);
+                              antes-de-cargar-copia-<fecha>\ lo de antes entero al cargar una copia completa (3.1)
   registro\                   tablero.AAAA-MM-DD.log, uno por día
+  temporal\                   lo temporal del programa (SQLite, Claude, la copia del celular): TMP y TEMP del
+                              proceso apuntan aquí, nunca a la carpeta temporal de Windows; se limpia al abrir (3.1)
+  copia-temporal\             lo que arma de paso la copia completa al exportar o cargar; se borra al terminar (3.1)
+  copia-cargar.json           marca de una copia completa lista para ponerse al volver a abrir el Tablero (3.1)
 ```
 
 ## Orden de los pasos
@@ -65,7 +70,7 @@ programa\datos\
 | 4.5g | Piloto real: su número (envío apagado) y sus cuentas de correo; empieza tras 4.5c y cierra antes de 4.6 | Por hacer; lo hace el usuario |
 | 4.5h | Quitar el conector viejo de WhatsApp (`whatsapp-mcp`, su bandeja, el borrador, el módulo `conector`) y su dispositivo vinculado del celular | Hecho en la versión 3 (2026-12-16, n.º 300-305, 333), espera revisión del usuario. Falta (cuando el usuario lo diga, después del piloto): las carpetas del PC a la papelera, quitar «Claude PC» en el celular y borrar `conector_viejo.rs` |
 | 4.5i | Claude principal (lo pendiente en todo), un Claude por etiqueta, tope diario común, «Abrir en terminal» y verlas desde Claude Desktop (n.º 299) | Hecho en la versión 3 (2026-12-16, n.º 323-328, 334-336, 339), espera revisión del usuario |
-| 4.5i | Restablecer o borrar una cuenta de correo, un número de WhatsApp o correos y chats sueltos, con lo de Claude de ellos (n.º 155) | Hecho en la versión 2 (2026-12-16, n.º 232-246), espera revisión del usuario |
+| 4.5i | Restablecer o borrar una cuenta de correo, un número de WhatsApp o correos y chats sueltos, con lo de Claude de ellos (n.º 155) | Hecho en la versión 2 (2026-12-16, n.º 232-246); en la versión 3.1 quedan dos botones por cuenta («Volver a vincular» o «Volver a conectar», y «Borrar»), borrar sin reiniciar y borrar todo de verdad (n.º 355-362), espera revisión del usuario |
 | 4.6a | Espacio en disco y velocidad (búsqueda, renombrar chats, respaldo grande) antes de traer años de historial | Hecho en la versión 2 (2026-12-16, n.º 247-260), espera revisión del usuario |
 | 4.6b | Historial de 1 año en los chats que el usuario escoja (pedido al celular por tandas); juntar sin repetir | Hecho en la versión 3 (2026-12-16, n.º 306-309), espera revisión del usuario; la prueba real necesita el número vinculado |
 | 4.6c | Importar el «Exportar chat» de WhatsApp (.txt o .zip, Android y iPhone) | Adelantado de la versión 3 (2026-12-16, n.º 276-288), espera revisión del usuario |
@@ -79,6 +84,7 @@ programa\datos\
 | 4.7e | Envío escalonado de las listas: horario, tope de chats nuevos por día y por número, freno automático (n.º 298) | Por hacer; después del 4.7c |
 | 4.8 | Inicio de sesión del Tablero: una clave propia que cifra las claves de los correos y sirve desde cualquier cuenta de Windows; seguridad moderada (n.º 150) | Por hacer; de último, el usuario quiere probar antes |
 | 4.9 | Actualizar el Tablero solo desde GitHub, sin preguntar a usuarios novatos, sin perder datos ni enlaces (WhatsApp vinculado, cuentas de correo, conector de Claude), con firma y vuelta atrás si falla (n.º 296) | Por hacer; versión 4, antes de compartir la app |
+| Versión 3.1 | Arreglos pedidos por el usuario sobre la versión 3: nada en la carpeta temporal de Windows (`datos\temporal`), las pruebas borran su carpeta, botones de tamaño fijo, menú del clic derecho, menos lentitud, dos botones por cuenta y borrar sin reiniciar, «Exportar todo (copia completa)» y «Cargar una copia completa» (n.º 340-378) | Hecho en la versión 3.1 (2026-12-16, migración 0027), espera revisión del usuario |
 
 Detalle de cada paso en el plan del proyecto (fuera del repositorio).
 
@@ -108,6 +114,7 @@ cargo run -p tablero -- regla lista
 # WhatsApp: llega por el motor propio (vincularlo en la app, Configuración → WhatsApp).
 cargo run -p tablero -- whatsapp revisar           # guarda lo que el motor dejó en su buzón (servicio cerrado)
 cargo run -p tablero -- whatsapp chats             # sin decidir y de trabajo, del más reciente al más viejo
+cargo run -p tablero -- whatsapp borrar-todo       # borra todos los números y todo WhatsApp (pide escribir BORRAR; app cerrada)
 cargo run -p tablero -- whatsapp marcar --chat "comité obra" --trabajo --contrato C001
 cargo run -p tablero -- whatsapp marcar --chat "mamá" --personal
 cargo run -p tablero -- whatsapp mensajes --chat "comité obra"
@@ -119,6 +126,6 @@ Para probar sin tocar la carpeta real: `$env:TABLERO_DATOS = "$env:TEMP\TableroP
 
 - `08-decisiones.md`: cada decisión tomada, con fecha y por qué. Las de la versión 2 y lo adelantado de la 3 son
   las 163-293 (juntadas el 2026-12-16; migraciones 0016-0021); las de la versión 3, las 300-339 (juntadas el
-  2026-12-16; migraciones 0022-0026).
+  2026-12-16; migraciones 0022-0026); las de la versión 3.1, las 340-378 (juntadas el 2026-12-16; migración 0027).
 - `09-licencias.md`: librerías usadas y su licencia.
 - `10-microsoft-365.md`: cómo registrar la app en Microsoft Entra para leer cuentas de Microsoft 365.

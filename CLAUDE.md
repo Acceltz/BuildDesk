@@ -19,7 +19,12 @@ El plan completo y las notas de este PC están fuera del repositorio (ver `CLAUD
 - Nada del cliente en el código: cuentas, contratos y reglas van en `config.toml` y en la base.
 
 Cómo se cumple la primera regla: el ejecutable se prueba con `TABLERO_DATOS` puesto en el proceso hijo
-(`apps/tablero/tests/`); las pruebas internas reciben la carpeta temporal con `Carpeta::en(tempdir)`.
+(`apps/tablero/tests/`); las pruebas internas reciben la carpeta temporal con `Carpeta::en(tmp.path())`.
+La carpeta temporal de cada prueba sale siempre de `::pruebas::carpeta()` (paquete `crates/pruebas`, versión 3.1),
+nunca de `tempfile::tempdir()`: en Windows `tempfile` dejaba miles de carpetas `.tmp*` con copias de la base; la de
+`pruebas` se borra al terminar aunque algo la tenga abierta. Una prueba de `crates/pruebas` falla si vuelve
+`tempfile::tempdir` o `tempfile::TempDir`. El programa nunca usa la carpeta temporal de Windows: al arrancar cambia
+`TMP` y `TEMP` de su proceso a `datos\temporal` (`Carpeta::usar_temporal_propia`).
 Ninguna prueba llama a `Carpeta::ubicar()` ni `Carpeta::preparar()` (leen la carpeta real si falta la variable).
 Las cuentas de correo de las pruebas son servidores de mentira en este PC (`crates/correo/tests/comun/`:
 IMAP en 127.0.0.1 y wiremock para Microsoft) con correos inventados en `crates/correo/tests/correos/`
@@ -45,7 +50,8 @@ IMAP en 127.0.0.1 y wiremock para Microsoft) con correos inventados en `crates/c
 ## Estructura
 
 ```
-crates/nucleo     carpeta de datos, config.toml, claves (DPAPI), base SQLite y migraciones, respaldos, días hábiles, registro
+crates/pruebas    solo para las pruebas: `::pruebas::carpeta()`, la carpeta temporal que se borra al terminar (3.1)
+crates/nucleo     carpeta de datos (y `datos\temporal`, 3.1), config.toml, claves (DPAPI), base SQLite y migraciones, respaldos, días hábiles, registro
                   etiquetas (y sus reglas), busqueda (FTS5) y personas (paso 4.3b: fichas que juntan correos y
                   números, mi equipo, unión sola por el celular de la firma)
 crates/correo     paso 2: lectura IMAP (Gmail, hosting) y Microsoft Graph, MIME, clasificación, guardado sin duplicados;
@@ -66,12 +72,15 @@ apps/tablero      ejecutable de consola (servicio, estado, contrato, correo, wha
                   interruptor, enviar WhatsApp y correo, respuestas automáticas; envio/acciones.rs stickers,
                   editar, borrar y reaccionar), stickers (4.6e) y asistente (paso 4.4: las reglas con que Claude
                   responde solo; 4.5i: fijas.rs el Claude principal y uno por etiqueta, consultas.rs el tope común
-                  del día, pendientes.rs, terminal.rs «Abrir en terminal»; listas.rs el Claude de las listas, 4.7d)
+                  del día, pendientes.rs, terminal.rs «Abrir en terminal»; listas.rs el Claude de las listas, 4.7d);
+                  versión 3.1: copia.rs (la copia completa: exportar todo a un .tablero y cargarlo) y
+                  servicio/cuentas.rs (borrar una cuenta o un número con el servicio andando, sin reiniciar)
 apps/escritorio   la app (Tauri 2, tablero-app.exe): corre el servicio mientras está abierta; ui/ es la pantalla
                   (HTML/CSS/JS sin npm); src/datos.rs lo que pide la pantalla (probado), con un archivo por tema en
                   src/datos/ (cable, celular, claude, listas, stickers, historial, conector_viejo…) y sus comandos en
                   src/comandos_<tema>.rs; src/main.rs la ventana; src/avisos.rs los avisos de Windows de los chats
-                  vigilados
+                  vigilados; versión 3.1: ui/botones.js (botones de tamaño fijo y confirmar), ui/menu.js (menú del
+                  clic derecho), ui/copia.js con src/datos/copia.rs y src/comandos_copia.rs (copia completa)
 ```
 
 ## La app (paso 4)

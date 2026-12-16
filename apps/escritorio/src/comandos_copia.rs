@@ -241,7 +241,10 @@ mod pruebas {
             }
             let copiando = e.tomar(COPIANDO).unwrap();
             let error = e.tomar(crate::comandos_borrar::BORRANDO).err().unwrap();
-            assert!(error.contains("copia completa") && error.contains("espere"), "{error}");
+            assert!(
+                error.contains("copia completa") && error.contains("espere"),
+                "{error}"
+            );
             drop(copiando);
 
             let destino = tmp.path().join("usb").join("copia");

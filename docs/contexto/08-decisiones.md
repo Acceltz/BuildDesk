@@ -1959,3 +1959,213 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
 339. *Versión 3, al juntar.* **Se quitó la charla vieja de un chat** (`asistente::charla`, `nueva_conversacion` y lo
     suyo): desde el 4.5i nadie la llamaba. Las conversaciones viejas de cada chat se siguen leyendo en «Conversaciones
     anteriores».
+
+## 2026-12-16 · Versión 3.1 (arreglos pedidos por el usuario)
+
+### Versión 3.1: nada en la carpeta temporal de Windows
+
+340. *Versión 3.1, temporal.* **Lo temporal del programa va a `datos\temporal`** (pedido del usuario, tal cual: «no
+    quiero nada en carpeta temporal del computador, revisa que no esté de esa manera»). El programa solo usaba la
+    carpeta temporal de Windows a propósito para abrir la copia cifrada del celular, pero SQLite (tablas temporales
+    del borrado y del conector), Claude y los programas que abre el Tablero también escribían ahí. Al arrancar,
+    `tablero-app.exe` y `tablero.exe` cambian `TMP` y `TEMP` de su propio proceso a `datos\temporal`
+    (`Carpeta::usar_temporal_propia`, lo primero de `main`, antes de abrir hilos): todo lo temporal queda dentro de
+    la carpeta de datos sin tocar nada de Windows ni de otros programas. `tablero estado` no lo hace (no escribe
+    nada) y si la carpeta de datos no existe tampoco (no la crea).
+341. *Versión 3.1, temporal.* **La app limpia `datos\temporal` al abrir**: borra lo que lleva más de un día sin
+    tocarse (lo que dejó un cierre a mitad); lo abierto por otro proceso se deja. Claude no puede leer
+    `datos\temporal` (ahí puede estar la copia del celular ya descifrada): va en las carpetas privadas de
+    `programa::permisos`. La copia completa y los respaldos no la llevan.
+
+### Versión 3.1: las pruebas borran su carpeta
+
+342. *Versión 3.1, pruebas.* **Paquete `crates/pruebas`** (pedido del usuario, tal cual: «Las pruebas del Tablero están
+    dejando carpetas .tmp* con copias de tablero.db en la carpeta Temp de Windows. Ya hay 16.845, unos 26 GB. Arregla
+    las pruebas para que borren su carpeta al terminar, borra las que quedaron»). Causa: `tempfile::tempdir()` borra
+    su carpeta al soltarla, pero en Windows no puede si algo la tiene abierta (la base que todavía se cierra, un
+    `tablero.exe` hijo) y calla el error. `::pruebas::carpeta()` crea la carpeta de cada prueba dentro de
+    `%TEMP%\tablero-pruebas`; si al soltarla no se puede borrar, se anota y un PowerShell sin ventana la borra cuando
+    termina el proceso de pruebas (reintenta unos segundos). Lo de corridas cortadas (más de un día) se borra la
+    próxima vez. Solo para las pruebas: no va en el programa.
+343. *Versión 3.1, pruebas.* **Se escribe `::pruebas::carpeta()`** (con `::` delante) porque varios archivos tienen su
+    propio `mod pruebas`. La prueba `todas_las_pruebas_usan_esta_carpeta` falla si alguien vuelve a usar
+    `tempfile::tempdir()` o `tempfile::TempDir`. Se borraron las 16.845 carpetas que había (todas de pruebas del
+    Tablero, unos 23 GB).
+
+### Versión 3.1: pantalla (botones fijos, menú del clic derecho y lentitud)
+
+344. *Versión 3.1, pantalla.* **Botones que no cambian de tamaño** (el usuario: «Los botones que hacen que el texto del
+    boton sea mas largo desplazan todo lo demás, evita que los tamaños de los botones cambien»). Archivo nuevo
+    `ui/botones.js` (se carga antes que los demás): `pila(textos, i)` para los botones de dos estados (Vigilar /
+    «Vigilado · dejar de vigilar», Hecho / «Volver a pendientes»), que llevan los dos textos uno encima del otro y
+    quedan del ancho del más largo; `textoFijo(boton, texto)` para los que cambian a «Enviando…», «Borrando…»,
+    «Claude está trabajando…»: guarda su ancho y, si el texto nuevo es más largo, lo corta con «…» (entero al pasar
+    el mouse).
+345. *Versión 3.1, pantalla.* **Confirmar sin cambiar el texto**: `conConfirmacion` (ahora en `botones.js`) ya no cambia
+    el texto por «¿Seguro? …»: el botón se pone rojo y sale una burbuja con el botón de confirmar y «O toque otra vez
+    el botón. Esc para no hacerlo» (se cancela con Esc, tocando fuera, desplazando o cambiando el tamaño de la
+    ventana). «Guardar» de Personas, cuando quita contactos, se pone rojo y el aviso de al lado dice qué pasa.
+346. *Versión 3.1, pantalla.* **Menú del clic derecho** (el usuario: «Agrega un menú contextual en el click derecho.»),
+    en `ui/menu.js`. Quita el menú de WebView2 (Atrás, Recargar, Inspeccionar…) salvo en los campos de texto, donde
+    sigue el de Windows. Solo ofrece lo que ya existe en la pantalla: en un chat (Abrir, Es de trabajo / Es personal,
+    Sin decidir solo en uno personal, Etiquetar, Vigilar, Claude de su etiqueta, PDF de evidencia, Borrar chat); en
+    un mensaje (Copiar el texto, Ver en el visor / Abrir con Windows / Abrir la carpeta si el archivo ya bajó, Buscar
+    en este chat, y Reaccionar / Editar / Borrar para todos donde ya está esa barra); en un correo (Abrir, Hecho /
+    Volver a pendientes, Etiquetar, Copiar el remitente, Borrar correo); con texto escogido, Copiar y Buscar en el
+    Tablero. No hay «Guardar como» (no existe en el Tablero: va «Abrir la carpeta donde está») ni «Sin decidir» de un
+    chat de trabajo (no hay hoy cómo hacerlo). Todo texto de otros va escapado.
+347. *Versión 3.1, pantalla.* **«Buscar en este chat» y teclado**: una barra arriba de la conversación (sin tildes ni
+    mayúsculas; Enter el siguiente, Mayús+Enter el anterior, Esc cierra; «En todo el Tablero» pasa a Buscar). La
+    tecla Menú o Mayús+F10 abre el menú de lo que tiene el foco; flechas, Inicio/Fin y Enter; Esc o Tab cierran y el
+    foco vuelve a donde estaba.
+348. *Versión 3.1, pantalla.* **La lentitud se midió antes de arreglarla** (el usuario: «Revisa como funciona el codigo y
+    si está modularizado, se nota demasiado lag.»). Base inventada parecida a la del usuario
+    (`datos/carga.rs`, prueba `carga_usuario`: 463 chats, 38 000 mensajes, 30 000 correos, archivos pendientes, sin
+    estadísticas de SQLite), a mano con `TABLERO_CARGA_USUARIO`; esa carpeta sirve de `TABLERO_DATOS` para la ventana,
+    que se midió por CDP (mediana de tres corridas, disco lento).
+349. *Versión 3.1, pantalla.* **Fotos de un chat a la vez y sin trabar**: abrir un chat con fotos tardaba 6 a 8 s (se
+    pedían una tras otra y hasta terminar no andaban los botones). Ahora se piden todas a la vez y las que no se ven se
+    cargan al llegar a ellas (`cargarImagenes` en `app.js`; igual los GIF en `stickers.js` y los audios en `visor.js`).
+    Abrir el chat grande (500 mensajes, 56 fotos) pasó de 8,2 s a 0,44 s.
+350. *Versión 3.1, pantalla.* **Escribir y desplazar sin trabar**: las filas que no se ven no se dibujan
+    (`content-visibility`) y la lista y la conversación se acomodan cada una por su lado (`contain: strict`). Escribir
+    5 letras en «Buscar un chat» pasó de 434 a 52 ms; desplazar el chat, de 3 s a 0,28 s.
+351. *Versión 3.1, pantalla.* **Lo que llega se junta en un solo repintado**: con cada WhatsApp que llegaba se repintaba
+    la lista y el chat abierto (0,7 s). Ahora los avisos que llegan mientras se repinta se juntan, con un respiro de
+    2 s entre uno y otro (`app.js`), y «Chats vigilados» empieza por los chats vigilados (`chats::avisos`, de 0,25 s
+    a 0,001 s).
+352. *Versión 3.1, pantalla.* **Migración 0027 (`0027_rapidez_pantalla.sql`, solo índices)**: «Personas» leía el texto
+    de todos los correos y mensajes para contar quién escribe; ahora sale de `correos_personas` y
+    `wa_mensajes_personas` (este reemplaza a `wa_mensajes_por_remitente` de la 0009) y pasó de 1,2 s a 0,1 s. La cola
+    de archivos (más de 1 s cada 15 s en el registro del usuario, por leer del disco lento la fila entera de cada
+    mensaje) lee `wa_mensajes_cola`, con solo lo que necesita (la cuarta parte del disco); la consulta queda en
+    `SQL_COLA` con su prueba. La primera vez que se abra después de instalar, crear los índices tarda unos segundos.
+353. *Versión 3.1, pantalla.* **No se cambió** el `quick_check` del respaldo del día (una vez al día, en su conexión,
+    fuera de la ventana), los relojes (con la ventana quieta corren solo el de cada minuto y el del historial del chat
+    abierto) ni los comandos sin `async` (leen archivos pequeños).
+354. *Versión 3.1, pantalla.* **Cómo está organizado el código**: el servicio y la base están bien partidos (nucleo,
+    correo, whatsapp, tablero; cada parte se prueba sola). Lo grande que queda es de antes de la regla de un archivo
+    por tema: `ui/app.js` (navegación, Hoy, correo, WhatsApp, buscar, personas, configuración) y `src/datos.rs`. Lo
+    lento no venía de eso, así que no se partió nada en esta versión (habría chocado con las otras ramas). Cuando se
+    toquen: sacar de `app.js` el correo, WhatsApp y Configuración, y de `datos.rs` los chats y los correos, cada uno
+    con sus pruebas.
+
+### Versión 3.1: cuentas de correo y números de WhatsApp
+
+355. *Versión 3.1, cuentas.* **Dos botones por cuenta y por número** (el usuario: «Al borrar whatsapp igual quedan todos
+    los chats guardados, propongo que dejes un botón de volver a vincular y otro de borrar, no tienen sentido los 4
+    botones, lo mismo para el apartado de correos.»). Cada número tiene **Volver a vincular** (cierra la sesión del
+    motor de ese número y muestra un código nuevo; los chats se quedan) y **Borrar**; cada cuenta de correo, **Volver
+    a conectar** (pide otra vez la contraseña o el inicio de sesión de Microsoft) y **Borrar**. Se quitaron
+    «Restablecer», «Quitar» y el «Volver a conectar» del número, con su código (`borrar::Modo`,
+    `whatsapp::cuentas::quitar`, `ediciones::borrar_de_chat`/`rehacer_de_chat`, el comando `quitar_numero`). Cada
+    «Borrar» dice qué y cuánto se borra, que no se puede deshacer salvo desde los respaldos, y pide escribir el nombre;
+    antes de borrar sigue el respaldo «Antes de borrar».
+356. *Versión 3.1, cuentas.* **Borrar sin reiniciar la app** (el usuario: «Al desvincular una cuenta la aplicacion se
+    reinicia, no tiene sentido.»). La app le pasa la orden al servicio que ya corre
+    (`tablero::servicio::cuentas::Ordenes`, un canal): el servicio para solo lo de esa cuenta (la lectura de esa cuenta
+    de correo, o la revisión de WhatsApp y el motor de ese número), borra, borra sus archivos y sigue. Si el servicio
+    no está corriendo, la app borra directo. Agregar, volver a conectar y volver a vincular tampoco reinician. Siguen
+    reiniciando solo guardar la configuración (el servicio lee `config.toml` al arrancar) y recuperar un respaldo.
+357. *Versión 3.1, cuentas.* **«Borrar» borra todo de verdad** (el usuario: «Al parecer los botones no borran por
+    completo lo de whatsapp.» y «asegurate que el boton de borrar correo funcione por correo y que si borre todo»).
+    Causa: los chats que trajo el conector viejo no son de ningún número, y «Mi WhatsApp» se volvía a crear solo. Un
+    número borra sus chats, mensajes, archivos (los que no usa otro chat), su buzón y su sesión, y todo lo que cuelga de
+    ellos (búsqueda, etiquetas, preguntas, propuestas, plazos, «Cómo le hablo», lo de Claude, reglas, stickers,
+    historial, ediciones, filas de listas, puntos del resumen, fichas que solo existían por esos chats). **El último
+    número borra todo WhatsApp**, también los chats sin número; con varios, la confirmación cuenta los chats sin número
+    y ofrece una casilla para borrarlos también. Una cuenta de correo borra solo esa cuenta y todo lo suyo (los correos
+    que también tiene otra cuenta propia se quedan con esa), incluida su clave guardada.
+358. *Versión 3.1, cuentas.* **Prueba de todas las tablas**: `apps/tablero/tests/borrar.rs` recorre todas las tablas de
+    la base (una tabla nueva entra sola) y la carpeta de archivos con dos cuentas inventadas: 0 filas y 0 archivos de
+    la borrada, y la otra igual fila por fila. Lo mismo con dos números, con chats sin número y con todo WhatsApp.
+359. *Versión 3.1, cuentas.* **Borrar más rápido**: mientras borra, esa conexión usa hasta 128 MB de caché (después vuelve
+    a la de siempre). Medido en una base inventada de 600 000 mensajes: un número de 420 000 mensajes pasó de 42 s a
+    16 s; con el tamaño de la base del usuario son un par de segundos. Sin migración.
+360. *Versión 3.1, cuentas.* **El nombre del número lo pone siempre el usuario** (el usuario: «Que el nombre del
+    whatsapp esté establecido no me parece, al agregar un dispositivo yo decido el nombre siempre.»). Ya no se crea
+    ningún número solo («Mi WhatsApp»); agregar exige el nombre. Sin números, Configuración → WhatsApp y la pantalla
+    de WhatsApp muestran «Agregar número».
+361. *Versión 3.1, cuentas.* **Todas las cuentas de correo juntas** (el usuario: «la seccion de cuentas de correo deben
+    estar todas juntas»): Configuración → Cuentas de correo es la única sección, cada cuenta en su fila con su estado,
+    su último error y sus dos botones, y debajo «Agregar cuenta».
+362. *Versión 3.1, cuentas.* **`tablero whatsapp borrar-todo`**: borra todos los números y todo WhatsApp con la misma
+    función del botón (`borrar::todo_whatsapp`) y el respaldo antes; pide escribir «BORRAR» (`--si` no pregunta) y deja
+    vacía `carpeta_conector` en `config.toml` para que el conector viejo no vuelva a traer sus chats. Necesita la app
+    cerrada (toma la carpeta de datos).
+
+### Versión 3.1: exportar todo (copia completa) y cargarla
+
+363. *Versión 3.1, exportar.* **Lo que pidió el usuario**, tal cual: «asegurate que de la misma forma el boton exportar
+    exporte todo y sea suficiente para darselo al tablero y que vuelva a enlazar todo, revisa si se necesita volver a
+    iniciar sesion en whatsapp y en los correos». Código: `apps/tablero/src/copia.rs` (pruebas en `copia/pruebas.rs`),
+    `apps/escritorio/src/datos/copia.rs`, `comandos_copia.rs` y `ui/copia.js`. Sin librerías nuevas (`zip` ya estaba).
+364. *Versión 3.1, exportar.* **Un solo archivo `.tablero`** (un zip, para llevar en una memoria USB): `tablero.db`
+    (copia al momento con `sqlite3_backup`, nunca el archivo vivo), `config.toml`, correos, adjuntos, archivos de
+    WhatsApp, `whatsapp\conector-viejo.toml`, listas, `claude-fijas`, las sesiones del motor (también al momento),
+    las claves en `claves.json` y `tablero-copia.json` (versión, fecha y cuánto trae). Las fotos, videos y PDF van sin
+    comprimir otra vez.
+365. *Versión 3.1, exportar.* **Lo que no va**: `registro\`, `respaldos\`, `exportes\`, `temporal\`, `copia-temporal\`,
+    `copia-cargar.json`, `servicio.candado`, los archivos a medias, `tablero.db-wal` y `-shm`, `claude-terminal\`
+    (rutas de este PC), `whatsapp\.conector-viejo` y los `.claude\settings.json` de `claude-fijas` (el Tablero los
+    vuelve a escribir con las rutas del PC nuevo).
+366. *Versión 3.1, exportar.* **Sin contraseña** (el usuario, tal cual: «hagamoslo pero sin la contraseña, si yo exporto
+    obvio no voy a compartir nada de eso, que se traten así todas las exportaciones.»). Las claves se descifran con
+    DPAPI y van en `claves.json`; al cargar se cifran otra vez con DPAPI del usuario de Windows de ese PC. La pantalla
+    dice: «Este archivo trae sus sesiones de WhatsApp y las claves de sus correos: guárdelo como guarda sus claves.» Una
+    clave guardada desde otra cuenta de Windows no va: se anota y al cargar se dice qué cuentas piden volver a entrar.
+367. *Versión 3.1, exportar.* **Exportar no cierra el Tablero.** Los archivos se copian con el servicio andando; para el
+    tramo final el servicio se pone en pausa (`tablero::servicio::PAUSA`: se cierra en orden, el motor guarda su
+    sesión, sin respaldo final y sin cerrar la base que usa la pantalla) y se copian al mismo momento la base, las
+    sesiones, las claves, config.toml y lo que llegó mientras tanto (si la base se copiara antes que las sesiones, un
+    mensaje que llegara en medio faltaría). Al terminar, bien o mal, el servicio arranca otra vez dentro del mismo
+    programa (`Escritor::retomar` y `lanzar` en `main.rs`); si no puede, la pantalla ofrece «Reintentar». El registro
+    sigue en su archivo (`nucleo::registro` lo cambia por dentro).
+368. *Versión 3.1, exportar.* **Espacio, avance y una a la vez**: antes de empezar se mira que quepa (con
+    `nucleo::disco::espacio`) en el destino y la copia de la base en el disco de los datos. La pantalla pregunta cada
+    medio segundo cómo va. Se escribe como `.tablero.parcial` y solo al final toma su nombre. No se deja guardar dentro
+    de la carpeta de datos.
+369. *Versión 3.1, exportar.* **Cargar una copia en dos partes, sin dañar nada si se corta**: con el servicio andando se
+    arma todo al lado (`datos\copia-temporal\datos`): se saca, se revisa la base (`integrity_check`) y sus migraciones,
+    y se cifran las claves. Si algo falla se borra lo armado y no se tocó nada. Al final queda la marca
+    `datos\copia-cargar.json`, el Tablero se cierra y, al abrir, antes de que nadie abra la base, lo de antes se aparta
+    en `respaldos\antes-de-cargar-copia-<fecha>` y lo de la copia se pone en su lugar moviendo carpetas (Windows no
+    deja mover carpetas con archivos abiertos). Cada paso se puede repetir si se va la luz.
+370. *Versión 3.1, exportar.* **El respaldo de antes de cargar es lo de antes entero** y se ve en Configuración →
+    Respaldos como «Antes de cargar una copia completa» (se puede borrar; sin «Recuperar este», que solo cambia la base).
+371. *Versión 3.1, exportar.* **Versiones**: una copia de una versión anterior se carga y sus migraciones corren al
+    abrir; una de una versión más nueva, o con migraciones de igual número pero distintas, no se carga y se dice por qué
+    («No se cambió nada.»).
+372. *Versión 3.1, exportar.* **Qué pide volver a entrar**: correo con contraseña de aplicación (Gmail, hosting), nada,
+    tampoco en otro PC ni en otra cuenta de Windows (solo si la clave se cambió o no venía). Microsoft 365, en general
+    nada (el permiso que se renueva solo no está atado al PC; vence a los ~90 días sin leerse, si se cambia la
+    contraseña o lo quita un administrador). WhatsApp sigue vinculado, sin QR: la sesión va en la copia. Si el Tablero
+    viejo y el nuevo usan la misma sesión a la vez, WhatsApp cierra uno («Abierto en otro programa»); si WhatsApp ya no
+    la acepta, el número queda en «Desvinculado: toque «Volver a vincular»» sin romper nada. Por eso la pantalla dice
+    «No abra el Tablero viejo con este WhatsApp…». Si este PC ya tenía la sesión de ese número y la usó después de la
+    copia, se deja la de aquí (es la más nueva).
+373. *Versión 3.1, exportar.* **Rutas**: las de la base son relativas a la carpeta de datos (no hay nada que convertir;
+    la prueba revisa que no quede la carpeta del otro PC). Lo de `config.toml` que es de un PC (`[claude] escribir`,
+    `[respaldo] copia_externa`, `[claude] programa`) no se cambia solo: al cargar se dice qué falta. En otro PC hay que
+    agregar otra vez el conector de Claude Desktop, poner el modelo de Whisper e instalar con `instalar.cmd`.
+374. *Versión 3.1, exportar.* **«Sacar a Excel lo de trabajo»** es el nuevo nombre de la exportación a CSV, y dice que no
+    sirve para cargar en otro Tablero. La copia completa va arriba en Configuración → Exportar. Lo que la copia arma
+    de paso va en `datos\copia-temporal\` (se borra al terminar y al abrir), nunca en la carpeta temporal de Windows.
+
+### Al juntar la versión 3.1
+
+375. *Versión 3.1, al juntar.* **La migración de la pantalla queda 0027** (era 0028 provisional; la siguiente libre
+    después de la 0026). Ninguna otra rama trae migración.
+376. *Versión 3.1, al juntar.* **El servicio que arranca otra vez tras «Exportar todo» también recibe las órdenes de
+    borrar**: el canal de `Ordenes` se crea dentro de `lanzar` (no en `arrancar_con`), así cada vez que el servicio
+    arranca hay uno nuevo y la pantalla le habla a ese.
+377. *Versión 3.1, al juntar.* **La copia completa y borrar una cuenta o un número entero no van a la vez**: en la pausa
+    de la copia nadie escucha las órdenes de borrar y la app borraría directo mientras se copia la base y las
+    sesiones. `Estado::tomar` en `main.rs` deja una sola de esas cosas a la vez; la segunda se niega con el porqué
+    («Se está haciendo la copia completa: espere a que termine y vuelva a intentarlo.» o «Se está borrando una cuenta
+    o un número: …»). Se escogió negar y no esperar porque las dos pueden tardar minutos y la pantalla quedaría
+    quieta sin decir nada. Borrar un correo o un chat suelto sí puede ir durante la copia (si se borra antes de que se
+    copie, la copia ya no lo lleva).
+378. *Versión 3.1, al juntar.* **Las pruebas nuevas de las cinco ramas usan `::pruebas::carpeta()`**; `tempfile` queda
+    solo en `crates/pruebas` y en `apps/escritorio` para un archivo suelto de una prueba (`NamedTempFile`, que sí se
+    borra).
