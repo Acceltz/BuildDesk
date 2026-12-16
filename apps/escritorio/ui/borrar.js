@@ -84,8 +84,8 @@ document.addEventListener("click", (ev) => {
     tipo === "correo"
       ? async () => {
           estado.correo.sel = null;
-          if (estado.vista === "correo") await recargarCorreo();
-          else await ir(estado.vista);
+          estado.inicio = null; // los números de cada cuenta
+          await ir(estado.vista);
         }
       : tipo === "chat"
         ? async () => {

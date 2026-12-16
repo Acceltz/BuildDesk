@@ -1,6 +1,6 @@
 // Paso 4.6a: cuánto ocupa cada cosa (Configuración → Espacio) y el aviso de «Hoy» cuando queda poco en el disco.
 
-const tamanoGrande = (n) => (n == null ? "—" : n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : tamano(n));
+const tamanoGrande = (n) => (n == null ? "—" : n === 0 ? "0" : n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : tamano(n));
 
 // Para «Hoy»: nada si hay espacio.
 async function avisoEspacio() {
