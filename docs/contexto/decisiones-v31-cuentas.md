@@ -54,6 +54,17 @@ borrar correo funcione por correo y que si borre todo».
   (una tabla nueva entra sola) y la carpeta de archivos: 0 filas y 0 archivos de la borrada, y la otra igual fila por
   fila y archivo por archivo. Lo mismo con dos números, con los chats sin número y con borrar todo WhatsApp.
 
+### Rapidez
+
+- Medido con `cargo test -p tablero --release --test borrar medir -- --ignored --nocapture` (base inventada de 2.000
+  chats y 600.000 mensajes, más grande que la del usuario): borrar un número de 1.400 chats y 420.000 mensajes pasó
+  de 42 s a 16 s, y el último número (600 chats, 180.000 mensajes) de 19 s a 8 s, contando el respaldo de antes.
+  Lo que más tardaba era borrar los mensajes con la caché de páginas de siempre (2 MB): mientras borra, esa conexión
+  usa hasta 128 MB y después vuelve a la de antes. Con el tamaño de la base del usuario (unos 38.000 mensajes) son
+  un par de segundos. No hizo falta migración.
+- `datos/carga.rs` también mide borrar un número y el último, después de los respaldos (no en una base de
+  `TABLERO_CARGA`, porque la deja sin WhatsApp).
+
 ## 4. El nombre del número lo pone siempre el usuario
 
 El usuario: «Que el nombre del whatsapp esté establecido no me parece, al agregar un dispositivo yo decido el nombre
