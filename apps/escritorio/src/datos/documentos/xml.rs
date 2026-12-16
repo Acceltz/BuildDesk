@@ -12,6 +12,20 @@ pub struct Elem<'x> {
 }
 
 impl Elem<'_> {
+    /// Un atributo con prefijo (`r:id`, `r:embed`), para no confundirlo con otro del mismo nombre sin prefijo
+    /// (`<p:sldId id="256" r:id="rId2"/>`).
+    pub fn attr_r(&self, nombre: &str) -> Option<String> {
+        self.e
+            .attributes()
+            .flatten()
+            .find(|a| a.key.as_ref().contains(':') && a.key.local_name().as_ref() == nombre)
+            .map(|a| {
+                a.normalized_value(XmlVersion::Implicit1_0)
+                    .map(Cow::into_owned)
+                    .unwrap_or_else(|_| a.value.clone().into_owned())
+            })
+    }
+
     /// Un atributo por su nombre sin prefijo (`w:val` → `val`, `r:embed` → `embed`).
     pub fn attr(&self, nombre: &str) -> Option<String> {
         self.e

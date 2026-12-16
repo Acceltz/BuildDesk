@@ -19,7 +19,7 @@ pub fn pptx(bytes: &[u8]) -> Result<Documento, String> {
     let _ = xml::recorrer(&pres, |ev| {
         if let Ev::Abre(e) = ev
             && e.nombre == "sldId"
-            && let Some(parte) = e.attr("id").and_then(|id| rels.get(&id))
+            && let Some(parte) = e.attr_r("id").and_then(|id| rels.get(&id))
         {
             orden.push(parte.clone());
         }
@@ -80,7 +80,7 @@ fn diapositiva(p: &mut Paquete<'_>, parte: &str, x: &str) -> Diapositiva {
                 "tbl" | "tr" | "tc" => pila.push(String::new()),
                 "blip" => {
                     if let Some(src) = e
-                        .attr("embed")
+                        .attr_r("embed")
                         .and_then(|id| rels.get(&id))
                         .and_then(|parte| p.imagen_src(parte))
                     {

@@ -413,9 +413,9 @@ pub fn docx(bytes: &[u8]) -> Result<Documento, String> {
                     // Imágenes: solo las que vienen dentro del documento (`r:embed`), nunca las vinculadas.
                     "blip" | "imagedata" => {
                         let id = if e.nombre == "blip" {
-                            e.attr("embed")
+                            e.attr_r("embed")
                         } else {
-                            e.attr("id")
+                            e.attr_r("id")
                         };
                         if let Some(parte) = id.and_then(|id| rels.get(&id)) {
                             let img = p.imagen(parte);
@@ -457,7 +457,10 @@ pub fn docx(bytes: &[u8]) -> Result<Documento, String> {
                 "t" => en_t = false,
                 "p" | "tbl" | "tr" | "tc" if pila.len() > 1 => {
                     let m = pila.pop().expect("hay marco");
+                    let dentro = m.html.len();
                     let html = cerrar(m, &estilos, &mut numeracion);
+                    // Lo que suman las etiquetas del párrafo o la tabla (el texto ya se contó al ponerlo).
+                    largo += html.len().saturating_sub(dentro);
                     if let Some(arriba) = pila.last_mut() {
                         arriba.html.push_str(&html);
                     }

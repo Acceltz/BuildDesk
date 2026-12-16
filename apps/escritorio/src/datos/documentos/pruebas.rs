@@ -87,13 +87,32 @@ fn html(d: Documento) -> (String, bool) {
     }
 }
 
-/// Nada del documento entra como HTML que haga algo.
+/// Nada del documento entra como HTML que haga algo: cada etiqueta es una de las que arma el visor, con solo los
+/// atributos que pone el visor, y las imágenes solo como `data:image/…`.
 fn sin_peligro(h: &str) {
-    let bajo = h.to_lowercase();
-    for malo in ["<script", "href", "onerror=", "<iframe", "<a ", "<style", "ejemplo.example"] {
-        assert!(!bajo.contains(malo), "{malo} en {h}");
+    let permitidas = [
+        "div", "span", "b", "i", "u", "s", "h1", "h2", "h3", "h4", "h5", "h6", "table", "tr", "td", "th", "br",
+        "hr", "img", "pre",
+    ];
+    for etiqueta in h.split('<').skip(1).map(|t| t.split('>').next().unwrap()) {
+        let etiqueta = etiqueta.trim_start_matches('/');
+        let mut partes = etiqueta.split(' ');
+        let nombre = partes.next().unwrap();
+        assert!(permitidas.contains(&nombre), "<{etiqueta}> en {h}");
+        let atributos = partes.collect::<Vec<_>>().join(" ");
+        let mut resto = atributos.as_str();
+        while let Some((clave, despues)) = resto.split_once("=\"") {
+            let (valor, sigue) = despues.split_once('"').unwrap();
+            let clave = clave.trim();
+            assert!(["class", "style", "colspan", "alt", "src"].contains(&clave), "{clave} en <{etiqueta}>");
+            if clave == "src" {
+                assert!(valor.starts_with("data:image/"), "{valor}");
+            }
+            resto = sigue;
+        }
+        assert!(resto.trim().is_empty(), "<{etiqueta}>");
     }
-    assert!(!bajo.contains("src=\"javascript") && !bajo.contains("src=\"http"));
+    assert!(!h.contains("ejemplo.example"));
 }
 
 #[test]
@@ -129,7 +148,9 @@ fn xlsx_con(filas_hoja1: &str, extra: &str) -> Vec<u8> {
         r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>{filas_hoja1}</sheetData>{extra}</worksheet>"#
     );
     let hoja2 = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Señalización</t></is></c></row></sheetData></worksheet>"#;
+    let paquete = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#;
     zip_de(&[
+        ("_rels/.rels", paquete.as_bytes()),
         ("xl/workbook.xml", libro.as_bytes()),
         ("xl/_rels/workbook.xml.rels", rels.as_bytes()),
         ("xl/styles.xml", estilos.as_bytes()),
