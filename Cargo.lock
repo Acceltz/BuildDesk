@@ -6036,8 +6036,17 @@ dependencies = [
 name = "whatsapp"
 version = "0.2.0"
 dependencies = [
+ "aes",
+ "aes-gcm",
+ "base64 0.22.1",
  "chrono",
+ "ctr",
+ "flate2",
+ "ghash",
  "hex",
+ "hkdf",
+ "hmac",
+ "md-5",
  "nucleo",
  "regex",
  "reqwest",
@@ -6052,6 +6061,7 @@ dependencies = [
  "uuid",
  "whatsapp-rust",
  "wiremock",
+ "zeroize",
  "zip",
 ]
 
