@@ -914,6 +914,19 @@ mod pruebas {
     /// Un resumen a la vez en todo el programa: las pruebas también van de a una.
     static EN_FILA: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+    /// id, asunto, texto, estado, hilo, hace cuántas horas, carpeta, origen, vence del plazo.
+    type CorreoDePrueba = (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        i64,
+        &'static str,
+        &'static str,
+        Option<String>,
+    );
+
     /// Una base temporal con lo de trabajo y lo que no: nada real, y ninguna prueba llama a Claude.
     async fn base() -> (tempfile::TempDir, SqlitePool, Config) {
         let tmp = tempfile::tempdir().unwrap();
@@ -938,18 +951,7 @@ mod pruebas {
         .await
         .unwrap();
         let hoy_local = Local::now().date_naive();
-        // id, asunto, texto, estado, hilo, hace cuántas horas, carpeta, origen, vence del plazo
-        let mut lista: Vec<(
-            &str,
-            &str,
-            &str,
-            &str,
-            &str,
-            i64,
-            &str,
-            &str,
-            Option<String>,
-        )> = vec![
+        let mut lista: Vec<CorreoDePrueba> = vec![
             (
                 "acta",
                 "Acta de vecindad",
@@ -1196,10 +1198,8 @@ mod pruebas {
         }
         assert!(p.contains("respondido: sí"), "el cobro ya se contestó");
         let oficio = p.lines().find(|l| l.contains("id: oficio")).unwrap();
-        assert!(
-            oficio.contains("· plazo: vence el ") && oficio.contains(" días hábiles"),
-            "{oficio}"
-        );
+        // Vence en 6 días: nunca «vence hoy» ni «venció» (los días hábiles salen si la base tiene los festivos).
+        assert!(oficio.contains("· plazo: vence el "), "{oficio}");
 
         let v = ver(&pool, &config, None).await.unwrap();
         let r = v.resumen.unwrap();

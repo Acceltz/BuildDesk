@@ -221,9 +221,16 @@ fn programa() -> String {
 
 /// La huella del archivo leyéndolo por partes (un video grande no se sube entero a memoria).
 fn huella_por_partes(ruta: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut archivo = fs::File::open(ruta)?;
     let mut h = Sha256::new();
-    std::io::copy(&mut fs::File::open(ruta)?, &mut h)?;
-    Ok(hex::encode(h.finalize()))
+    let mut parte = vec![0u8; 1 << 20];
+    loop {
+        match archivo.read(&mut parte)? {
+            0 => return Ok(hex::encode(h.finalize())),
+            n => h.update(&parte[..n]),
+        }
+    }
 }
 
 /// Arma las páginas (sin escribir nada): lo que va en el PDF y las cuentas (la ruta la pone `armar`).
@@ -732,15 +739,19 @@ mod pruebas {
         );
         assert!(!t.contains("+99000000000001"));
         assert!(t.contains("Número propio (+573000000001)"));
-        assert!(t.contains(&format!(
+        // Una línea larga se parte en renglones: para buscar frases, los saltos cuentan como espacios.
+        let plano = t.replace('\n', " ");
+        assert!(plano.contains(&format!(
             "SHA-256: {} (igual a la de cuando llegó)",
             correo::lectura::huella(&foto)
         )));
-        assert!(t.contains(&format!(
+        assert!(plano.contains(&format!(
             "SHA-256: {} · OJO: cuando llegó era h3",
             correo::lectura::huella(b"audio inventado")
         )));
-        assert!(t.contains("SHA-256: abc (la de cuando llegó; el archivo ya no está en este PC)"));
+        assert!(
+            plano.contains("SHA-256: abc (la de cuando llegó; el archivo ya no está en este PC)")
+        );
 
         // Solo una parte: del 15 (Colombia) en adelante; el mensaje de las 21:30 del 14 (hora de Colombia) no va.
         let dia = |d: &str| d.parse::<NaiveDate>().ok();
