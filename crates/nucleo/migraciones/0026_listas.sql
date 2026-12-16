@@ -1,4 +1,4 @@
--- 0027 · Paso 4.7d: listas para escribirle a muchos (cotizaciones, hojas de vida), sin envío. NUNCA se edita una
+-- 0026 · Paso 4.7d: listas para escribirle a muchos (cotizaciones, hojas de vida), sin envío. NUNCA se edita una
 -- vez corrida. Los datos de las personas solo quedan aquí (en este PC); «Borrar lista» quita todo lo de la lista.
 
 -- Una lista: para qué es, su etiqueta, qué se saca de cada documento y cómo se le escribe a cada uno.

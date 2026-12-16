@@ -1,4 +1,4 @@
--- 0028 · Claude principal y Claude por etiqueta (paso 4.5i). NUNCA se edita una vez corrida.
+-- 0025 · Claude principal y Claude por etiqueta (paso 4.5i). NUNCA se edita una vez corrida.
 -- Mismas reglas que la 0001: UUID y fechas en texto, organizacion_id en todas las tablas.
 
 -- Pocas conversaciones y fijas: la del Claude principal (una) y una por cada etiqueta con Claude. Las de cada chat

@@ -258,6 +258,71 @@ mod pruebas {
         assert_eq!(quedan, 0);
     }
 
+    /// Versión 3 de punta a punta: una base como la de main (hasta la 0021, con chats, lo juntado, una conversación de
+    /// Claude abierta y respuestas de reglas) migra hasta la última sin error y sin perder nada.
+    #[tokio::test]
+    async fn una_base_de_la_version_2_migra_hasta_la_ultima() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(21, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, es_grupo, creado) VALUES ('w', ?1, 'g@g.us', 1, 'x')",
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+             VALUES ('m', ?1, 'w', 'M', '57', 0, '2026-01-03', 'hola', 'texto', 'x')",
+            "INSERT INTO wa_juntados VALUES (?1, 'w', 'exportacion', 'k1', 'm', 'x')",
+            "INSERT INTO claude_conversaciones (id, organizacion_id, chat_id, creada) VALUES ('c', ?1, 'w', 'x')",
+            "INSERT INTO wa_claude_respuestas (id, organizacion_id, chat_jid, decision, texto, fecha)
+             VALUES ('r', ?1, 'g@g.us', 'enviada', 'listo', 'x')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        assert_eq!(
+            migraciones_aplicadas(&pool).await.unwrap() as usize,
+            MIGRACIONES.iter().count()
+        );
+        let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
+        assert_eq!(ultima, 26, "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas");
+        // Lo de antes sigue: lo juntado, la conversación del chat (ahora tipo «chat») y la respuesta de la regla.
+        let juntado: String = sqlx::query_scalar("SELECT origen FROM wa_juntados")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(juntado, "exportacion");
+        let tipo: String = sqlx::query_scalar("SELECT tipo FROM claude_conversaciones WHERE id = 'c'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(tipo, "chat");
+        let mensaje: Option<String> =
+            sqlx::query_scalar("SELECT mensaje FROM wa_claude_respuestas WHERE id = 'r'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(mensaje, None);
+        // Lo nuevo se puede usar: la principal abierta junto a la del chat, una lista y un pedido de historial.
+        for sql in [
+            "INSERT INTO claude_conversaciones (id, organizacion_id, chat_id, creada, tipo) VALUES ('p', ?1, '', 'x', 'principal')",
+            "INSERT INTO claude_consultas VALUES ('q', ?1, 'x', 'lista')",
+            "INSERT INTO listas (id, organizacion_id, nombre, etiqueta_id, modelo, columnas, caminos, creada)
+             VALUES ('l', ?1, 'Cotizaciones', 'e', 'cotizacion', '[]', '[]', 'x')",
+            "INSERT INTO wa_historial_pedidos (chat_id, organizacion_id, hasta, estado, creado, actualizado)
+             VALUES ('w', ?1, '2025-01-01', 'trayendo', 'x', 'x')",
+            "INSERT INTO wa_reglas_stickers VALUES (?1, 'g@g.us', 'listo', 'h', x'00', 'x')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+    }
+
     /// La 0015 sobre una base con propuestas: las conserva, acepta las de la nota de cada chat y deja una sola
     /// conversación abierta de Claude por chat.
     #[tokio::test]

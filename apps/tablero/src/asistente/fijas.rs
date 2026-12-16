@@ -840,7 +840,7 @@ mod pruebas {
         }
     }
 
-    /// Migración 0028: las de cada chat (4.5d) siguen ahí para leer; principal y etiquetas, una abierta cada una.
+    /// Migración 0025: las de cada chat (4.5d) siguen ahí para leer; principal y etiquetas, una abierta cada una.
     #[tokio::test]
     async fn una_principal_una_por_etiqueta_y_las_de_chat_quedan_para_leer() {
         let (_tmp, _carpeta, pool, config) = base().await;

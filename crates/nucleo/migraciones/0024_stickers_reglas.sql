@@ -1,4 +1,4 @@
--- 0025 · Stickers, editar y borrar (paso 4.6e, segunda parte). NUNCA se edita una vez corrida.
+-- 0024 · Stickers, editar y borrar (paso 4.6e, segunda parte). NUNCA se edita una vez corrida.
 -- Todo lo que sale sigue detrás del interruptor de envío ([envio] prendido, apagado de fábrica).
 
 -- Los stickers que el usuario le deja mandar a Claude en la regla de un chat. Claude escoge por el nombre que le
