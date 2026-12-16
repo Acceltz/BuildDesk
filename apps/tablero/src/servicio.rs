@@ -70,6 +70,8 @@ pub async fn correr(
     let mut motores = whatsapp::Motores::default();
     let mut fuera_de_hora = respaldos::Turno::default();
     let mut proponiendo = None;
+    // Paso 4.7b: el resumen del día de Claude, una vez en la mañana.
+    let mut manana = crate::asistente::resumen::Manana::default();
     if let Some(b) = &buzon {
         if ::whatsapp::cuentas::lista(&s.pool, &org).await?.is_empty() {
             ::whatsapp::cuentas::agregar(&s.pool, &org, "Mi WhatsApp").await?;
@@ -98,6 +100,9 @@ pub async fn correr(
         tokio::select! {
             _ = pulso.tick() => {
                 fuera_de_hora.al_pulso(&s.pool, &s.carpeta, &config).await;
+                if manana.al_pulso(&s.pool, &config, s.carpeta.raiz().join("claude")).await {
+                    avisar("resumen");
+                }
                 correos.lanzar(&s.pool, &s.carpeta, &config).await;
                 chats.lanzar(&s.pool, &s.carpeta, &config, buzon.clone());
                 if let Some(b) = &buzon {
