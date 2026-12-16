@@ -19,11 +19,16 @@ programa\datos\
   config.toml                 organización, respaldo, registro y correo (sin claves)
   tablero.db                  base SQLite de toda la app (+ tablero.db-wal y -shm)
   servicio.candado            impide dos servicios a la vez
-  claves\                     claves cifradas con DPAPI de Windows (correo-<cuenta>.bin)
+  claves\                     claves cifradas con DPAPI de Windows (correo-<cuenta>.bin; cable-adb.bin, paso 4.6d)
   correo\<cuenta>\<AAAA-MM>\  correo original (.eml)           (paso 2)
   adjuntos\<cuenta>\<AAAA-MM>\                                 (paso 2)
   whatsapp\medios\<chat>\<AAAA-MM>\  fotos, audios y documentos de los chats de trabajo (paso 3)
-  exportes\                   lo exportado a CSV y los PDF de evidencia de un chat (paso 4.7a)
+  whatsapp\conector-viejo.toml  marca de que ya se trajo lo que faltaba del conector viejo (paso 4.5h)
+  exportes\                   lo exportado a CSV (correo, WhatsApp o todo junto, 4.6f), los PDF de un chat (4.7a)
+                              y los cuadros de las listas (4.7d)
+  listas\<lista>\             copia de los documentos de cada lista (paso 4.7d)
+  claude-fijas\<conversación>\ carpeta de trabajo del Claude principal y de cada etiqueta (paso 4.5i)
+  claude-terminal\            lo que necesita «Abrir en terminal» (paso 4.5i)
   respaldos\<AAAA-MM-DD>\     copia diaria de tablero.db (se guardan 14); antes-de-borrar-… (paso 4.5i)
   registro\                   tablero.AAAA-MM-DD.log, uno por día
 ```
@@ -58,19 +63,19 @@ programa\datos\
 | 4.5e+ | Visor de documentos de oficina: Word, Excel, PowerPoint, .zip, .doc/.ppt viejos, .rtf, .eml y fotos de iPhone, dentro del mismo visor | Hecho en la versión 2 (2026-12-16, n.º 177-194), espera revisión del usuario |
 | 4.5f | Whisper: audios de trabajo a texto en este PC (whisper.cpp dentro del programa; solo el modelo en `programa\whisper\`); Claude también lee ese texto | Hecho en la versión 2 (2026-12-16, n.º 165, 170-176), espera revisión del usuario |
 | 4.5g | Piloto real: su número (envío apagado) y sus cuentas de correo; empieza tras 4.5c y cierra antes de 4.6 | Por hacer; lo hace el usuario |
-| 4.5h | Quitar el conector viejo de WhatsApp (`whatsapp-mcp`, su bandeja, el borrador, el módulo `conector`) y su dispositivo vinculado del celular | Código hecho en la versión 3: el Tablero ya no lee el conector; al arrancar trae una sola vez lo que le faltaba (`whatsapp::conector_viejo`) y quita sus líneas de config.toml. Falta (cuando el usuario lo diga, después del piloto): las carpetas del PC a la papelera, quitar «Claude PC» en el celular y borrar `conector_viejo.rs` |
-| 4.5i | Claude principal (lo pendiente en todo), un Claude por etiqueta, tope diario común, «Abrir en terminal» y verlas desde Claude Desktop (n.º 299) | Por hacer; versión 3 |
+| 4.5h | Quitar el conector viejo de WhatsApp (`whatsapp-mcp`, su bandeja, el borrador, el módulo `conector`) y su dispositivo vinculado del celular | Hecho en la versión 3 (2026-12-16, n.º 300-305, 333), espera revisión del usuario. Falta (cuando el usuario lo diga, después del piloto): las carpetas del PC a la papelera, quitar «Claude PC» en el celular y borrar `conector_viejo.rs` |
+| 4.5i | Claude principal (lo pendiente en todo), un Claude por etiqueta, tope diario común, «Abrir en terminal» y verlas desde Claude Desktop (n.º 299) | Hecho en la versión 3 (2026-12-16, n.º 323-328, 334-336, 339), espera revisión del usuario |
 | 4.5i | Restablecer o borrar una cuenta de correo, un número de WhatsApp o correos y chats sueltos, con lo de Claude de ellos (n.º 155) | Hecho en la versión 2 (2026-12-16, n.º 232-246), espera revisión del usuario |
 | 4.6a | Espacio en disco y velocidad (búsqueda, renombrar chats, respaldo grande) antes de traer años de historial | Hecho en la versión 2 (2026-12-16, n.º 247-260), espera revisión del usuario |
-| 4.6b | Historial de 1 año en los chats que el usuario escoja (pedido al celular por tandas); juntar sin repetir | Por hacer; necesita el número vinculado |
+| 4.6b | Historial de 1 año en los chats que el usuario escoja (pedido al celular por tandas); juntar sin repetir | Hecho en la versión 3 (2026-12-16, n.º 306-309), espera revisión del usuario; la prueba real necesita el número vinculado |
 | 4.6c | Importar el «Exportar chat» de WhatsApp (.txt o .zip, Android y iPhone) | Adelantado de la versión 3 (2026-12-16, n.º 276-288), espera revisión del usuario |
-| 4.6d | Historial del celular por cable (ADB): copia local cifrada con clave de 64 dígitos y sus archivos | Por hacer; solo Android |
-| 4.6e | Stickers, editar, borrar y reaccionar (también Claude, con límites); primero: que las ediciones y borrados que llegan se vean (n.º 148) | Primera parte (lo que llega: ediciones, borrados y reacciones se ven) adelantada de la versión 3 (2026-12-16, n.º 261-275), espera revisión del usuario; lo demás por hacer, el envío sigue apagado |
-| 4.6f | Exportar todo junto: un tercer botón en Configuración → Exportar que saca correo y WhatsApp en una sola carpeta (n.º 295) | Por hacer; versión 3 |
+| 4.6d | Historial del celular por cable (ADB): copia local cifrada con clave de 64 dígitos y sus archivos | Hecho en la versión 3 (2026-12-16, n.º 310-318, 337), espera revisión del usuario; solo Android, sin probar con el celular real |
+| 4.6e | Stickers, editar, borrar y reaccionar (también Claude, con límites); primero: que las ediciones y borrados que llegan se vean (n.º 148) | Hecho en la versión 3 (2026-12-16, n.º 261-275 la primera parte, 319-322 la segunda), espera revisión del usuario; el envío sigue apagado |
+| 4.6f | Exportar todo junto: un tercer botón en Configuración → Exportar que saca correo y WhatsApp en una sola carpeta (n.º 295) | Hecho en la versión 3 (2026-12-16, n.º 338), espera revisión del usuario |
 | 4.7a | Exportar un chat a PDF como evidencia (quién, fecha y hora, fotos, huella de los archivos) | Hecho en la versión 2 (2026-12-16, n.º 195-213), espera revisión del usuario |
 | 4.7b | Resumen del día hecho por Claude en «Hoy» (solo trabajo; cada punto lleva a su correo o chat) | Hecho en la versión 2 (2026-12-16, n.º 214-231), espera revisión del usuario |
 | 4.7c | Prender el envío: lista de revisión con el usuario y por partes; hasta aquí sigue prohibido | Por hacer; solo con el «sí» del usuario |
-| 4.7d | Listas para escribirle a muchos (cotizaciones, contratar personal u otro fin): leer una carpeta de documentos, tabla revisada por el usuario, buscar a cada uno, camino y mensaje por cada uno, cuadro comparativo de respuestas; sin envío (n.º 298) | Por hacer; versión 3 |
+| 4.7d | Listas para escribirle a muchos (cotizaciones, contratar personal u otro fin): leer una carpeta de documentos, tabla revisada por el usuario, buscar a cada uno, camino y mensaje por cada uno, cuadro comparativo de respuestas; sin envío (n.º 298) | Hecho en la versión 3 (2026-12-16, n.º 329-332, 334-336), espera revisión del usuario |
 | 4.7e | Envío escalonado de las listas: horario, tope de chats nuevos por día y por número, freno automático (n.º 298) | Por hacer; después del 4.7c |
 | 4.8 | Inicio de sesión del Tablero: una clave propia que cifra las claves de los correos y sirve desde cualquier cuenta de Windows; seguridad moderada (n.º 150) | Por hacer; de último, el usuario quiere probar antes |
 | 4.9 | Actualizar el Tablero solo desde GitHub, sin preguntar a usuarios novatos, sin perder datos ni enlaces (WhatsApp vinculado, cuentas de correo, conector de Claude), con firma y vuelta atrás si falla (n.º 296) | Por hacer; versión 4, antes de compartir la app |
@@ -113,6 +118,7 @@ Para probar sin tocar la carpeta real: `$env:TABLERO_DATOS = "$env:TEMP\TableroP
 ## Documentos de esta carpeta
 
 - `08-decisiones.md`: cada decisión tomada, con fecha y por qué. Las de la versión 2 y lo adelantado de la 3 son
-  las 163-293 (juntadas el 2026-12-16; migraciones 0016-0021).
+  las 163-293 (juntadas el 2026-12-16; migraciones 0016-0021); las de la versión 3, las 300-339 (juntadas el
+  2026-12-16; migraciones 0022-0026).
 - `09-licencias.md`: librerías usadas y su licencia.
 - `10-microsoft-365.md`: cómo registrar la app en Microsoft Entra para leer cuentas de Microsoft 365.

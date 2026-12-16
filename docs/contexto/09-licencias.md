@@ -63,7 +63,7 @@ y una MPL-2.0 (`option-ext`, que trae `directories`): MPL solo obliga a publicar
 archivo, y no se modifica. Dos indirectas ofrecen GPL o LGPL *como alternativa* (`self_cell`, `r-efi`): se
 usan con su otra licencia (Apache-2.0 o MIT), que no obliga a nada.
 
-Agregadas en la versión 2 (y en lo que se adelantó de la 3), revisado el 2026-12-16 al juntarla:
+Agregadas en la versión 2 y en la 3 (al final: la copia del celular, los stickers y las listas), revisado el 2026-12-16 al juntarlas:
 
 | Librería | Versión | Licencia | Para qué |
 |---|---|---|---|
@@ -92,7 +92,7 @@ Agregadas en la versión 2 (y en lo que se adelantó de la 3), revisado el 2026-
 | aes, ctr, ghash (y `polyval`) | 0.9.4 / 0.10.1 / 0.6.0 / 0.7.3 | MIT o Apache-2.0 | abrir la copia cifrada del celular (crypt15, AES-256-GCM) por partes, sin cargarla entera (4.6d; ya venían con whatsapp-rust) |
 | hkdf (y `hmac`) | 0.13.0 / 0.13.0 | MIT o Apache-2.0 | sacar la llave de la copia a partir de la clave de 64 dígitos (4.6d) |
 | md-5 | 0.11.0 | MIT o Apache-2.0 | revisar la suma MD5 que WhatsApp pone al final de la copia (4.6d) |
-| flate2 (con `zlib-rs`, ya estaba por zip) | 1.1.11 | MIT o Apache-2.0 | descomprimir la base que va dentro de la copia del celular (4.6d) |
+| flate2 (con `zlib-rs`, ya estaba por zip) | 1.1.11 | MIT o Apache-2.0 | descomprimir la base que va dentro de la copia del celular (4.6d) y las fotos sin comprimir de un PDF escaneado de una lista (4.7d) |
 | zeroize | 1.9.2 | Apache-2.0 o MIT | borrar de la memoria la clave de 64 dígitos apenas se usa (4.6d) |
 | aes-gcm (solo en las pruebas) | 0.11.1 | Apache-2.0 o MIT | comprobar que el descifrado por partes da lo mismo que la librería de referencia (4.6d) |
 | lopdf (sin sus partes por defecto) | 0.48.0 | MIT | sacar el texto de los PDF de una lista, y las fotos de las páginas de un PDF escaneado (4.7d) |

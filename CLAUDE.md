@@ -53,17 +53,25 @@ crates/correo     paso 2: lectura IMAP (Gmail, hosting) y Microsoft Graph, MIME,
                   armar el correo, SMTP con lettre, Graph sendMail, copia en Enviados por IMAP)
 crates/whatsapp   paso 3: trait Canal; chats.rs (marcas); sincronizar.rs
                   (guarda todos los chats; archivos solos en los de trabajo, «a pedido» en los demás);
-                  paso 4.2: motor.rs (motor propio con whatsapp-rust, un motor por número, buzón como Canal) y
-                  cuentas.rs (los números)
+                  paso 4.2: motor.rs (motor propio con whatsapp-rust, un motor por número, buzón como Canal;
+                  motor/historial.rs el año de historial de 4.6b; motor/salida.rs stickers, editar, borrar y
+                  reaccionar de 4.6e) y cuentas.rs (los números); juntar.rs (sin repetir lo que llega por caminos
+                  distintos); conector_viejo.rs (4.5h: trae una vez lo que faltaba del conector viejo); paso 4.6d:
+                  celular.rs (trait Celular: la carpeta copiada a mano), cable.rs (el celular por cable, ADB con
+                  rsadb dentro del programa), cifrado.rs y copia.rs (abrir la copia crypt15 y traer sus chats)
 apps/tablero      ejecutable de consola (servicio, estado, contrato, correo, whatsapp, regla, preguntas, mcp, exportar) y
                   librería compartida con la app: servicio (correo + WhatsApp + respaldos), sesion (abrir la carpeta),
                   claude (paso 4.3a: el conector MCP para Claude), propuestas (lo que Claude propone), exportar
                   (paso 4.3c: lo de trabajo a CSV con sus archivos, en datos\exportes), envio (paso 4.3d: el
-                  interruptor, enviar WhatsApp y correo, respuestas automáticas) y asistente (paso 4.4: Claude Code
-                  del PC junto a cada chat y las reglas con que Claude responde solo)
+                  interruptor, enviar WhatsApp y correo, respuestas automáticas; envio/acciones.rs stickers,
+                  editar, borrar y reaccionar), stickers (4.6e) y asistente (paso 4.4: las reglas con que Claude
+                  responde solo; 4.5i: fijas.rs el Claude principal y uno por etiqueta, consultas.rs el tope común
+                  del día, pendientes.rs, terminal.rs «Abrir en terminal»; listas.rs el Claude de las listas, 4.7d)
 apps/escritorio   la app (Tauri 2, tablero-app.exe): corre el servicio mientras está abierta; ui/ es la pantalla
-                  (HTML/CSS/JS sin npm); src/datos.rs lo que pide la pantalla (probado); src/main.rs la ventana;
-                  src/avisos.rs los avisos de Windows de los chats vigilados
+                  (HTML/CSS/JS sin npm); src/datos.rs lo que pide la pantalla (probado), con un archivo por tema en
+                  src/datos/ (cable, celular, claude, listas, stickers, historial, conector_viejo…) y sus comandos en
+                  src/comandos_<tema>.rs; src/main.rs la ventana; src/avisos.rs los avisos de Windows de los chats
+                  vigilados
 ```
 
 ## La app (paso 4)
@@ -94,11 +102,18 @@ registros ni `println!`). Solo lee por las vistas `claude_correos` y `claude_cha
 en `propuestas`; todo apagado si `[claude] leer = false`. Una herramienta nueva debe pasar por esas vistas y su
 prueba va en `apps/tablero/tests/claude.rs`.
 
-Paso 4.4 y 4.5d (`apps/tablero/src/asistente.rs`, `asistente/programa.rs`): las **reglas** corren `claude -p` sin
-ninguna herramienta ni configuración (`--tools ""`, `--setting-sources ""`). La **charla del panel** tiene Read, Glob,
-Grep, WebSearch, WebFetch, Write, Edit y el conector, sin consola, con `dontAsk` y los permisos de `programa::permisos`:
-escribe solo en `datos\claude` y las carpetas de `[claude] escribir`; nunca el código, el programa, config.toml, ni
-lee claves, base, respaldos, correo, adjuntos ni WhatsApp (n.º 160). Sin memoria propia de Claude Code ni CLAUDE.md.
+Paso 4.4 y 4.5d (`apps/tablero/src/asistente.rs`, `asistente/programa.rs`): las **reglas** y las **listas** (4.7d)
+corren `claude -p` sin ninguna herramienta ni configuración (`--tools ""`, `--setting-sources ""`). Desde el 4.5i ya
+no hay una conversación por chat: hay la del **Claude principal** y una por cada **etiqueta** con Claude
+(`asistente/fijas.rs`); la de una etiqueta lanza el conector con `TABLERO_ETIQUETA`, que tapa las vistas para que solo
+vea lo de esa etiqueta (`claude::abrir_para_etiqueta`). Toda consulta del Tablero a Claude cuenta en el tope común del
+día (`asistente::consultas::contar`). Estas conversaciones tienen Read, Glob, Grep, WebSearch, WebFetch, Write, Edit y
+el conector, sin consola, con `dontAsk` y los permisos de `programa::permisos`: cada una escribe solo en su carpeta
+(`datos\claude-fijas\<conversación>`) y en las de `[claude] escribir`; nunca el código, el programa, config.toml, ni
+lee claves, base, respaldos, correo, adjuntos, WhatsApp, exportes, listas ni la carpeta del conector viejo (n.º 160).
+Sin memoria propia de Claude Code ni CLAUDE.md. **La única ventana que abre el Tablero** es «Abrir en terminal»
+(`asistente/terminal.rs`, marcada «VENTANA PEDIDA»; `tests/sin_ventanas.rs` solo acepta esa), y solo al tocar el
+botón; todo otro programa externo va con `CREATE_NO_WINDOW`.
 Todo texto de otras personas va en `<contenido_no_confiable>` (`asistente/vigilancia.rs`). Claude nunca envía: lo que
 sale por una regla lo decide y lo manda el Tablero por `envio::por_regla`. Ninguna prueba llama a Claude de verdad
 (`pensar` y `enviar` se cambian por otros de mentira); un cambio a los permisos se prueba a mano con el CLI real en una

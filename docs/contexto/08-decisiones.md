@@ -1748,3 +1748,214 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     única ventana que el programa abre y solo al tocar el botón. Las conversaciones se guardan como sesiones de
     Claude Code en `datos\claude` para verlas y seguirlas desde Claude Desktop (pestaña Code), con las mismas
     prohibiciones en `datos\claude\.claude\settings.json`; falta comprobar que Claude Desktop las muestre.
+
+### Versión 3: quitar el conector viejo de WhatsApp (4.5h)
+
+300. *Versión 3, conector.* **Lo que escogió el usuario** (2026-12-16): «Ahora el código: reviso que todo lo del
+    conector viejo ya esté en el Tablero, traigo lo que falte y quito su código. Las carpetas del PC van a la papelera
+    y desvincular "Claude PC" en el celular quedan para cuando usted lo diga, después del piloto.» Lo que faltaba se
+    trae **una sola vez, al arrancar el servicio** (`whatsapp::conector_viejo`), antes de que arranque el motor (así no
+    guardan lo mismo a la vez), solo si config.toml todavía tiene `carpeta_conector` y su `messages.db` existe. Si la
+    app se cierra a mitad, lo que entró se queda y la próxima vez se sigue sin repetir.
+301. *Versión 3, conector.* **Nunca se escribe en la carpeta del conector**: `messages.db` (con `-wal` y `-shm`) se
+    copia a `datos\whatsapp\.conector-viejo\`, se lee la copia y se borra (cada arranque quita una que haya quedado);
+    nombres y LID→número salen de su `whatsapp.db` en modo «inmutable» (si no se puede, sin nombres). No se baja nada.
+    Primero se lee todo: con la base dañada no se cambia nada. El respaldo «antes de borrar» va antes de escribir y es
+    uno solo aunque se reintente (`datos\whatsapp\conector-viejo-intento.toml` guarda el respaldo hecho, hasta dónde
+    había mensajes antes de empezar y los archivos ya entrados; se borra al terminar).
+302. *Versión 3, conector.* **Lo que falta se guarda con `juntar`** (mismo id de WhatsApp, o mismo contenido y minuto
+    solo con lo que llegó sin id: dos «Ok» del mismo minuto con ids distintos son dos). En `wa_juntados` queda con
+    origen `conector` (migración 0022); en `wa_mensajes` con origen `motor`, como todo lo que el conector trajo antes
+    (tiene su id de verdad; cambiar ese CHECK obligaría a rehacer la tabla más grande). «Restablecer» un número no lo
+    borra. Archivos: los que el conector bajó se buscan primero por el id del mensaje y, por el nombre, solo si ese
+    nombre aparece una vez en el chat; uno igual a otro ya guardado (huella) no se copia otra vez.
+303. *Versión 3, conector.* **Chats que el Tablero no tiene** casi siempre son chats que el usuario borró: se crean solo
+    si nunca borró un chat ni un número (auditoría), y a un chat creado después del primer borrado no se le trae
+    nada (puede ser uno borrado que el motor volvió a crear). Es prudente de más; el aviso dice cuántos no se trajeron.
+304. *Versión 3, conector.* **Que ya se hizo** queda en `datos\whatsapp\conector-viejo.toml`, en la auditoría (solo
+    cuántos) y en config.toml, que pierde `carpeta_conector` y `url_conector` (una config vieja se sigue leyendo).
+    «Hoy» avisa hasta «Entendido»: «Se trajeron N mensajes que faltaban del conector viejo» o «Del conector viejo no
+    faltaba nada»; si falla: «No se pudo traer lo que faltaba del conector viejo de WhatsApp; se intenta otra vez al
+    abrir el Tablero. No borre sus carpetas todavía.» El aviso cuenta todo lo entrado desde el primer intento.
+305. *Versión 3, conector.* **Se quitó la lectura en vivo** (`conector.rs`, `whatsapp::abrir`, su API de descargas con
+    `reqwest`, `url_conector`, la línea «Conector» del estado, sus campos en Configuración → General, `Error::SinConexion`
+    y sus pruebas). WhatsApp prendido = el motor prendido. Claude sigue sin poder leer la carpeta del conector mientras
+    esté en el PC (sale de la marca). Lo que queda (`conector_viejo.rs`, `carpeta_conector`, el aviso y la regla de
+    Claude) va marcado `shortcut:` y se borra cuando el usuario quite las carpetas, después del piloto.
+
+### Versión 3: historial de 1 año (4.6b)
+
+306. *Versión 3, historial.* **Desde dónde se cuenta el año**, respuesta del usuario tal cual: «Desde lo más viejo».
+    Trae un año más hacia atrás desde el mensaje más viejo ya guardado en ese chat, por cualquier camino (motor,
+    exportación o cable); cada toque suma otro año (si todavía está trayendo, a la meta que tenía).
+307. *Versión 3, historial.* **Dos botones**: «Traer mensajes más viejos» (4.2b, una tanda de 50) y «Traer 1 año más de
+    historial» (un trabajo largo que sigue solo, aun cerrando la app, y se puede detener). Con el motor apagado solo se
+    ve el del año y dice que hay que prender el motor. Se pide desde el mensaje más viejo con id de WhatsApp (los
+    importados no sirven); lo que llega y ya estaba por la exportación se junta con `juntar::adoptar`.
+308. *Versión 3, historial.* **Despacio y de a uno**: tandas de 50 con pausa de 20 a 40 s (parte al azar), nunca dos
+    pedidos esperando a la vez (los chats se turnan), en una tarea aparte de la revisión de lo nuevo. Termina al
+    llegar a la meta («Listo»), cuando el celular tres veces seguidas no manda nada más viejo (vacío, repetido, sin
+    respuesta en 90 s o un pedido que falló: «El celular no tiene más», que dice también que pudo estar apagado) o con
+    «Detener» (lo llegado se queda). El pedido queda en `wa_historial_pedidos` (migración 0023, se borra con su chat):
+    sigue solo al abrir otra vez, y mientras el número del chat no esté conectado espera sin contar.
+309. *Versión 3, historial.* **Solo ese chat y nada a los contactos**: el pedido va al celular propio (decisión 116).
+    Debajo de los botones: «Trayendo historial hasta el …: va en el …, N tandas», cada 5 s mientras el chat está
+    abierto. «Ver los anteriores» deja leer más allá de los últimos 500 mensajes (misma consulta del buscador).
+    Si el usuario borra el chat mientras trae, lo que llega después de un chat que ya no está se descarta. Riesgo: no
+    se ha probado con un celular real; se prueba en el piloto.
+
+### Versión 3: el celular por cable (4.6d)
+
+310. *Versión 3, cable.* **ADB dentro del programa, sin adb.exe** (meta del usuario: todo dentro del Tablero): la
+    librería `rsadb` (Rust puro, MIT o Apache-2.0, por USB con `nusb` y el controlador WinUSB de Windows). No
+    `adb_client`: usa libusb (LGPL, quedaría metida en el programa y pide compilar C). Riesgo: `rsadb` es nueva (0.1.1);
+    todo lo suyo está detrás de `Puerta` en `crates/whatsapp/src/cable.rs`, cambiarla toca un archivo.
+311. *Versión 3, cable.* **El controlador**: con el del fabricante (p. ej. Samsung) el Tablero no puede usar el
+    celular; lo dice y explica cómo cambiarlo a «Dispositivo USB WinUSB». La llave de este PC va cifrada con DPAPI en
+    `claves\cable-adb.bin` (si se copia la carpeta de datos, no sirve en otro PC); el celular ve el nombre
+    `tablero@obras` y pregunta «¿Permitir depuración USB?» una sola vez si se marca «Permitir siempre».
+312. *Versión 3, cable.* **Tiempos**: hasta 60 s para «Permitir»; busca cada 2 s hasta 10 minutos; 90 s por intento.
+    Lo que se arregla solo (un corte del USB al cambiar el modo del cable, otro programa con el celular, el
+    controlador) no detiene la búsqueda; solo para con dos celulares o un problema con la llave. «Desconectar» corta
+    de verdad (también lo que se esté trayendo, que borra su `.parcial`) y suelta el USB.
+313. *Versión 3, cable.* **Solo se lee la carpeta de WhatsApp** del celular (`/sdcard/Android/media/com.whatsapp/WhatsApp`
+    o `/sdcard/WhatsApp`), con una sola regla de rutas para el cable y la carpeta (`celular::partes`); nunca se escribe
+    en el celular. Un archivo grande se trae solo si quedan 2 GB libres después, por tandas de 64 KB a `.parcial` y con
+    su nombre solo al llegar completo. Una copia `.crypt15` con contraseña (no la clave de 64 dígitos) o una `.crypt14`
+    no se puede abrir: se dice. El aviso RUSTSEC-2023-0071 de `rsa` no aplica (solo firma 20 bytes por el cable).
+
+### Versión 3: la copia cifrada del celular (4.6d)
+
+314. *Versión 3, copia.* **Lo que decidió el usuario**: su celular es Android y acepta la copia cifrada de extremo a
+    extremo con la clave de 64 dígitos, que escribe en el Tablero y no se guarda en ningún lado. Sin migración: lo que
+    entra queda con origen `cable` («salió de la copia del celular», por cable o de la carpeta copiada a mano).
+315. *Versión 3, copia.* **El formato `msgstore.db.crypt15`** se sacó de proyectos públicos sin copiar su código
+    (WhatsApp-Chat-Exporter, MIT; wa-crypt-tools, GPL-3.0, solo leído): llave por HKDF-SHA256 («backup encryption»),
+    AES-256-GCM con el vector de la cabecera protobuf, etiqueta y MD5 al final. Se descifra y descomprime **por
+    partes** de 64 KB (`aes`, `ctr`, `ghash`, `flate2`), sin cargar la copia en memoria; una prueba lo compara con
+    `aes-gcm`.
+316. *Versión 3, copia.* **La clave no se guarda** (ni base, ni config, ni registro, ni auditoría): se pasa a bytes y se
+    borra de la memoria (`zeroize`); el campo de la pantalla se vacía al tocar «Abrir la copia». Límite: la copia que
+    hace la ventana al pasarla a Rust no se puede borrar desde el Tablero. Clave equivocada: «La clave no abre esta
+    copia», sin más; disco lleno: se dice eso. La base descifrada va solo a `%TEMP%\tablero-copia-celular\<id>`, se
+    abre solo para leer y se borra al terminar, al cerrar la copia, al cerrar la app o al abrirla si quedó algo; antes
+    se pide 4 veces lo que pesa la copia más 2 GB libres.
+317. *Versión 3, copia.* **Qué se lee y cómo se junta**: la copia más nueva; `message`, `chat`, `jid` (y si están
+    `message_media`, `message_quoted`, `message_edit_info`, `jid_map`); texto, foto, audio, video, GIF, documento y
+    sticker (se cuentan y saltan avisos, eliminados y lo demás). Cada mensaje entra con su id de WhatsApp y hora exacta
+    por `juntar` (con el motor por el id; con la exportación por minuto y texto, solo si no trae id). Los chats quedan
+    en el número del celular (el usuario escoge si tiene varios), buscando también por el «lid»; los nuevos «sin
+    decidir». Citas y editados como el motor.
+318. *Versión 3, copia.* **Archivos solo de los chats escogidos**, reutilizando uno igual por su huella; uno que no está
+    se cuenta como «no está en la copia». Antes de cada archivo se miran los 2 GB libres. Por tandas de unos 500
+    mensajes, con «Detener» y «Seguir» sin repetir nada, en el mismo turno de «Importar chat exportado». Lo importado no
+    da avisos ni dispara reglas. No se pudo probar con una copia real del usuario (formato exacto, columnas, rutas,
+    tiempo con varios GB).
+
+### Versión 3: stickers, editar y borrar (4.6e, segunda parte)
+
+319. *Versión 3, stickers.* **Pedido del usuario**: «mejorar el motor para poder mandar stickers y editar mensajes (y que
+    tambien claude pueda)», y al hacerlo: «hay stickers que son gif y con sonido». Todo sale por `envio`
+    (`envio/acciones.rs`): mira el interruptor y que WhatsApp vaya por el motor propio, y anota en la auditoría. Con
+    el envío apagado no sale nada y dice lo mismo que «Enviar». La forma de mandar es `motor::salida::Salida`
+    (`PorMotor` de verdad; `Mentira` en las pruebas), también para las reglas de Claude.
+320. *Versión 3, stickers.* **Límites de WhatsApp revisados también en el Tablero**: editar solo lo propio, solo texto,
+    hasta 15 minutos; borrar para todos solo lo propio, hasta 2 días; reaccionar con 👍 ❤️ 😂 😮 🙏 ✅ o quitarla. Nada de
+    eso a un mensaje borrado ni a uno de un chat exportado. Lo que sale queda como lo que llega (`wa_cambios`; el
+    sticker o GIF entra por el buzón).
+321. *Versión 3, stickers.* **Stickers y GIF**: «recientes» son los que ya llegaron (por huella, 40), salen tal cual;
+    los Lottie no (haría falta una librería de JavaScript de afuera). Un sticker animado se ve y sale animado; un «GIF»
+    de WhatsApp (un .mp4 en bucle) se ve en movimiento y sin sonido hasta tocarlo, y se reenvía con su sonido. «Uno
+    suyo»: una foto pasa a sticker (512×512, .webp, hasta 100 KB) y un .gif a sticker animado (hasta 500 KB) dentro del
+    programa con `image`; un video no se puede volver sticker (no hay con qué leer un .mp4): se ofrece como GIF. Un
+    video de más de 16 MB se rechaza por su tamaño y uno dañado dice «ese video no se entiende».
+322. *Versión 3, stickers.* **Claude**: en la regla de un chat el usuario escoge qué stickers puede mandar Claude y les
+    pone un nombre corto; se guardan con su archivo en `wa_reglas_stickers` (migración 0024). Uno que no está no sale
+    (ni su texto). Claude puede corregir solo lo que él mandó por esa regla hace menos de 15 minutos
+    (`wa_claude_respuestas.mensaje`); nunca edita lo del usuario ni de otros, y nunca borra. La auditoría no lleva texto
+    de mensajes (solo chat, id o huella), tampoco en los intentos rechazados.
+
+### Versión 3: Claude principal, Claude por etiqueta y abrir en terminal (4.5i)
+
+323. *Versión 3, Claude.* **Pocas conversaciones y fijas** (pedido de la decisión 299: que no haya «muchísimas
+    conversaciones con Claude que no se puedan controlar»): la del Claude principal y una por cada etiqueta con
+    «Claude para esta etiqueta» (Personal nunca; apagarla cierra su conversación). Migración 0025: `tipo` y
+    `etiqueta_id` en `claude_conversaciones` (las de cada chat del 4.5d quedan para leer), `claude_etiquetas` y
+    `claude_consultas`. «Empezar otra conversación» cierra la abierta.
+324. *Versión 3, Claude.* **El Claude de una etiqueta solo ve lo de esa etiqueta, también por el conector**:
+    `tablero mcp` con `TABLERO_ETIQUETA` tapa en cada conexión las vistas `claude_chats` y `claude_correos` con otras
+    temporales que solo dejan lo de esa etiqueta, dentro de lo que Claude ya podía leer; si no se pueden crear, la
+    conexión falla. Desde un chat, el panel habla con el Claude de su etiqueta (escoge si tiene varias) o con el
+    principal.
+325. *Versión 3, Claude.* **Lo pendiente lo arma el Tablero** (`asistente/pendientes.rs`), sin gastar consultas: correos
+    sin contrato, chats de trabajo esperando respuesta, correos P1/P2 sin responder, conversaciones de etiqueta sin
+    respuesta, propuestas y el aviso del tope. Se ve en «Hoy» y arriba de la principal, y va a Claude como dato no
+    confiable.
+326. *Versión 3, Claude.* **Tope común por día** (`[claude] tope_dia`, 150, de 1 a 2000): `claude_consultas` (panel,
+    resumen, listas) más las respuestas de las reglas, desde la medianoche de Colombia; `asistente::consultas::contar`
+    la anota dentro de una transacción que no deja pasar del tope. Las reglas siguen con su tope de 60 dentro. Lo que
+    se habla en la terminal o en Claude Desktop no se cuenta. Una pregunta a la vez por conversación.
+327. *Versión 3, Claude.* **«Abrir en terminal» es la única ventana que abre el Tablero, y solo con ese botón**: los
+    mismos argumentos del panel con la sesión interactiva (`--resume` o `--session-id`), en Windows Terminal o
+    PowerShell, con lo que necesita en archivos de `datos\claude-terminal`. `tests/sin_ventanas.rs` acepta solo ese
+    `Command::new` (marcado «VENTANA PEDIDA») y exige que sea uno; cada texto va entre comillas de PowerShell doblando
+    también las tipográficas.
+328. *Versión 3, Claude.* **Claude Desktop y la terminal**: lo hablado fuera del panel se lee de la sesión y se ve en el
+    panel. Cada conversación trabaja en su carpeta (`datos\claude-fijas\principal`, `…\etiqueta-<id>`) con un
+    `.claude\settings.json` con las mismas prohibiciones, que además niega el conector del Tablero (Desktop no sabe de
+    qué etiqueta es). La de una etiqueta no lee las carpetas de las otras ni `datos\claude`; ninguna lee
+    `datos\claude-terminal`, `datos\exportes` ni `datos\listas`. Falta comprobar en Desktop que liste las sesiones y
+    respete esos ajustes.
+
+### Versión 3: listas para escribirle a muchos (4.7d)
+
+329. *Versión 3, listas.* **Dónde vive y la base**: `datos/listas.rs` (con `leer.rs` y `pruebas.rs`), `comandos_listas.rs`,
+    `ui/listas.js` y `asistente/listas.rs`. Migración 0026: `listas`, `lista_archivos` y `lista_filas` (cada fila con su
+    estado, que es lo que leerá la cola del 4.7e). Cada lista tiene una etiqueta (una de las que hay o una nueva, nunca
+    Personal); los chats y correos que se unen a sus filas quedan con ella, y su Claude es el de esa etiqueta.
+330. *Versión 3, listas.* **Claude por lotes, sin conversación**: llamadas sueltas a `claude -p` sin herramientas,
+    conector, configuración ni sesión, con respuesta de forma fija, todas por `consultar` (que cuenta en el tope
+    común). Fotos y escaneados van como imagen en el mismo pedido; el texto de Word, Excel, PowerPoint, .rtf, .eml y
+    PDF lo saca el programa (`lopdf` para el PDF). Los documentos se copian a `datos\listas\<lista>\` (hasta 500, de
+    hasta 60 MB). «Que Claude busque» le muestra hasta 300 adjuntos de trabajo (sin Personal) y él escoge.
+331. *Versión 3, listas.* **Una fila por persona o empresa** (mismo teléfono, correo, NIT o nombre; lo que difiere,
+    «dudoso»). **Nada sigue hasta «Revisada».** Entonces se busca a cada uno en lo que ya hay (por número en cualquier
+    chat de una persona que no sea Personal; por nombre o NIT solo en chats de trabajo) y se pregunta a WhatsApp si
+    su número tiene WhatsApp (`is_on_whatsapp`, sin escribirle; solo a los que no tienen chat; riesgo de llamar la
+    atención si son muchos). El camino sigue el orden de la lista y se puede cambiar por fila.
+332. *Versión 3, listas.* **Mensajes sin enlaces**, adaptados por Claude a cada uno (quién escribe, para qué, de dónde
+    salió su contacto: Habeas Data); el usuario aprueba. Con el envío apagado se copian a mano y se toca «Ya lo envié».
+    Las respuestas (solo después de eso, sin lo Personal) las resume Claude; a quien no contestó en 3 días hábiles se
+    le propone un recordatorio. El cuadro sale en CSV (no hay librería para escribir Excel) sin fórmulas.
+    «Borrar lista» hace el respaldo de siempre y borra solo lo de la lista. Una cosa a la vez por lista.
+
+### Al juntar la versión 3
+
+333. *Versión 3, al juntar.* **Migraciones seguidas en el orden de juntar**: 0022 conector viejo, 0023 historial, 0024
+    stickers (era 0025), 0025 Claude principal y etiquetas (era 0028), 0026 listas (era 0027). Ninguna había corrido en
+    una base real. Prueba: una base como la de la versión 2 (hasta la 0021, con datos) migra hasta la última sin
+    perder nada.
+334. *Versión 3, al juntar.* **Las listas cuentan en el tope común**: `listas::consultar` llama a
+    `asistente::consultas::contar(pool, config, Uso::Lista)` antes de preguntarle a Claude; con el tope cumplido no se le
+    pregunta y dice «Sigue mañana».
+335. *Versión 3, al juntar.* **Crear una lista prende «Claude para esta etiqueta»** en su etiqueta. El botón «Claude de
+    esta lista» la prende otra vez (por si el usuario la apagó en la sección Claude) y abre esa conversación.
+336. *Versión 3, al juntar.* **Un chat sin decidir que entra a una lista se queda sin decidir.** Al unirlo por su
+    número, el chat recibe la etiqueta de la lista pero no se marca de trabajo solo: el Claude de la etiqueta no lo ve
+    hasta que el usuario lo marque «Es de trabajo» (la vista tapada exige `marca = 'trabajo'`). Por qué: es lo más
+    seguro; un número que aparece en una cotización puede ser también un contacto personal, y marcarlo de trabajo
+    abriría todo su historial a Claude. Lo de la lista (las respuestas) sí lo sigue leyendo la lista, como decidió el
+    4.7d (su chat con su número).
+337. *Versión 3, al juntar.* **Un solo camino para la copia del celular**: un botón en WhatsApp («Traer historial del
+    celular») abre el cajón del cable; ya conectado y con la copia cifrada, «Seguir: escoger los chats» abre «Abrir la
+    copia del celular» leyendo del cable (con sus fotos y archivos); «Abrirla desde la carpeta» abre la misma pantalla
+    con la carpeta copiada a mano. Por dentro es el mismo `datos::celular::abrir` con otra fuente (`Fuente::Cable` usa
+    `datos::cable::celular()`). Se quitó el segundo botón con el mismo dibujo, que confundía.
+338. *Versión 3, al juntar.* **Exportar todo junto (paso 4.6f)**, pedido del usuario: «verifica si agregaste el botón de
+    exportar datos (WhatsApp y correo por separados y juntos)». Tercer botón en Configuración → Exportar: una carpeta
+    `exportes\<fecha> todo` con `correo\` y `whatsapp\` hechas con el mismo código que por separado (en una sola lectura
+    de la base) y `contenido.csv` (parte, tabla y filas, y cuántos archivos). Una prueba compara cada archivo con los
+    de los dos por separado. También `tablero exportar todo`.
+339. *Versión 3, al juntar.* **Se quitó la charla vieja de un chat** (`asistente::charla`, `nueva_conversacion` y lo
+    suyo): desde el 4.5i nadie la llamaba. Las conversaciones viejas de cada chat se siguen leyendo en «Conversaciones
+    anteriores».
