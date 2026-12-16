@@ -64,3 +64,16 @@ SQLite es de dominio público. Entre las dependencias indirectas hay licencias M
 y una MPL-2.0 (`option-ext`, que trae `directories`): MPL solo obliga a publicar cambios hechos a ese mismo
 archivo, y no se modifica. Dos indirectas ofrecen GPL o LGPL *como alternativa* (`self_cell`, `r-efi`): se
 usan con su otra licencia (Apache-2.0 o MIT), que no obliga a nada.
+
+Agregadas en la versión 2 (visor de documentos de oficina), revisado el 2026-12-15:
+
+| Librería | Versión | Licencia | Para qué |
+|---|---|---|---|
+| calamine (y sus partes `atoi_simd` MIT o Apache-2.0, `codepage` Apache-2.0 o MIT) | 0.40.0 | MIT | leer Excel (.xlsx, .xlsb, .xls) y .ods para verlos |
+| zip (con `deflate64`, MIT) | 9.9.0 | MIT | abrir los .docx, .xlsx, .pptx y .zip sin sacarlos a disco |
+| quick-xml | 0.42.0 | MIT | leer el XML de Word y PowerPoint (ya venía con Tauri) |
+| cfb | 0.17.0 | MIT | el texto de los .doc y .ppt viejos |
+| zune-heic (y `zune-core`, `zune-isobmff`, `zune-inflate`) | 0.5.1 | MIT o Apache-2.0 o Zlib | ver fotos de iPhone (.heic) |
+| jpeg-encoder | 0.7.1 | (MIT o Apache-2.0) e IJG | pasar la foto .heic a JPEG para mostrarla. La licencia IJG pide decir: «this software is based in part on the work of the Independent JPEG Group» |
+
+Ninguna es GPL ni AGPL. (El crate `heic`, que también lee HEIC, es AGPL: no se usa.)

@@ -1,0 +1,527 @@
+//! Visor de documentos (versión 2): Word, Excel, PowerPoint, .zip, .doc/.ppt viejos, .rtf, .eml y fotos HEIC se ven
+//! dentro del Tablero, solo para ver, sin ningún programa aparte (todo con librerías de Rust).
+//!
+//! Los archivos vienen de otras personas, así que:
+//! - solo se abren los de `adjuntos\` y `whatsapp\medios\` (la ruta se revisa con [`super::archivo`]);
+//! - todo se lee en un hilo aparte con tope de tiempo, y con topes de tamaño (un zip-bomba o un documento enorme
+//!   no traba la app: se muestra el principio con «el archivo sigue»);
+//! - lo que sale es HTML armado aquí con todo el texto escapado: nada del documento entra como HTML, ni enlaces, ni
+//!   estilos; las imágenes van como `data:` (solo PNG, JPEG, GIF, BMP y WebP); nunca se corren macros ni se siguen
+//!   enlaces externos (imágenes «vinculadas» incluidas).
+
+use std::collections::HashMap;
+use std::io::{Cursor, Read};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use base64::Engine;
+use serde::Serialize;
+
+use super::{Datos, R};
+
+mod hojas;
+mod presentacion;
+mod texto;
+mod word;
+mod xml;
+
+use xml::esc;
+
+/// Lo más grande que se abre (más que eso, «Abrir con Windows»).
+const MAX_ARCHIVO: u64 = 60 * 1024 * 1024;
+/// Lo más que se descomprime de una parte de un documento o de un archivo dentro de un .zip.
+const MAX_PARTE: u64 = 40 * 1024 * 1024;
+/// Lo más de texto que se muestra (en HTML).
+const MAX_HTML: usize = 3 * 1024 * 1024;
+/// Lo más de imágenes por documento (en bytes, antes de pasarlas a `data:`), y por imagen.
+const MAX_IMAGENES: usize = 25 * 1024 * 1024;
+const MAX_IMAGEN: u64 = 8 * 1024 * 1024;
+/// Lo más que se espera a que un archivo se lea.
+const TIEMPO: Duration = Duration::from_secs(30);
+
+/// Lo que ve la pantalla (`ui/documentos.js`).
+#[derive(Debug, Serialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum Documento {
+    /// Word, .rtf, .eml, texto, fotos: HTML ya escapado.
+    Html { html: String, recortado: bool },
+    /// Excel: una tabla por hoja.
+    Hojas { hojas: Vec<Hoja> },
+    /// PowerPoint: cada diapositiva con su texto y sus imágenes.
+    Diapositivas {
+        diapositivas: Vec<Diapositiva>,
+        recortado: bool,
+    },
+    /// Un .zip: lo que trae, sin sacarlo a disco.
+    Lista {
+        archivos: Vec<EnZip>,
+        recortado: bool,
+    },
+    NoSePuede { razon: String },
+}
+
+#[derive(Debug, Serialize)]
+pub struct Hoja {
+    pub nombre: String,
+    /// Desde la celda A1 (fila 1 = `filas[0]`), los valores ya calculados como los guardó Excel.
+    pub filas: Vec<Vec<String>>,
+    /// Celdas combinadas: `[fila, columna, cuántas filas, cuántas columnas]`, desde 0.
+    pub combinadas: Vec<[u32; 4]>,
+    /// La hoja sigue (más filas o columnas de las que se muestran).
+    pub recortado: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Diapositiva {
+    /// El texto, ya en HTML escapado.
+    pub html: String,
+    /// Las imágenes como `data:`.
+    pub imagenes: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EnZip {
+    pub nombre: String,
+    pub tamano: u64,
+    /// Se puede ver aquí mismo (con `ver_en_zip`).
+    pub se_ve: bool,
+}
+
+fn no_se_puede(razon: impl Into<String>) -> Documento {
+    Documento::NoSePuede {
+        razon: razon.into(),
+    }
+}
+
+// ---------------------------------------------------------------- comandos
+
+/// Un archivo de los que se pueden ver: dentro de la carpeta de datos (la misma revisión de siempre) y además en
+/// `adjuntos\` o `whatsapp\medios\` (nunca la base, las claves, los respaldos ni config.toml).
+fn permitido(d: &Datos, relativa: &str) -> R<PathBuf> {
+    let real = super::archivo(d, relativa)?
+        .canonicalize()
+        .map_err(|_| format!("no se encontró el archivo {relativa}"))?;
+    let raiz = d.carpeta.raiz();
+    let dentro = [raiz.join("adjuntos"), raiz.join("whatsapp").join("medios")]
+        .iter()
+        .filter_map(|c| c.canonicalize().ok())
+        .any(|c| real.starts_with(c));
+    if !dentro || !real.is_file() {
+        return Err("ese archivo no se puede mostrar".into());
+    }
+    Ok(real)
+}
+
+/// Comando `ver_documento`.
+pub async fn ver_documento(d: &Datos, relativa: &str) -> R<Documento> {
+    let ruta = permitido(d, relativa)?;
+    Ok(en_hilo(move || leer_archivo(&ruta, None)).await)
+}
+
+/// Comando `ver_en_zip`: un archivo de adentro de un .zip, con el mismo visor.
+pub async fn ver_en_zip(d: &Datos, relativa: &str, nombre: &str) -> R<Documento> {
+    let ruta = permitido(d, relativa)?;
+    let nombre = nombre.to_string();
+    Ok(en_hilo(move || leer_archivo(&ruta, Some(&nombre))).await)
+}
+
+/// Aparte de la ventana y con tope de tiempo; si se cae por dentro (un archivo armado para eso), la app sigue.
+async fn en_hilo(f: impl FnOnce() -> Documento + Send + 'static) -> Documento {
+    match tokio::time::timeout(TIEMPO, tokio::task::spawn_blocking(f)).await {
+        Ok(Ok(doc)) => doc,
+        Ok(Err(_)) => no_se_puede("No se pudo leer este archivo (puede estar dañado)."),
+        Err(_) => no_se_puede("Este archivo tarda demasiado en abrirse aquí."),
+    }
+}
+
+fn leer_archivo(ruta: &Path, dentro: Option<&str>) -> Documento {
+    let bytes = match leer_con_tope(ruta) {
+        Ok(b) => b,
+        Err(razon) => return no_se_puede(razon),
+    };
+    let nombre = ruta.file_name().unwrap_or_default().to_string_lossy();
+    match dentro {
+        None => ver_bytes(&bytes, &nombre, false),
+        Some(interno) if extension(&nombre) == "zip" => abrir_de_zip(&bytes, interno),
+        Some(_) => no_se_puede("Ese archivo no es un .zip."),
+    }
+}
+
+fn leer_con_tope(ruta: &Path) -> Result<Vec<u8>, String> {
+    let archivo = std::fs::File::open(ruta).map_err(|_| "No se pudo abrir el archivo.".to_string())?;
+    let largo = archivo.metadata().map(|m| m.len()).unwrap_or(0);
+    if largo > MAX_ARCHIVO {
+        return Err(format!(
+            "Este archivo pesa {} MB: es muy grande para verlo aquí.",
+            largo / (1024 * 1024)
+        ));
+    }
+    let mut bytes = Vec::with_capacity(largo as usize);
+    archivo
+        .take(MAX_ARCHIVO)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "No se pudo leer el archivo.".to_string())?;
+    Ok(bytes)
+}
+
+fn extension(nombre: &str) -> String {
+    Path::new(nombre)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
+/// Las extensiones que sabe mostrar este visor (la pantalla tiene la misma lista en `documentos.js`).
+pub fn sabe(ext: &str) -> bool {
+    matches!(
+        ext,
+        "docx"
+            | "docm"
+            | "dotx"
+            | "dotm"
+            | "doc"
+            | "dot"
+            | "rtf"
+            | "xlsx"
+            | "xlsm"
+            | "xltx"
+            | "xltm"
+            | "xlsb"
+            | "xls"
+            | "ods"
+            | "pptx"
+            | "pptm"
+            | "ppsx"
+            | "ppsm"
+            | "potx"
+            | "ppt"
+            | "pps"
+            | "zip"
+            | "eml"
+            | "heic"
+            | "heif"
+    )
+}
+
+/// Lo que hay en `bytes` según la extensión del nombre. `en_zip`: viene de adentro de un .zip (ahí también se
+/// muestran fotos y texto, que afuera los muestra el visor general; un .zip dentro de otro no se abre).
+pub fn ver_bytes(bytes: &[u8], nombre: &str, en_zip: bool) -> Documento {
+    let ext = extension(nombre);
+    let hecho = match ext.as_str() {
+        "docx" | "docm" | "dotx" | "dotm" => word::docx(bytes),
+        "doc" | "dot" => word::doc(bytes),
+        "rtf" => texto::rtf(bytes),
+        "xlsx" | "xlsm" | "xltx" | "xltm" | "xlsb" | "xls" | "ods" => hojas::libro(bytes),
+        "pptx" | "pptm" | "ppsx" | "ppsm" | "potx" => presentacion::pptx(bytes),
+        "ppt" | "pps" => presentacion::ppt(bytes),
+        "eml" => Ok(texto::eml(bytes)),
+        "heic" | "heif" => heic(bytes),
+        "zip" if en_zip => Err("Es un .zip dentro de otro .zip: ábralo con Windows.".into()),
+        "zip" => lista_zip(bytes),
+        "txt" | "csv" | "log" => Ok(texto::plano(bytes)),
+        _ => match tipo_imagen(&ext) {
+            Some(tipo) => Ok(Documento::Html {
+                html: format!(
+                    "<img class=\"doc-foto\" alt=\"\" src=\"{}\">",
+                    data_uri(tipo, bytes)
+                ),
+                recortado: false,
+            }),
+            None => Err(format!(
+                "Los archivos .{} no se pueden ver dentro del Tablero.",
+                if ext.is_empty() { "sin extensión" } else { &ext }
+            )),
+        },
+    };
+    hecho.unwrap_or_else(no_se_puede)
+}
+
+/// El mensaje de siempre cuando un archivo no se deja leer.
+fn danado(detalle: impl std::fmt::Display) -> String {
+    tracing::debug!("documento que no se pudo leer: {detalle}");
+    "No se pudo leer este archivo: puede estar dañado o protegido con clave.".into()
+}
+
+// ---------------------------------------------------------------- imágenes
+
+fn tipo_imagen(ext: &str) -> Option<&'static str> {
+    Some(match ext {
+        "png" => "image/png",
+        "jpg" | "jpeg" | "jpe" => "image/jpeg",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "webp" => "image/webp",
+        _ => return None,
+    })
+}
+
+fn data_uri(tipo: &str, bytes: &[u8]) -> String {
+    format!(
+        "data:{tipo};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
+}
+
+/// Una foto de iPhone (HEIC) pasada a JPEG dentro del programa.
+fn heic(bytes: &[u8]) -> Result<Documento, String> {
+    use zune_heic::HeifDecoder;
+    use zune_heic::zune_core::bytestream::ZCursor;
+    use zune_heic::zune_core::colorspace::ColorSpace;
+    use zune_heic::zune_core::options::DecoderOptions;
+
+    let opciones = DecoderOptions::default()
+        .set_max_width(10_000)
+        .set_max_height(10_000);
+    let mut dec = HeifDecoder::new_with_options(ZCursor::new(bytes), opciones);
+    let pixeles = dec.decode().map_err(|e| danado(format!("{e:?}")))?;
+    let (Some(ancho), Some(alto), Some(color)) = (dec.width(), dec.height(), dec.colorspace())
+    else {
+        return Err(danado("HEIC sin tamaño"));
+    };
+    let (pixeles, tipo) = match color {
+        ColorSpace::RGB => (pixeles, jpeg_encoder::ColorType::Rgb),
+        ColorSpace::RGBA => (pixeles, jpeg_encoder::ColorType::Rgba),
+        ColorSpace::Luma => (pixeles, jpeg_encoder::ColorType::Luma),
+        ColorSpace::LumaA => (
+            pixeles.chunks(2).map(|p| p[0]).collect(),
+            jpeg_encoder::ColorType::Luma,
+        ),
+        otro => return Err(danado(format!("HEIC en {otro:?}"))),
+    };
+    let (Ok(w), Ok(h)) = (u16::try_from(ancho), u16::try_from(alto)) else {
+        return Err(danado("HEIC demasiado grande"));
+    };
+    let mut jpeg = Vec::new();
+    jpeg_encoder::Encoder::new(&mut jpeg, 88)
+        .encode(&pixeles, w, h, tipo)
+        .map_err(danado)?;
+    Ok(Documento::Html {
+        html: format!(
+            "<img class=\"doc-foto\" alt=\"\" src=\"{}\">",
+            data_uri("image/jpeg", &jpeg)
+        ),
+        recortado: false,
+    })
+}
+
+// ---------------------------------------------------------------- .zip
+
+/// Lo más que se lista de un .zip.
+const MAX_LISTA: usize = 2000;
+
+/// Un nombre de adentro del .zip que no se sale de él (`..`, rutas absolutas o con unidad: se ignoran).
+fn nombre_sano(nombre: &str) -> bool {
+    !nombre.is_empty()
+        && !nombre.starts_with(['/', '\\'])
+        && !nombre.contains(':')
+        && !nombre.split(['/', '\\']).any(|p| p == "..")
+}
+
+fn lista_zip(bytes: &[u8]) -> Result<Documento, String> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(danado)?;
+    let mut archivos = Vec::new();
+    let mut recortado = false;
+    for i in 0..zip.len() {
+        let Ok(e) = zip.by_index_raw(i) else { continue };
+        if e.is_dir() {
+            continue;
+        }
+        let Ok(nombre) = e.name().map(|n| n.to_string()) else {
+            continue;
+        };
+        if !nombre_sano(&nombre) {
+            continue;
+        }
+        if archivos.len() == MAX_LISTA {
+            recortado = true;
+            break;
+        }
+        let tamano = e.size();
+        let ext = extension(&nombre);
+        let se_ve = tamano <= MAX_PARTE
+            && !e.encrypted()
+            && ext != "zip"
+            && (sabe(&ext) || tipo_imagen(&ext).is_some() || matches!(ext.as_str(), "txt" | "csv" | "log"));
+        archivos.push(EnZip {
+            nombre,
+            tamano,
+            se_ve,
+        });
+    }
+    Ok(Documento::Lista {
+        archivos,
+        recortado,
+    })
+}
+
+fn abrir_de_zip(bytes: &[u8], interno: &str) -> Documento {
+    if !nombre_sano(interno) {
+        return no_se_puede("Ese archivo no está en el .zip.");
+    }
+    let hecho = (|| {
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(danado)?;
+        let e = zip
+            .by_name(interno)
+            .map_err(|_| "Ese archivo no está en el .zip.".to_string())?;
+        if e.size() > MAX_PARTE {
+            return Err("Ese archivo es muy grande para verlo aquí.".to_string());
+        }
+        let mut datos = Vec::new();
+        e.take(MAX_PARTE + 1)
+            .read_to_end(&mut datos)
+            .map_err(danado)?;
+        if datos.len() as u64 > MAX_PARTE {
+            return Err("Ese archivo es muy grande para verlo aquí.".to_string());
+        }
+        Ok(ver_bytes(&datos, interno, true))
+    })();
+    hecho.unwrap_or_else(no_se_puede)
+}
+
+// ---------------------------------------------------------------- paquetes de Office (zip con XML)
+
+/// Un documento de Office nuevo (.docx, .pptx): un zip con partes XML e imágenes.
+struct Paquete<'a> {
+    zip: zip::ZipArchive<Cursor<&'a [u8]>>,
+    /// Bytes de imágenes ya puestas (tope [`MAX_IMAGENES`]).
+    imagenes: usize,
+}
+
+impl<'a> Paquete<'a> {
+    fn abrir(bytes: &'a [u8]) -> Result<Self, String> {
+        Ok(Self {
+            zip: zip::ZipArchive::new(Cursor::new(bytes)).map_err(danado)?,
+            imagenes: 0,
+        })
+    }
+
+    /// Una parte, con tope; `None` si no está o pasa del tope.
+    fn bytes(&mut self, nombre: &str, tope: u64) -> Option<Vec<u8>> {
+        let e = self.zip.by_name(nombre).ok()?;
+        if e.size() > tope {
+            return None;
+        }
+        let mut datos = Vec::new();
+        e.take(tope + 1).read_to_end(&mut datos).ok()?;
+        (datos.len() as u64 <= tope).then_some(datos)
+    }
+
+    /// Una parte XML como texto; `Err` si pasa del tope (más que eso no se muestra).
+    fn texto(&mut self, nombre: &str) -> Result<Option<String>, String> {
+        match self.zip.by_name(nombre) {
+            Err(_) => Ok(None),
+            Ok(e) if e.size() > MAX_PARTE => Err("Este documento es muy grande para verlo aquí.".into()),
+            Ok(e) => {
+                let mut datos = Vec::new();
+                e.take(MAX_PARTE + 1)
+                    .read_to_end(&mut datos)
+                    .map_err(danado)?;
+                if datos.len() as u64 > MAX_PARTE {
+                    return Err("Este documento es muy grande para verlo aquí.".into());
+                }
+                Ok(Some(String::from_utf8_lossy(&datos).into_owned()))
+            }
+        }
+    }
+
+    /// Las relaciones de una parte (`word/document.xml` → `word/_rels/document.xml.rels`): id → parte del paquete.
+    /// Las externas (enlaces a internet o a otros archivos) no se toman: nunca se siguen.
+    fn relaciones(&mut self, parte: &str) -> HashMap<String, String> {
+        let (carpeta, archivo) = parte.rsplit_once('/').unwrap_or(("", parte));
+        let rels = if carpeta.is_empty() {
+            format!("_rels/{archivo}.rels")
+        } else {
+            format!("{carpeta}/_rels/{archivo}.rels")
+        };
+        let mut mapa = HashMap::new();
+        let Ok(Some(xml)) = self.texto(&rels) else {
+            return mapa;
+        };
+        let _ = xml::recorrer(&xml, |ev| {
+            if let xml::Ev::Abre(e) = ev
+                && e.nombre == "Relationship"
+                && e.attr("TargetMode").is_none_or(|m| m != "External")
+                && let (Some(id), Some(destino)) = (e.attr("Id"), e.attr("Target"))
+            {
+                mapa.insert(id, unir(carpeta, &destino));
+            }
+            true
+        });
+        mapa
+    }
+
+    /// Una imagen del paquete como `data:`; `None` si no se puede mostrar (EMF, TIFF, muy grande, ya hay muchas).
+    fn imagen_src(&mut self, parte: &str) -> Option<String> {
+        let tipo = tipo_imagen(&extension(parte))?;
+        if self.imagenes >= MAX_IMAGENES {
+            return None;
+        }
+        let datos = self.bytes(parte, MAX_IMAGEN)?;
+        self.imagenes += datos.len();
+        Some(data_uri(tipo, &datos))
+    }
+
+    /// Una imagen del paquete como `<img>`, o un aviso si no se puede mostrar.
+    fn imagen(&mut self, parte: &str) -> String {
+        match self.imagen_src(parte) {
+            Some(src) => format!("<img class=\"doc-img\" alt=\"\" src=\"{src}\">"),
+            None => "<span class=\"doc-falta\">[imagen]</span>".into(),
+        }
+    }
+}
+
+/// `word` + `media/image1.png` → `word/media/image1.png`; `ppt/slides` + `../media/a.png` → `ppt/media/a.png`;
+/// `/xl/x.xml` → `xl/x.xml`. Nunca sale de la raíz del paquete.
+fn unir(carpeta: &str, destino: &str) -> String {
+    let mut partes: Vec<&str> = if destino.starts_with('/') {
+        vec![]
+    } else {
+        carpeta.split('/').filter(|p| !p.is_empty()).collect()
+    };
+    for p in destino.split(['/', '\\']) {
+        match p {
+            "" | "." => {}
+            ".." => {
+                partes.pop();
+            }
+            p => partes.push(p),
+        }
+    }
+    partes.join("/")
+}
+
+/// Para cortar el HTML cuando pasa del tope.
+struct Salida {
+    recortado: bool,
+}
+
+impl Salida {
+    fn cabe(&mut self, largo: usize) -> bool {
+        if largo > MAX_HTML {
+            self.recortado = true;
+        }
+        !self.recortado
+    }
+}
+
+/// Texto en párrafos (de .doc, .ppt, .rtf, .eml): cada línea un párrafo, todo escapado, con tope.
+fn parrafos(texto: &str) -> (String, bool) {
+    let mut html = String::new();
+    let mut s = Salida { recortado: false };
+    for linea in texto.lines() {
+        if !s.cabe(html.len()) {
+            break;
+        }
+        if linea.trim().is_empty() {
+            html.push_str("<div class=\"doc-p vacio\"></div>");
+        } else {
+            html.push_str("<div class=\"doc-p\">");
+            html.push_str(&esc(linea).replace('\t', "&emsp;"));
+            html.push_str("</div>");
+        }
+    }
+    (html, s.recortado)
+}
+
+#[cfg(test)]
+mod pruebas;

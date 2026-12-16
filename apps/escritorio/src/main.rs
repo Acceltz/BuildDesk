@@ -8,6 +8,7 @@
 #[cfg(windows)]
 mod avisos;
 mod comandos_correo;
+mod comandos_documentos;
 mod datos;
 #[cfg(windows)]
 mod elegir;
@@ -282,6 +283,8 @@ fn main() {
             comandos_correo::responder_propuesto,
             comandos_correo::volver_a_entrar,
             comandos_correo::reintentar_saltados,
+            comandos_documentos::ver_documento,
+            comandos_documentos::ver_en_zip,
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo abrir la ventana del Tablero");
