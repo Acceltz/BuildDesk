@@ -98,3 +98,22 @@ Agregadas en el paso 4.6c (importar el chat exportado de WhatsApp), revisado el 
 |---|---|---|---|
 | zip | 9.9.0 | MIT | abrir dentro del programa el .zip que exporta WhatsApp (solo descomprimir con deflate; usa `flate2` y `zlib-rs`, que ya estaban) |
 | typed-path, constant_time_eq, zeroize_derive, cfg_aliases | 0.13.0 / 0.6.2 / 1.5.0 / 0.2.2 | MIT o Apache-2.0; constant_time_eq además CC0 o MIT-0 | partes que trae `zip` (`nix`, MIT, también, pero solo se compila fuera de Windows) |
+
+Agregadas en la versión 2 (visor de documentos de oficina), revisado el 2026-12-15:
+
+| Librería | Versión | Licencia | Para qué |
+|---|---|---|---|
+| calamine (y sus partes `atoi_simd` MIT o Apache-2.0, `codepage` Apache-2.0 o MIT) | 0.40.0 | MIT | leer Excel (.xlsx, .xlsb, .xls) y .ods para verlos |
+| zip (con `deflate64`, MIT) | 9.9.0 | MIT | abrir los .docx, .xlsx, .pptx y .zip sin sacarlos a disco |
+| quick-xml | 0.42.0 | MIT | leer el XML de Word y PowerPoint (ya venía con Tauri) |
+| cfb | 0.17.0 | MIT | el texto de los .doc y .ppt viejos |
+| zune-heic (y `zune-core`, `zune-isobmff`, `zune-inflate`) | 0.5.1 | MIT o Apache-2.0 o Zlib | ver fotos de iPhone (.heic) |
+| jpeg-encoder | 0.7.1 | (MIT o Apache-2.0) e IJG | pasar la foto .heic a JPEG para mostrarla. La licencia IJG pide decir: «this software is based in part on the work of the Independent JPEG Group» |
+
+Estas traen indirectas: `fast-float2`, `typed-path`, `debug_unsafe`, `multiversion_no_op`, `zeroize_derive` y
+`core_detect` (MIT o Apache-2.0), `cfg_aliases` y `nix` (MIT; `nix` solo se compila en Linux y Mac, no entra en el
+programa de Windows), `zopfli` (Apache-2.0), `constant_time_eq` (CC0, MIT-0 o Apache-2.0) y `encoding_rs`
+((Apache-2.0 o MIT) y BSD-3-Clause, sin modificar: como con `brotli`, la parte BSD solo pide conservar su aviso de
+copyright).
+
+Ninguna es GPL ni AGPL. (El crate `heic`, que también lee HEIC, es AGPL: no se usa.)

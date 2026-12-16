@@ -23,6 +23,7 @@ use whatsapp::chats::{self, FilaChat, FilaMensaje};
 pub mod ediciones;
 pub mod evidencia;
 pub mod importar;
+pub mod documentos;
 pub mod propuestos;
 pub mod respaldos;
 pub mod resumen;

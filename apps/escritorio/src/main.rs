@@ -11,6 +11,7 @@ mod comandos_correo;
 mod comandos_ediciones;
 mod comandos_evidencia;
 mod comandos_visor;
+mod comandos_documentos;
 mod datos;
 #[cfg(windows)]
 mod elegir;
@@ -304,6 +305,8 @@ fn main() {
             importar::importar_elegir,
             importar::importar_revisar,
             importar::importar_chat,
+            comandos_documentos::ver_documento,
+            comandos_documentos::ver_en_zip,
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo abrir la ventana del Tablero");
