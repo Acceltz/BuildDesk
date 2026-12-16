@@ -21,9 +21,9 @@ use tablero::propuestas::{self, Propuesta};
 use whatsapp::chats::{self, FilaChat, FilaMensaje};
 
 pub mod borrar;
-pub mod conector_viejo;
 #[cfg(test)]
 mod carga;
+pub mod conector_viejo;
 pub mod documentos;
 pub mod ediciones;
 pub mod espacio;
@@ -1219,10 +1219,7 @@ mod pruebas {
         let d = datos(&tmp).await;
         let i = inicio(&d).await.unwrap();
         assert!(i.cuentas.is_empty());
-        assert!(
-            i.whatsapp.is_none(),
-            "sin el motor, WhatsApp apagado"
-        );
+        assert!(i.whatsapp.is_none(), "sin el motor, WhatsApp apagado");
         assert_eq!((i.contratos, i.preguntas), (0, 0));
         assert_eq!(i.ultimo_respaldo, None);
     }

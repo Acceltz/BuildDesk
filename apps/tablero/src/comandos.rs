@@ -53,9 +53,7 @@ pub async fn estado() -> Result<()> {
         cuentas.len()
     );
     if !l.config.whatsapp.prendido() {
-        println!(
-            "WhatsApp: apagado (falta whatsapp.motor = true en config.toml)"
-        );
+        println!("WhatsApp: apagado (falta whatsapp.motor = true en config.toml)");
     } else {
         let chats = ::whatsapp::chats::lista(&l.pool, l.org(), None, None).await?;
         let cuantos = |m: &str| chats.iter().filter(|c| c.marca == m).count();

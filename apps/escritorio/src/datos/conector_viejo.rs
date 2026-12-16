@@ -39,7 +39,11 @@ mod pruebas {
         // Sin traer nada, no hay aviso (y «Entendido» no rompe nada).
         assert!(aviso(&d).is_none());
         visto(&d).unwrap();
-        let marca = d.carpeta.raiz().join("whatsapp").join("conector-viejo.toml");
+        let marca = d
+            .carpeta
+            .raiz()
+            .join("whatsapp")
+            .join("conector-viejo.toml");
         std::fs::create_dir_all(marca.parent().unwrap()).unwrap();
         std::fs::write(
             &marca,

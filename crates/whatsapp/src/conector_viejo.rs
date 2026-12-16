@@ -276,7 +276,11 @@ async fn leer_base(pool: &SqlitePool) -> Resultado<Vec<ChatViejo>> {
             texto: f.try_get("content").map_err(malo)?,
             fecha,
             mio: f.try_get("mio").map_err(malo)?,
-            tipo: if tipo.is_empty() { "texto".into() } else { tipo },
+            tipo: if tipo.is_empty() {
+                "texto".into()
+            } else {
+                tipo
+            },
             archivo: f
                 .try_get::<Option<String>, _>("filename")
                 .map_err(malo)?

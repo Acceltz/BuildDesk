@@ -140,7 +140,8 @@ async fn trae_los_3_mensajes_y_el_archivo_que_faltaban_una_sola_vez() {
     // Nada repetido: los 7 del conector una vez cada uno (sin la reacción, el estado ni el canal).
     assert_eq!(b.contar("SELECT COUNT(*) FROM wa_mensajes").await, 7);
     assert_eq!(
-        b.contar("SELECT COUNT(DISTINCT canal_id) FROM wa_mensajes").await,
+        b.contar("SELECT COUNT(DISTINCT canal_id) FROM wa_mensajes")
+            .await,
         7
     );
     assert_eq!(
@@ -167,7 +168,10 @@ async fn trae_los_3_mensajes_y_el_archivo_que_faltaban_una_sola_vez() {
     .await
     .unwrap();
     assert!(mio);
-    assert_eq!(origen, "motor", "tiene su id de WhatsApp, como lo que trajo antes");
+    assert_eq!(
+        origen, "motor",
+        "tiene su id de WhatsApp, como lo que trajo antes"
+    );
     // La foto que faltaba quedó en su mensaje, copiada a la carpeta del Tablero; el acta no se copió otra vez.
     let (ruta, h2): (String, Option<String>) =
         sqlx::query_as("SELECT ruta, huella FROM wa_adjuntos WHERE id = 'a2'")
@@ -181,7 +185,13 @@ async fn trae_los_3_mensajes_y_el_archivo_que_faltaban_una_sola_vez() {
     assert_eq!(medios.len(), 2, "el acta y la foto: {medios:?}");
     assert_eq!(b.contar("SELECT COUNT(*) FROM wa_adjuntos").await, 2);
     // Ni copia de la base ni carpetas de paso sobrando.
-    assert!(!b.datos.raiz().join("whatsapp").join(".conector-viejo").exists());
+    assert!(
+        !b.datos
+            .raiz()
+            .join("whatsapp")
+            .join(".conector-viejo")
+            .exists()
+    );
 
     // El respaldo se hizo antes: tiene el Tablero como estaba.
     let r = respaldos(&b);
@@ -238,7 +248,11 @@ async fn sin_la_carpeta_o_con_la_base_danada_no_cambia_nada_y_se_intenta_despues
     config_vieja(&b, &no_hay);
     let config = config_texto(&b);
     assert!(al_arrancar(&b.destino()).await.is_err());
-    assert_eq!(config_texto(&b), config, "la config se queda para la próxima");
+    assert_eq!(
+        config_texto(&b),
+        config,
+        "la config se queda para la próxima"
+    );
 
     // La base está dañada.
     let danada = tmp.path().join("store");
@@ -256,7 +270,13 @@ async fn sin_la_carpeta_o_con_la_base_danada_no_cambia_nada_y_se_intenta_despues
     assert_eq!(b.contar("SELECT COUNT(*) FROM wa_juntados").await, 0);
     assert!(hecho(b.datos.raiz()).is_none());
     assert!(respaldos(&b).is_empty());
-    assert!(!b.datos.raiz().join("whatsapp").join(".conector-viejo").exists());
+    assert!(
+        !b.datos
+            .raiz()
+            .join("whatsapp")
+            .join(".conector-viejo")
+            .exists()
+    );
 
     // Arreglado (la carpeta buena), la próxima arrancada sí trae lo que falta.
     store(&tmp.path().join("bien")).await;

@@ -643,10 +643,7 @@ mod pruebas {
         )
         .unwrap();
         let v = permisos(&otro.path().join("p"), &datos, &Config::de_fabrica());
-        assert!(
-            v.to_string().contains("Read(//c/conector/store/**)"),
-            "{v}"
-        );
+        assert!(v.to_string().contains("Read(//c/conector/store/**)"), "{v}");
     }
 
     #[test]

@@ -17,17 +17,100 @@ pub const PROPIO: &str = "573000000001";
 pub const FOTO_G2: &[u8] = b"foto-G2 inventada";
 pub const ACTA_G4: &[u8] = b"%PDF-acta inventada";
 
-/// Los mensajes: (id, chat, quien, texto, hora local, mío, tipo, nombre de archivo).
-pub const MENSAJES: &[(&str, &str, &str, &str, &str, bool, &str, Option<&str>)] = &[
-    ("3EB0G1000000000001", GRUPO, "573000000002", "Buenos días", "2026-12-01 08:00:00-05:00", false, "", None),
+/// Un mensaje: (id, chat, quien, texto, hora local, mío, tipo, nombre de archivo).
+pub type Fila = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    bool,
+    &'static str,
+    Option<&'static str>,
+);
+
+pub const MENSAJES: &[Fila] = &[
+    (
+        "3EB0G1000000000001",
+        GRUPO,
+        "573000000002",
+        "Buenos días",
+        "2026-12-01 08:00:00-05:00",
+        false,
+        "",
+        None,
+    ),
     // De alguien que WhatsApp muestra por su LID (en la tabla del conector es el 573000000003).
-    ("3EB0G2000000000002", GRUPO, "99000000000001", "", "2026-12-01 08:10:00-05:00", false, "image", None),
-    ("3EB0G3000000000003", GRUPO, "99000000000001", "Ya llegó el concreto", "2026-12-01 08:20:00-05:00", false, "", None),
-    ("3EB0G4000000000004", GRUPO, PROPIO, "", "2026-12-01 08:30:00-05:00", true, "document", Some("Acta 7.pdf")),
-    ("3EB0G5000000000005", GRUPO, "573000000002", "👍", "2026-12-01 08:31:00-05:00", false, "reaction", None),
-    ("3EB0P1000000000001", PERSONA, "573000000002", "Hola ingeniero", "2026-12-02 09:00:00-05:00", false, "", None),
-    ("3EB0P2000000000002", PERSONA, PROPIO, "Voy para allá", "2026-12-02 09:05:00-05:00", true, "", None),
-    ("3EB0P3000000000003", PERSONA, "573000000002", "Listo, lo espero", "2026-12-02 09:06:00-05:00", false, "", None),
+    (
+        "3EB0G2000000000002",
+        GRUPO,
+        "99000000000001",
+        "",
+        "2026-12-01 08:10:00-05:00",
+        false,
+        "image",
+        None,
+    ),
+    (
+        "3EB0G3000000000003",
+        GRUPO,
+        "99000000000001",
+        "Ya llegó el concreto",
+        "2026-12-01 08:20:00-05:00",
+        false,
+        "",
+        None,
+    ),
+    (
+        "3EB0G4000000000004",
+        GRUPO,
+        PROPIO,
+        "",
+        "2026-12-01 08:30:00-05:00",
+        true,
+        "document",
+        Some("Acta 7.pdf"),
+    ),
+    (
+        "3EB0G5000000000005",
+        GRUPO,
+        "573000000002",
+        "👍",
+        "2026-12-01 08:31:00-05:00",
+        false,
+        "reaction",
+        None,
+    ),
+    (
+        "3EB0P1000000000001",
+        PERSONA,
+        "573000000002",
+        "Hola ingeniero",
+        "2026-12-02 09:00:00-05:00",
+        false,
+        "",
+        None,
+    ),
+    (
+        "3EB0P2000000000002",
+        PERSONA,
+        PROPIO,
+        "Voy para allá",
+        "2026-12-02 09:05:00-05:00",
+        true,
+        "",
+        None,
+    ),
+    (
+        "3EB0P3000000000003",
+        PERSONA,
+        "573000000002",
+        "Listo, lo espero",
+        "2026-12-02 09:06:00-05:00",
+        false,
+        "",
+        None,
+    ),
 ];
 
 /// Arma la carpeta `store`: `messages.db`, `whatsapp.db`, el token y los archivos que el conector alcanzó a bajar
@@ -101,5 +184,9 @@ pub async fn store(carpeta: &Path) {
         FOTO_G2,
     )
     .unwrap();
-    std::fs::write(grupo.join("document_20261201_083000_3EB0G4000000000004"), ACTA_G4).unwrap();
+    std::fs::write(
+        grupo.join("document_20261201_083000_3EB0G4000000000004"),
+        ACTA_G4,
+    )
+    .unwrap();
 }
