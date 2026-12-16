@@ -1,4 +1,4 @@
-//! Respaldo diario de `tablero.db` con `VACUUM INTO` en `respaldos\<AAAA-MM-DD>\tablero.db`, con su config.toml.
+//! Respaldo diario de `tablero.db` (copia en caliente de SQLite) en `respaldos\<AAAA-MM-DD>\tablero.db`, con su config.toml.
 //! Se guardan los más recientes (14 por defecto); un respaldo cuenta solo si quedó completo (tiene tablero.db).
 //! También: el respaldo antes de actualizar la base, recuperar uno desde la app y la copia a otro disco (paso 4.4c).
 
@@ -72,24 +72,101 @@ pub async fn respaldar(
     Ok(destino)
 }
 
-/// `VACUUM INTO` a `dir\tablero.db` (por un temporal), con config.toml al lado.
+/// Copia la base a `dir\tablero.db` (por un temporal), con config.toml al lado.
 async fn copiar_base(pool: &SqlitePool, carpeta: &Carpeta, dir: &Path) -> Resultado<()> {
     fs::create_dir_all(dir).map_err(archivo(dir))?;
-    // VACUUM INTO no escribe sobre un archivo existente: primero a uno temporal y luego se cambia.
+    // Primero a un temporal y luego se cambia: nunca queda un tablero.db a medias.
     let temporal = dir.join("tablero.db.nuevo");
     if temporal.exists() {
         fs::remove_file(&temporal).map_err(archivo(&temporal))?;
     }
-    sqlx::query("VACUUM INTO ?")
-        .bind(temporal.to_string_lossy().into_owned())
-        .execute(pool)
-        .await?;
+    // El archivo de la base que tiene abierta `pool` (la copia se hace con una conexión aparte).
+    let origen: String =
+        sqlx::query_scalar("SELECT file FROM pragma_database_list WHERE name = 'main'")
+            .fetch_one(pool)
+            .await?;
+    let destino = temporal.clone();
+    let copiada = tokio::task::spawn_blocking(move || copia_en_caliente(Path::new(&origen), &destino))
+        .await
+        .map_err(|e| Error::Datos(format!("la copia de la base se cayó: {e}")))?;
+    if let Err(e) = copiada {
+        let _ = fs::remove_file(&temporal);
+        return Err(e);
+    }
     if carpeta.config().is_file() {
         let config = dir.join("config.toml");
         fs::copy(carpeta.config(), &config).map_err(archivo(&config))?;
     }
     let destino = dir.join("tablero.db");
     fs::rename(&temporal, &destino).map_err(archivo(&destino))
+}
+
+/// Copia en caliente de SQLite (`sqlite3_backup`, página por página, en una sola lectura): la copia es la base tal
+/// como estaba en un instante, aunque el servicio siga escribiendo. Paso 4.6a: `VACUUM INTO` rehacía cada tabla e
+/// índice y con una base de 1,5 GB tardaba cerca de un minuto (también al cerrar la app); así tarda lo que tarda
+/// copiar el archivo. La copia queda en modo normal (sin WAL), lista para abrirse sola o para recuperarse.
+fn copia_en_caliente(origen: &Path, destino: &Path) -> Resultado<()> {
+    use libsqlite3_sys as ffi;
+    use std::ffi::{CStr, CString};
+
+    let texto = |r: &Path| {
+        CString::new(r.to_string_lossy().into_owned())
+            .map_err(|_| Error::Datos(format!("ruta no válida: {}", r.display())))
+    };
+    let (de, a) = (texto(origen)?, texto(destino)?);
+    /// Una conexión propia que se cierra siempre.
+    struct Con(*mut ffi::sqlite3);
+    impl Drop for Con {
+        fn drop(&mut self) {
+            // SAFETY: el puntero salió de sqlite3_open_v2 (o es nulo, que sqlite3_close acepta) y se cierra una vez.
+            unsafe { ffi::sqlite3_close(self.0) };
+        }
+    }
+    let abrir = |ruta: &CString, banderas: i32| -> Resultado<Con> {
+        let mut db = std::ptr::null_mut();
+        // SAFETY: ruta termina en cero; `db` recibe la conexión (también si falla, para poder cerrarla).
+        let r = unsafe { ffi::sqlite3_open_v2(ruta.as_ptr(), &mut db, banderas, std::ptr::null()) };
+        let con = Con(db);
+        if r != ffi::SQLITE_OK {
+            return Err(Error::Datos(format!("no se pudo abrir la base para copiarla ({r})")));
+        }
+        Ok(con)
+    };
+    let error = |con: &Con| -> String {
+        // SAFETY: la conexión está abierta; sqlite3_errmsg devuelve un texto que vive mientras ella.
+        unsafe { CStr::from_ptr(ffi::sqlite3_errmsg(con.0)) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    let fuente = abrir(&de, ffi::SQLITE_OPEN_READONLY)?;
+    let copia = abrir(&a, ffi::SQLITE_OPEN_READWRITE | ffi::SQLITE_OPEN_CREATE)?;
+    let main = c"main";
+    // SAFETY: las dos conexiones están abiertas y son distintas; los nombres terminan en cero.
+    let b = unsafe { ffi::sqlite3_backup_init(copia.0, main.as_ptr(), fuente.0, main.as_ptr()) };
+    if b.is_null() {
+        return Err(Error::Datos(format!("no se pudo empezar la copia: {}", error(&copia))));
+    }
+    // SAFETY: `b` es válido hasta sqlite3_backup_finish, que se llama una sola vez.
+    let paso = unsafe { ffi::sqlite3_backup_step(b, -1) };
+    // SAFETY: igual que arriba.
+    let fin = unsafe { ffi::sqlite3_backup_finish(b) };
+    if paso != ffi::SQLITE_DONE || fin != ffi::SQLITE_OK {
+        return Err(Error::Datos(format!("la copia de la base falló: {}", error(&copia))));
+    }
+    // SAFETY: la conexión está abierta y la orden termina en cero.
+    let r = unsafe {
+        ffi::sqlite3_exec(
+            copia.0,
+            c"PRAGMA journal_mode = DELETE".as_ptr(),
+            None,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    if r != ffi::SQLITE_OK {
+        return Err(Error::Datos(format!("la copia quedó sin cerrar bien: {}", error(&copia))));
+    }
+    Ok(())
 }
 
 /// Deja solo los `conservar` respaldos completos más recientes y borra los que quedaron a medias. Solo toca
@@ -350,7 +427,7 @@ pub struct Copiado {
 }
 
 /// Copia a otro disco o a una memoria USB (`destino`, la carpeta que escogió el usuario), dentro de
-/// `destino\Tablero`: la base (copia al momento con VACUUM INTO), config.toml y las claves cifradas (sin la clave
+/// `destino\Tablero`: la base (copia al momento), config.toml y las claves cifradas (sin la clave
 /// de Windows no sirven), más los archivos de los correos y de los chats que falten (los que ya están no se vuelven
 /// a copiar). Si el disco no está conectado, no crea nada y lo dice. Anota cómo le fue (lo muestra «Hoy»).
 pub async fn copiar_fuera(
@@ -523,7 +600,7 @@ mod pruebas {
         let tmp = tempfile::tempdir().unwrap();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
         let pool = base::abrir(&carpeta.base()).await.unwrap();
-        pool.close().await; // la base cerrada: VACUUM INTO falla
+        pool.close().await; // la base cerrada: la copia falla
         let dia = d("2026-12-15");
         assert!(respaldar(&pool, &carpeta, dia, 14).await.is_err());
         assert!(!existe(&carpeta, dia));

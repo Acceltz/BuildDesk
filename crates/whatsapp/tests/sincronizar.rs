@@ -562,3 +562,30 @@ async fn un_chat_con_muchas_fotos_las_baja_por_tandas_sin_frenar_los_mensajes() 
     assert_eq!((r.mensajes, r.adjuntos), (0, 15));
     assert_eq!(b.contar(pendientes).await, 0);
 }
+
+/// Paso 4.6a: con poco espacio en el disco, los mensajes se guardan igual y los archivos esperan (sin gastar
+/// intentos ni pedírselos al canal); con espacio otra vez, se bajan solos.
+#[tokio::test]
+async fn con_poco_espacio_los_mensajes_siguen_y_los_archivos_esperan() {
+    let b = banco().await;
+    let mut c = canal();
+    revisar(&b.destino(), &mut c).await.unwrap();
+    let grupo = chats::buscar(&b.pool, ORG, "comit").await.unwrap();
+    chats::marcar_trabajo(&b.pool, ORG, &grupo, None)
+        .await
+        .unwrap();
+    nucleo::disco::simular(b.datos.raiz(), Some(nucleo::disco::PARAR - 1));
+    c.pedidos.clear();
+    let r = revisar(&b.destino(), &mut c).await.unwrap();
+    assert_eq!((r.adjuntos, r.adjuntos_fallidos), (0, 0));
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM wa_adjuntos WHERE error IS NOT NULL OR intentos > 0")
+            .await,
+        0,
+        "no gasta intentos"
+    );
+    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_mensajes").await, 7);
+    nucleo::disco::simular(b.datos.raiz(), None);
+    let r = revisar(&b.destino(), &mut c).await.unwrap();
+    assert_eq!(r.adjuntos, 2);
+}

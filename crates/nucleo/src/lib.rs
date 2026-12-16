@@ -5,7 +5,8 @@
 //! - [`contratos`]: contratos con su código y su lado.
 //! - [`claves`]: contraseñas y tokens cifrados con DPAPI de Windows.
 //! - [`base`]: `tablero.db` en modo WAL, migraciones y auditoría.
-//! - [`respaldo`]: copia diaria con `VACUUM INTO` (se guardan 14), recuperar una y la copia a otro disco.
+//! - [`respaldo`]: copia diaria en caliente (se guardan 14), recuperar una y la copia a otro disco.
+//! - [`disco`]: espacio libre en el disco de los datos (aviso y descargas que se detienen, paso 4.6a).
 //! - [`dias_habiles`]: festivos de Colombia (Ley 51 de 1983) y conteo de días hábiles.
 //! - [`registro`]: archivos de registro, uno por día.
 //! - [`etiquetas`]: etiquetas propias (Personal, Bancos…) y sus reglas, para correos y chats.
@@ -21,6 +22,7 @@ pub mod claves;
 pub mod config;
 pub mod contratos;
 pub mod dias_habiles;
+pub mod disco;
 pub mod etiquetas;
 pub mod personas;
 pub mod propuestos;

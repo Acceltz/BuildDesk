@@ -26,6 +26,10 @@ pub struct Resumen {
 }
 
 /// Lo que comparten todas las cuentas en una revisión.
+/// Paso 4.6a: lo que queda anotado en la cuenta cuando la descarga se detiene por falta de espacio.
+pub const POCO_ESPACIO: &str =
+    "queda poco espacio en el disco de los datos: la descarga se detuvo y sigue sola cuando haya espacio (libere espacio o borre lo que no necesite en Configuración)";
+
 pub struct Entorno<'a> {
     pub pool: &'a SqlitePool,
     pub datos: &'a Carpeta,
@@ -163,6 +167,11 @@ async fn leer_carpeta<B: Buzon>(
             let detalle = format!("{} {} {id}", cuenta.direccion, carpeta.como_texto());
             nucleo::base::auditar(e.pool, e.org, "correo", "correo_saltado", Some(&detalle))
                 .await?;
+        }
+        // Paso 4.6a: con poco espacio en el disco, la descarga se detiene aquí (el cursor no avanza) y sigue sola
+        // cuando vuelva a haber espacio.
+        if !mensajes.is_empty() && nucleo::disco::poco_para_bajar(e.datos.raiz()) {
+            return Err(Error::Config(POCO_ESPACIO.into()));
         }
         for m in &mensajes {
             match guardar(destino, cuenta, carpeta, m, ctx).await? {
