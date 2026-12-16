@@ -19,7 +19,7 @@ function formularioPdf(c) {
        <label class="small" for="pdf-desde">Desde</label><input type="date" id="pdf-desde">
        <label class="small" for="pdf-hasta">Hasta</label><input type="date" id="pdf-hasta">
      </div>
-     <p class="small faint">Sin fechas sale todo lo guardado del chat; si tiene muchas fotos (más de 300), ponga fechas para sacarlo por partes.</p>
+     <p class="small faint">Sin fechas sale todo lo guardado del chat; pasadas 300 fotos, las demás van solo en la lista con su huella (con fechas puede sacarlo por partes).</p>
      <div class="row"><span class="grow"></span><button class="btn primary" id="pdf-sacar">${ico("exportar")}Sacar PDF</button></div>
      <div id="pdf-res" class="mt"></div>`
   );
@@ -62,6 +62,7 @@ function pdfListo(e, res) {
   const notas = [
     e.faltan ? `${e.faltan} no están en este PC (en el PDF dice cuáles tienen huella)` : "",
     e.cambiados ? `${e.cambiados} se cambiaron en este PC después de llegar (el PDF lo dice al lado de cada uno)` : "",
+    e.fotos_en_lista ? `${e.fotos_en_lista} foto(s) más van solo en la lista con su huella, porque pasan de 300; para verlas dentro, sáquelo por partes con las fechas` : "",
   ].filter(Boolean);
   const html = `<div class="info">Listo: ${e.paginas} página(s) con ${e.mensajes} mensaje(s), ${e.fotos} foto(s) y ${e.archivos} archivo(s) en lista${notas.length ? ` (${esc(notas.join("; "))})` : ""}. Quedó en «${esc(e.ruta)}».
     <div class="row" style="margin-top:8px"><button class="btn sm primary" id="pdf-abrir">Abrir con Windows</button></div></div>`;

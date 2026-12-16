@@ -29,8 +29,10 @@ Sin número: se numeran al juntarlas con `08-decisiones.md`.
   persona). En un grupo WhatsApp puede nombrar a alguien por un identificador interno (LID) que no es un teléfono: va
   sin «+», y el PDF explica la diferencia.
 - **Orden**: por fecha y, en el mismo segundo (un álbum), en el orden en que se guardaron, como en la app.
-- **Tope de 300 fotos por PDF**: más pesaría cientos de MB (no se puede mandar por correo) y tardaría minutos; la app
-  pide sacarlo por partes con las fechas. Las fotos ya puestas se sueltan de la memoria a medida que pasan al PDF.
+- **Hasta 300 fotos dentro de un PDF**: más pesaría cientos de MB (no se puede mandar por correo) y tardaría
+  minutos. Las que siguen van en la lista con su nombre y huella, como los documentos, y el PDF y la pantalla dicen
+  cuántas; para verlas dentro se saca por partes con las fechas. Así nunca queda sin salida (un solo día con más de
+  300 fotos igual sale). Las fotos ya puestas se sueltan de la memoria a medida que pasan al PDF.
 - **La pantalla**: mientras se arma se puede cerrar el formulario y seguir trabajando; al terminar avisa (o abre el
   resultado). Uno a la vez. Una fecha a medio escribir no saca todo el chat: pide completarla.
 - **Fotos reducidas.** Lado más largo de 1.280 píxeles, en JPEG de calidad 75, de hasta 300 puntos (unos 10,6 cm) en

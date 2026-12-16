@@ -20,7 +20,8 @@ use sha2::{Digest, Sha256};
 
 use pdf::Documento;
 
-/// Más fotos que esto en un PDF: muy pesado para mandarlo y lento de armar; se pide sacarlo por partes.
+/// Fotos dentro de un PDF, como mucho (más lo haría muy pesado para mandarlo y lento de armar): las que siguen van
+/// en la lista con su nombre y huella, como los documentos, y el PDF y la pantalla lo dicen.
 const MAX_FOTOS: usize = 300;
 
 /// Lo que quedó.
@@ -36,6 +37,8 @@ pub struct Evidencia {
     pub faltan: usize,
     /// Archivos cuya huella de hoy no es la que se guardó al llegar (se cambiaron en este PC): el PDF lo dice.
     pub cambiados: usize,
+    /// Fotos que pasaron del tope (`MAX_FOTOS`): van en la lista con su huella, no dentro.
+    pub fotos_en_lista: usize,
     pub paginas: usize,
 }
 
@@ -178,16 +181,6 @@ async fn leer_chat(
     if filas.is_empty() {
         bail!("Ese chat no tiene mensajes guardados en esas fechas.");
     }
-    let n_fotos = filas
-        .iter()
-        .filter(|f| f.tipo == "image" && f.ruta.is_some())
-        .count();
-    if n_fotos > MAX_FOTOS {
-        bail!(
-            "Esa parte del chat tiene {n_fotos} fotos (más de {MAX_FOTOS}): el PDF quedaría muy pesado para mandarlo \
-             y tardaría mucho. Escoja «desde» y «hasta» para sacarlo por partes."
-        );
-    }
     Ok((chat, filas))
 }
 
@@ -290,7 +283,7 @@ fn documento(
     );
     doc.linea();
 
-    let (mut fotos, mut archivos, mut faltan, mut cambiados) = (0, 0, 0, 0);
+    let (mut fotos, mut archivos, mut faltan, mut cambiados, mut fotos_en_lista) = (0, 0, 0, 0, 0);
     let mut dia_anterior = None;
     let mut ultimo_id = "";
     for f in &filas {
@@ -340,7 +333,7 @@ fn documento(
             .as_deref()
             .and_then(|r| crate::exportar::dentro_de(raiz, r));
         let (bytes, actual) = match &ruta {
-            Some(r) if f.tipo == "image" => match fs::read(r) {
+            Some(r) if f.tipo == "image" && fotos < MAX_FOTOS => match fs::read(r) {
                 Ok(b) => {
                     let h = correo::lectura::huella(&b);
                     (Some(b), Some(h))
@@ -350,6 +343,10 @@ fn documento(
             Some(r) => (None, huella_por_partes(r).ok()),
             None => (None, None),
         };
+        // Una foto que está en el PC pero ya pasó del tope: solo en la lista.
+        if f.tipo == "image" && fotos >= MAX_FOTOS && actual.is_some() {
+            fotos_en_lista += 1;
+        }
         let huella = match (actual, f.huella.as_deref()) {
             (Some(a), Some(h)) if a.eq_ignore_ascii_case(h) => {
                 format!("{a} (igual a la de cuando llegó)")
@@ -427,6 +424,19 @@ fn documento(
         0.2,
         0.0,
     );
+    if fotos_en_lista > 0 {
+        doc.parrafo(
+            &format!(
+                "Este PDF lleva dentro las primeras {MAX_FOTOS} fotos; {} más van solo en la lista, con su nombre y \
+                 su huella. Para verlas dentro, saque el chat por partes (con «desde» y «hasta»).",
+                cuantos(fotos_en_lista, "foto", "fotos")
+            ),
+            9.0,
+            true,
+            0.2,
+            0.0,
+        );
+    }
     doc.parrafo(
         "Las huellas SHA-256 permiten probar que un archivo es el mismo: en Windows, «certutil -hashfile \
          archivo SHA256» debe dar la misma huella. Cada huella se sacó del archivo de este PC y se comparó con la \
@@ -469,6 +479,7 @@ fn documento(
             archivos,
             faltan,
             cambiados,
+            fotos_en_lista,
             paginas,
         },
     ))
@@ -792,7 +803,17 @@ mod pruebas {
             assert!(format!("{e}").contains("trabajo"), "{no}");
         }
 
-        // Con más de 300 fotos se pide sacarlo por partes.
+        // Con más de 300 fotos el PDF igual sale: las primeras van dentro y las demás solo en la lista, con su
+        // huella, y lo dice (un solo día con muchas fotos no deja al usuario sin salida).
+        let chica = {
+            let img = image::RgbImage::from_pixel(64, 48, image::Rgb([90, 140, 200]));
+            let mut jpeg = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 80)
+                .encode_image(&img)
+                .unwrap();
+            jpeg
+        };
+        std::fs::write(medios.join("f.jpg"), &chica).unwrap();
         for n in 0..=MAX_FOTOS {
             sqlx::query(
                 "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
@@ -806,15 +827,30 @@ mod pruebas {
             .await
             .unwrap();
         }
-        let e = exportar_chat(&pool, &carpeta, &org, "w1", None, None)
-            .await
-            .unwrap_err();
-        assert!(format!("{e}").contains("por partes"));
-        assert!(
-            exportar_chat(&pool, &carpeta, &org, "w1", None, dia("2026-12-15"))
-                .await
-                .is_ok(),
-            "por partes sí sale"
+        // Todas del mismo día: ni con «desde» y «hasta» se podría partir.
+        let e = exportar_chat(
+            &pool,
+            &carpeta,
+            &org,
+            "w1",
+            dia("2026-12-16"),
+            dia("2026-12-16"),
+        )
+        .await
+        .unwrap();
+        assert_eq!((e.fotos, e.fotos_en_lista), (MAX_FOTOS, 1));
+        let (chat, filas) = leer_chat(&pool, &org, "w1", None, None).await.unwrap();
+        let (doc, e) = documento(tmp.path(), &chat, filas, None, None).unwrap();
+        assert_eq!(
+            (e.fotos, e.fotos_en_lista),
+            (MAX_FOTOS, 2),
+            "con la del frente 2"
         );
+        let plano = doc.texto().replace('\n', " ");
+        assert!(plano.contains("las primeras 300 fotos; 2 fotos más van solo en la lista"));
+        assert!(plano.contains(&format!(
+            "Foto: f.jpg · SHA-256: {}",
+            correo::lectura::huella(&chica)
+        )));
     }
 }
