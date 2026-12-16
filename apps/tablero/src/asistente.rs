@@ -13,9 +13,14 @@
 //! Claude nunca envía. Lo que sale por una regla lo manda el Tablero por `envio` (el interruptor), solo al mismo
 //! chat, con un límite por día, y queda anotado.
 
+pub mod consultas;
+pub mod fijas;
 mod nota;
+pub mod pendientes;
 mod programa;
 pub mod resumen;
+pub mod sesiones;
+pub mod terminal;
 mod vigilancia;
 pub use nota::{Nota, nota, poner_nota};
 pub use programa::{
@@ -145,12 +150,18 @@ fn argumentos_charla(
     sistema: &str,
     sesion: Option<&str>,
     nueva: &str,
+    etiqueta: Option<&str>,
 ) -> Vec<String> {
+    let mut entorno = json!({"TABLERO_DATOS": datos.display().to_string()});
+    // Paso 4.5i: la conversación de una etiqueta solo consulta lo de esa etiqueta (`claude::abrir_para_etiqueta`).
+    if let Some(e) = etiqueta {
+        entorno["TABLERO_ETIQUETA"] = e.into();
+    }
     let mcp = json!({"mcpServers": {"tablero": {
         "type": "stdio",
         "command": tablero.display().to_string(),
         "args": ["mcp"],
-        "env": {"TABLERO_DATOS": datos.display().to_string()},
+        "env": entorno,
     }}});
     let programa = tablero.parent().unwrap_or(Path::new(""));
     let mut a: Vec<String> = [
@@ -352,6 +363,7 @@ pub async fn charla(
             &sistema,
             sesion.as_deref(),
             &nueva,
+            None,
         );
         let (claude, cwd) = (claude.clone(), cwd.clone());
         async move {
@@ -381,18 +393,36 @@ where
 {
     let (conv, sesion) = abierta(pool, org, chat_id).await?;
     let antes = conversacion(pool, org, chat_id).await?;
-    guardar_mensaje(pool, org, &conv, "usuario", pregunta).await?;
+    seguir_en(pool, org, &conv, sesion, &antes, pregunta, pedir).await
+}
+
+/// Sigue una conversación guardada (la de un chat o, paso 4.5i, la principal o la de una etiqueta): guarda la
+/// pregunta, le pregunta a Claude con la sesión o con lo guardado (`antes`) y guarda lo que contestó o el error.
+async fn seguir_en<F, Fut>(
+    pool: &SqlitePool,
+    org: &str,
+    conv: &str,
+    sesion: Option<String>,
+    antes: &[MensajeClaude],
+    pregunta: &str,
+    pedir: F,
+) -> Result<Charla>
+where
+    F: Fn(Option<String>, String) -> Fut,
+    Fut: Future<Output = Result<(String, String)>>,
+{
+    guardar_mensaje(pool, org, conv, "usuario", pregunta).await?;
     let r = match sesion {
         Some(s) => match pedir(Some(s), pregunta.to_string()).await {
             Err(e) if format!("{e:#}").contains("No conversation found") => {
                 warn!(
                     "Claude: la sesión ya no está en este PC; se sigue con la conversación guardada"
                 );
-                pedir(None, con_historial(&antes, pregunta)).await
+                pedir(None, con_historial(antes, pregunta)).await
             }
             r => r,
         },
-        None => pedir(None, con_historial(&antes, pregunta)).await,
+        None => pedir(None, con_historial(antes, pregunta)).await,
     };
     match r {
         Ok((texto, sesion)) => {
@@ -401,16 +431,16 @@ where
             } else {
                 texto
             };
-            guardar_mensaje(pool, org, &conv, "claude", &texto).await?;
+            guardar_mensaje(pool, org, conv, "claude", &texto).await?;
             sqlx::query("UPDATE claude_conversaciones SET sesion = ? WHERE id = ?")
                 .bind(&sesion)
-                .bind(&conv)
+                .bind(conv)
                 .execute(pool)
                 .await?;
             Ok(Charla { texto })
         }
         Err(e) => {
-            let _ = guardar_mensaje(pool, org, &conv, "error", &format!("{e:#}")).await;
+            let _ = guardar_mensaje(pool, org, conv, "error", &format!("{e:#}")).await;
             Err(e)
         }
     }
@@ -752,8 +782,13 @@ async fn sigue_valiendo(
     }
 }
 
-/// Las veces que se le preguntó a Claude hoy por reglas, en todos los chats (cada decisión anotada es una).
-async fn consultas_hoy(pool: &SqlitePool, org: &str) -> Result<i64> {
+/// Las veces que se le preguntó a Claude hoy por reglas, en todos los chats (cada decisión anotada es una). Con el
+/// tope común de todo Claude ya cumplido (paso 4.5i), cuenta como lleno.
+async fn consultas_hoy(pool: &SqlitePool, config: &Config) -> Result<i64> {
+    if consultas::de_hoy(pool, config).await?.lleno {
+        return Ok(CONSULTAS_POR_DIA);
+    }
+    let org = config.organizacion.id.as_str();
     Ok(sqlx::query_scalar(
         "SELECT COUNT(*) FROM wa_claude_respuestas WHERE organizacion_id = ? AND fecha >= ?",
     )
@@ -846,7 +881,7 @@ where
         if !matches!(apartado, Ok(true)) {
             continue;
         }
-        match consultas_hoy(pool, org).await {
+        match consultas_hoy(pool, config).await {
             Ok(n) if n < CONSULTAS_POR_DIA => {}
             Ok(_) => {
                 warn!(
@@ -1293,7 +1328,7 @@ mod pruebas {
         let mut config = Config::de_fabrica();
         // Una carpeta que el usuario autorizó, y una que no vale (los datos del Tablero): solo pasa la primera.
         config.claude.escribir = vec![informes.display().to_string(), datos.display().to_string()];
-        let a = argumentos_charla(&tablero, &datos, &config, "sis", None, "id-1");
+        let a = argumentos_charla(&tablero, &datos, &config, "sis", None, "id-1", None);
         // Lo fijo, y después las carpetas autorizadas (--add-dir) antes del conector.
         let n = a.iter().position(|x| x == "--add-dir").unwrap();
         assert_eq!(a[n + 2], "--mcp-config");
@@ -1379,12 +1414,12 @@ mod pruebas {
             assert!(niega.contains(&regla), "falta {regla}");
         }
         assert!(
-            !niega.contains(&format!("{d}/claude")),
+            !niega.contains(&format!("Edit({d}/claude/**)")),
             "su carpeta queda libre"
         );
         assert!(valor(&a, "--append-system-prompt").starts_with("sis"));
         assert_eq!(valor(&a, "--session-id"), "id-1");
-        let b = argumentos_charla(&tablero, &datos, &config, "sis", Some("id-2"), "x");
+        let b = argumentos_charla(&tablero, &datos, &config, "sis", Some("id-2"), "x", None);
         assert_eq!(valor(&b, "--resume"), "id-2");
         assert!(!b.iter().any(|x| x == "--session-id"));
     }

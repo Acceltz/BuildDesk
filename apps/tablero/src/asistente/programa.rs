@@ -369,6 +369,12 @@ pub fn permisos(programa: &Path, datos: &Path, config: &Config) -> Value {
     for archivo in ["config.toml", "servicio.candado"] {
         niega.push(format!("Edit({d}/{archivo})"));
     }
+    // Paso 4.5i: lo que Claude Desktop y la terminal leen de su carpeta (permisos, conectores e instrucciones) lo
+    // escribe solo el Tablero: Claude no puede aflojarse los permisos para la próxima vez.
+    let suya = patron(&datos.join("claude"));
+    for archivo in [".claude/**", ".mcp.json", "CLAUDE.md", "CLAUDE.local.md"] {
+        niega.push(format!("Edit({suya}/{archivo})"));
+    }
     let mut privados: Vec<String> = [
         "claves/**",
         "*.db*",
@@ -406,6 +412,49 @@ pub fn permisos(programa: &Path, datos: &Path, config: &Config) -> Value {
             "blockWritesOutsideWorkingDirectories": true,
         },
     })
+}
+
+/// Paso 4.5i: los ajustes de la carpeta `datos\claude` (`.claude\settings.json`), que leen Claude Desktop (pestaña
+/// Code) y un `claude` abierto a mano en esa carpeta, donde no van los permisos del panel: las mismas prohibiciones
+/// de [`permisos`] (salen de esa misma función, para que no se separen), las carpetas que el usuario autorizó y sin
+/// memoria ni CLAUDE.md. Además ahí no se usa el conector del Tablero: desde Claude Desktop no se sabe de qué
+/// etiqueta es la conversación, y la de una etiqueta solo puede ver lo suyo (para consultar el Tablero, el panel o
+/// «Abrir en terminal»).
+pub fn ajustes_de_carpeta(programa: &Path, datos: &Path, config: &Config) -> Value {
+    let mut v = permisos(programa, datos, config);
+    if let Some(niega) = v["permissions"]["deny"].as_array_mut() {
+        niega.push("mcp__tablero".into());
+    }
+    if let Some(deja) = v["permissions"]["allow"].as_array_mut() {
+        deja.retain(|x| x != "mcp__tablero__*");
+    }
+    let carpetas: Vec<String> = config
+        .claude
+        .escribir
+        .iter()
+        .filter_map(|c| carpeta_para_escribir(programa, datos, c).ok())
+        .map(|c| c.display().to_string())
+        .collect();
+    v["permissions"]["additionalDirectories"] = json!(carpetas);
+    v["env"] = Value::Object(
+        ENTORNO
+            .iter()
+            .map(|(k, x)| (k.to_string(), Value::from(*x)))
+            .collect(),
+    );
+    v
+}
+
+/// Deja al día `datos\claude\.claude\settings.json` (solo lo escribe si cambió).
+pub fn escribir_ajustes_de_carpeta(programa: &Path, datos: &Path, config: &Config) -> Result<()> {
+    let dir = datos.join("claude").join(".claude");
+    std::fs::create_dir_all(&dir)?;
+    let ruta = dir.join("settings.json");
+    let texto = serde_json::to_string_pretty(&ajustes_de_carpeta(programa, datos, config))?;
+    if std::fs::read_to_string(&ruta).ok().as_deref() != Some(texto.as_str()) {
+        std::fs::write(&ruta, texto).with_context(|| format!("al escribir {}", ruta.display()))?;
+    }
+    Ok(())
 }
 
 /// La carpeta del código fuente, si el programa está dentro de ella (`<código>\programa`, con `Cargo.toml`).
@@ -627,6 +676,79 @@ mod pruebas {
             &Config::de_fabrica(),
         );
         assert!(!v.to_string().contains("apps/**"));
+    }
+
+    /// Paso 4.5i: Claude Desktop y la terminal a mano leen `datos\claude\.claude\settings.json`: lleva las mismas
+    /// prohibiciones del panel (salen de la misma función), sin el conector y sin memoria; Claude no puede cambiarlo.
+    #[test]
+    fn la_carpeta_de_claude_lleva_las_mismas_prohibiciones_que_el_panel() {
+        let tmp = tempfile::tempdir().unwrap();
+        let codigo = tmp.path();
+        for d in ["apps", "programa/datos/claude"] {
+            std::fs::create_dir_all(codigo.join(d)).unwrap();
+        }
+        std::fs::write(codigo.join("Cargo.toml"), "").unwrap();
+        let programa = codigo.join("programa");
+        let datos = programa.join("datos");
+        let fuera = tempfile::tempdir().unwrap();
+        let mut config = Config::de_fabrica();
+        config.claude.escribir = vec![
+            fuera.path().display().to_string(),
+            datos.display().to_string(),
+        ];
+        let panel = permisos(&programa, &datos, &config);
+        let carpeta = ajustes_de_carpeta(&programa, &datos, &config);
+        let lista = |v: &Value, k: &str| -> Vec<String> {
+            v["permissions"][k]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_str().unwrap().to_string())
+                .collect()
+        };
+        let niega = lista(&carpeta, "deny");
+        for regla in lista(&panel, "deny") {
+            assert!(niega.contains(&regla), "falta {regla}");
+        }
+        assert!(niega.contains(&"mcp__tablero".to_string()));
+        assert!(
+            !lista(&carpeta, "allow")
+                .iter()
+                .any(|x| x.starts_with("mcp__tablero"))
+        );
+        let suya = patron(&datos.join("claude"));
+        for regla in [
+            format!("Edit({suya}/.claude/**)"),
+            format!("Edit({suya}/.mcp.json)"),
+            format!("Edit({suya}/CLAUDE.md)"),
+        ] {
+            assert!(niega.contains(&regla), "falta {regla}");
+        }
+        assert!(
+            !niega.contains(&format!("Edit({suya}/**)")),
+            "su carpeta queda libre"
+        );
+        assert_eq!(
+            carpeta["permissions"]["blockWritesOutsideWorkingDirectories"],
+            true
+        );
+        assert_eq!(carpeta["autoMemoryEnabled"], false);
+        assert_eq!(carpeta["env"]["CLAUDE_CODE_DISABLE_CLAUDE_MDS"], "1");
+        assert_eq!(carpeta["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1");
+        // Solo la carpeta autorizada de afuera, no la de datos.
+        let extra = lista(&carpeta, "additionalDirectories");
+        assert_eq!(extra.len(), 1);
+        assert_eq!(
+            std::fs::canonicalize(&extra[0]).unwrap(),
+            std::fs::canonicalize(fuera.path()).unwrap()
+        );
+        // Se escribe en datos\claude\.claude\settings.json y es JSON válido igual al de arriba.
+        escribir_ajustes_de_carpeta(&programa, &datos, &config).unwrap();
+        let escrito: Value = serde_json::from_str(
+            &std::fs::read_to_string(datos.join("claude/.claude/settings.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(escrito, carpeta);
     }
 
     #[test]
