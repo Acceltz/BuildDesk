@@ -25,10 +25,10 @@ pub struct Resumen {
     pub ya_estaban: usize,
 }
 
-/// Lo que comparten todas las cuentas en una revisión.
 /// Paso 4.6a: lo que queda anotado en la cuenta cuando la descarga se detiene por falta de espacio.
 pub const POCO_ESPACIO: &str = "queda poco espacio en el disco de los datos: la descarga se detuvo y sigue sola cuando haya espacio (libere espacio o borre lo que no necesite en Configuración)";
 
+/// Lo que comparten todas las cuentas en una revisión.
 pub struct Entorno<'a> {
     pub pool: &'a SqlitePool,
     pub datos: &'a Carpeta,
