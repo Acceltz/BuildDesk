@@ -851,3 +851,8 @@ El usuario: «sigue con el paso 4, probaremos los whatsapp y los correos con la 
     de las pruebas son inventados). Lo propio de este PC (rutas, plan, dónde está Rust) pasó a `CLAUDE.local.md`, que
     no se sube; los documentos hablan de «la carpeta del repositorio». Se publica con un historial nuevo de un solo
     commit: el historial local anterior tenía esas rutas y se queda solo en este PC (rama `historial-local`).
+162. **Versiones publicadas en el mismo repositorio** (pedido del usuario el 2026-12-15): `python -I tools\publicar.py`
+    compila una copia limpia del código (`git archive`) en `K:\tablero-publicar`, con `--remap-path-prefix` y las
+    librerías bajadas a un `CARGO_HOME` propio (el código en C de aws-lc guardaba la ruta del usuario y Rust no la
+    cambia), revisa dentro de los .exe que no haya rutas, usuarios, nombre del PC ni correo, y sube un zip con los
+    dos programas y un LEAME (nunca la carpeta `datos`) a Releases. Primera: v0.1.0, repositorio privado.
