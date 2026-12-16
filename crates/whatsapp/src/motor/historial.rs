@@ -339,6 +339,39 @@ async fn poner(
     Ok(())
 }
 
+/// Un pedido que no trajo nada más viejo (respuesta vacía o repetida, sin respuesta, o no se pudo hacer): al llegar a
+/// `ritmo.intentos` seguidos queda «el celular no tiene más»; si no, se vuelve a pedir con `detalle`.
+async fn sin_nada(
+    pool: &SqlitePool,
+    chat_id: &str,
+    sin_respuesta: i64,
+    ritmo: &Ritmo,
+    detalle: &str,
+    ahora: DateTime<Utc>,
+) -> Resultado<()> {
+    let n = sin_respuesta + 1;
+    let (estado, detalle) = if n >= ritmo.intentos {
+        ("sin_mas", SIN_MAS)
+    } else {
+        ("trayendo", detalle)
+    };
+    sqlx::query(
+        "UPDATE wa_historial_pedidos SET estado = ?, sin_respuesta = ?, pedido_en = NULL, detalle = ?, actualizado = ?
+         WHERE chat_id = ? AND estado = 'trayendo'",
+    )
+    .bind(estado)
+    .bind(n)
+    .bind(detalle)
+    .bind(iso(ahora))
+    .bind(chat_id)
+    .execute(pool)
+    .await?;
+    if estado == "sin_mas" {
+        info!("WhatsApp: el celular no mandó más historial de un chat");
+    }
+    Ok(())
+}
+
 /// Una vuelta: mira cómo va cada pedido y, si no hay nada en espera y pasó la pausa, pide una tanda (una sola, para
 /// un solo chat; los chats se turnan).
 pub async fn vuelta<P: Pedidor>(
@@ -400,32 +433,12 @@ pub async fn vuelta<P: Pedidor>(
                 continue;
             }
             // Respondió sin nada más viejo (vacío o la misma tanda), o no respondió.
-            let n = sin_respuesta + 1;
-            let (estado, detalle) = if n >= ritmo.intentos {
-                ("sin_mas", SIN_MAS)
-            } else if respondio {
-                (
-                    "trayendo",
-                    "el celular respondió sin nada más viejo: se le vuelve a pedir",
-                )
+            let detalle = if respondio {
+                "el celular respondió sin nada más viejo: se le vuelve a pedir"
             } else {
-                ("trayendo", "el celular no respondió: se le vuelve a pedir")
+                "el celular no respondió: se le vuelve a pedir"
             };
-            sqlx::query(
-                "UPDATE wa_historial_pedidos SET estado = ?, sin_respuesta = ?, pedido_en = NULL, detalle = ?,
-                     actualizado = ?
-                 WHERE chat_id = ? AND estado = 'trayendo'",
-            )
-            .bind(estado)
-            .bind(n)
-            .bind(detalle)
-            .bind(iso(ahora))
-            .bind(&chat_id)
-            .execute(pool)
-            .await?;
-            if estado == "sin_mas" {
-                info!("WhatsApp: el celular no mandó más historial de un chat");
-            }
+            sin_nada(pool, &chat_id, sin_respuesta, ritmo, detalle, ahora).await?;
             t.proxima = Some(ahora + ritmo.pausa(ahora));
             continue;
         }
@@ -444,12 +457,12 @@ pub async fn vuelta<P: Pedidor>(
             info!("WhatsApp: llegó el año de historial pedido de un chat");
             continue;
         }
-        para_pedir.push((chat_id, canal, id));
+        para_pedir.push((chat_id, canal, id, sin_respuesta));
     }
     if esperando || t.proxima.is_some_and(|x| ahora < x) {
         return Ok(());
     }
-    for (chat_id, canal, id) in para_pedir {
+    for (chat_id, canal, id, sin_respuesta) in para_pedir {
         if !p.conectado(&canal).await {
             poner(
                 pool,
@@ -475,7 +488,7 @@ pub async fn vuelta<P: Pedidor>(
                 .execute(pool)
                 .await?;
             }
-            // Se desconectó justo: se reintenta; si no, no se puede pedir (y no se insiste).
+            // Se desconectó justo: se vuelve a pedir cuando se conecte, sin contarlo.
             Err(_) if !p.conectado(&canal).await => {
                 poner(
                     pool,
@@ -486,9 +499,13 @@ pub async fn vuelta<P: Pedidor>(
                 )
                 .await?;
             }
+            // Sigue figurando conectado (un corte corto del wifi avisa segundos después): no se detiene un trabajo
+            // de horas por eso; cuenta como un pedido sin respuesta y se vuelve a intentar después de la pausa.
             Err(e) => {
-                let detalle = format!("no se pudo pedir al celular: {e}");
-                poner(pool, &chat_id, Cambio::Detener, Some(&detalle), ahora).await?;
+                warn!("WhatsApp: no se pudo pedir historial al celular; se vuelve a intentar: {e}");
+                let detalle = "no se pudo pedir al celular; se vuelve a intentar";
+                sin_nada(pool, &chat_id, sin_respuesta, ritmo, detalle, ahora).await?;
+                t.proxima = Some(ahora + ritmo.pausa(ahora));
             }
         }
         // Una tanda a la vez.

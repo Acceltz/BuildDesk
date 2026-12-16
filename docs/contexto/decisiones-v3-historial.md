@@ -39,3 +39,12 @@ Se numeran al juntarlas en `08-decisiones.md`. Migración provisional: 0023.
 - **Riesgo que sigue**: el pedido de historial nunca se ha probado con un celular real (el número del usuario aún no
   está vinculado) y WhatsApp puede limitarlo o responder distinto. Todo se probó con un celular de mentira (tandas,
   sin más, vacío, repetido, sin respuesta, corte y reanudar, importados, grupo). Se prueba de verdad en el piloto.
+- **Revisión (2026-12-16), borrar mientras trae**: si el usuario borra el chat mientras se trae su historial, la
+  respuesta del celular que ya iba en camino llegaba después y el chat volvía a aparecer con 50 mensajes viejos. Ahora,
+  en una respuesta a un pedido de historial (tipo «a pedido»), lo de un chat que ya no está ni en el Tablero ni en el
+  buzón se descarta. Por qué no se pierde nada: un pedido así solo se hace sobre un chat que ya tenía mensajes. El
+  historial que manda el celular al vincular sí sigue trayendo chats nuevos.
+- **Revisión (2026-12-16), un pedido que falla**: si pedir falla con el número todavía «conectado» (un corte corto del
+  wifi avisa segundos después), antes el trabajo quedaba detenido para siempre y, al tocar otra vez, la meta se
+  corría otro año. Ahora cuenta como un pedido sin respuesta («no se pudo pedir al celular; se vuelve a intentar»),
+  se reintenta después de la pausa y, al tercero seguido, queda «el celular no tiene más» como los demás casos.

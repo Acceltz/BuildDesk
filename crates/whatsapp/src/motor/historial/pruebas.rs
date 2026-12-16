@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use nucleo::carpeta::Carpeta;
 
-use super::super::{Buzon, Fila, guardar};
+use super::super::{Buzon, Fila, anotar_historial, armar, guardar, wa};
 use super::*;
 use crate::juntar::{self, Entrante, Origen};
 use crate::sincronizar::{self, Destino};
@@ -138,6 +138,8 @@ struct Celular {
     modo: Mutex<Modo>,
     pedidos: Mutex<Vec<String>>,
     ultima: Mutex<Vec<Fila>>,
+    /// Cuántos pedidos fallan antes de llegar al celular (con el número todavía «conectado»).
+    fallan: AtomicU64,
 }
 
 impl Celular {
@@ -150,6 +152,7 @@ impl Celular {
             modo: Mutex::new(Modo::Responde),
             pedidos: Mutex::default(),
             ultima: Mutex::default(),
+            fallan: AtomicU64::new(0),
         }
     }
 
@@ -203,6 +206,13 @@ impl Pedidor for Celular {
 
     async fn pedir(&self, chat: &str) -> Resultado<()> {
         self.pedidos.lock().unwrap().push(chat.into());
+        if self
+            .fallan
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+        {
+            return Err(Error::Canal("se cortó el internet".into()));
+        }
         let modo = *self.modo.lock().unwrap();
         match modo {
             Modo::Mudo => return Ok(()),
@@ -541,5 +551,113 @@ async fn el_boton_sin_motor_o_en_un_chat_que_no_es_de_whatsapp_no_deja_nada() {
         .await
         .unwrap();
     assert_eq!(quedan, 0);
+    b.pool.close().await;
+}
+
+#[tokio::test]
+async fn un_pedido_que_falla_se_vuelve_a_intentar_sin_detener_el_trabajo() {
+    let b = banco().await;
+    chat_con_uno(&b, ANA, "2026-06-01T12:00:00Z").await;
+    let cel = Celular::nuevo(&b, historia(ANA, "2026-05-31T09:00:00Z", 400, 2));
+    let (mut t, mut ahora) = (Trabajo::default(), f(HOY));
+    b.tocar(ANA, ahora).await;
+    let hasta = b.vista(ANA).await.hasta;
+    // Falla una vez con el número todavía conectado (un corte corto del wifi) y luego responde.
+    cel.fallan.store(1, Ordering::SeqCst);
+    andar(&b, &cel, &mut t, &mut ahora, 1).await;
+    let v = b.vista(ANA).await;
+    assert_eq!(v.estado, "trayendo", "{v:?}");
+    assert_eq!(
+        v.detalle.as_deref(),
+        Some("no se pudo pedir al celular; se vuelve a intentar")
+    );
+    andar(&b, &cel, &mut t, &mut ahora, 200).await;
+    let v = b.vista(ANA).await;
+    assert_eq!((v.estado.as_str(), v.tandas), ("listo", 4), "{v:?}");
+    assert_eq!(v.hasta, hasta, "la meta no cambió");
+    assert_eq!(cel.pedidos().len(), 5);
+
+    // Si falla siempre, al tercero queda «el celular no tiene más» (como sin respuesta), no detenido.
+    b.tocar(ANA, ahora).await;
+    cel.fallan.store(u64::MAX, Ordering::SeqCst);
+    andar(&b, &cel, &mut t, &mut ahora, 200).await;
+    let v = b.vista(ANA).await;
+    assert_eq!(v.estado, "sin_mas", "{v:?}");
+    assert_eq!(cel.pedidos().len(), 8);
+    b.pool.close().await;
+}
+
+/// Una respuesta del celular con dos mensajes de texto de cada chat (como llega un historial pedido).
+fn respuesta(chats: &[&str]) -> wa::HistorySync {
+    use whatsapp_rust::protobuf::MessageField;
+    let mut h = wa::HistorySync::default();
+    for (n, chat) in chats.iter().enumerate() {
+        let mut conv = wa::Conversation::default();
+        conv.id = chat.to_string();
+        for i in 0..2 {
+            let mut k = wa::MessageKey::default();
+            k.id = Some(format!("TARDE-{n}-{i}"));
+            k.remote_jid = Some(chat.to_string());
+            k.from_me = Some(false);
+            let mut m = wa::Message::default();
+            m.conversation = Some(format!("viejo {i}"));
+            let mut w = wa::WebMessageInfo::default();
+            w.key = MessageField::some(k);
+            w.message_timestamp = Some(1_780_000_000 + i);
+            w.message = MessageField::some(m);
+            let mut hm = wa::HistorySyncMsg::default();
+            hm.message = MessageField::some(w);
+            conv.messages.push(hm);
+        }
+        h.conversations.push(conv);
+    }
+    h
+}
+
+#[tokio::test]
+async fn la_respuesta_que_llega_despues_de_borrar_el_chat_no_lo_hace_volver() {
+    let b = banco().await;
+    chat_con_uno(&b, ANA, "2026-06-01T12:00:00Z").await;
+    chat_con_uno(&b, OTRA, "2026-06-01T12:00:00Z").await;
+    b.tocar(ANA, f(HOY)).await;
+    // Se borra el chat de Ana (como lo hace «Borrar»: el chat, sus mensajes, su buzón y su pedido).
+    let chat = b.chat_id(ANA).await;
+    for q in [
+        "DELETE FROM wa_mensajes WHERE chat_id = ?1",
+        "DELETE FROM wa_chats WHERE id = ?1",
+        "DELETE FROM wa_motor_mensajes WHERE chat_jid = ?2",
+        "DELETE FROM wa_motor_chats WHERE jid = ?2",
+    ] {
+        sqlx::query(q)
+            .bind(&chat)
+            .bind(ANA)
+            .execute(&b.pool)
+            .await
+            .unwrap();
+    }
+    // La respuesta que ya iba en camino llega después: lo de Ana no se guarda, lo del chat que sigue sí.
+    let buzon = Buzon::nuevo(b.pool.clone(), ORG.into(), Arc::default());
+    let bot = armar(&b._tmp.path().join("sesion-prueba.db"), &buzon, "n1")
+        .await
+        .unwrap();
+    let cliente = bot.client();
+    anotar_historial(&buzon, "n1", &cliente, &respuesta(&[ANA, OTRA]), true)
+        .await
+        .unwrap();
+    b.revisar().await;
+    let vuelve: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM wa_chats WHERE canal_id = ?")
+        .bind(ANA)
+        .fetch_one(&b.pool)
+        .await
+        .unwrap();
+    assert_eq!(vuelve, 0, "el chat borrado no vuelve");
+    assert_eq!(b.mensajes(OTRA).await.len(), 3);
+
+    // El historial que manda el celular al vincular (no pedido) sí trae chats nuevos.
+    anotar_historial(&buzon, "n1", &cliente, &respuesta(&[ANA]), false)
+        .await
+        .unwrap();
+    b.revisar().await;
+    assert_eq!(b.mensajes(ANA).await.len(), 2);
     b.pool.close().await;
 }

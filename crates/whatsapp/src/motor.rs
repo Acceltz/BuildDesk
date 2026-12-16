@@ -689,12 +689,13 @@ impl HistorySyncCaptureHook for Guardian {
             warn!("WhatsApp: llegó una tanda de historial que no se pudo leer");
             return Ok(());
         };
+        let a_pedido = tipo == Some(wa::message::HistorySyncType::ON_DEMAND);
         // El celular no promete volver a mandar una tanda sin «recibido»: se insiste un poco antes de rendirse.
         let mut intento = 0;
         loop {
-            match anotar_historial(&self.buzon, &self.cuenta, &cliente, historial).await {
+            match anotar_historial(&self.buzon, &self.cuenta, &cliente, historial, a_pedido).await {
                 Ok(()) => {
-                    if tipo == Some(wa::message::HistorySyncType::ON_DEMAND) {
+                    if a_pedido {
                         self.buzon.panel.respondio();
                     }
                     return Ok(());
@@ -750,12 +751,14 @@ async fn anotar_llegados<'a>(
     Ok(())
 }
 
-/// Guarda una tanda del historial que manda el celular.
+/// Guarda una tanda del historial que manda el celular. `a_pedido`: es la respuesta a un pedido de historial viejo
+/// (4.2b y 4.6b).
 async fn anotar_historial(
     b: &Buzon,
     cuenta: &str,
     cliente: &Client,
     historial: &wa::HistorySync,
+    a_pedido: bool,
 ) -> Result<(), Error> {
     let (pool, org) = (&b.pool, b.org.as_str());
     let n = {
@@ -763,6 +766,11 @@ async fn anotar_historial(
         let propio = numero_propio(pool, org, cuenta).await;
         let (filas, cambios) =
             del_historial(pool, org, cliente, propio.as_deref(), historial).await;
+        let (filas, cambios) = if a_pedido {
+            de_chats_que_siguen(pool, org, filas, cambios).await?
+        } else {
+            (filas, cambios)
+        };
         guardar(pool, org, cuenta, &filas).await?;
         ediciones::anotar(pool, org, propio.as_deref(), &cambios).await?;
         filas.len()
@@ -771,6 +779,44 @@ async fn anotar_historial(
     b.panel.tablilla(cuenta).sumar_historial(n);
     b.panel.llego.notify_one();
     Ok(())
+}
+
+/// Paso 4.6b: la respuesta a un pedido de historial puede llegar después de que el usuario borró ese chat (el pedido
+/// ya iba en camino). Lo de un chat que ya no está ni en el Tablero ni en el buzón se descarta: si no, el chat volvería
+/// con 50 mensajes viejos. Un pedido así solo se hace sobre un chat que ya tenía mensajes, así que no se pierde un
+/// chat nuevo de verdad.
+async fn de_chats_que_siguen(
+    pool: &SqlitePool,
+    org: &str,
+    filas: Vec<Fila>,
+    cambios: Vec<Cambio>,
+) -> Result<(Vec<Fila>, Vec<Cambio>), Error> {
+    let mut siguen = BTreeMap::new();
+    for chat in filas
+        .iter()
+        .map(|f| &f.chat)
+        .chain(cambios.iter().map(|c| &c.chat))
+    {
+        if siguen.contains_key(chat) {
+            continue;
+        }
+        let sigue: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM wa_chats WHERE organizacion_id = ?1 AND canal_id = ?2)
+                 OR EXISTS (SELECT 1 FROM wa_motor_mensajes WHERE organizacion_id = ?1 AND chat_jid = ?2)",
+        )
+        .bind(org)
+        .bind(chat)
+        .fetch_one(pool)
+        .await?;
+        if !sigue {
+            info!("WhatsApp: llegó historial pedido de un chat que ya se borró; no se guarda");
+        }
+        siguen.insert(chat.clone(), sigue);
+    }
+    Ok((
+        filas.into_iter().filter(|f| siguen[&f.chat]).collect(),
+        cambios.into_iter().filter(|c| siguen[&c.chat]).collect(),
+    ))
 }
 
 /// El teléfono de un número propio (se sabe al vincularlo).
@@ -2715,7 +2761,9 @@ mod pruebas {
         let mut hm = wa::HistorySyncMsg::default();
         hm.message = MessageField::some(ed);
         h.conversations[0].messages.push(hm);
-        anotar_historial(&buzon, "n1", &cliente, &h).await.unwrap();
+        anotar_historial(&buzon, "n1", &cliente, &h, false)
+            .await
+            .unwrap();
         crate::sincronizar::revisar(&destino, &mut buzon)
             .await
             .unwrap();
@@ -2749,7 +2797,7 @@ mod pruebas {
         g1.key = MessageField::some(clave());
         g1.message_timestamp = Some(1_797_000_400);
         g1.message = MessageField::some(texto("Mañana no hay acceso"));
-        anotar_historial(&buzon, "n1", &cliente, &historial_de_grupo(g1))
+        anotar_historial(&buzon, "n1", &cliente, &historial_de_grupo(g1), false)
             .await
             .unwrap();
         let mut borrado = wa::WebMessageInfo::default();
@@ -2759,7 +2807,7 @@ mod pruebas {
         borrado
             .message_stub_parameters
             .push("573000000007@s.whatsapp.net".into());
-        anotar_historial(&buzon, "n1", &cliente, &historial_de_grupo(borrado))
+        anotar_historial(&buzon, "n1", &cliente, &historial_de_grupo(borrado), false)
             .await
             .unwrap();
         crate::sincronizar::revisar(&destino, &mut buzon)
