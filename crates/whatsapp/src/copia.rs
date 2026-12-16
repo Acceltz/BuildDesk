@@ -79,6 +79,8 @@ pub struct Copia {
     jids: HashMap<i64, Jid>,
     /// `jid_map`: el número de teléfono de un identificador interno («lid»).
     lid_a_telefono: HashMap<i64, i64>,
+    /// Lo contrario: el «lid» de una fila de teléfono.
+    telefono_a_lid: HashMap<i64, i64>,
     esquema: Esquema,
     /// El nombre del archivo que se abrió (p. ej. `msgstore.db.crypt15`).
     pub archivo: String,
@@ -152,6 +154,7 @@ pub async fn abrir(celular: Arc<dyn Celular>, clave: Clave, temporal: &Path) -> 
             carpeta,
             pool,
             jids,
+            telefono_a_lid: lid_a_telefono.iter().map(|(l, t)| (*t, *l)).collect(),
             lid_a_telefono,
             esquema,
             archivo,
@@ -337,6 +340,8 @@ struct Destinado {
     es_grupo: bool,
     /// El teléfono de la persona (chat de una persona).
     numero: Option<String>,
+    /// La otra forma del mismo chat (`<lid>@lid`, si se conoce): el Tablero puede tenerlo guardado así.
+    otra: Option<String>,
 }
 
 impl Copia {
@@ -366,20 +371,31 @@ impl Copia {
                 jid: format!("{}@g.us", j.usuario),
                 es_grupo: true,
                 numero: None,
+                otra: None,
             }),
             "s.whatsapp.net" | "lid" => {
                 let (usuario, telefono) = self.persona(fila)?;
                 Some(if telefono {
+                    let lid = if j.servidor == "lid" {
+                        Some(fila)
+                    } else {
+                        self.telefono_a_lid.get(&fila).copied()
+                    };
                     Destinado {
                         jid: format!("{usuario}@s.whatsapp.net"),
                         es_grupo: false,
                         numero: Some(usuario),
+                        otra: lid
+                            .and_then(|l| self.jids.get(&l))
+                            .filter(|l| l.servidor == "lid" && !l.usuario.is_empty())
+                            .map(|l| format!("{}@lid", l.usuario)),
                     }
                 } else {
                     Destinado {
                         jid: format!("{usuario}@lid"),
                         es_grupo: false,
                         numero: None,
+                        otra: None,
                     }
                 })
             }
@@ -397,7 +413,12 @@ impl Copia {
         if x.es_grupo {
             return Ok(x.jid.clone());
         }
-        numeros::chat_de_persona(d.pool, d.org, propio, std::slice::from_ref(&x.jid), &x.jid).await
+        // Las dos formas (número y «lid»): un chat guardado de cualquiera de las dos no se repite. Uno nuevo queda
+        // con el número.
+        let formas: Vec<String> = std::iter::once(x.jid.clone())
+            .chain(x.otra.clone())
+            .collect();
+        numeros::chat_de_persona(d.pool, d.org, propio, &formas, &x.jid).await
     }
 
     /// Los chats de la copia (los que tienen algo que guardar), del más reciente al más viejo.
@@ -1022,7 +1043,16 @@ async fn poner_archivos(
             .map_err(|x| mal(x.to_string()))?;
             let (huella, tamano) = match traido {
                 Ok(x) => x,
-                Err(x) if x.kind() == std::io::ErrorKind::NotFound => {
+                // No está, o la base del celular trae una ruta que no puede ser («:», «\\», un nulo, «*»…): se cuenta
+                // como que falta y se sigue (si no, la importación se detendría ahí cada vez).
+                Err(x)
+                    if matches!(
+                        x.kind(),
+                        std::io::ErrorKind::NotFound
+                            | std::io::ErrorKind::InvalidInput
+                            | std::io::ErrorKind::InvalidFilename
+                    ) =>
+                {
                     let _ = std::fs::remove_file(&temporal);
                     totales.archivos_faltan += 1;
                     return Ok(());

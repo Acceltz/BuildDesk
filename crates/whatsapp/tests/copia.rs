@@ -30,6 +30,11 @@ fn foto(n: u8) -> Vec<u8> {
 
 /// La carpeta «WhatsApp» del celular, copiada al PC: la copia cifrada y las fotos (menos una, que «falta»).
 async fn celular(dir: &Path) -> PathBuf {
+    celular_con(dir, "").await
+}
+
+/// Igual, con `extra` (SQL) agregado a la base del celular.
+async fn celular_con(dir: &Path, extra: &str) -> PathBuf {
     let wa = dir.join("WhatsApp");
     std::fs::create_dir_all(wa.join("Databases")).unwrap();
     std::fs::create_dir_all(wa.join("Media/WhatsApp Images/Sent")).unwrap();
@@ -114,6 +119,12 @@ async fn celular(dir: &Path) -> PathBuf {
     .execute(&pool)
     .await
     .unwrap();
+    if !extra.is_empty() {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(extra.to_string()))
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
     pool.close().await;
     let base = std::fs::read(&ruta).unwrap();
     std::fs::remove_file(&ruta).unwrap();
@@ -136,6 +147,10 @@ struct Prueba {
 }
 
 async fn preparar() -> Prueba {
+    preparar_con("").await
+}
+
+async fn preparar_con(extra: &str) -> Prueba {
     let b = banco().await;
     sqlx::query(
         "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada) VALUES ('c1', ?, 'Obra', ?, 'x')",
@@ -146,7 +161,7 @@ async fn preparar() -> Prueba {
     .await
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let wa = celular(dir.path()).await;
+    let wa = celular_con(dir.path(), extra).await;
     let temporal = dir.path().join("temporal");
     std::fs::create_dir_all(&temporal).unwrap();
     Prueba {
@@ -402,6 +417,64 @@ async fn se_detiene_y_sigue_sin_repetir() {
     assert_eq!(p.b.contar("SELECT COUNT(*) FROM wa_adjuntos").await, 2);
     let a = avance.lock().unwrap().clone();
     assert_eq!(a.chats, 1, "el avance es del último pedido que lo usó");
+    c.cerrar().await;
+}
+
+#[tokio::test]
+async fn un_chat_guardado_con_su_lid_no_se_repite_y_las_rutas_raras_cuentan_como_que_faltan() {
+    // Un chat con 573000000002 (que WhatsApp también conoce por su «lid» 111111111111111): un texto y tres fotos
+    // con rutas que no pueden ser en el PC.
+    let p = preparar_con(&format!(
+        "INSERT INTO chat (_id, jid_row_id, subject) VALUES (4, 3, NULL);
+         INSERT INTO message (_id, chat_row_id, from_me, key_id, sender_jid_row_id, timestamp, message_type, text_data)
+             VALUES (50, 4, 0, 'L1', 0, {t0}, 0, 'Hola desde el lid'),
+                    (51, 4, 0, 'L2', 0, {t1}, 1, NULL),
+                    (52, 4, 0, 'L3', 0, {t2}, 1, NULL),
+                    (53, 4, 0, 'L4', 0, {t3}, 1, NULL),
+                    (54, 4, 1, 'L5', 0, {t4}, 0, 'Recibido');
+         INSERT INTO message_media (message_row_id, chat_row_id, file_path, file_size, mime_type, file_hash) VALUES
+             (51, 4, 'Media/WhatsApp Images/IMG:raro.jpg', 20, 'image/jpeg', NULL),
+             (52, 4, 'Media/WhatsApp Images/IMG' || char(0) || 'nulo.jpg', 20, 'image/jpeg', NULL),
+             (53, 4, 'Media/WhatsApp Images/IMG*estrella.jpg', 20, 'image/jpeg', NULL);",
+        t0 = T + 7_200_000,
+        t1 = T + 7_201_000,
+        t2 = T + 7_202_000,
+        t3 = T + 7_203_000,
+        t4 = T + 7_204_000,
+    ))
+    .await;
+    // El motor ya lo guardó con el «lid» (así llegan algunos chats nuevos).
+    sqlx::query(
+        "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+             VALUES ('w9', ?1, '111111111111111@lid', 'Almacenista', 0, 'x');
+         INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha, texto,
+                                  tipo, creado, origen)
+             VALUES ('m9', ?1, 'w9', 'L1', '111111111111111', 'Almacenista', 0, '2026-12-01T15:00:00Z',
+                     'Hola desde el lid', 'texto', 'x', 'motor')",
+    )
+    .bind(ORG)
+    .execute(&p.b.pool)
+    .await
+    .unwrap();
+    let c = p.abrir().await;
+    let chats = c.chats(&p.b.destino(), Some(PROPIO)).await.unwrap();
+    let x = chats.iter().find(|x| x.id == 4).unwrap();
+    assert_eq!(x.en_tablero.as_deref(), Some("w9"), "es el mismo chat");
+    assert_eq!(x.numero.as_deref(), Some("573000000002"));
+
+    let (t, terminado) = p.traer(&c, &[4]).await;
+    assert!(terminado, "las rutas raras no detienen la importación");
+    assert_eq!(t.chats_nuevos, 0);
+    assert_eq!((t.nuevos, t.ya_estaban + t.juntados), (4, 1));
+    assert_eq!((t.archivos_faltan, t.traidos), (3, 0));
+    assert_eq!(
+        p.b.contar("SELECT COUNT(*) FROM wa_chats WHERE canal_id LIKE '%573000000002%'")
+            .await,
+        0,
+        "no se crea otro chat con el número"
+    );
+    assert_eq!(mensajes(&p.b, "111111111111111@lid").await.len(), 5);
+    assert_eq!(p.b.contar("SELECT COUNT(*) FROM wa_adjuntos").await, 0);
     c.cerrar().await;
 }
 

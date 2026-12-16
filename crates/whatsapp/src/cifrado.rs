@@ -90,6 +90,19 @@ pub enum ErrorCopia {
     Danada,
     #[error("no se pudo leer o escribir la copia: {0}")]
     Archivo(#[from] io::Error),
+    #[error(
+        "No se pudo escribir la copia abierta en este PC: revise que quede espacio en el disco ({0})"
+    )]
+    Escribir(io::Error),
+}
+
+/// Un error al pasarle datos a zlib: si los datos no son zlib (otra clave), `mala`; si falló el escribir en el
+/// disco (lleno, por ejemplo), eso.
+fn de_zlib(e: io::Error, mala: ErrorCopia) -> ErrorCopia {
+    match e.kind() {
+        io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData => mala,
+        _ => ErrorCopia::Escribir(e),
+    }
 }
 
 /// Lee un número «varint» de protobuf. `None` si se acaba o es demasiado largo.
@@ -293,7 +306,24 @@ pub fn descifrar(origen: &Path, destino: &Path, clave: &Clave) -> Result<(), Err
 }
 
 fn descifrar_en(origen: &Path, destino: &Path, clave: &Clave) -> Result<(), ErrorCopia> {
-    let mut f = File::open(origen)?;
+    let f = File::open(origen)?;
+    let salida = BufWriter::with_capacity(
+        1 << 16,
+        File::create(destino).map_err(ErrorCopia::Escribir)?,
+    );
+    let mut salida = descifrar_hacia(f, clave, salida)?;
+    salida.flush().map_err(ErrorCopia::Escribir)?;
+    drop(salida);
+    let mut inicio_base = [0u8; 16];
+    let n = leer_lo_que_haya(&mut File::open(destino)?, &mut inicio_base)?;
+    if &inicio_base[..n] != b"SQLite format 3\0" {
+        return Err(ErrorCopia::Danada);
+    }
+    Ok(())
+}
+
+/// Descifra y descomprime la copia `f` hacia `salida` (y la devuelve, para vaciarla).
+fn descifrar_hacia<W: Write>(mut f: File, clave: &Clave, salida: W) -> Result<W, ErrorCopia> {
     let total = f.metadata()?.len();
     let (inicio, iv) = cabecera(&mut BufReader::new(&mut f))?;
     let (fin, etiqueta) = final_de(&mut f, total, inicio)?;
@@ -303,7 +333,6 @@ fn descifrar_en(origen: &Path, destino: &Path, clave: &Clave) -> Result<(), Erro
 
     f.seek(SeekFrom::Start(inicio))?;
     let mut lector = BufReader::with_capacity(1 << 16, f.take(fin - inicio));
-    let salida = BufWriter::with_capacity(1 << 16, File::create(destino)?);
     let mut zlib = flate2::write::ZlibDecoder::new(salida);
     let mut buf = vec![0u8; 1 << 16];
     let mut primero = true;
@@ -320,9 +349,9 @@ fn descifrar_en(origen: &Path, destino: &Path, clave: &Clave) -> Result<(), Erro
             return Err(ErrorCopia::ClaveMala);
         }
         primero = false;
-        if zlib.write_all(&buf[..n]).is_err() {
+        if let Err(e) = zlib.write_all(&buf[..n]) {
             buf.zeroize();
-            return Err(ErrorCopia::ClaveMala);
+            return Err(de_zlib(e, ErrorCopia::ClaveMala));
         }
     }
     buf.zeroize();
@@ -330,15 +359,7 @@ fn descifrar_en(origen: &Path, destino: &Path, clave: &Clave) -> Result<(), Erro
         // La clave no es (casi seguro) o el archivo se dañó: no hay forma de saber cuál, y no se dice más.
         return Err(ErrorCopia::ClaveMala);
     }
-    let mut salida = zlib.finish().map_err(|_| ErrorCopia::Danada)?;
-    salida.flush()?;
-    drop(salida);
-    let mut inicio_base = [0u8; 16];
-    let n = leer_lo_que_haya(&mut File::open(destino)?, &mut inicio_base)?;
-    if &inicio_base[..n] != b"SQLite format 3\0" {
-        return Err(ErrorCopia::Danada);
-    }
-    Ok(())
+    zlib.finish().map_err(|e| de_zlib(e, ErrorCopia::Danada))
 }
 
 /// Cifra una base como lo hace WhatsApp (para las pruebas: así se arma una copia inventada). `extra`: bytes de
@@ -495,5 +516,45 @@ mod pruebas {
             descifrar(&copia, &salida, &clave),
             Err(ErrorCopia::OtroTipo)
         ));
+    }
+
+    /// Un disco que se llena después de `cabe` bytes.
+    struct DiscoLleno {
+        cabe: usize,
+    }
+    impl Write for DiscoLleno {
+        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+            if self.cabe == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::StorageFull,
+                    "no queda espacio",
+                ));
+            }
+            let n = b.len().min(self.cabe);
+            self.cabe -= n;
+            Ok(n)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn el_disco_lleno_no_se_confunde_con_la_clave_mala() {
+        let dir = tempfile::tempdir().unwrap();
+        let clave = Clave::de_texto(CLAVE).unwrap();
+        let copia = dir.path().join("msgstore.db.crypt15");
+        std::fs::write(&copia, cifrar(&base_de_mentira(), &clave, [3u8; 16], 0)).unwrap();
+        for cabe in [0, 1000, 150_000] {
+            let e = descifrar_hacia(File::open(&copia).unwrap(), &clave, DiscoLleno { cabe })
+                .err()
+                .expect("con el disco lleno no se abre");
+            assert!(matches!(e, ErrorCopia::Escribir(_)), "{cabe}: {e}");
+            assert!(e.to_string().contains("espacio en el disco"), "{e}");
+            assert_ne!(e.to_string(), CLAVE_MALA);
+        }
+        // Con espacio, abre.
+        let r = descifrar_hacia(File::open(&copia).unwrap(), &clave, Vec::new()).unwrap();
+        assert_eq!(r, base_de_mentira());
     }
 }
