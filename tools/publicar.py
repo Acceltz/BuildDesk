@@ -98,7 +98,10 @@ def main():
     for nombre, r in [("usuario", rutas["usuario"]), ("cargo", rutas["cargo"]), ("rustup", rutas["rustup"]),
                       ("tablero", fuente)]:
         banderas.append(f"--remap-path-prefix={r}={nombre}")
-    entorno = dict(os.environ, CARGO_ENCODED_RUSTFLAGS="\x1f".join(banderas), CARGO_TARGET_DIR=str(obra / "target"))
+    # El código en C de algunas librerías (aws-lc) guarda su ruta sin que Rust la cambie: por eso las librerías se
+    # bajan aparte a una carpeta neutra (CARGO_HOME propio), y no se usan las de la carpeta del usuario.
+    entorno = dict(os.environ, CARGO_ENCODED_RUSTFLAGS="\x1f".join(banderas), CARGO_TARGET_DIR=str(obra / "target"),
+                   CARGO_HOME=str(obra / "cargo"))
     entorno.pop("RUSTFLAGS", None)
     correr(["cargo", "build", "--release", "--locked", "-p", "escritorio", "-p", "tablero"], cwd=fuente, env=entorno)
 
