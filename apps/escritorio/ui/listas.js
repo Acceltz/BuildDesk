@@ -91,11 +91,10 @@ async function verLista(id) {
   const activas = v.filas.filter((f) => f.estado !== "descartado");
   const ocupado = v.trabajando ? "disabled" : "";
   const revisada = !!v.revisada;
-  const claudeEtiqueta = typeof abrirClaudeEtiqueta === "function";
   $("vista").innerHTML = `
     <div class="row mb"><button class="btn" id="l-volver">← Todas las listas</button><h2 class="grow" style="margin:0">${esc(v.nombre)}</h2>
       <span class="pill AZUL" title="Etiqueta de la lista">${esc(v.etiqueta ?? "(etiqueta borrada)")}</span>
-      <button class="btn" id="l-claude" ${claudeEtiqueta && v.etiqueta ? "" : "disabled"}>${ico("propuestas")}${claudeEtiqueta ? "Claude de esta lista" : "Llega con el Claude por etiqueta"}</button>
+      <button class="btn" id="l-claude" ${v.etiqueta ? "" : "disabled"} title="El Claude de la etiqueta de la lista">${ico("propuestas")}Claude de esta lista</button>
       <button class="btn peligro" id="l-borrar" ${ocupado}>Borrar lista</button></div>
     ${v.trabajando ? `<div class="info mb">Claude está trabajando en esta lista. Puede seguir usando el Tablero; vuelva en un momento.</div>` : ""}
 
@@ -128,7 +127,10 @@ async function verLista(id) {
     verListas();
   };
   $("l-volver").addEventListener("click", vol);
-  $("l-claude").addEventListener("click", () => claudeEtiqueta && abrirClaudeEtiqueta(v.etiqueta_id));
+  // El Claude de la lista es el de su etiqueta (claude.js); se prende al crear la lista y aquí otra vez por si se apagó.
+  $("l-claude").addEventListener("click", () =>
+    pedir("claude_etiqueta", { etiqueta_id: v.etiqueta_id, prender: true }).then(() => abrirClaudeEtiqueta(v.etiqueta_id), fallo)
+  );
   conConfirmacion($("l-borrar"), "¿Borrar? Toque otra vez", () =>
     pedir("borrar_lista", { id }).then((b) => {
       aviso(`Lista borrada: ${b.filas} filas y ${b.archivos} documentos.`);

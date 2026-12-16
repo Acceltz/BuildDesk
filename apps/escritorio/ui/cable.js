@@ -1,7 +1,7 @@
 // WhatsApp → «Traer historial del celular por cable» (paso 4.6d, mitad «cable»): los pasos para prender la
 // depuración USB y la copia cifrada, y el estado de la conexión (buscando / esperando que acepte / conectado).
 // Mientras el cajón está abierto pregunta cada segundo cómo va. Cerrar el cajón no desconecta.
-// La otra mitad (abrir la copia y escoger los chats), si existe, es la función `escogerChatsCelular()`.
+// Abrir la copia y escoger los chats (del cable o de una carpeta copiada a mano) es `escogerChatsCelular()` de celular.js.
 // Usa lo de app.js (pedir, esc, $, cajon, fallo, I, ico) y tamanoGrande de espacio.js.
 "use strict";
 
@@ -28,7 +28,7 @@ function pintarCable(e) {
       ? `<div class="info mt">Está la copia cifrada de WhatsApp (${esc(tamanoGrande(c.tamano))}, del ${esc(fechaCable(c.fecha))}). Si quiere lo más reciente, haga una copia ahora en WhatsApp (paso 2) y toque «Revisar otra vez».</div>`
       : `<div class="nota mt">${e.copia.otras ? "WhatsApp tiene copias en el celular, pero no la <b>cifrada de extremo a extremo</b>: el Tablero no las puede abrir." : "No hay ninguna copia de WhatsApp en el celular."} Haga el paso 2 y toque «Revisar otra vez».</div>`;
     copia += `<div class="row mt"><button class="btn sm" id="cb-revisar">Revisar otra vez</button><span class="grow"></span>${
-      c && typeof escogerChatsCelular === "function" ? `<button class="btn primary" id="cb-seguir">Seguir: escoger los chats</button>` : ""
+      c ? `<button class="btn primary" id="cb-seguir">Seguir: escoger los chats</button>` : ""
     }</div>`;
   }
   const a = e.avance;
@@ -80,6 +80,7 @@ function abrirCable() {
       <li>En el celular sale <b>«¿Permitir depuración USB?»</b>: marque «Permitir siempre desde esta computadora» y toque <b>Permitir</b>.</li>
     </ol>
     <div class="card mt" id="cb-estado"><div class="empty">Mirando…</div></div>
+    <p class="small mt">¿Ya copió al PC la carpeta <b>Android › media › com.whatsapp › WhatsApp</b> del celular? <button class="btn sm" id="cb-carpeta">Abrirla desde la carpeta</button></p>
     <details class="mt small"><summary>Si no lo encuentra</summary>
       <ul>
         <li>Pruebe otro cable (algunos solo cargan) u otro puerto del PC.</li>
@@ -93,8 +94,9 @@ function abrirCable() {
     if (ev.target.closest("#cb-buscar")) mirarCable("cable_buscar");
     else if (ev.target.closest("#cb-soltar")) mirarCable("cable_soltar");
     else if (ev.target.closest("#cb-revisar")) mirarCable("cable_revisar");
-    else if (ev.target.closest("#cb-seguir")) escogerChatsCelular();
+    else if (ev.target.closest("#cb-seguir")) escogerChatsCelular("cable");
   });
+  $("cb-carpeta").addEventListener("click", () => escogerChatsCelular("carpeta"));
   mirarCable();
   relojCable = setInterval(mirarCable, 1000);
 }

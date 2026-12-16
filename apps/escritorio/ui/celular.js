@@ -1,32 +1,40 @@
-// WhatsApp → «Abrir la copia del celular» (paso 4.6d): la carpeta WhatsApp que el usuario copió del celular (Android)
-// y la clave de 64 dígitos de la copia cifrada (no se guarda en ningún lado: el campo se borra apenas se usa). Se ven
+// WhatsApp → «Abrir la copia del celular» (paso 4.6d): la copia cifrada sale del celular conectado por cable (cable.js,
+// «Seguir: escoger los chats») o de la carpeta WhatsApp que el usuario copió del celular (Android) al PC; un solo
+// camino para los dos. La clave de 64 dígitos no se guarda en ningún lado: el campo se borra apenas se usa. Se ven
 // los chats de la copia, se escogen y se guardan por detrás sin repetir nada; se puede detener y seguir.
 // Usa lo de app.js y numeros.js (pedir, esc, $, cajon, cerrarCajon, aviso, fallo, estado, ir, verWhatsapp, nombreNumero).
 "use strict";
-
-// El icono del botón de WhatsApp (un celular).
-I.celular = '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>';
 
 const celularFecha = (t) => (t ? new Date(t).toLocaleDateString("es-CO", { dateStyle: "medium" }) : "—");
 let celularSondeo = null;
 // Los chats escogidos la última vez (para «Seguir»).
 let celularEscogidos = [];
 
-async function celularAbrir() {
+// `desde`: "cable" (el celular conectado por cable) o "carpeta" (la carpeta copiada a mano).
+async function celularAbrir(desde) {
   const a = await pedir("celular_avance");
   if (a.estado === "trabajando") return celularVerAvance();
+  const cable = desde === "cable";
   const numeros = (estado.numerosWa || []).filter((n) => n.numero);
   cajon(
     "Abrir la copia del celular",
-    `<div class="info mb"><b>Antes, en el celular (Android):</b><br>
+    `${
+      cable
+        ? `<div class="info mb">La copia cifrada se lee del <b>celular conectado por cable</b>, con sus fotos y archivos.</div>`
+        : `<div class="info mb"><b>Antes, en el celular (Android):</b><br>
        1. WhatsApp → Ajustes → Chats → Copia de seguridad → «Copia de seguridad cifrada de extremo a extremo»: actívela con
        «Usar clave de 64 dígitos» y guarde la clave.<br>
        2. Toque «Guardar» para hacer una copia nueva.<br>
-       3. Con el cable, copie al PC la carpeta <b>Android › media › com.whatsapp › WhatsApp</b> (como se copian las fotos).</div>
+       3. Con el cable, copie al PC la carpeta <b>Android › media › com.whatsapp › WhatsApp</b> (como se copian las fotos).</div>`
+    }
      <div class="form">
-       <label for="c-carpeta">Carpeta WhatsApp</label>
+       ${
+         cable
+           ? ""
+           : `<label for="c-carpeta">Carpeta WhatsApp</label>
        <div class="row"><input id="c-carpeta" placeholder="La carpeta que copió del celular" style="flex:1"><button class="btn" id="c-escoger">Escoger…</button></div>
-       <div class="ayuda">Escoja el archivo msgstore.db.crypt15 que está en WhatsApp › Databases.</div>
+       <div class="ayuda">Escoja el archivo msgstore.db.crypt15 que está en WhatsApp › Databases.</div>`
+       }
        <label for="c-clave">Clave de 64 dígitos</label>
        <input id="c-clave" type="password" autocomplete="off" spellcheck="false" placeholder="La que le mostró WhatsApp">
        <div class="ayuda">No se guarda en ningún lado: se usa solo para abrir la copia en este PC.</div>
@@ -42,7 +50,7 @@ async function celularAbrir() {
      <div id="c-res" style="margin-top:16px"></div>`,
     true
   );
-  $("c-escoger").addEventListener("click", async () => {
+  $("c-escoger")?.addEventListener("click", async () => {
     try {
       const carpeta = await pedir("celular_elegir");
       if (carpeta) $("c-carpeta").value = carpeta;
@@ -59,7 +67,7 @@ async function celularAbrir() {
     b.disabled = true;
     res.innerHTML = `<div class="empty">Abriendo la copia… con años de mensajes puede tardar unos minutos.</div>`;
     try {
-      const v = await pedir("celular_abrir", { carpeta: $("c-carpeta").value, clave, numero: $("c-numero")?.value || null });
+      const v = await pedir("celular_abrir", { carpeta: $("c-carpeta")?.value || "", cable, clave, numero: $("c-numero")?.value || null });
       celularLista(v);
     } catch (e) {
       b.disabled = false;
@@ -184,7 +192,5 @@ function celularVerAvance() {
   mirar();
 }
 
-// El botón de WhatsApp (la lista se vuelve a pintar seguido: se escucha en todo el documento).
-document.addEventListener("click", (e) => {
-  if (e.target.closest("#w-celular")) celularAbrir().catch(fallo);
-});
+// Desde el cajón del cable (cable.js): «Seguir: escoger los chats» (cable) o «Abrirla desde la carpeta».
+window.escogerChatsCelular = (desde) => celularAbrir(desde === "carpeta" ? "carpeta" : "cable").catch(fallo);

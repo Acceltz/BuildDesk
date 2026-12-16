@@ -24,9 +24,9 @@ pub mod borrar;
 pub mod cable;
 #[cfg(test)]
 mod carga;
-pub mod conector_viejo;
 pub mod celular;
 pub mod claude;
+pub mod conector_viejo;
 pub mod documentos;
 pub mod ediciones;
 pub mod espacio;
@@ -789,12 +789,13 @@ pub async fn hecho_correo(d: &Datos, id: &str, hecho: bool) -> R<u64> {
         .map_err(texto)
 }
 
-/// Saca el correo o WhatsApp (solo lo de trabajo) a una carpeta de `datos\exportes`.
+/// Saca el correo, WhatsApp o los dos juntos (paso 4.6f; solo lo de trabajo) a una carpeta de `datos\exportes`.
 pub async fn exportar(d: &Datos, que: &str) -> R<tablero::exportar::Exportado> {
     let que = match que {
         "correo" => tablero::exportar::Que::Correo,
         "whatsapp" => tablero::exportar::Que::Whatsapp,
-        _ => return Err("se exporta el correo o WhatsApp".into()),
+        "todo" => tablero::exportar::Que::Todo,
+        _ => return Err("se exporta el correo, WhatsApp o todo junto".into()),
     };
     tablero::exportar::exportar(&d.pool, &d.carpeta, d.org(), que)
         .await
@@ -1775,7 +1776,59 @@ mod pruebas {
             std::fs::read_to_string(d.carpeta.raiz().join(&wa.carpeta).join("wa_mensajes.csv"))
                 .unwrap();
         assert!(mensajes.contains("Vamos") && !mensajes.contains("Te quiero"));
-        assert!(exportar(&d, "todo").await.is_err());
+        assert!(exportar(&d, "otro").await.is_err());
+
+        // Paso 4.6f: todo junto es igual a los dos por separado (cada tabla y cada archivo), más la tabla de qué hay.
+        let todo = exportar(&d, "todo").await.unwrap();
+        let junto = d.carpeta.raiz().join(&todo.carpeta);
+        for (parte, sola) in [("correo", &hecho), ("whatsapp", &wa)] {
+            let sola = d.carpeta.raiz().join(&sola.carpeta);
+            assert_eq!(
+                archivos_de(&junto.join(parte)),
+                archivos_de(&sola),
+                "{parte}: lo mismo que por separado"
+            );
+        }
+        assert_eq!(
+            (todo.archivos, todo.faltan),
+            (hecho.archivos + wa.archivos, hecho.faltan + wa.faltan)
+        );
+        assert_eq!(todo.tablas.len(), hecho.tablas.len() + wa.tablas.len());
+        assert!(todo.tablas.contains(&("correo/correos".into(), 1)));
+        assert!(todo.tablas.contains(&("whatsapp/wa_mensajes".into(), 1)));
+        let contenido = std::fs::read_to_string(junto.join("contenido.csv")).unwrap();
+        assert!(
+            contenido.contains("\"correo\";\"correos.csv\";\"1\""),
+            "{contenido}"
+        );
+        assert!(
+            contenido.contains("\"whatsapp\";\"wa_mensajes.csv\";\"1\""),
+            "{contenido}"
+        );
+        assert!(
+            contenido.contains("\"correo\";\"archivos\";\"1\""),
+            "{contenido}"
+        );
+        assert!(junto.join("LEEME.txt").exists());
+    }
+
+    /// Cada archivo de una carpeta exportada (ruta relativa) con su contenido, sin el LEEME (lleva la hora).
+    fn archivos_de(raiz: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+        let mut todos = Vec::new();
+        let mut pendientes = vec![raiz.to_path_buf()];
+        while let Some(dir) = pendientes.pop() {
+            for e in std::fs::read_dir(&dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    pendientes.push(p);
+                } else if p.file_name().is_some_and(|n| n != "LEEME.txt") {
+                    let rel = p.strip_prefix(raiz).unwrap().display().to_string();
+                    todos.push((rel, std::fs::read(&p).unwrap()));
+                }
+            }
+        }
+        todos.sort();
+        todos
     }
 
     #[tokio::test]

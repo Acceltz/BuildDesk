@@ -33,6 +33,7 @@ use nucleo::dias_habiles::Calendario;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::FromRow;
+use tablero::asistente::consultas::Uso;
 use tablero::asistente::listas::{Imagen, Pedido};
 use tablero::asistente::{no_confiable, nombre_seguro};
 
@@ -102,8 +103,8 @@ fn campos_respuesta(modelo: &str) -> Vec<String> {
 
 // ---------------------------------------------------------------- Claude
 
-/// El ÚNICO punto por donde pasan las consultas a Claude de las listas: cada llamada cuenta como una consulta. Al
-/// juntar la versión 3, aquí se engancha el tope diario común de consultas a Claude (decisión 299).
+/// El ÚNICO punto por donde pasan las consultas a Claude de las listas: cada llamada cuenta como una consulta del
+/// tope diario común de Claude (`[claude] tope_dia`, decisión 299); con el tope cumplido no se le pregunta.
 async fn consultar<P, F>(d: &Datos, pensar: &P, p: Pedido) -> R<Value>
 where
     P: Fn(Pedido) -> F,
@@ -115,6 +116,9 @@ where
                 .into(),
         );
     }
+    tablero::asistente::consultas::contar(&d.pool, &d.config, Uso::Lista)
+        .await
+        .map_err(|e| format!("{e:#}"))?;
     tracing::info!("Listas: una consulta a Claude ({})", p.tarea);
     pensar(p).await.map_err(|e| format!("{e:#}"))
 }
@@ -377,7 +381,7 @@ fn es_personal(nombre: &str) -> bool {
 }
 
 /// Crea la lista. `etiqueta`: el id de una etiqueta que ya existe, o el nombre de una nueva (si ya hay una con ese
-/// nombre, se usa esa).
+/// nombre, se usa esa). Le prende «Claude para esta etiqueta» (el Claude de la lista).
 pub async fn crear_lista(
     d: &Datos,
     nombre: &str,
@@ -423,7 +427,8 @@ pub async fn crear_lista(
             .await
             .map_err(texto)?,
     };
-    // al juntar: prender Claude de la etiqueta (v3-claude fijas)
+    // El Claude de la lista es el de su etiqueta (decisión 299): se prende al crearla (Personal ya se rechazó).
+    super::claude::prender_etiqueta(d, &etiqueta_id, true).await?;
     let id = uuid();
     sqlx::query(
         "INSERT INTO listas (id, organizacion_id, nombre, para_que, etiqueta_id, modelo, columnas, caminos, creada)

@@ -1064,6 +1064,39 @@ async fn por_el_nombre_solo_chats_de_trabajo() {
         Some("w-num"),
         "por el número sí"
     );
+    // Al juntar la versión 3: unido por el número, el chat queda con la etiqueta de la lista pero como estaba (sin
+    // decidir). El Claude de la etiqueta no lo ve hasta que el usuario lo marque de trabajo.
+    let marca: String = sqlx::query_scalar("SELECT marca FROM wa_chats WHERE id = 'w-num'")
+        .fetch_one(&d.pool)
+        .await
+        .unwrap();
+    assert_eq!(marca, "sin_decidir");
+    let etiqueta: String = sqlx::query_scalar("SELECT etiqueta_id FROM listas WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&d.pool)
+        .await
+        .unwrap();
+    let del_claude = tablero::claude::abrir_para_etiqueta(&d.carpeta.base(), &etiqueta)
+        .await
+        .unwrap();
+    let ve = || async {
+        sqlx::query_scalar::<_, String>("SELECT id FROM claude_chats ORDER BY id")
+            .fetch_all(&del_claude)
+            .await
+            .unwrap()
+    };
+    assert_eq!(ve().await, ["w-tr"]);
+    sql(
+        &d,
+        "UPDATE wa_chats SET marca = 'trabajo' WHERE id = 'w-num' AND organizacion_id = ?",
+    )
+    .await;
+    assert_eq!(ve().await, ["w-num", "w-tr"]);
+    sql(
+        &d,
+        "UPDATE wa_chats SET marca = 'sin_decidir' WHERE id = 'w-num' AND organizacion_id = ?",
+    )
+    .await;
 
     // Una fila que quedó unida (de antes) a un chat sin decidir que no tiene su número: no se leen sus mensajes.
     sql(&d, "UPDATE lista_filas SET chat_id = 'w-sd', estado = 'enviado', enviado = '2026-01-01T00:00:00Z'
@@ -1081,4 +1114,49 @@ async fn por_el_nombre_solo_chats_de_trabajo() {
     sql(&d, "UPDATE lista_filas SET telefonos = '573000000041' WHERE nombre = 'Carlos Mesa' AND organizacion_id = ?").await;
     leer_respuestas(&d, &id, &respuestas).await.unwrap();
     assert!(reg.lock().unwrap()[0].texto.contains("Algo personal"));
+}
+
+/// Al juntar la versión 3: crear la lista prende el Claude de su etiqueta, y cada consulta de la lista cuenta en el
+/// tope común de Claude; con el tope cumplido no se le pregunta.
+#[tokio::test]
+async fn la_lista_prende_el_claude_de_su_etiqueta_y_cuenta_en_el_tope() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut d = datos(&tmp).await;
+    d.config.claude.tope_dia = 1;
+    let id = crear_lista(
+        &d,
+        "Cotizaciones",
+        "pedir precios",
+        "Compras",
+        "cotizacion",
+        &[],
+    )
+    .await
+    .unwrap();
+    let con_claude = tablero::asistente::fijas::etiquetas(&d.pool, d.org())
+        .await
+        .unwrap();
+    assert!(
+        con_claude
+            .iter()
+            .any(|e| e.nombre == "Compras" && e.prendida),
+        "{con_claude:?}"
+    );
+    let reg = Registro::default();
+    let pensar = falso(
+        &reg,
+        |_| json!({"texto": "Buenos días, le escribe la obra."}),
+    );
+    base_con_claude(&d, &id, &pensar).await.unwrap();
+    let e = base_con_claude(&d, &id, &pensar).await.unwrap_err();
+    assert!(e.contains("Sigue mañana"), "{e}");
+    assert_eq!(
+        reg.lock().unwrap().len(),
+        1,
+        "con el tope cumplido no se le pregunta"
+    );
+    let cuenta = tablero::asistente::consultas::de_hoy(&d.pool, &d.config)
+        .await
+        .unwrap();
+    assert_eq!((cuenta.hoy, cuenta.lleno), (1, true));
 }

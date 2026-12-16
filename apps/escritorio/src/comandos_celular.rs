@@ -17,15 +17,22 @@ pub async fn celular_elegir() -> R<Option<String>> {
     Err("solo en Windows".into())
 }
 
-/// Abre la copia con la clave (la clave no se guarda en ningún lado).
+/// Abre la copia con la clave (la clave no se guarda en ningún lado), de la carpeta copiada a mano o, con `cable`,
+/// del celular conectado por cable.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn celular_abrir(
     e: Pedido<'_>,
     carpeta: String,
+    cable: Option<bool>,
     clave: String,
     numero: Option<String>,
 ) -> R<celular::Vista> {
-    celular::abrir(&celular::ESTADO, e.datos()?, &carpeta, clave, numero).await
+    let fuente = if cable == Some(true) {
+        celular::Fuente::Cable
+    } else {
+        celular::Fuente::Carpeta(&carpeta)
+    };
+    celular::abrir(&celular::ESTADO, e.datos()?, fuente, clave, numero).await
 }
 
 /// Empieza a guardar los chats escogidos por detrás; cómo va se pregunta con `celular_avance`.

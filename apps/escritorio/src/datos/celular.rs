@@ -111,32 +111,54 @@ async fn numero_propio(d: &Datos, escogido: Option<String>) -> R<Option<String>>
     }
 }
 
+/// De dónde se abre la copia: la carpeta WhatsApp que el usuario copió a mano o el celular conectado por cable
+/// (`datos::cable`). Es el mismo camino para los dos: solo cambia el [`Celular`].
+pub enum Fuente<'a> {
+    Carpeta(&'a str),
+    Cable,
+}
+
 /// Abre la copia con la clave. La clave se borra de la memoria aquí mismo (después de pasarla a bytes, que también
 /// se borran al terminar de abrir).
 pub async fn abrir(
     e: &Estado,
     d: &Datos,
-    carpeta: &str,
+    fuente: Fuente<'_>,
     mut clave: String,
     numero: Option<String>,
 ) -> R<Vista> {
     let leida = Clave::de_texto(&clave);
     clave.zeroize();
     let clave = leida.map_err(texto)?;
+    let celular: Arc<dyn Celular> = match fuente {
+        Fuente::Carpeta(carpeta) => {
+            let carpeta = PathBuf::from(carpeta.trim());
+            if carpeta.as_os_str().is_empty() || !carpeta.is_dir() {
+                return Err("Escoja la carpeta WhatsApp que copió del celular".into());
+            }
+            Arc::new(Carpeta(carpeta))
+        }
+        Fuente::Cable => Arc::from(super::cable::celular()?),
+    };
+    abrir_de(e, d, celular, clave, numero).await
+}
+
+async fn abrir_de(
+    e: &Estado,
+    d: &Datos,
+    celular: Arc<dyn Celular>,
+    clave: Clave,
+    numero: Option<String>,
+) -> R<Vista> {
     if e.trabajando.load(Ordering::SeqCst) {
         return Err(
             "Todavía se están guardando chats de la copia: espere o toque «Detener»".into(),
         );
     }
     let numero = numero_propio(d, numero).await?;
-    let carpeta = PathBuf::from(carpeta.trim());
-    if carpeta.as_os_str().is_empty() || !carpeta.is_dir() {
-        return Err("Escoja la carpeta WhatsApp que copió del celular".into());
-    }
     cerrar(e).await?;
     copia::limpiar_restos(&e.temporal);
     std::fs::create_dir_all(&e.temporal).map_err(texto)?;
-    let celular: Arc<dyn Celular> = Arc::new(Carpeta(carpeta));
     let c = copia::abrir(celular.clone(), clave, &e.temporal)
         .await
         .map_err(texto)?;
@@ -357,19 +379,27 @@ mod pruebas {
         // Clave mala, incompleta, carpeta vacía.
         let mala = "1".repeat(64);
         assert_eq!(
-            abrir(&e, &d, &carpeta, mala, None).await.unwrap_err(),
+            abrir(&e, &d, Fuente::Carpeta(&carpeta), mala, None)
+                .await
+                .unwrap_err(),
             "La clave no abre esta copia"
         );
         assert!(
-            abrir(&e, &d, &carpeta, "123".into(), None)
+            abrir(&e, &d, Fuente::Carpeta(&carpeta), "123".into(), None)
                 .await
                 .unwrap_err()
                 .contains("64 dígitos")
         );
-        assert!(abrir(&e, &d, " ", CLAVE.into(), None).await.is_err());
+        assert!(
+            abrir(&e, &d, Fuente::Carpeta(" "), CLAVE.into(), None)
+                .await
+                .is_err()
+        );
         assert!(traer(&e, &d, vec![1]).await.is_err(), "sin copia abierta");
 
-        let v = abrir(&e, &d, &carpeta, CLAVE.into(), None).await.unwrap();
+        let v = abrir(&e, &d, Fuente::Carpeta(&carpeta), CLAVE.into(), None)
+            .await
+            .unwrap();
         assert_eq!(v.chats.len(), 1);
         assert_eq!(v.chats[0].mensajes, 3);
         assert!(v.chats[0].en_tablero.is_none());
@@ -410,9 +440,15 @@ mod pruebas {
         let d = datos(&tmp.path().join("datos")).await;
         let wa = celular(tmp.path()).await;
         let e = Estado::en(tmp.path().join("temporal"));
-        abrir(&e, &d, &wa.display().to_string(), CLAVE.into(), None)
-            .await
-            .unwrap();
+        abrir(
+            &e,
+            &d,
+            Fuente::Carpeta(&wa.display().to_string()),
+            CLAVE.into(),
+            None,
+        )
+        .await
+        .unwrap();
         let hay = || {
             std::fs::read_dir(tmp.path().join("temporal"))
                 .unwrap()
@@ -433,6 +469,33 @@ mod pruebas {
         // Lo que seguía usándola falla sin romper nada.
         assert!(trabajar(&e, &d, trabajo, vec![1]).await.is_err());
         cerrar_al_salir(&e).await;
+    }
+
+    /// Al juntar la versión 3: la misma copia se abre desde el celular conectado por cable (aquí uno de mentira con
+    /// la copia y sin la foto) y se traen sus chats igual que desde la carpeta. Sin cable conectado, lo dice.
+    #[tokio::test]
+    async fn la_copia_se_abre_tambien_desde_el_cable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = datos(&tmp.path().join("datos")).await;
+        let wa = celular(tmp.path()).await;
+        let e = Estado::en(tmp.path().join("temporal"));
+        let sin_cable = abrir(&e, &d, Fuente::Cable, CLAVE.into(), None)
+            .await
+            .unwrap_err();
+        assert!(
+            sin_cable.contains("Conecte primero el celular"),
+            "{sin_cable}"
+        );
+        let cifrada = std::fs::read(wa.join("Databases/msgstore.db.crypt15")).unwrap();
+        let cable = whatsapp::cable::de_mentira(&[("Databases/msgstore.db.crypt15", &cifrada)]);
+        let clave = Clave::de_texto(CLAVE).unwrap();
+        let v = abrir_de(&e, &d, Arc::new(cable), clave, None)
+            .await
+            .unwrap();
+        assert_eq!((v.chats.len(), v.chats[0].mensajes), (1, 3));
+        let (t, listo) = traer(&e, &d, vec![v.chats[0].id]).await.unwrap();
+        assert!(listo);
+        assert_eq!((t.nuevos, t.archivos_faltan), (3, 1));
     }
 
     /// `traer` con «Detener» ya tocado (como si lo hubieran tocado apenas empezó).

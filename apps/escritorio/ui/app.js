@@ -1006,8 +1006,7 @@ async function verWhatsapp() {
             <select id="w-etiqueta" style="padding:5px 6px">${opcionesEtiqueta(w.etiqueta, "Toda etiqueta")}</select>
             ${filtroNumero("w-numero", w.numero)}
             <button class="btn sm" id="w-importar" title="Importar un chat que exportó desde el celular (.zip o .txt). También puede soltar el archivo en la ventana." aria-label="Importar chat exportado">${ico("importar")}</button>
-            <button class="btn sm" id="w-cable" title="Traer historial del celular por cable (solo Android): años de mensajes y fotos de la copia de WhatsApp" aria-label="Traer historial del celular por cable">${ico("cable")}</button>
-            <button class="btn sm" id="w-celular" title="Abrir la copia de seguridad del celular (Android) con la clave de 64 dígitos y traer los chats que escoja" aria-label="Abrir la copia del celular">${ico("celular")}</button>
+            <button class="btn sm" id="w-cable" title="Traer historial del celular (solo Android): años de mensajes y fotos de la copia cifrada de WhatsApp, por cable o desde la carpeta copiada al PC" aria-label="Traer historial del celular">${ico("cable")}</button>
           </div>
         </div>
         <div id="w-lista">${vistos.length ? vistos.map(itemChat).join("") : vacio("whatsapp", "No hay chats aquí")}</div>
@@ -2232,9 +2231,9 @@ async function confExportar() {
   $("conf").innerHTML = `
     <div class="card">
       <h2>Exportar</h2>
-      <p class="sub">Saca el correo o WhatsApp, cada uno por separado, para pasarlo a la app completa. Solo lo de trabajo: los correos con la etiqueta Personal y los chats que no son de trabajo no salen.</p>
+      <p class="sub">Saca el correo o WhatsApp, cada uno por separado o los dos juntos, para pasarlo a la app completa. Solo lo de trabajo: los correos con la etiqueta Personal y los chats que no son de trabajo no salen.</p>
       <p class="small muted">Queda en una carpeta nueva dentro de la carpeta de datos («exportes»): cada tabla en un archivo que abre Excel (.csv) y, al lado, los archivos (los correos originales, los adjuntos, las fotos y documentos de WhatsApp). Nada sale de su PC.</p>
-      <div class="row"><button class="btn primary" data-exportar="correo">Exportar el correo</button><button class="btn primary" data-exportar="whatsapp">Exportar WhatsApp</button></div>
+      <div class="row"><button class="btn primary" data-exportar="correo">Exportar el correo</button><button class="btn primary" data-exportar="whatsapp">Exportar WhatsApp</button><button class="btn primary" data-exportar="todo" title="El correo y WhatsApp en una sola carpeta, con una tabla (contenido.csv) que dice qué hay">Exportar todo junto</button></div>
       <div id="x-res" class="mt"></div>
     </div>`;
   const botones = document.querySelectorAll("[data-exportar]");
@@ -2246,7 +2245,11 @@ async function confExportar() {
       try {
         const e = await pedir("exportar", { que: b.dataset.exportar });
         const filas = (t) => (e.tablas.find(([n]) => n === t) || [t, 0])[1];
-        const que = b.dataset.exportar === "correo" ? `${filas("correos")} correos` : `${filas("wa_chats")} chats con ${filas("wa_mensajes")} mensajes`;
+        const que = {
+          correo: `${filas("correos")} correos`,
+          whatsapp: `${filas("wa_chats")} chats con ${filas("wa_mensajes")} mensajes`,
+          todo: `${filas("correo/correos")} correos y ${filas("whatsapp/wa_chats")} chats con ${filas("whatsapp/wa_mensajes")} mensajes`,
+        }[b.dataset.exportar];
         res.innerHTML = `<div class="info">Listo: ${que} y ${e.archivos} archivos${e.faltan ? ` (faltan ${e.faltan} que ya no estaban en la carpeta)` : ""}, en «${esc(e.carpeta)}». <button class="btn sm" id="x-abrir">Abrir la carpeta</button></div>`;
         $("x-abrir").addEventListener("click", () => abrir({ relativa: e.carpeta }));
       } catch (err) {

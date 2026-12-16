@@ -291,17 +291,21 @@ mod pruebas {
             MIGRACIONES.iter().count()
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
-        assert_eq!(ultima, 26, "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas");
+        assert_eq!(
+            ultima, 26,
+            "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas"
+        );
         // Lo de antes sigue: lo juntado, la conversación del chat (ahora tipo «chat») y la respuesta de la regla.
         let juntado: String = sqlx::query_scalar("SELECT origen FROM wa_juntados")
             .fetch_one(&pool)
             .await
             .unwrap();
         assert_eq!(juntado, "exportacion");
-        let tipo: String = sqlx::query_scalar("SELECT tipo FROM claude_conversaciones WHERE id = 'c'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let tipo: String =
+            sqlx::query_scalar("SELECT tipo FROM claude_conversaciones WHERE id = 'c'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(tipo, "chat");
         let mensaje: Option<String> =
             sqlx::query_scalar("SELECT mensaje FROM wa_claude_respuestas WHERE id = 'r'")

@@ -8,17 +8,17 @@
 #[cfg(windows)]
 mod avisos;
 mod comandos_borrar;
-mod comandos_conector_viejo;
 mod comandos_cable;
 mod comandos_celular;
 mod comandos_claude;
+mod comandos_conector_viejo;
 mod comandos_correo;
 mod comandos_documentos;
 mod comandos_ediciones;
 mod comandos_evidencia;
 mod comandos_historial;
-mod comandos_stickers;
 mod comandos_listas;
+mod comandos_stickers;
 mod comandos_visor;
 mod datos;
 #[cfg(windows)]

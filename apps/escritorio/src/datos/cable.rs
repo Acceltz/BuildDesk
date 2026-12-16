@@ -88,9 +88,9 @@ pub async fn revisar_copia() -> R<EstadoCable> {
     revisar_de(&PUESTO).await
 }
 
-/// **Para la otra mitad del 4.6d**: el celular conectado por cable, para listar y traer la copia y sus archivos.
-/// Sus métodos bloquean: llamarlos dentro de `spawn_blocking`. El avance de `traer` se ve en este mismo cajón.
-#[allow(dead_code)] // la llama la otra mitad del 4.6d (abrir la copia y escoger los chats) al juntar
+/// El celular conectado por cable, para «Abrir la copia del celular» (`datos::celular`, `Fuente::Cable`): listar y
+/// traer la copia y sus archivos. Sus métodos bloquean: llamarlos dentro de `spawn_blocking`. El avance de `traer`
+/// se ve en este mismo cajón.
 pub fn celular() -> R<Box<dyn Celular>> {
     celular_de(&PUESTO)
 }
