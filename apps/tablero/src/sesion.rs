@@ -30,6 +30,17 @@ impl Escritor {
     pub fn org(&self) -> &str {
         &self.config.organizacion.id
     }
+
+    /// Versión 3.1: el mismo servicio otra vez, con la base que la app ya tiene abierta y su copia del candado
+    /// (después de la pausa del final de «Exportar todo», [`crate::servicio::PAUSA`]), sin cerrar el Tablero.
+    pub fn retomar(carpeta: Carpeta, config: Config, pool: SqlitePool, candado: File) -> Escritor {
+        Escritor {
+            carpeta,
+            config,
+            pool,
+            _candado: candado,
+        }
+    }
 }
 
 /// Para todo lo que escribe: toma el candado (si el servicio o la app están abiertos, se niega), crea

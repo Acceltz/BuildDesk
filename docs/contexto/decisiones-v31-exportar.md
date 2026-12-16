@@ -7,6 +7,9 @@ whatsapp y en los correos».
 Cambio del usuario sobre la contraseña (2026-12-16), tal cual: «hagamoslo pero sin la contraseña, si yo exporto obvio
 no voy a compartir nada de eso, que se traten así todas las exportaciones.»
 
+Queja del usuario sobre los reinicios (2026-12-16), tal cual: «Al desvincular una cuenta la aplicacion se reinicia, no
+tiene sentido». Por eso «Exportar todo» ya no cierra ni vuelve a abrir el Tablero (punto 4).
+
 Código: `apps/tablero/src/copia.rs` (con sus pruebas en `copia/pruebas.rs`), `apps/escritorio/src/datos/copia.rs`,
 `apps/escritorio/src/comandos_copia.rs`, `apps/escritorio/ui/copia.js`. Sin migración nueva y sin librerías nuevas
 (`zip` ya estaba; ahora la usa también `apps/tablero`).
@@ -27,16 +30,22 @@ Código: `apps/tablero/src/copia.rs` (con sus pruebas en `copia/pruebas.rs`), `a
    del zip y aparte de `config.toml`; las sesiones van tal cual. Al cargar, cada clave se vuelve a cifrar con DPAPI del
    usuario de Windows de ese PC. No se agregó Argon2 ni ningún cifrado. Al exportar, la pantalla dice una sola línea:
    «Este archivo trae sus sesiones de WhatsApp y las claves de sus correos: guárdelo como guarda sus claves.» (también
-   sale en el aviso al volver a abrir). Una clave que guardó otra cuenta de Windows no se puede abrir aquí: no va, se
+   sale al terminar, junto a dónde quedó la copia). Una clave que guardó otra cuenta de Windows no se puede abrir aquí: no va, se
    anota en `tablero-copia.json` y al cargar se dice qué cuentas piden «Volver a iniciar sesión».
-4. **El servicio quieto solo lo justo.** Los archivos (lo grande) se copian con el servicio andando. Después se detiene
-   el servicio: el motor de WhatsApp guarda en su sesión lo que tenía en memoria (whatsapp-rust guarda por detrás cada
-   cierto tiempo, así que una sesión copiada en caliente podía quedar atrasada) y la base queda cerrada. Entonces se
+4. **El servicio quieto solo lo justo, sin cerrar el Tablero.** Los archivos (lo grande) se copian con el servicio
+   andando. Después el servicio se pone en pausa (`tablero::servicio::PAUSA`): se cierra en orden, el motor de WhatsApp
+   guarda en su sesión lo que tenía en memoria (whatsapp-rust guarda por detrás cada cierto tiempo, así que una sesión
+   copiada en caliente podía quedar atrasada) y nadie más escribe; no hace el respaldo final y no cierra la base, que
+   la pantalla sigue usando. Entonces se
    copian, al mismo momento, la base, las sesiones, las claves, config.toml y los archivos que llegaron mientras tanto.
    Por qué todo junto: si la base se copiara antes que las sesiones, un mensaje que llegara en medio quedaría dado por
-   recibido en la sesión y faltaría en la base de la copia. Como el servicio no se puede volver a prender sin rehacer
-   la conexión de la pantalla con la base, el Tablero se cierra y se vuelve a abrir solo al terminar (se dice antes en
-   la pantalla) y el resultado sale en el aviso al abrir.
+   recibido en la sesión y faltaría en la base de la copia. Al terminar (bien o mal), el servicio vuelve a arrancar
+   dentro del mismo programa (`Escritor::retomar`, con la misma base y la copia del candado que tiene la app): la
+   pantalla nunca se cierra; mientras tanto dice «Terminando la copia…» y al final «Copia completa lista en …». Si el
+   servicio no puede volver a arrancar, la pantalla lo dice con un botón «Reintentar» (sin cerrar el Tablero). Para
+   que el registro siga llegando a su archivo después de arrancar otra vez, el archivo del registro se cambia por
+   dentro (`nucleo::registro`). Cargar una copia sí cierra y vuelve a abrir el Tablero (punto 6) y la pantalla lo dice
+   antes: «El Tablero se cerrará y se abrirá solo para poner la copia.»
 5. **Espacio y avance.** Antes de empezar se mira con `nucleo::disco::espacio` que la copia quepa en el disco de destino
    (lo que ocupa todo sin comprimir) y que la copia de la base quepa un momento en el disco de los datos; al cargar,
    que quepa lo sacado más el margen de siempre (`disco::PARAR`). La pantalla pregunta cada medio segundo cómo va

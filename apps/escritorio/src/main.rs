@@ -47,8 +47,9 @@ struct Estado {
     caido: Arc<Mutex<Option<String>>>,
     /// Si la vez anterior la app no se cerró bien, el aviso.
     anterior: Mutex<Option<String>>,
-    /// Para pedirle al servicio que se cierre, y esperarlo.
-    servicio: Mutex<Option<(oneshot::Sender<()>, JoinHandle<()>)>>,
+    /// Para pedirle al servicio que se cierre (con el porqué: «app cerrada» o [`tablero::servicio::PAUSA`]), y
+    /// esperarlo.
+    servicio: Mutex<Option<(oneshot::Sender<&'static str>, JoinHandle<()>)>>,
     /// El candado de la carpeta, mientras la app esté abierta: si el servicio se cae, otra app no puede abrir la
     /// base y escribir a la vez.
     candado: Mutex<Option<std::fs::File>>,
@@ -126,11 +127,18 @@ fn arrancar_con(
         config: escritor.config.clone(),
         pool: escritor.pool.clone(),
     };
-    let (cerrar, cierre) = oneshot::channel::<()>();
-    let (ahora, motor) = (e.ahora.clone(), e.motor.clone());
-    let ventana = app.clone();
     #[cfg(windows)]
     avisos::preparar();
+    lanzar(app, e, escritor, &datos);
+    Ok(datos)
+}
+
+/// Corre el servicio por detrás y lo deja en `e.servicio` (para detenerlo). Versión 3.1: también lo vuelve a
+/// arrancar después de la pausa de «Exportar todo» (`comandos_copia`), sin cerrar el Tablero.
+fn lanzar(app: &AppHandle, e: &Estado, escritor: tablero::sesion::Escritor, datos: &Datos) {
+    let (cerrar, cierre) = oneshot::channel::<&'static str>();
+    let (ahora, motor) = (e.ahora.clone(), e.motor.clone());
+    let ventana = app.clone();
     let para_avisos = datos.clone();
     let enlace = tablero::servicio::Enlace {
         ahora: ahora.clone(),
@@ -146,10 +154,7 @@ fn arrancar_con(
     };
     let (caido, aviso) = (e.caido.clone(), app.clone());
     let tarea = tauri::async_runtime::spawn(async move {
-        let cierre = async {
-            let _ = cierre.await;
-            "app cerrada"
-        };
+        let cierre = async { cierre.await.unwrap_or("app cerrada") };
         // Aparte, para enterarse también si se cae con una falla (panic) y avisar a la pantalla (punto 13).
         let servicio =
             tauri::async_runtime::spawn(tablero::servicio::correr(escritor, cierre, enlace));
@@ -163,7 +168,6 @@ fn arrancar_con(
         let _ = aviso.emit("servicio-caido", error);
     });
     *e.servicio.lock().unwrap() = Some((cerrar, tarea));
-    Ok(datos)
 }
 
 /// Un aviso de Windows por chat vigilado con algo nuevo; al tocarlo, la ventana sale al frente con ese chat.
@@ -289,6 +293,7 @@ fn main() {
             comandos_copia::copia_exportar,
             comandos_copia::copia_revisar,
             comandos_copia::copia_cargar,
+            comandos_copia::copia_reanudar,
             enviar_whatsapp,
             enviar_correo,
             respuesta_auto,
@@ -473,7 +478,7 @@ async fn detener_servicio(e: &Estado) {
     let pendiente = e.servicio.lock().unwrap().take();
     if let Some((cerrar, tarea)) = pendiente {
         // Si ya se había caído, no hay a quién avisar (o queda anotado en `caido`): no es un cierre bien hecho.
-        let avisado = cerrar.send(()).is_ok();
+        let avisado = cerrar.send("app cerrada").is_ok();
         let termino = tarea.await.is_ok();
         if avisado && termino && e.caido.lock().unwrap().is_none() {
             e.cerrado_bien

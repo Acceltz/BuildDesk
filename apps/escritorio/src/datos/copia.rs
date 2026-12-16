@@ -24,7 +24,7 @@ pub fn nombre_sugerido() -> String {
     )
 }
 
-/// «Exportar todo (copia completa)». `quieto` detiene el servicio (lo llama la copia cuando ya copió los archivos).
+/// «Exportar todo (copia completa)». `quieto` pone el servicio en pausa (lo llama la copia cuando ya copió los archivos).
 pub async fn exportar<F, Fut>(d: &Datos, destino: &str, quieto: F) -> R<Exportada>
 where
     F: FnOnce() -> Fut,

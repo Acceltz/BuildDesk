@@ -310,9 +310,9 @@ fn largo(ruta: &Path) -> u64 {
 }
 
 /// Exporta todo a `destino` (un archivo `.tablero`). Primero copia los archivos con el servicio andando; después
-/// llama a `quieto` (la app detiene el servicio: el motor de WhatsApp guarda su sesión y la base queda cerrada) y
-/// copia la base, config.toml, las claves, las sesiones y los archivos que llegaron mientras tanto. Si falla, no queda
-/// ningún archivo a medias en `destino`.
+/// llama a `quieto` (la app pone el servicio en pausa: el motor de WhatsApp guarda su sesión; al terminar lo vuelve a
+/// arrancar sin cerrar el Tablero) y copia la base al momento, config.toml, las claves, las sesiones y los archivos
+/// que llegaron mientras tanto. Si falla, no queda ningún archivo a medias en `destino`.
 pub async fn exportar<F, Fut>(
     carpeta: &Carpeta,
     destino: &Path,
@@ -381,8 +381,7 @@ where
     };
 
     // 2. Con el servicio quieto: la base, las sesiones, las claves y config.toml, al mismo momento.
-    avance
-        .fase("Deteniendo el servicio un momento para copiar la base y las sesiones de WhatsApp…");
+    avance.fase("Terminando la copia: el Tablero deja de traer correo y WhatsApp un momento…");
     quieto().await;
     let r = terminar_exportar(carpeta, zip, puestos, &destino, &parcial, avance).await;
     let _ = fs::remove_dir_all(&temporal);
@@ -520,7 +519,7 @@ async fn terminar_exportar(
     m.claves = claves.len();
     m.sin_clave = sin_clave;
 
-    avance.fase("Copiando la base, las sesiones de WhatsApp y las claves…");
+    avance.fase("Terminando la copia: la base, las sesiones de WhatsApp y las claves…");
     let raiz = carpeta.raiz().to_path_buf();
     let config = carpeta.config();
     let (destino, parcial) = (destino.to_path_buf(), parcial.to_path_buf());

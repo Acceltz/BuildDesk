@@ -20,6 +20,11 @@ use tracing::{error, info};
 
 use crate::sesion::Escritor;
 
+/// Versión 3.1: el porqué del cierre cuando es solo una pausa (el tramo final de «Exportar todo»). Se cierra en
+/// orden (los motores de WhatsApp guardan su sesión) pero sin respaldo final y sin cerrar la base, que la pantalla
+/// sigue usando; después la app lo vuelve a arrancar con [`Escritor::retomar`].
+pub const PAUSA: &str = "pausa para la copia completa";
+
 /// Cada cuánto se mira si a alguna cuenta o a WhatsApp le toca.
 const PULSO: Duration = Duration::from_secs(5);
 
@@ -67,7 +72,7 @@ pub async fn correr(
         _ = whatsapp::conector_viejo(&s.pool, &s.carpeta, &org) => {}
         senal = &mut cierre => {
             info!("Cerrando ({senal}) mientras arrancaba");
-            return terminar(&s, &org).await;
+            return terminar(&s, &org, senal).await;
         }
     }
 
@@ -108,11 +113,11 @@ pub async fn correr(
             info!("Cerrando ({senal}) mientras arrancaba");
             historial.iter().for_each(|h| h.abort());
             motores.cerrar().await;
-            return terminar(&s, &org).await;
+            return terminar(&s, &org, senal).await;
         }
     }
     info!("Servicio listo.");
-    loop {
+    let senal = loop {
         let respaldo_a = respaldo::proximo(Local::now().naive_local(), config.respaldo.hora);
         let hasta_respaldo = (respaldo_a - Local::now().naive_local())
             .to_std()
@@ -179,25 +184,32 @@ pub async fn correr(
             }
             _ = tokio::time::sleep(hasta_respaldo) => hacer_respaldo(&s.pool, &s.carpeta, &config).await,
             senal = &mut cierre => {
-                info!("Cerrando ({senal}): respaldo final");
+                info!("Cerrando ({senal})");
                 // Lo que estaba a medias queda bien: cada lote se guarda con su cursor.
                 correos.tareas.abort_all();
                 chats.tareas.abort_all();
                 historial.iter().for_each(|h| h.abort());
                 audios.cerrar(&s.pool).await;
                 motores.cerrar().await;
-                hacer_respaldo(&s.pool, &s.carpeta, &config).await;
-                break;
+                if senal != PAUSA {
+                    hacer_respaldo(&s.pool, &s.carpeta, &config).await;
+                }
+                break senal;
             }
         }
-    }
-    terminar(&s, &org).await
+    };
+    terminar(&s, &org, senal).await
 }
 
 /// Lo último al cerrar. Si alguna consulta de la pantalla sigue leyendo, no se la espera más de unos segundos:
-/// la app debe poder cerrarse y volverse a abrir (con WAL, la base queda bien igual).
-async fn terminar(s: &Escritor, org: &str) -> Result<()> {
+/// la app debe poder cerrarse y volverse a abrir (con WAL, la base queda bien igual). En una [`PAUSA`] la base
+/// queda abierta.
+async fn terminar(s: &Escritor, org: &str, senal: &str) -> Result<()> {
     base::auditar(&s.pool, org, "servicio", "cierre", None).await?;
+    if senal == PAUSA {
+        info!("Servicio en pausa");
+        return Ok(());
+    }
     if tokio::time::timeout(Duration::from_secs(10), s.pool.close())
         .await
         .is_err()
