@@ -278,9 +278,7 @@ fn main() {
             enviar_correo,
             respuesta_auto,
             poner_respuesta_auto,
-            claude_charla,
             panel_claude,
-            claude_nueva,
             poner_nota_claude,
             revisar_alertas,
             claude_programa,
@@ -557,41 +555,9 @@ async fn poner_respuesta_auto(e: Pedido<'_>, chat_id: String, texto: String) -> 
     datos::poner_respuesta_auto(e.datos()?, &chat_id, &texto).await
 }
 
-/// Lo que va haciendo Claude en la charla de un chat (para mostrarlo mientras piensa).
-#[derive(Clone, Serialize)]
-struct PasoClaude {
-    chat_id: String,
-    texto: String,
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn claude_charla(
-    app: AppHandle,
-    e: Pedido<'_>,
-    chat_id: String,
-    pregunta: String,
-) -> R<tablero::asistente::Charla> {
-    let id = chat_id.clone();
-    let paso = move |texto: String| {
-        let _ = app.emit(
-            "claude-paso",
-            PasoClaude {
-                chat_id: id.clone(),
-                texto,
-            },
-        );
-    };
-    datos::claude_charla(e.datos()?, &chat_id, &pregunta, &paso).await
-}
-
 #[tauri::command(rename_all = "snake_case")]
 async fn panel_claude(e: Pedido<'_>, chat_id: String) -> R<datos::PanelClaude> {
     datos::panel_claude(e.datos()?, &chat_id).await
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn claude_nueva(e: Pedido<'_>, chat_id: String) -> R<()> {
-    datos::claude_nueva(e.datos()?, &chat_id).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

@@ -1,5 +1,5 @@
 //! Paso 4.5i: «Abrir en terminal». Abre la misma conversación de Claude Code (`claude --resume <sesión>`) en una
-//! terminal de Windows (Windows Terminal si está, si no PowerShell), en `datos\claude`, con los mismos argumentos que
+//! terminal de Windows (Windows Terminal si está, si no PowerShell), en su carpeta (`datos\claude-fijas\<clave>`), con los mismos argumentos que
 //! el panel (permisos de `programa::permisos`, el conector del Tablero —el de la etiqueta, si es de una etiqueta— y
 //! sus instrucciones), salvo lo que solo sirve sin nadie mirando (`-p` y la salida en JSON).
 //!
@@ -17,14 +17,15 @@ use base64::Engine;
 
 use super::programa::{ENTORNO, Programa};
 
-/// Lo que se abre: el programa, sus argumentos y la carpeta.
+/// Lo que se abre: el programa, sus argumentos y la carpeta. Solo la arma [`armar`] (los campos no se pueden poner
+/// desde fuera), para que «Abrir en terminal» no sirva para abrir otra cosa.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Orden {
-    pub programa: PathBuf,
-    pub args: Vec<String>,
-    pub carpeta: PathBuf,
+    pub(crate) programa: PathBuf,
+    pub(crate) args: Vec<String>,
+    pub(crate) carpeta: PathBuf,
     /// PowerShell suelto necesita su propia consola (el Tablero no tiene).
-    pub consola_nueva: bool,
+    pub(crate) consola_nueva: bool,
 }
 
 /// Dónde están las terminales de este PC.
@@ -70,9 +71,23 @@ pub fn buscar_terminales() -> Terminales {
     }
 }
 
-/// Un texto entre comillas simples de PowerShell (la comilla simple se dobla).
+/// Lo que PowerShell toma como comilla simple: la normal y las tipográficas ‘ ’ ‚ ‛ (U+2018 a U+201B).
+const COMILLAS_SIMPLES: [char; 5] = ['\'', '\u{2018}', '\u{2019}', '\u{201A}', '\u{201B}'];
+
+/// Un texto entre comillas simples de PowerShell: cada comilla de adentro (también las tipográficas, que PowerShell
+/// toma como simples) se dobla repitiendo ese mismo carácter, así el texto queda en un solo argumento literal y no
+/// puede cerrar la comilla y meter otro comando.
 fn comillas(t: &str) -> String {
-    format!("'{}'", t.replace('\'', "''"))
+    let mut s = String::with_capacity(t.len() + 2);
+    s.push('\'');
+    for c in t.chars() {
+        if COMILLAS_SIMPLES.contains(&c) {
+            s.push(c);
+        }
+        s.push(c);
+    }
+    s.push('\'');
+    s
 }
 
 /// Los argumentos del panel, para una terminal con alguien mirando: sin `-p` ni la salida en JSON; lo largo en
@@ -200,8 +215,13 @@ pub fn armar(
     })
 }
 
-/// Abre la terminal. La única ventana del programa: solo se llama cuando el usuario toca «Abrir en terminal».
+/// Abre la terminal. La única ventana del programa: solo se llama cuando el usuario toca «Abrir en terminal», y solo
+/// abre Windows Terminal o PowerShell de este PC.
 pub fn abrir(orden: &Orden) -> Result<()> {
+    let t = buscar_terminales();
+    if !es_terminal(&orden.programa, &t) {
+        bail!("«Abrir en terminal» solo abre Windows Terminal o PowerShell.");
+    }
     std::fs::create_dir_all(&orden.carpeta)?;
     let mut c = std::process::Command::new(&orden.programa); // VENTANA PEDIDA: «Abrir en terminal» (sin_ventanas.rs)
     c.args(&orden.args).current_dir(&orden.carpeta);
@@ -214,9 +234,92 @@ pub fn abrir(orden: &Orden) -> Result<()> {
     Ok(())
 }
 
+fn es_terminal(programa: &Path, t: &Terminales) -> bool {
+    programa == t.powershell || t.windows_terminal.as_deref() == Some(programa)
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    /// Lee los argumentos de `& 'exe' 'a' 'b'…` como PowerShell: cualquiera de las comillas simples abre y cierra,
+    /// y dentro, una comilla seguida de otra es una comilla literal.
+    fn argumentos_de(linea: &str) -> Vec<String> {
+        let mut args = Vec::new();
+        let mut c = linea.chars().peekable();
+        while let Some(x) = c.next() {
+            if !COMILLAS_SIMPLES.contains(&x) {
+                assert!(
+                    x == ' ' || x == '&',
+                    "fuera de comillas quedó {x:?} en {linea}"
+                );
+                continue;
+            }
+            let mut a = String::new();
+            loop {
+                let y = c.next().expect("comilla sin cerrar");
+                if COMILLAS_SIMPLES.contains(&y) {
+                    if c.peek().is_some_and(|z| COMILLAS_SIMPLES.contains(z)) {
+                        a.push(c.next().unwrap());
+                        continue;
+                    }
+                    break;
+                }
+                a.push(y);
+            }
+            args.push(a);
+        }
+        args
+    }
+
+    /// Una etiqueta con comillas tipográficas, `;`, `&` o saltos de línea no rompe la orden ni mete otro comando:
+    /// queda un solo argumento con el nombre tal cual (sin saltos de línea, que quita `nombre_seguro`).
+    #[test]
+    fn un_nombre_raro_queda_en_un_solo_argumento() {
+        let claude = Programa {
+            exe: PathBuf::from(r"C:\x\claude.exe"),
+            antes: Vec::new(),
+            ruta: PathBuf::from("claude.exe"),
+        };
+        for etiqueta in [
+            "Obra d’Ávila",
+            "x’; Start-Process calc; ’",
+            "a‘b‚c‛d'e",
+            "uno; dos & tres\n$(calc)\r`n",
+        ] {
+            let nombre = super::super::fijas::nombre_sesion(etiqueta);
+            assert!(
+                !nombre.contains('\n') && !nombre.contains('\r'),
+                "{nombre:?}"
+            );
+            let args = vec!["--name".to_string(), nombre.clone()];
+            let g = guion(&claude, &args, Path::new(r"C:\datos\claude"));
+            let linea = g.split("; & ").last().unwrap();
+            assert_eq!(
+                argumentos_de(&format!("& {linea}")),
+                [r"C:\x\claude.exe".to_string(), "--name".into(), nombre],
+                "{g}"
+            );
+        }
+    }
+
+    #[test]
+    fn abrir_solo_abre_una_terminal() {
+        let t = Terminales {
+            windows_terminal: Some(PathBuf::from(r"C:\a\wt.exe")),
+            powershell: PathBuf::from(r"C:\w\powershell.exe"),
+        };
+        assert!(es_terminal(Path::new(r"C:\a\wt.exe"), &t));
+        assert!(es_terminal(Path::new(r"C:\w\powershell.exe"), &t));
+        assert!(!es_terminal(Path::new(r"C:\w\calc.exe"), &t));
+        let otra = Orden {
+            programa: PathBuf::from(r"C:\Windows\System32\calc.exe"),
+            args: Vec::new(),
+            carpeta: std::env::temp_dir(),
+            consola_nueva: false,
+        };
+        assert!(abrir(&otra).is_err(), "nunca abre otro programa");
+    }
 
     fn decodificar(b64: &str) -> String {
         let b = base64::engine::general_purpose::STANDARD

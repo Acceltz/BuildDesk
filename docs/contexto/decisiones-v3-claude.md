@@ -48,23 +48,41 @@ Claude.
    (`wt.exe`) si está, si no PowerShell en una consola nueva, con el guion en `-EncodedCommand`. No queda atada al
    Tablero: sigue abierta si se cierra el programa. `tests/sin_ventanas.rs` acepta solo ese `Command::new`, marcado
    «VENTANA PEDIDA» en `asistente/terminal.rs`, y exige que sea uno solo; cualquier otro sin `CREATE_NO_WINDOW`
-   sigue fallando. Si Claude Code no está, el botón lo dice.
+   sigue fallando. La `Orden` solo la arma `terminal::armar` (sus campos no se ponen desde fuera) y `abrir` se niega
+   a abrir algo que no sea el Windows Terminal o el PowerShell de este PC. Si Claude Code no está, el botón lo dice.
+   Cada texto va entre comillas simples de PowerShell doblando también las comillas tipográficas ‘ ’ ‚ ‛, que
+   PowerShell toma como simples (revisión: una etiqueta «Obra d’Ávila» rompía la orden y «x’; …; ’» metía un
+   comando); el nombre pasa por `nombre_seguro` (sin caracteres de control ni saltos de línea). Probado también a
+   mano con PowerShell 5.1: cada nombre llega como un solo argumento.
 8. **Lo hablado fuera del panel se ve en el panel.** Al abrir una conversación se lee el archivo de su sesión
    (`~/.claude/projects/*/<sesión>.jsonl`, o `CLAUDE_CONFIG_DIR`) y se guarda lo dicho después del último mensaje
    guardado: solo textos del usuario y de Claude (ni herramientas, ni subagentes, ni avisos del sistema). Cada
    renglón se lee por separado y lo que no se entiende se salta, para aguantar cambios de formato. No se lee mientras
    Claude contesta en esa conversación.
-9. **Claude Desktop.** Cada conversación es una sesión normal de Claude Code en `datos\claude`, con nombre
+9. **Claude Desktop.** Cada conversación es una sesión normal de Claude Code en su carpeta (punto 10), con nombre
    (`--name`: «Tablero · principal», «Tablero · Cotizaciones»; probado a mano: con `-p` queda el título en la sesión).
    Según la documentación pública de Claude Desktop (https://code.claude.com/docs/en/desktop, «Coming from the
    CLI?»), las sesiones del CLI no aparecen solas en la barra lateral: en la pestaña Code se escribe `/resume` en el
    cuadro de texto y Desktop lista las sesiones que se empezaron en el CLI en este PC (se buscan por título o
    carpeta), y la sigue en la misma sesión; también `claude --desktop --resume <id>`. Desktop y el CLI leen los mismos
-   archivos de configuración, entre ellos los ajustes del proyecto. Por eso el Tablero escribe
-   `datos\claude\.claude\settings.json` (`programa::ajustes_de_carpeta`, del mismo código que los permisos del panel,
-   con su prueba): las mismas prohibiciones, las carpetas de `[claude] escribir` y además **niega el conector del
+   archivos de configuración, entre ellos los ajustes del proyecto. Por eso el Tablero escribe el
+   `.claude\settings.json` de la carpeta de cada conversación (`programa::ajustes_de_carpeta`, del mismo código que
+   los permisos del panel, con su prueba): las mismas prohibiciones, las carpetas de `[claude] escribir` y además **niega el conector del
    Tablero** (`mcp__tablero`), porque Desktop no sabe de qué etiqueta es la conversación y no puede filtrar; para
    consultar el Tablero se usa el panel o la terminal. Claude tampoco puede cambiar `.claude\**`, `.mcp.json` ni
    `CLAUDE.md` de su carpeta (ni en el panel). No se pudo comprobar en este PC si Desktop lista también las sesiones
    hechas con `-p` (las del panel) ni que respete esos ajustes: queda en «Qué revisar». Desktop no tiene el modo
    `dontAsk`: allí pide permiso para lo que no esté permitido.
+10. **Cada conversación con su carpeta, y la de una etiqueta no lee las demás** (revisión del 2026-12-16). Cada una
+    trabaja en `datos\claude-fijas\<clave>` (`principal`, `etiqueta-<id>`), así `/resume` en Desktop o en la terminal
+    solo lista las sesiones de esa conversación. Para la de una etiqueta los permisos niegan leer y escribir
+    `datos\claude` (la del panel de antes, que usaban todos los chats), la carpeta del principal y las de todas las
+    otras etiquetas (también las que aún no tienen Claude, por si se prenden después); el principal sí las lee (ve todo
+    lo de trabajo). Para todos se niegan además `datos\claude-terminal` (las instrucciones de la terminal llevan lo
+    pendiente de todo), `datos\exportes` (CSV de todo el trabajo) y `datos\listas` (de las listas, versión 3: hojas
+    de vida y cotizaciones). Las carpetas no van dentro de `datos\claude` porque los permisos de Claude Code no saben
+    decir «todo menos la mía»: así se puede negar la carpeta de antes entera. Los ajustes de cada carpeta se rehacen con
+    cada pregunta, al abrir la terminal y al prender una etiqueta.
+11. **Lo del panel por chat (4.5d) ya no se llama desde la pantalla**: se quitaron los comandos `claude_charla` y
+    `claude_nueva` (no contaban en el tope). `asistente::charla` y `nueva_conversacion` siguen en la librería con sus
+    pruebas porque `asistente.rs` lo comparten otras ramas; se pueden quitar al juntar la versión.

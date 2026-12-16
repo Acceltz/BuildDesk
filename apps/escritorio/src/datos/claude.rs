@@ -88,9 +88,16 @@ pub async fn otra(d: &Datos, a: &str) -> R<()> {
         .map_err(texto)
 }
 
+/// Prende o apaga «Claude para esta etiqueta» y deja al día la carpeta de cada conversación (cada una con la suya y
+/// sin leer las de las otras etiquetas).
 pub async fn prender_etiqueta(d: &Datos, etiqueta_id: &str, prender: bool) -> R<()> {
     fijas::prender(&d.pool, d.org(), etiqueta_id, prender)
         .await
+        .map_err(texto)?;
+    let tablero = std::path::PathBuf::from(super::conector_claude()?);
+    fijas::preparar(&d.pool, &d.carpeta, &d.config, &tablero, &Ambito::Principal)
+        .await
+        .map(|_| ())
         .map_err(texto)
 }
 

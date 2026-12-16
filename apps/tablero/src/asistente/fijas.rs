@@ -4,7 +4,7 @@
 //! solo él). La de una etiqueta solo ve, por el conector, los chats y correos con esa etiqueta
 //! (`claude::abrir_para_etiqueta`). Las de cada chat del paso 4.5d quedan guardadas para leerlas.
 //!
-//! Cada conversación es una sesión normal de Claude Code en `datos\claude`, con nombre («Tablero · principal»,
+//! Cada conversación es una sesión normal de Claude Code en su carpeta `datos\claude-fijas\<clave>`, con nombre («Tablero · principal»,
 //! «Tablero · Cotizaciones»): se puede seguir en una terminal («Abrir en terminal», [`terminal`]) o en Claude Desktop,
 //! y lo hablado ahí se trae al panel desde el archivo de la sesión ([`sesiones`]).
 
@@ -538,12 +538,72 @@ async fn instrucciones(
     Ok(contexto(ambito, nombre, cwd, &chat, &pendientes))
 }
 
-/// Antes de hablar con Claude: su carpeta con los ajustes que leen Claude Desktop y la terminal a mano.
-fn preparar_carpeta(carpeta: &Carpeta, config: &Config, tablero: &Path) {
+/// Antes de hablar con Claude, y al prender una etiqueta: deja al día la carpeta de cada conversación fija con
+/// Claude (la principal y las de etiquetas prendidas) con los ajustes que leen Claude Desktop y la terminal a mano, y
+/// devuelve los permisos de `ambito`. Cada una tiene su carpeta; la de una etiqueta no lee las de las demás (ni las
+/// de etiquetas que todavía no tienen Claude, por si se prenden después).
+pub async fn preparar(
+    pool: &SqlitePool,
+    carpeta: &Carpeta,
+    config: &Config,
+    tablero: &Path,
+    ambito: &Ambito,
+) -> Result<serde_json::Value> {
+    let org = config.organizacion.id.as_str();
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM etiquetas WHERE organizacion_id = ? ORDER BY id")
+            .bind(org)
+            .fetch_all(pool)
+            .await?;
+    let todas: Vec<String> = std::iter::once(Ambito::Principal)
+        .chain(ids.into_iter().map(Ambito::Etiqueta))
+        .map(|a| a.clave())
+        .collect();
     let programa_dir = tablero.parent().unwrap_or(Path::new(""));
-    if let Err(e) = programa::escribir_ajustes_de_carpeta(programa_dir, carpeta.raiz(), config) {
-        warn!("Claude: no se pudieron dejar los permisos de datos\\claude: {e:#}");
+    let fija = |a: &Ambito| -> (String, bool) { (a.clave(), a.etiqueta().is_some()) };
+    let mut con_claude = vec![Ambito::Principal];
+    con_claude.extend(
+        etiquetas(pool, org)
+            .await?
+            .into_iter()
+            .filter(|e| e.prendida)
+            .map(|e| Ambito::Etiqueta(e.id)),
+    );
+    for a in &con_claude {
+        let (clave, etiqueta) = fija(a);
+        let f = programa::Fija {
+            clave: &clave,
+            etiqueta,
+            todas: &todas,
+        };
+        if let Err(e) =
+            programa::escribir_ajustes_de_carpeta(programa_dir, carpeta.raiz(), config, &f)
+        {
+            warn!("Claude: no se pudieron dejar los permisos de la carpeta {clave}: {e:#}");
+        }
     }
+    let (clave, etiqueta) = fija(ambito);
+    std::fs::create_dir_all(programa::carpeta_fija(carpeta.raiz(), &clave))?;
+    Ok(programa::permisos_fija(
+        programa_dir,
+        carpeta.raiz(),
+        config,
+        &programa::Fija {
+            clave: &clave,
+            etiqueta,
+            todas: &todas,
+        },
+    ))
+}
+
+/// Cambia los permisos del panel (`--settings`) por los de la conversación fija.
+fn con_permisos(mut args: Vec<String>, permisos: &serde_json::Value) -> Vec<String> {
+    if let Some(i) = args.iter().position(|a| a == "--settings")
+        && let Some(v) = args.get_mut(i + 1)
+    {
+        *v = permisos.to_string();
+    }
+    args
 }
 
 /// Una pregunta del usuario a la conversación principal o a la de una etiqueta (desde la sección Claude, o desde un
@@ -570,10 +630,10 @@ pub async fn charla(
     }
     let org = config.organizacion.id.as_str();
     let nombre = nombre(pool, org, ambito).await?;
-    let cwd = carpeta.raiz().join("claude");
+    let cwd = programa::carpeta_fija(carpeta.raiz(), &ambito.clave());
     let sistema = instrucciones(pool, config, ambito, &nombre, &cwd, chat_id).await?;
     let claude = programa::buscar(&config.claude.programa)?;
-    preparar_carpeta(carpeta, config, tablero);
+    let permisos = preparar(pool, carpeta, config, tablero, ambito).await?;
     let titulo = nombre_sesion(&nombre);
     let dir = crate::borrar::dir_de_claude_code();
     seguir(
@@ -584,14 +644,17 @@ pub async fn charla(
         dir.as_deref(),
         |sesion, entrada| {
             let nueva = uuid::Uuid::new_v4().to_string();
-            let mut args = super::argumentos_charla(
-                tablero,
-                carpeta.raiz(),
-                config,
-                &sistema,
-                sesion.as_deref(),
-                &nueva,
-                ambito.etiqueta(),
+            let mut args = con_permisos(
+                super::argumentos_charla(
+                    tablero,
+                    carpeta.raiz(),
+                    config,
+                    &sistema,
+                    sesion.as_deref(),
+                    &nueva,
+                    ambito.etiqueta(),
+                ),
+                &permisos,
             );
             args.extend(["--name".into(), titulo.clone()]);
             let (claude, cwd) = (claude.clone(), cwd.clone());
@@ -698,17 +761,20 @@ async fn armar_terminal(
             (None, s)
         }
     };
-    let cwd = carpeta.raiz().join("claude");
+    let cwd = programa::carpeta_fija(carpeta.raiz(), &ambito.clave());
     let sistema = instrucciones(pool, config, ambito, &nombre, &cwd, None).await?;
-    preparar_carpeta(carpeta, config, tablero);
-    let mut args = super::argumentos_charla(
-        tablero,
-        carpeta.raiz(),
-        config,
-        &sistema,
-        seguir.as_deref(),
-        &nueva,
-        ambito.etiqueta(),
+    let permisos = preparar(pool, carpeta, config, tablero, ambito).await?;
+    let mut args = con_permisos(
+        super::argumentos_charla(
+            tablero,
+            carpeta.raiz(),
+            config,
+            &sistema,
+            seguir.as_deref(),
+            &nueva,
+            ambito.etiqueta(),
+        ),
+        &permisos,
     );
     args.extend(["--name".into(), nombre_sesion(&nombre)]);
     terminal::armar(
@@ -1039,7 +1105,11 @@ mod pruebas {
         )
         .await
         .unwrap();
-        assert_eq!(o.carpeta, carpeta.raiz().join("claude"));
+        // Su propia carpeta de trabajo (no la del principal ni la del panel de antes).
+        assert_eq!(
+            o.carpeta,
+            programa::carpeta_fija(carpeta.raiz(), "etiqueta-cot")
+        );
         let sesion: String = sqlx::query_scalar(
             "SELECT sesion FROM claude_conversaciones WHERE tipo = 'etiqueta' AND cerrada IS NULL",
         )
@@ -1072,17 +1142,45 @@ mod pruebas {
             &std::fs::read_to_string(archivos.join("etiqueta-cot.ajustes.json")).unwrap(),
         )
         .unwrap();
+        // Los mismos permisos del panel para esa etiqueta: sin leer la carpeta del principal, la de otras etiquetas
+        // ni la del panel de antes; lo de la terminal y los exportes tampoco.
+        let todas = [
+            "principal".to_string(),
+            "etiqueta-cot".into(),
+            "etiqueta-obra".into(),
+            "etiqueta-per".into(),
+        ];
         assert_eq!(
             ajustes,
-            programa::permisos(tablero.parent().unwrap(), carpeta.raiz(), &config)
+            programa::permisos_fija(
+                tablero.parent().unwrap(),
+                carpeta.raiz(),
+                &config,
+                &programa::Fija {
+                    clave: "etiqueta-cot",
+                    etiqueta: true,
+                    todas: &todas,
+                }
+            )
         );
-        // Los ajustes de la carpeta (los que lee Claude Desktop) quedaron escritos.
-        assert!(
-            carpeta
-                .raiz()
-                .join("claude/.claude/settings.json")
-                .is_file()
-        );
+        let niega = ajustes["permissions"]["deny"].to_string();
+        for ajena in [
+            "claude-fijas/principal/**",
+            "claude-fijas/etiqueta-obra/**",
+            "claude-terminal/**",
+            "exportes/**",
+        ] {
+            assert!(niega.contains(ajena), "falta {ajena} en {niega}");
+        }
+        assert!(!niega.contains("claude-fijas/etiqueta-cot/**"));
+        // Los ajustes de las carpetas (los que lee Claude Desktop) quedaron escritos: la suya y la del principal.
+        for clave in ["etiqueta-cot", "principal"] {
+            assert!(
+                programa::carpeta_fija(carpeta.raiz(), clave)
+                    .join(".claude/settings.json")
+                    .is_file()
+            );
+        }
         // La principal no lleva filtro de etiqueta; la segunda vez sigue la misma sesión guardada.
         let o = armar_terminal(
             &pool,

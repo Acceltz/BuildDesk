@@ -187,22 +187,6 @@ pub fn conector_claude() -> R<String> {
     Ok(app.with_file_name("tablero.exe").display().to_string())
 }
 
-/// Una pregunta a Claude sobre un chat de trabajo (paso 4.4a): corre Claude Code del PC con el conector y sigue la
-/// conversación guardada de ese chat (paso 4.5d). `paso` recibe lo que va haciendo Claude, para mostrarlo.
-pub async fn claude_charla(
-    d: &Datos,
-    chat_id: &str,
-    pregunta: &str,
-    paso: &(dyn Fn(String) + Send + Sync),
-) -> R<tablero::asistente::Charla> {
-    let tablero = std::path::PathBuf::from(conector_claude()?);
-    tablero::asistente::charla(
-        &d.pool, &d.carpeta, &d.config, &tablero, chat_id, pregunta, paso,
-    )
-    .await
-    .map_err(|e| format!("{e:#}"))
-}
-
 /// Lo que se ve en el panel de Claude de un chat: la conversación guardada, la nota del usuario sobre esa persona o
 /// grupo, y los mensajes que parecen órdenes a una IA (paso 4.5d).
 #[derive(Debug, Serialize)]
@@ -233,13 +217,6 @@ pub async fn panel_claude(d: &Datos, chat_id: &str) -> R<PanelClaude> {
         })
     };
     hecho.await.map_err(|e| format!("{e:#}"))
-}
-
-/// «Empezar otra conversación»: la de ahora queda guardada, pero Claude empieza de cero.
-pub async fn claude_nueva(d: &Datos, chat_id: &str) -> R<()> {
-    tablero::asistente::nueva_conversacion(&d.pool, d.org(), chat_id)
-        .await
-        .map_err(|e| format!("{e:#}"))
 }
 
 /// El usuario escribe la nota «Cómo le hablo y qué le puedo contar» de un chat.
@@ -1238,13 +1215,14 @@ mod pruebas {
                         ('casa', ?1, '573000000002@s.whatsapp.net', 'Casa', 0, 'sin_decidir', '2026-12-14')",
         )
         .await;
-        // Sin «Dejar que Claude lea», ni se abre Claude Code.
-        let e = claude_charla(&d, "obra", "¿Qué falta?", &|_| {})
+        // Sin «Dejar que Claude lea», ni se abre Claude Code (paso 4.5i: desde un chat se pregunta con
+        // `claude::preguntar`, a la conversación de su etiqueta o a la principal).
+        let e = claude::preguntar(&d, "principal", Some("obra"), "¿Qué falta?", &|_| {})
             .await
             .unwrap_err();
         assert!(e.contains("Configuración"), "{e}");
         d.config.claude.leer = true;
-        let e = claude_charla(&d, "casa", "¿Qué falta?", &|_| {})
+        let e = claude::preguntar(&d, "principal", Some("casa"), "¿Qué falta?", &|_| {})
             .await
             .unwrap_err();
         assert!(e.contains("trabajo"), "{e}");
@@ -1256,7 +1234,6 @@ mod pruebas {
         let p = panel_claude(&d, "obra").await.unwrap();
         assert_eq!(p.nota.como_hablo, "De usted, formal.");
         assert!(p.mensajes.is_empty() && p.alertas.is_empty());
-        claude_nueva(&d, "obra").await.unwrap();
         // Claude propone un cambio a la nota: se ve en el panel y se acepta con un clic.
         propuestas::proponer(
             &d.pool,
