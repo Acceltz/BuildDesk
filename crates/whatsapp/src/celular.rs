@@ -18,15 +18,27 @@ pub struct Carpeta(pub PathBuf);
 
 impl Carpeta {
     fn dentro(&self, ruta: &str) -> io::Result<PathBuf> {
-        let partes: Vec<&str> = ruta.split('/').filter(|p| !p.is_empty()).collect();
-        if partes.iter().any(|p| *p == ".." || p.contains(['\\', ':'])) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "ruta fuera de la carpeta",
-            ));
-        }
-        Ok(partes.iter().fold(self.0.clone(), |r, p| r.join(p)))
+        Ok(partes(ruta)?.iter().fold(self.0.clone(), |r, p| r.join(p)))
     }
+}
+
+/// La única regla de rutas para todo [`Celular`] (la carpeta a mano y el cable): los pedazos de `ruta` sin `/` de sobra
+/// ni `.`; con `..`, `\`, `:` o un carácter nulo no deja salir de la carpeta de WhatsApp.
+pub(crate) fn partes(ruta: &str) -> io::Result<Vec<&str>> {
+    let partes: Vec<&str> = ruta
+        .split('/')
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
+    if partes
+        .iter()
+        .any(|p| *p == ".." || p.contains(['\\', ':', '\0']))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "esa ruta queda fuera de la carpeta de WhatsApp",
+        ));
+    }
+    Ok(partes)
 }
 
 impl Celular for Carpeta {
@@ -67,5 +79,25 @@ mod pruebas {
         assert_eq!(std::fs::read(&destino).unwrap(), b"abc");
         assert!(c.traer("../fuera", &destino).is_err());
         assert!(c.listar("C:/Windows").is_err());
+    }
+
+    #[test]
+    fn la_regla_de_rutas_no_deja_salir() {
+        assert_eq!(
+            partes("/Media//./WhatsApp Images/").unwrap(),
+            vec!["Media", "WhatsApp Images"]
+        );
+        assert!(partes("").unwrap().is_empty());
+        for mala in [
+            "../",
+            "Databases/../../..",
+            "..\\Download",
+            "C:/Windows",
+            "./../x",
+            "a\0b",
+        ] {
+            let e = partes(mala).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{mala}");
+        }
     }
 }

@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -27,11 +28,16 @@ pub const CARPETA: &str = "/sdcard/Android/media/com.whatsapp/WhatsApp";
 /// Donde estaba antes (celulares o WhatsApp viejos): se usa solo si la de arriba no existe.
 const CARPETA_VIEJA: &str = "/sdcard/WhatsApp";
 /// Cuánto se espera a que el usuario toque «Permitir» en el celular antes de volver a preguntar.
-const ESPERA_PERMISO: Duration = Duration::from_secs(60);
+pub const ESPERA_PERMISO: Duration = Duration::from_secs(60);
+/// Plazo para todo [`conectar`]: si el celular no contesta ni el saludo (adb «offline», celular reiniciando), se suelta
+/// el USB y quien llama vuelve a intentar.
+pub const PLAZO: Duration = Duration::from_secs(90);
 /// Cada cuánto se avisa el avance de un archivo grande.
 const AVISO_CADA: u64 = 4 * 1024 * 1024;
 /// El nombre con que el celular muestra a este PC en «Opciones de desarrollador» (nada del PC ni del usuario).
 const NOMBRE_LLAVE: &str = "tablero@obras";
+/// La llave de este PC para el celular, cifrada con DPAPI en `claves\cable-adb.bin` (como las de correo).
+const CLAVE_LLAVE: &str = "cable-adb";
 
 /// En qué va [`conectar`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -52,7 +58,10 @@ pub enum Falla {
     SinCelular,
     /// El usuario no tocó «Permitir» a tiempo (se puede volver a preguntar).
     SinPermiso,
-    /// Otra cosa, ya explicada en español.
+    /// Algo que puede arreglarse solo o que el usuario arregla sin volver a tocar «Buscar» (otro programa tiene el
+    /// celular, el controlador de Windows, un corte del USB, el celular no responde): se muestra y se sigue buscando.
+    Reintentable(String),
+    /// Otra cosa, ya explicada en español (se deja de buscar).
     Otra(String),
 }
 
@@ -61,13 +70,15 @@ impl fmt::Display for Falla {
         match self {
             Falla::SinCelular => f.write_str(SIN_CELULAR),
             Falla::SinPermiso => f.write_str(SIN_PERMISO),
-            Falla::Otra(t) => f.write_str(t),
+            Falla::Reintentable(t) | Falla::Otra(t) => f.write_str(t),
         }
     }
 }
 
 const SIN_CELULAR: &str = "No se encuentra el celular. Revise que esté conectado con el cable, desbloqueado y con la \
      depuración USB prendida. Si el celular pregunta para qué es el cable, escoja «Transferir archivos».";
+pub const NO_RESPONDE: &str =
+    "El celular no responde. Desconecte el cable, desbloquee el celular y vuelva a conectarlo.";
 const SIN_PERMISO: &str = "El celular no dio permiso. Desbloquéelo y, en «¿Permitir depuración USB?», marque «Permitir \
      siempre desde esta computadora» y toque «Permitir».";
 
@@ -110,6 +121,8 @@ trait Puerta: Send + Sync {
     fn bajar(&self, ruta: &str, cada: &mut dyn FnMut(&[u8]) -> io::Result<()>) -> io::Result<()>;
     /// ¿Sigue conectado?
     fn vivo(&self) -> bool;
+    /// Corta la conexión (todos los clones del [`Cable`] quedan desconectados y sueltan el USB).
+    fn cerrar(&self);
 }
 
 /// El celular conectado por cable. Se puede clonar (es la misma conexión).
@@ -129,30 +142,33 @@ impl fmt::Debug for Cable {
     }
 }
 
-/// Busca el celular y se conecta (una vez: quien llama vuelve a intentar si es [`Falla::SinCelular`] o
-/// [`Falla::SinPermiso`]). `llaves` es la carpeta de la llave de este PC (dentro de datos\, nunca en el
-/// repositorio); si no hay llave, se crea, y el celular la pregunta una vez. Debe llamarse dentro de tokio.
-pub async fn conectar(llaves: &Path, fase: &(dyn Fn(Fase) + Sync)) -> Result<Cable, Falla> {
+/// Busca el celular y se conecta (una vez: quien llama vuelve a intentar si es [`Falla::SinCelular`],
+/// [`Falla::SinPermiso`] o [`Falla::Reintentable`]). La llave de este PC va cifrada en `claves\` de la carpeta de datos
+/// (nunca en el repositorio); si no hay, se crea, y el celular la pregunta una vez. Todo tiene un plazo ([`PLAZO`]).
+/// Debe llamarse dentro de tokio.
+pub async fn conectar(
+    carpeta: &nucleo::carpeta::Carpeta,
+    fase: &(dyn Fn(Fase) + Sync),
+) -> Result<Cable, Falla> {
+    tokio::time::timeout(PLAZO, conectar_sin_plazo(carpeta, fase))
+        .await
+        .unwrap_or_else(|_| Err(Falla::Reintentable(NO_RESPONDE.into())))
+}
+
+async fn conectar_sin_plazo(
+    carpeta: &nucleo::carpeta::Carpeta,
+    fase: &(dyn Fn(Fase) + Sync),
+) -> Result<Cable, Falla> {
     use rsadb::transport::usb;
     fase(Fase::Buscando);
-    let lista = usb::list().await.map_err(|e| Falla::Otra(en_espanol(&e)))?;
+    let lista = usb::list().await.map_err(falla)?;
     let info = uno(lista)?;
-    let llave = rsadb::auth::load_or_generate(&rsadb::auth::KeyPaths::in_dir(llaves), NOMBRE_LLAVE)
-        .map_err(|e| {
-            Falla::Otra(format!(
-                "No se pudo preparar la llave de este PC: {}",
-                en_espanol(&e)
-            ))
-        })?;
-    let puerto = usb::open(&info)
-        .await
-        .map_err(|e| Falla::Otra(en_espanol(&e)))?;
+    let llave = llave(carpeta)?;
+    let puerto = usb::open(&info).await.map_err(falla)?;
     fase(Fase::Esperando);
-    let sesion = match rsadb::Session::connect(puerto, &llave, ESPERA_PERMISO).await {
-        Ok(s) => s,
-        Err(rsadb::Error::Unauthorized) => return Err(Falla::SinPermiso),
-        Err(e) => return Err(Falla::Otra(en_espanol(&e))),
-    };
+    let sesion = rsadb::Session::connect(puerto, &llave, ESPERA_PERMISO)
+        .await
+        .map_err(falla)?;
     let modelo = modelo(&sesion.banner().properties, info.product());
     let puerta = Usb {
         aparato: rsadb::Device::new(sesion),
@@ -181,6 +197,35 @@ fn uno<T>(mut lista: Vec<T>) -> Result<T, Falla> {
             "Hay {n} celulares conectados con la depuración USB prendida. Deje conectado solo el suyo."
         ))),
     }
+}
+
+/// Qué hacer con un error de la librería al conectar: un corte del USB (el celular se vuelve a presentar al cambiar
+/// el modo del cable) es como no tenerlo todavía; otro programa con el celular o el controlador de Windows se
+/// muestran y se sigue buscando; lo demás detiene la búsqueda.
+fn falla(e: rsadb::Error) -> Falla {
+    use rsadb::Error as E;
+    match e {
+        E::Unauthorized => Falla::SinPermiso,
+        E::Disconnected | E::StreamClosed | E::NoDevice(None) => Falla::SinCelular,
+        E::ClaimFailed(_) | E::Usb(_) | E::Timeout(_) => Falla::Reintentable(en_espanol(&e)),
+        otra => Falla::Otra(en_espanol(&otra)),
+    }
+}
+
+/// La llave de este PC: la guardada (cifrada) o una nueva. Si la guardó otra cuenta de Windows o se dañó, se hace otra
+/// (el celular vuelve a preguntar una vez).
+fn llave(carpeta: &nucleo::carpeta::Carpeta) -> Result<rsadb::HostKey, Falla> {
+    let mal =
+        |e: &dyn fmt::Display| Falla::Otra(format!("No se pudo preparar la llave de este PC: {e}"));
+    if let Ok(pem) = nucleo::claves::leer(carpeta, CLAVE_LLAVE)
+        && let Ok(k) = rsadb::HostKey::from_pem(&pem, NOMBRE_LLAVE)
+    {
+        return Ok(k);
+    }
+    let k = rsadb::HostKey::generate(NOMBRE_LLAVE).map_err(|e| mal(&en_espanol(&e)))?;
+    let pem = k.to_pem().map_err(|e| mal(&en_espanol(&e)))?;
+    nucleo::claves::guardar(carpeta, CLAVE_LLAVE, &pem).map_err(|e| mal(&e))?;
+    Ok(k)
 }
 
 /// El nombre del celular para la pantalla: el modelo que anuncia (p. ej. «SM-A546E»), o el del USB.
@@ -221,28 +266,21 @@ impl Cable {
         self.puerta.vivo()
     }
 
+    /// Corta la conexión de verdad: sirve para todos los clones (también los que tiene quien está trayendo, que
+    /// fallan y borran su `.parcial`) y suelta el USB para otra búsqueda.
+    pub fn cerrar(&self) {
+        self.puerta.cerrar();
+    }
+
     /// A quién avisarle el avance de lo que se trae (vale para todos los clones).
     pub fn al_avanzar(&self, aviso: Option<Aviso>) {
         *self.aviso.lock().unwrap_or_else(|e| e.into_inner()) = aviso;
     }
 
-    /// La ruta completa en el celular, sin dejar salir de la carpeta de WhatsApp.
+    /// La ruta completa en el celular, sin dejar salir de la carpeta de WhatsApp (la misma regla que la carpeta a mano).
     fn dentro(&self, ruta: &str) -> io::Result<String> {
-        let partes: Vec<&str> = ruta
-            .split('/')
-            .filter(|p| !p.is_empty() && *p != ".")
-            .collect();
-        if partes
-            .iter()
-            .any(|p| *p == ".." || p.contains(['\\', ':', '\0']))
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "esa ruta queda fuera de la carpeta de WhatsApp del celular",
-            ));
-        }
         Ok(std::iter::once(self.base.as_str())
-            .chain(partes)
+            .chain(crate::celular::partes(ruta)?)
             .collect::<Vec<_>>()
             .join("/"))
     }
@@ -332,11 +370,16 @@ impl Celular for Cable {
                 .into_inner()
                 .map_err(|e| e.into_error())?
                 .sync_all()?;
-            if avance.hecho != total {
+            if avance.hecho < total {
                 return Err(io::Error::other(format!(
                     "{ruta} llegó incompleto ({} de {}). Vuelva a intentar.",
                     legible(avance.hecho),
                     legible(total)
+                )));
+            }
+            if avance.hecho > total {
+                return Err(io::Error::other(format!(
+                    "{ruta} cambió mientras se traía (quizá WhatsApp estaba haciendo la copia). Vuelva a intentar."
                 )));
             }
             self.avisar(&avance);
@@ -344,6 +387,12 @@ impl Celular for Cable {
         })();
         if hecho.is_err() {
             let _ = std::fs::remove_file(&parcial);
+            // Ya no se trae nada: el aviso en cero quita la barra de la pantalla.
+            self.avisar(&Avance {
+                archivo: ruta.into(),
+                hecho: 0,
+                total: 0,
+            });
         }
         hecho
     }
@@ -450,36 +499,54 @@ impl Puerta for Usb {
     fn vivo(&self) -> bool {
         self.aparato.connection().is_alive()
     }
+
+    fn cerrar(&self) {
+        self.aparato.connection().close();
+    }
 }
 
 /// Un celular de mentira con esos archivos (rutas dentro de la carpeta de WhatsApp), para las pruebas de quien use
-/// el cable sin un celular de verdad.
+/// el cable sin un celular de verdad. [`Cable::cerrar`] lo deja desconectado (como soltar el cable).
 #[doc(hidden)]
 pub fn de_mentira(archivos: &[(&str, &[u8])]) -> Cable {
-    mentira(archivos, None)
+    mentira(archivos, None, None)
 }
 
-fn mentira(archivos: &[(&str, &[u8])], cortar: Option<usize>) -> Cable {
+fn mentira(archivos: &[(&str, &[u8])], cortar: Option<usize>, anunciado: Option<u64>) -> Cable {
     let m = Mentira {
         archivos: archivos
             .iter()
             .map(|(r, c)| (format!("{CARPETA}/{r}"), c.to_vec()))
             .collect(),
         cortar,
+        anunciado,
+        cerrado: AtomicBool::new(false),
     };
     Cable::con(Arc::new(m), CARPETA, "Celular de prueba".into())
 }
 
 /// Un celular de mentira: archivos en memoria (ruta completa → contenido), traídos de a 3 bytes.
-#[derive(Default)]
 struct Mentira {
     archivos: BTreeMap<String, Vec<u8>>,
     /// Se corta después de tantos bytes (como si se soltara el cable).
     cortar: Option<usize>,
+    /// El tamaño que dice tener cada archivo, si no es el de verdad (el celular corta sin error, o el archivo crece).
+    anunciado: Option<u64>,
+    cerrado: AtomicBool,
+}
+
+impl Mentira {
+    fn abierto(&self) -> io::Result<()> {
+        if self.cerrado.load(Ordering::SeqCst) {
+            return Err(a_io(rsadb::Error::StreamClosed));
+        }
+        Ok(())
+    }
 }
 
 impl Puerta for Mentira {
     fn lista(&self, ruta: &str) -> io::Result<Vec<(String, u32, u64, i64)>> {
+        self.abierto()?;
         let pre = format!("{ruta}/");
         Ok(self
             .archivos
@@ -499,10 +566,10 @@ impl Puerta for Mentira {
             .collect())
     }
     fn ficha(&self, ruta: &str) -> io::Result<(u32, u64)> {
-        Ok(self
-            .archivos
-            .get(ruta)
-            .map_or((0, 0), |c| (S_IFREG | 0o644, c.len() as u64)))
+        self.abierto()?;
+        Ok(self.archivos.get(ruta).map_or((0, 0), |c| {
+            (S_IFREG | 0o644, self.anunciado.unwrap_or(c.len() as u64))
+        }))
     }
     fn bajar(&self, ruta: &str, cada: &mut dyn FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
         let c = self
@@ -510,6 +577,7 @@ impl Puerta for Mentira {
             .get(ruta)
             .ok_or_else(|| a_io(rsadb::Error::RemoteFailure("No such file".into())))?;
         for (i, t) in c.chunks(3).enumerate() {
+            self.abierto()?;
             if self.cortar.is_some_and(|n| i * 3 >= n) {
                 return Err(a_io(rsadb::Error::Disconnected));
             }
@@ -518,7 +586,10 @@ impl Puerta for Mentira {
         Ok(())
     }
     fn vivo(&self) -> bool {
-        true
+        !self.cerrado.load(Ordering::SeqCst)
+    }
+    fn cerrar(&self) {
+        self.cerrado.store(true, Ordering::SeqCst);
     }
 }
 
@@ -527,7 +598,7 @@ mod pruebas {
     use super::*;
 
     fn cable(archivos: &[(&str, &[u8])], cortar: Option<usize>) -> Cable {
-        mentira(archivos, cortar)
+        mentira(archivos, cortar, None)
     }
 
     #[test]
@@ -544,16 +615,12 @@ mod pruebas {
             vec![("msgstore.db.crypt15".to_string(), 7)]
         );
         assert_eq!(c.listar("/Databases/").unwrap().len(), 1, "barras de sobra");
-        for mala in [
-            "../",
-            "Databases/../../..",
-            "..\\Download",
-            "C:/Windows",
-            "./../x",
-            "a\0b",
-        ] {
-            let e = c.listar(mala).unwrap_err();
-            assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{mala}");
+        // La regla es la de celular::partes (probada allí); aquí, que se usa antes de pedirle nada al celular.
+        for mala in ["../", "C:/Windows"] {
+            assert_eq!(
+                c.listar(mala).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
             let e = c.traer(mala, Path::new("nada")).unwrap_err();
             assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{mala}");
         }
@@ -616,9 +683,19 @@ mod pruebas {
             Some(6),
         );
         let destino = tmp.path().join("IMG-1.jpg");
+        let ultimo = Arc::new(Mutex::new(None));
+        let u = ultimo.clone();
+        c.al_avanzar(Some(Arc::new(move |a: &Avance| {
+            *u.lock().unwrap() = Some((a.hecho, a.total))
+        })));
         let e = c
             .traer("Media/WhatsApp Images/IMG-1.jpg", &destino)
             .unwrap_err();
+        assert_eq!(
+            *ultimo.lock().unwrap(),
+            Some((0, 0)),
+            "al fallar avisa que ya no trae nada"
+        );
         assert_eq!(e.kind(), io::ErrorKind::NotConnected);
         assert!(e.to_string().contains("Se perdió la conexión"), "{e}");
         assert!(!destino.exists());
@@ -674,6 +751,90 @@ mod pruebas {
                 cifrada: None,
                 otras: false
             }
+        );
+    }
+
+    #[test]
+    fn solo_queda_con_su_nombre_si_llego_completo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let destino = tmp.path().join("msgstore.db.crypt15");
+        let parcial = tmp.path().join("msgstore.db.crypt15.parcial");
+        // El celular dice 20 bytes y entrega 10 sin error.
+        let c = mentira(
+            &[("Databases/msgstore.db.crypt15", b"0123456789")],
+            None,
+            Some(20),
+        );
+        let e = c
+            .traer("Databases/msgstore.db.crypt15", &destino)
+            .unwrap_err();
+        assert!(e.to_string().contains("incompleto"), "{e}");
+        assert!(!destino.exists() && !parcial.exists());
+        // Dice 5 y entrega 10: el archivo cambió mientras se traía.
+        let c = mentira(
+            &[("Databases/msgstore.db.crypt15", b"0123456789")],
+            None,
+            Some(5),
+        );
+        let e = c
+            .traer("Databases/msgstore.db.crypt15", &destino)
+            .unwrap_err();
+        assert!(e.to_string().contains("cambió mientras se traía"), "{e}");
+        assert!(!destino.exists() && !parcial.exists());
+    }
+
+    #[test]
+    fn cerrar_desconecta_todos_los_clones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let c = cable(&[("Databases/msgstore.db.crypt15", b"cifrada")], None);
+        let otro: Box<dyn Celular> = Box::new(c.clone());
+        assert!(c.vivo());
+        c.cerrar();
+        assert!(!c.vivo());
+        let e = otro
+            .traer("Databases/msgstore.db.crypt15", &tmp.path().join("x"))
+            .unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::NotConnected);
+        assert!(otro.listar("Databases").is_err());
+    }
+
+    #[test]
+    fn un_corte_del_usb_sigue_buscando_y_lo_grave_para() {
+        use rsadb::Error as E;
+        assert_eq!(
+            falla(E::Disconnected),
+            Falla::SinCelular,
+            "el celular se vuelve a presentar al cambiar el modo del cable"
+        );
+        assert_eq!(falla(E::StreamClosed), Falla::SinCelular);
+        assert_eq!(falla(E::Unauthorized), Falla::SinPermiso);
+        assert!(
+            matches!(falla(E::ClaimFailed("busy".into())), Falla::Reintentable(t) if t.contains("Otro programa"))
+        );
+        assert!(
+            matches!(falla(E::Usb("not WinUSB".into())), Falla::Reintentable(t) if t.contains("controlador"))
+        );
+        assert!(
+            matches!(falla(E::NoDevice(Some("2 devices".into()))), Falla::Otra(t) if t.contains("más de un celular"))
+        );
+        assert!(NO_RESPONDE.contains("no responde"));
+    }
+
+    #[test]
+    fn la_llave_va_cifrada_y_se_reusa() {
+        let tmp = tempfile::tempdir().unwrap();
+        let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
+        let k = llave(&carpeta).unwrap();
+        let guardada = std::fs::read(tmp.path().join("claves").join("cable-adb.bin")).unwrap();
+        let pem = k.to_pem().unwrap();
+        assert!(
+            !String::from_utf8_lossy(&guardada).contains("PRIVATE KEY"),
+            "no queda en texto plano"
+        );
+        assert_eq!(
+            llave(&carpeta).unwrap().to_pem().unwrap(),
+            pem,
+            "la segunda vez es la misma"
         );
     }
 
