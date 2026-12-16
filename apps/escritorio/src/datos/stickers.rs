@@ -216,7 +216,9 @@ mod pruebas {
         .execute(&d.pool)
         .await
         .unwrap();
-        let filas: [(&str, &str, i64, &[u8], Option<&[u8]>); 6] = [
+        // (id, tipo, minutos atrás, archivo, medio_proto)
+        type Fila<'a> = (&'a str, &'a str, i64, &'a [u8], Option<&'a [u8]>);
+        let filas: [Fila; 6] = [
             ("s1", "sticker", 60, &animado, None),
             ("s2", "sticker", 30, &animado, None), // el mismo sticker otra vez: sale una sola vez
             ("lo", "sticker", 20, &lottie, None),
