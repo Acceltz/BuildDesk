@@ -124,6 +124,11 @@ pub async fn ver_en_zip(d: &Datos, relativa: &str, nombre: &str) -> R<Documento>
     Ok(en_hilo(move || leer_archivo(&ruta, Some(&nombre))).await)
 }
 
+/// Paso 4.7d: un documento de una lista (ya copiado en `listas\`), con los mismos topes, para sacarle el texto.
+pub async fn leer_ruta(ruta: std::path::PathBuf) -> Documento {
+    en_hilo(move || leer_archivo(&ruta, None)).await
+}
+
 /// Aparte de la ventana y con tope de tiempo; si se cae por dentro (un archivo armado para eso), la app sigue.
 /// Pasado el tope, el hilo deja de trabajar solo (tokio no puede pararlo desde afuera): los ciclos largos miran
 /// [`vencido`]. Y no se leen más de [`MAX_A_LA_VEZ`] archivos al mismo tiempo.

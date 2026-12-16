@@ -13,6 +13,7 @@
 //! Claude nunca envía. Lo que sale por una regla lo manda el Tablero por `envio` (el interruptor), solo al mismo
 //! chat, con un límite por día, y queda anotado.
 
+pub mod listas;
 mod nota;
 mod programa;
 pub mod resumen;

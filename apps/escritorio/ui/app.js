@@ -179,10 +179,11 @@ const menu = [
   ["contratos", "Contratos", "Contratos"],
   ["resumen", "Personas", "Personas y contratos"],
   ["buscar", "Buscar", "Buscar en todo"],
+  ["listas", "Listas", "Listas para escribirle a muchos"],
 ];
 const titulos = Object.fromEntries(menu.filter(Array.isArray).map(([v, , t]) => [v, t]));
 titulos.configuracion = "Configuración";
-const iconoVista = { resumen: "personas" };
+const iconoVista = { resumen: "personas", listas: "reglas" };
 const atajoVista = menu.filter(Array.isArray).map(([v]) => v);
 
 $("nav").innerHTML = `
