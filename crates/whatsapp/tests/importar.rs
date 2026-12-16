@@ -1337,3 +1337,183 @@ async fn el_motor_no_baja_otra_vez_una_foto_que_ya_se_importo() {
         1
     );
 }
+
+#[tokio::test]
+async fn en_el_borde_de_dos_tandas_tampoco_se_lleva_la_pareja_del_siguiente() {
+    let b = banco().await;
+    const CHAT: &str = "573000000021@s.whatsapp.net";
+    let t0 = minuto_de_ayer();
+    let mut gracias = texto("R1", 0, 0, "Gracias");
+    gracias.fecha = t0 + TimeDelta::seconds(130);
+    let mut c = Falso::default();
+    c.chat(CHAT, "Residente", vec![gracias]);
+    sincronizar(&b.destino(), &mut c).await.unwrap();
+    let chat = chat_de(&b, CHAT).await;
+    // Mil mensajes seguidos, uno por minuto (sin un hueco donde cortar): la tanda se corta a la fuerza justo
+    // después de «Mañana vaciamos».
+    let mut t = String::new();
+    for n in (1..=999).rev() {
+        t += &android(
+            t0 - TimeDelta::minutes(n),
+            colombia(),
+            "Residente",
+            &format!("Avance {n}"),
+        );
+    }
+    t += &android(
+        t0 + TimeDelta::minutes(1),
+        colombia(),
+        "Residente",
+        "Mañana vaciamos",
+    );
+    t += &android(
+        t0 + TimeDelta::minutes(2),
+        colombia(),
+        "Residente",
+        "Gracias",
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let ruta = escribir(tmp.path(), "Chat de WhatsApp con Residente.txt", &t);
+    let p = Pedido {
+        chat_id: Some(chat.clone()),
+        ..pedido(&ruta)
+    };
+    let h = importar(&b.destino(), &p, &colombia()).await.unwrap();
+    assert_eq!((h.resumen.nuevos, h.resumen.juntados), (1000, 1));
+    let textos: Vec<String> = mensajes_de(&b, &chat)
+        .await
+        .into_iter()
+        .map(|m| m.3)
+        .collect();
+    assert_eq!(textos.len(), 1001);
+    assert_eq!(&textos[999..], ["Mañana vaciamos", "Gracias"]);
+}
+
+/// Un grupo que ya trajo el motor, para importar en él.
+async fn grupo_del_motor(b: &Banco, c: &mut Falso, jid: &str) -> String {
+    c.chat(jid, "Obra", vec![texto("G0", 2, 0, "Buenos días")]);
+    sincronizar(&b.destino(), c).await.unwrap();
+    chat_de(b, jid).await
+}
+
+#[tokio::test]
+async fn en_un_grupo_con_nombres_la_mencion_se_adopta() {
+    let b = banco().await;
+    const GRUPO: &str = "120000000000000022@g.us";
+    let mut c = Falso::default();
+    let grupo = grupo_del_motor(&b, &mut c, GRUPO).await;
+    let t0 = minuto_de_ayer();
+    let t = android(t0, colombia(), "Juan Pérez", "@Pepe Gómez revisa el acta");
+    let tmp = tempfile::tempdir().unwrap();
+    let ruta = escribir(tmp.path(), "Chat de WhatsApp con Obra.txt", &t);
+    let p = Pedido {
+        chat_id: Some(grupo.clone()),
+        ..pedido(&ruta)
+    };
+    importar(&b.destino(), &p, &colombia()).await.unwrap();
+    let mut mencion = texto("M1", 0, 0, "@570000000004 revisa el acta");
+    mencion.remitente = "570000000005".into();
+    mencion.remitente_nombre = Some("Juanito".into());
+    mencion.fecha = t0 + TimeDelta::seconds(5);
+    c.chat(GRUPO, "Obra", vec![mencion]);
+    c.chats.remove(0);
+    sincronizar(&b.destino(), &mut c).await.unwrap();
+    let m = mensajes_de(&b, &grupo).await;
+    assert_eq!(m.len(), 2, "{m:?}");
+    assert_eq!((m[1].0.as_str(), m[1].1.as_str()), ("M1", "570000000005"));
+}
+
+#[tokio::test]
+async fn en_un_grupo_con_nombres_la_foto_va_a_su_autor_o_a_ninguno() {
+    let b = banco().await;
+    let t0 = minuto_de_ayer();
+    let tmp = tempfile::tempdir().unwrap();
+    let t = android(t0, colombia(), "Pepe", "IMG-A.jpg (archivo adjunto)")
+        + &android(t0, colombia(), "Juan", "IMG-B.jpg (archivo adjunto)");
+    let (fa, fb) = (foto(81), foto(82));
+    let ruta = zip(
+        tmp.path(),
+        "Chat de WhatsApp con Obra.zip",
+        &[
+            ("Chat de WhatsApp con Obra.txt", t.as_bytes()),
+            ("IMG-A.jpg", &fa),
+            ("IMG-B.jpg", &fb),
+        ],
+    );
+    // Llega la de Juan: con el nombre con que viene se sabe cuál es.
+    // Si llega con un nombre que no dice nada, no se puede saber: queda aparte (repetida, nunca con otro autor).
+    for (jid, nombre, adopta) in [
+        ("120000000000000023@g.us", "Juan", true),
+        ("120000000000000024@g.us", "J.", false),
+    ] {
+        let mut c = Falso::default();
+        let grupo = grupo_del_motor(&b, &mut c, jid).await;
+        let p = Pedido {
+            chat_id: Some(grupo.clone()),
+            ..pedido(&ruta)
+        };
+        importar(&b.destino(), &p, &colombia()).await.unwrap();
+        let mut de_juan = con_medio("GB", 0, "image", None);
+        de_juan.remitente = "570000000005".into();
+        de_juan.remitente_nombre = Some(nombre.into());
+        de_juan.fecha = t0 + TimeDelta::seconds(40);
+        c.chat(jid, "Obra", vec![de_juan]);
+        c.chats.remove(0);
+        sincronizar(&b.destino(), &mut c).await.unwrap();
+        let m = huellas(&b, &grupo).await;
+        let de_pepe: Vec<_> = m
+            .iter()
+            .filter(|x| x.1.as_deref() == Some(huella(&fa).as_str()))
+            .collect();
+        assert!(de_pepe.iter().all(|x| x.0 != "GB"), "{nombre}: {m:?}");
+        if adopta {
+            assert_eq!(m.len(), 3, "{m:?}");
+            assert!(m.contains(&("GB".to_string(), Some(huella(&fb)))), "{m:?}");
+        } else {
+            assert_eq!(m.len(), 4, "{m:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn si_falla_no_quita_el_numero_que_ya_tenia_el_chat() {
+    let b = banco().await;
+    const JID: &str = "573000000030@s.whatsapp.net";
+    // El motor ya conoce ese chat y por cuál número propio va.
+    for sql in [
+        "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada) VALUES ('c1', ?, 'Celular', '573000000009', '2026-12-15')",
+        "INSERT INTO wa_motor_chats (organizacion_id, jid, nombre) VALUES (?, '573000000030@s.whatsapp.net', 'Maestro')",
+        "INSERT INTO wa_chat_numeros (organizacion_id, chat_jid, numero) VALUES (?, '573000000030@s.whatsapp.net', '573000000009')",
+    ] {
+        sqlx::query(sql).bind(ORG).execute(&b.pool).await.unwrap();
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let ruta = zip(
+        tmp.path(),
+        "Chat de WhatsApp con +57 300 0000030.zip",
+        &[
+            (
+                "_chat.txt",
+                b"15/12/26, 10:31 - +57 300 0000030: IMG-1.jpg (archivo adjunto)\n",
+            ),
+            ("IMG-1.jpg", &foto(90)),
+        ],
+    );
+    cambiar_zip(
+        &ruta,
+        "IMG-1.jpg",
+        |h| h[22..26].copy_from_slice(&1u32.to_le_bytes()),
+        |h| h[24..28].copy_from_slice(&1u32.to_le_bytes()),
+    );
+    let p = Pedido {
+        numero: Some("573000000009".into()),
+        ..pedido(&ruta)
+    };
+    assert!(importar(&b.destino(), &p, &colombia()).await.is_err());
+    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_chats").await, 0);
+    let numeros: Vec<String> = sqlx::query_scalar("SELECT chat_jid FROM wa_chat_numeros")
+        .fetch_all(&b.pool)
+        .await
+        .unwrap();
+    assert_eq!(numeros, [JID]);
+}

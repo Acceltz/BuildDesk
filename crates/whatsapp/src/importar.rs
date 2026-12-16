@@ -503,6 +503,8 @@ struct ChatDestino {
     numero: Option<String>,
     /// Se creó en esta importación.
     creado: bool,
+    /// Esta importación anotó el número propio del chat (si ya estaba, por ejemplo del motor, no).
+    numero_anotado: bool,
 }
 
 async fn quitar_chat_vacio(d: &Destino<'_>, c: &ChatDestino) {
@@ -515,13 +517,19 @@ async fn quitar_chat_vacio(d: &Destino<'_>, c: &ChatDestino) {
     .execute(d.pool)
     .await
     .map_or(0, |r| r.rows_affected());
-    if quitado > 0 {
-        let _ =
-            sqlx::query("DELETE FROM wa_chat_numeros WHERE organizacion_id = ? AND chat_jid = ?")
-                .bind(d.org)
-                .bind(&c.canal_id)
-                .execute(d.pool)
-                .await;
+    // Solo el número que anotó esta importación: el que ya estaba (del motor) se queda.
+    if quitado > 0
+        && c.numero_anotado
+        && let Some(n) = &c.numero
+    {
+        let _ = sqlx::query(
+            "DELETE FROM wa_chat_numeros WHERE organizacion_id = ? AND chat_jid = ? AND numero = ?",
+        )
+        .bind(d.org)
+        .bind(&c.canal_id)
+        .bind(n)
+        .execute(d.pool)
+        .await;
     }
 }
 
@@ -703,6 +711,7 @@ async fn chat_destino(d: &Destino<'_>, p: &Pedido, a: &Abierto) -> Resultado<Cha
             es_grupo,
             numero,
             creado: false,
+            numero_anotado: false,
         });
     }
     // Uno nuevo: con su número de WhatsApp si el nombre es un número (así el motor lo reconoce después); si no, con
@@ -750,8 +759,19 @@ async fn chat_destino(d: &Destino<'_>, p: &Pedido, a: &Abierto) -> Resultado<Cha
             (id, p.es_grupo)
         }
     };
+    // Como `numeros::anotar`, pero sabiendo si lo anotó esta vez (para quitarlo si la importación falla).
+    let mut numero_anotado = false;
     if let Some(n) = elegido {
-        numeros::anotar(&mut *tx, d.org, &canal_id, n).await?;
+        numero_anotado = sqlx::query(
+            "INSERT OR IGNORE INTO wa_chat_numeros (organizacion_id, chat_jid, numero) VALUES (?, ?, ?)",
+        )
+        .bind(d.org)
+        .bind(&canal_id)
+        .bind(n)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+            > 0;
     }
     tx.commit().await?;
     Ok(ChatDestino {
@@ -760,6 +780,7 @@ async fn chat_destino(d: &Destino<'_>, p: &Pedido, a: &Abierto) -> Resultado<Cha
         es_grupo,
         numero: elegido.map(str::to_string),
         creado,
+        numero_anotado,
     })
 }
 

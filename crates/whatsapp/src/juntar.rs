@@ -86,6 +86,28 @@ pub struct Resumen {
 
 /// Mensajes que se juntan por tanda, cada tanda en su propia transacción (así el servicio no espera mucho).
 const TANDA: usize = 500;
+/// Segundos entre dos mensajes seguidos para poder cortar ahí la tanda: ninguna regla mira tan lejos (un minuto
+/// antes y dos después, o 90 segundos con segundos), así que una tanda no toca lo de la otra.
+const HUECO: i64 = 181;
+
+/// Las tandas: de al menos `TANDA` mensajes, cortadas donde hay un hueco; si no aparece ninguno, a las `2 × TANDA`
+/// (cortada «forzada»).
+fn tandas(e: &[Entrante]) -> Vec<(&[Entrante], bool)> {
+    let mut v = Vec::new();
+    let mut inicio = 0;
+    for i in 1..e.len() {
+        let n = i - inicio;
+        let hueco = (e[i].fecha - e[i - 1].fecha).num_seconds() >= HUECO;
+        if (n >= TANDA && hueco) || n >= 2 * TANDA {
+            v.push((&e[inicio..i], !hueco));
+            inicio = i;
+        }
+    }
+    if inicio < e.len() {
+        v.push((&e[inicio..], false));
+    }
+    v
+}
 
 fn de_iso(t: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(t).map_or(DateTime::UNIX_EPOCH, |f| f.with_timezone(&Utc))
@@ -292,8 +314,11 @@ pub async fn juntar(
     for e in &entrantes {
         *por_minuto.entry(llave_minuto(e)).or_default() += 1;
     }
-    for tanda in entrantes.chunks(TANDA) {
+    for (tanda, forzada) in tandas(&entrantes) {
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        // Si la tanda se cortó sin un hueco, la regla 4 no toma lo que viene después de su último minuto: eso le toca
+        // a la tanda siguiente (si no, un mensaje que el motor no tiene se llevaría la pareja del siguiente).
+        let limite = forzada.then(|| tanda[tanda.len() - 1].fecha + TimeDelta::minutes(1));
         let desde = tanda[0].fecha - TimeDelta::minutes(3);
         let hasta = tanda[tanda.len() - 1].fecha + TimeDelta::minutes(3);
         let ya = existentes(&mut tx, chat_id, desde, hasta).await?;
@@ -352,6 +377,7 @@ pub async fn juntar(
             }
             let mut otros = ya.iter().enumerate().filter(|(_, x)| {
                 !usados.contains(&x.id)
+                    && limite.is_none_or(|l| de_iso(&x.fecha) < l)
                     && cerca(e.fecha, e.con_segundos, de_iso(&x.fecha))
                     && misma_persona(e, x, grupo)
                     && (x.tipo == "texto") == (e.tipo == "texto")
@@ -706,49 +732,154 @@ async fn adoptable(
         adjunto: None,
         bajado: false,
     };
-    let posibles: Vec<(Existente, Entrante)> = candidatos
-        .into_iter()
-        // En un grupo, de otra persona (los dos con número y distinto): no es.
-        .filter(|x| !otro_numero(grupo, m.mio, &x.remitente, &m.remitente))
-        .map(|x| {
-            let como_entrante = Entrante {
-                clave: String::new(),
-                id_whatsapp: None,
-                fecha: de_iso(&x.fecha),
-                con_segundos: de_iso(&x.fecha).timestamp() % 60 != 0,
-                mio: x.mio,
-                remitente: x.remitente.clone(),
-                remitente_nombre: x.remitente_nombre.clone(),
-                conocido: es_numero(&x.remitente),
-                texto: x.texto.clone(),
-                tipo: x.tipo.clone(),
-                archivo: None,
-            };
-            (x, como_entrante)
-        })
-        .collect();
+    let mut posibles: Vec<(Existente, Entrante, Quien)> = Vec::new();
+    for x in candidatos {
+        let quien = quien_es(con, chat_id, grupo, &x, m).await?;
+        if quien == Quien::Otra {
+            continue;
+        }
+        let como_entrante = Entrante {
+            clave: String::new(),
+            id_whatsapp: None,
+            fecha: de_iso(&x.fecha),
+            con_segundos: de_iso(&x.fecha).timestamp() % 60 != 0,
+            mio: x.mio,
+            remitente: x.remitente.clone(),
+            remitente_nombre: x.remitente_nombre.clone(),
+            conocido: es_numero(&x.remitente),
+            texto: x.texto.clone(),
+            tipo: x.tipo.clone(),
+            archivo: None,
+        };
+        posibles.push((x, como_entrante, quien));
+    }
     let cercania = |e: &Entrante| (medio_minuto(e) - m.fecha).num_seconds().abs();
-    if let Some((x, _)) = posibles
+    let iguales: Vec<&(Existente, Entrante, Quien)> = posibles
         .iter()
-        .filter(|(_, e)| mismo_contenido(e, &motor))
-        .min_by_key(|(_, e)| cercania(e))
-    {
-        return Ok(Some(x.clone()));
+        .filter(|(_, e, _)| mismo_contenido(e, &motor))
+        .collect();
+    if let Some(x) = escoger(&iguales, &cercania) {
+        return Ok(Some(x));
     }
     // Una mención: solo si es el único mensaje con mención de esa persona en esos minutos.
     if motor.tipo != "texto" || !m.texto.contains('@') {
         return Ok(None);
     }
-    let mut con_mencion = posibles.iter().filter(|(x, e)| {
-        x.tipo == "texto"
-            && x.texto.contains('@')
-            && misma_persona(e, &motor, grupo)
-            && sin_menciones_en_orden(&m.texto, &x.texto)
-    });
-    Ok(match (con_mencion.next(), con_mencion.next()) {
-        (Some((x, _)), None) => Some(x.clone()),
+    let con_mencion: Vec<&(Existente, Entrante, Quien)> = posibles
+        .iter()
+        .filter(|(x, _, _)| {
+            x.tipo == "texto" && x.texto.contains('@') && sin_menciones_en_orden(&m.texto, &x.texto)
+        })
+        .collect();
+    let mut misma: Vec<&&(Existente, Entrante, Quien)> = con_mencion
+        .iter()
+        .filter(|(_, _, q)| *q == Quien::Misma)
+        .collect();
+    if misma.is_empty() {
+        misma = con_mencion.iter().collect();
+    }
+    Ok(match misma.as_slice() {
+        [(x, _, _)] => Some(x.clone()),
         _ => None,
     })
+}
+
+/// Si lo importado es de quien envió lo del motor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Quien {
+    /// La misma persona (o no hace falta mirar: lo propio, o un chat de una persona).
+    Misma,
+    /// No se sabe: lo importado trae un nombre que no se ha visto con ningún número.
+    NoSe,
+    /// Otra persona: otro número, o un nombre que ya se sabe de otro número.
+    Otra,
+}
+
+/// En un grupo: el número; si lo importado trae un nombre, lo que se sabe de ese nombre en el chat y en Personas, o
+/// que sea el mismo nombre con que llega lo del motor.
+async fn quien_es(
+    con: &mut SqliteConnection,
+    chat_id: &str,
+    grupo: bool,
+    x: &Existente,
+    m: &Mensaje,
+) -> Resultado<Quien> {
+    if !grupo || m.mio {
+        return Ok(Quien::Misma);
+    }
+    if es_numero(&x.remitente) {
+        return Ok(if !es_numero(&m.remitente) {
+            Quien::NoSe
+        } else if x.remitente == m.remitente {
+            Quien::Misma
+        } else {
+            Quien::Otra
+        });
+    }
+    let nombre = x.remitente_nombre.as_deref().unwrap_or(&x.remitente);
+    let (misma, otra): (bool, bool) = sqlx::query_as(
+        "SELECT
+             LOWER(TRIM(?3)) = LOWER(TRIM(COALESCE(?4, '')))
+             OR EXISTS (SELECT 1 FROM wa_mensajes WHERE chat_id = ?1 AND remitente = ?2
+                        AND LOWER(TRIM(remitente_nombre)) = LOWER(TRIM(?3)))
+             OR EXISTS (SELECT 1 FROM personas p JOIN persona_contactos c ON c.persona_id = p.id
+                        WHERE p.organizacion_id = (SELECT organizacion_id FROM wa_chats WHERE id = ?1)
+                          AND c.tipo = 'wa' AND c.valor = ?2 AND LOWER(TRIM(p.nombre)) = LOWER(TRIM(?3))),
+             EXISTS (SELECT 1 FROM wa_mensajes WHERE chat_id = ?1 AND mio = 0 AND remitente GLOB '[0-9]*'
+                        AND remitente <> ?2 AND LOWER(TRIM(remitente_nombre)) = LOWER(TRIM(?3)))
+             OR EXISTS (SELECT 1 FROM personas p JOIN persona_contactos c ON c.persona_id = p.id
+                        WHERE p.organizacion_id = (SELECT organizacion_id FROM wa_chats WHERE id = ?1)
+                          AND c.tipo = 'wa' AND c.valor <> ?2 AND LOWER(TRIM(p.nombre)) = LOWER(TRIM(?3)))",
+    )
+    .bind(chat_id)
+    .bind(&m.remitente)
+    .bind(nombre)
+    .bind(&m.remitente_nombre)
+    .fetch_one(&mut *con)
+    .await?;
+    Ok(if misma {
+        Quien::Misma
+    } else if otra {
+        Quien::Otra
+    } else {
+        Quien::NoSe
+    })
+}
+
+/// Entre los importados que coinciden: los de la misma persona, el más cercano. Si solo hay de los que no se sabe,
+/// el más cercano solo si todos son del mismo nombre; con nombres distintos no se puede saber cuál es, y mejor queda
+/// repetido que con el autor cambiado.
+fn escoger(
+    candidatos: &[&(Existente, Entrante, Quien)],
+    cercania: &impl Fn(&Entrante) -> i64,
+) -> Option<Existente> {
+    let mas_cerca = |lista: Vec<&&(Existente, Entrante, Quien)>| {
+        lista
+            .into_iter()
+            .min_by_key(|(_, e, _)| cercania(e))
+            .map(|(x, _, _)| x.clone())
+    };
+    let misma: Vec<_> = candidatos
+        .iter()
+        .filter(|(_, _, q)| *q == Quien::Misma)
+        .collect();
+    if !misma.is_empty() {
+        return mas_cerca(misma);
+    }
+    let no_se: Vec<_> = candidatos.iter().collect();
+    let nombre = |x: &Existente| {
+        x.remitente_nombre
+            .as_deref()
+            .unwrap_or(&x.remitente)
+            .trim()
+            .to_lowercase()
+    };
+    let primero = no_se.first().map(|(x, _, _)| nombre(x))?;
+    if no_se.iter().all(|(x, _, _)| nombre(x) == primero) {
+        mas_cerca(no_se)
+    } else {
+        None
+    }
 }
 
 /// ¿Las palabras de `motor` sin sus menciones («@57300…») salen, en el mismo orden, en `importado`? (ahí la mención

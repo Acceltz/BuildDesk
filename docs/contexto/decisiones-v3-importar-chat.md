@@ -41,6 +41,8 @@ Se numeran al juntarlas con `08-decisiones.md`.
    distinto (menciones, descripciones): si en ese minuto hay uno solo de esa persona en cada lado, son el mismo.
    Cada mensaje que ya estaba se empareja una sola vez. Por tanda se hacen dos vueltas: primero (1) a (3) para todos,
    y solo con lo que quedó libre la (4); si no, un mensaje que el motor no tiene se llevaría la pareja del siguiente.
+   Las tandas se cortan donde hay un hueco de más de 3 minutos (ninguna regla mira tan lejos); si en 1.000 mensajes
+   no hay ninguno, se corta igual y la (4) de esa tanda no toma lo que viene después de su último minuto.
    En (3), entre varios iguales (fotos sin descripción en un mismo minuto) se toma primero el de la misma persona,
    después el del mismo minuto en orden de hora: cada foto queda en su mensaje, en el orden en que se mandaron. En un
    grupo, dos mensajes con números distintos nunca son el mismo (en un chat de una persona no se mira el número: el
@@ -54,8 +56,11 @@ Se numeran al juntarlas con `08-decisiones.md`.
    el historial de 4.6b), no se guarda otra vez: el que estaba toma su id de WhatsApp, su hora exacta y su número
    (`juntar::adoptar`, llamado desde `sincronizar` dentro de la misma transacción), y lo que le faltaba: el tipo de
    un «<Multimedia omitido>» y la descripción que Android no exporta (también en el buscador). Se compara igual que
-   al importar (lo importado es lo que puede venir sin tipo ni descripción), de la misma persona (en un grupo, con
-   número distinto no), y entre varios el más cercano en hora y en el orden en que se importaron. Una mención
+   al importar (lo importado es lo que puede venir sin tipo ni descripción), de la misma persona, y entre varios el
+   más cercano en hora y en el orden en que se importaron. En un grupo: con número distinto no; si lo importado trae
+   un nombre, es la misma persona si ese nombre ya se vio con ese número (en el chat o en Personas) o es el nombre
+   con que llega; es otra si el nombre ya se sabe de otro número. Si solo quedan candidatos de los que no se sabe y
+   con nombres distintos, no se toma ninguno: mejor repetido que con el autor cambiado. Una mención
    («@Juan Pérez» en la exportación, «@57300…» en el motor) cuenta si es la única de esa persona en esos minutos y
    el resto del texto coincide en orden. Si el importado ya tenía su foto, no se baja otra (se mira antes de bajar).
 7. **Quién escribió**: lo propio queda con el número propio escogido. Los demás, con su número cuando se puede: el
