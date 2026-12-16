@@ -1,6 +1,6 @@
-//! Turnos de WhatsApp: una revisión a la vez, cada pocos segundos (lee la base del conector o el buzón del
-//! motor, es barato) y además apenas el motor recibe algo; si el canal no contesta, se espera más (1, 2, 4…
-//! minutos hasta una hora) y el error se anota una sola vez, no en cada vuelta.
+//! Turnos de WhatsApp: una revisión a la vez, cada pocos segundos (lee el buzón del motor, es barato) y además
+//! apenas el motor recibe algo; si algo falla, se espera más (1, 2, 4… minutos hasta una hora) y el error se anota
+//! una sola vez, no en cada vuelta. Y, una sola vez al arrancar, lo que faltaba del conector viejo (paso 4.5h).
 
 use std::sync::Arc;
 
@@ -40,8 +40,7 @@ impl Default for Turnos {
     }
 }
 
-/// Una revisión completa con el canal de config.toml: el buzón del motor si está prendido, si no el conector.
-/// `Ok(None)` si WhatsApp está apagado.
+/// Una revisión completa del buzón del motor. `Ok(None)` si WhatsApp está apagado (sin el motor).
 pub async fn una_revision(
     pool: &SqlitePool,
     carpeta: &Carpeta,
@@ -53,16 +52,28 @@ pub async fn una_revision(
         datos: carpeta,
         org: &config.organizacion.id,
     };
-    if config.whatsapp.motor {
-        let mut buzon = buzon.unwrap_or_else(|| {
-            Buzon::nuevo(pool.clone(), config.organizacion.id.clone(), Arc::default())
-        });
-        return revisar(&destino, &mut buzon).await.map(Some);
-    }
-    let Some(mut canal) = whatsapp::abrir(&config.whatsapp).await? else {
+    if !config.whatsapp.motor {
         return Ok(None);
+    }
+    let mut buzon = buzon.unwrap_or_else(|| {
+        Buzon::nuevo(pool.clone(), config.organizacion.id.clone(), Arc::default())
+    });
+    revisar(&destino, &mut buzon).await.map(Some)
+}
+
+/// Paso 4.5h: lo que faltaba del conector viejo, una sola vez (ver `whatsapp::conector_viejo`). Si no se puede, se
+/// anota (sin el texto de ningún mensaje) y se intenta la próxima vez que arranque el servicio.
+pub async fn conector_viejo(pool: &SqlitePool, carpeta: &Carpeta, org: &str) {
+    let destino = Destino {
+        pool,
+        datos: carpeta,
+        org,
     };
-    revisar(&destino, &mut canal).await.map(Some)
+    if let Err(e) = whatsapp::conector_viejo::al_arrancar(&destino).await {
+        error!(
+            "WhatsApp: no se pudo traer lo que faltaba del conector viejo (se intenta la próxima vez): {e}"
+        );
+    }
 }
 
 /// Los motores corriendo, uno por número de WhatsApp (tabla `wa_cuentas`). Se ponen al día solos: un número
@@ -228,7 +239,7 @@ impl Turnos {
         let nuevo = match resultado {
             Ok(r) => {
                 if self.ultimo_error.take().is_some() {
-                    info!("WhatsApp: el conector volvió a contestar");
+                    info!("WhatsApp: volvió a andar");
                 }
                 self.errores = 0;
                 if r != Resumen::default() {
@@ -263,7 +274,7 @@ mod pruebas {
     use super::*;
 
     fn apagado() -> Result<whatsapp::Resultado<Resumen>, JoinError> {
-        Ok(Err(whatsapp::Error::SinConexion("apagado".into())))
+        Ok(Err(whatsapp::Error::Canal("apagado".into())))
     }
 
     #[tokio::test]
@@ -300,7 +311,7 @@ mod pruebas {
     }
 
     #[test]
-    fn si_el_conector_no_contesta_espera_mas_y_avisa_una_vez() {
+    fn si_whatsapp_no_contesta_espera_mas_y_avisa_una_vez() {
         let mut t = Turnos::default();
         t.terminada(apagado());
         t.terminada(apagado());

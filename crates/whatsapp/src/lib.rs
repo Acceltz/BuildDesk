@@ -3,15 +3,16 @@
 //! Las piezas, para poder cambiar el canal sin tocar lo demás:
 //!
 //! - [`Canal`]: de dónde salen los chats y mensajes. Es lo **único** que cambia si se cambia de canal.
-//! - [`conector`]: el canal de hoy, el conector de WhatsApp que ya corre en el PC (lo lee, nunca escribe en él).
+//! - [`motor`]: el canal de hoy, el motor propio del Tablero (un dispositivo vinculado más del celular).
 //! - [`chats`]: marcar un chat de trabajo (y su contrato) o personal (una etiqueta), y las listas.
 //! - [`sincronizar`]: trae lo nuevo de los chats y lo guarda. No sabe qué canal es.
 //!
-//! Cambiar de canal = escribir otro `impl Canal` y cambiar [`abrir`]. Nada se envía desde aquí: solo se lee.
+//! Cambiar de canal = escribir otro `impl Canal`. Desde aquí solo envía `motor::enviar` (lo llama `tablero::envio`).
+//! El conector viejo (whatsapp-mcp) ya no se lee: [`conector_viejo`] trae una sola vez lo que le faltaba al Tablero.
 
 pub mod celular;
 pub mod chats;
-pub mod conector;
+pub mod conector_viejo;
 pub mod cuentas;
 pub mod ediciones;
 pub mod exportado;
@@ -82,27 +83,11 @@ pub trait Canal: Send {
     ) -> impl Future<Output = Resultado<Vec<u8>>> + Send;
 }
 
-/// El canal de hoy, según config.toml. `None` si WhatsApp está apagado (sin carpeta del conector).
-pub async fn abrir(config: &nucleo::config::Whatsapp) -> Resultado<Option<conector::Conector>> {
-    if config.carpeta_conector.trim().is_empty() {
-        return Ok(None);
-    }
-    conector::Conector::abrir(
-        config.carpeta_conector.trim().as_ref(),
-        &config.url_conector,
-    )
-    .await
-    .map(Some)
-}
-
-/// Errores de WhatsApp. Nunca llevan el texto de un mensaje ni el token del conector.
+/// Errores de WhatsApp. Nunca llevan el texto de un mensaje.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{0}")]
     Canal(String),
-    /// El canal no contesta (apagado): se reintenta en la próxima revisión, nada queda marcado como fallido.
-    #[error("el conector de WhatsApp no contesta: {0}")]
-    SinConexion(String),
     /// Ahora no se puede bajar el archivo (el motor está desconectado): queda pendiente, sin gastar un
     /// intento, y los mensajes se siguen guardando.
     #[error("{0}")]

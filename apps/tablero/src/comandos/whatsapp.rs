@@ -15,7 +15,7 @@ pub async fn chats(marca: Option<&str>, limite: usize) -> Result<()> {
     let l = lector().await?;
     let lista = chats::lista(&l.pool, l.org(), marca, None).await?;
     if lista.is_empty() {
-        println!("No hay chats. El servicio (o «tablero whatsapp revisar») los trae del conector.");
+        println!("No hay chats. El servicio los trae por el motor propio (vincúlelo en la app).");
     }
     for c in lista.iter().take(limite) {
         let marca = match (c.marca.as_str(), &c.contrato) {
@@ -71,9 +71,9 @@ pub async fn marcar(chat: &str, trabajo: bool, contrato: Option<&str>) -> Result
 
 pub async fn revisar() -> Result<()> {
     let s = escritor("comando").await?;
-    // Con el motor, la consola lee lo que ya está en su buzón (el motor corre dentro del servicio).
+    // La consola lee lo que ya está en el buzón del motor (el motor corre dentro del servicio).
     match una_revision(&s.pool, &s.carpeta, &s.config, None).await? {
-        None => bail!("WhatsApp está apagado: falta whatsapp.carpeta_conector en config.toml"),
+        None => bail!("WhatsApp está apagado: falta whatsapp.motor = true en config.toml"),
         Some(r) => println!(
             "{} chats nuevos, {} mensajes, {} archivos ({} no se pudieron bajar)",
             r.chats_nuevos, r.mensajes, r.adjuntos, r.adjuntos_fallidos

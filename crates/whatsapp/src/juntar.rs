@@ -25,13 +25,26 @@ use crate::{Mensaje, Resultado};
 pub enum Origen {
     Exportacion,
     Cable,
+    /// El conector viejo (paso 4.5h): lo que le faltaba al Tablero, traído una sola vez.
+    Conector,
 }
 
 impl Origen {
+    /// Como queda en `wa_juntados.origen`.
     pub fn como_texto(self) -> &'static str {
         match self {
             Origen::Exportacion => "exportacion",
             Origen::Cable => "cable",
+            Origen::Conector => "conector",
+        }
+    }
+
+    /// Como queda en `wa_mensajes.origen`: lo del conector viejo, como todo lo que trajo antes, es «motor» (tiene su
+    /// id de WhatsApp de verdad; migraciones 0019 y 0022).
+    fn del_mensaje(self) -> &'static str {
+        match self {
+            Origen::Conector => "motor",
+            otro => otro.como_texto(),
         }
     }
 }
@@ -196,6 +209,13 @@ fn misma_persona(e: &Entrante, x: &Existente, grupo: bool) -> bool {
             .is_some_and(|(a, b)| a.trim().eq_ignore_ascii_case(b.trim()))
 }
 
+/// Paso 4.6d: dos mensajes con su id de WhatsApp (el del celular y el del motor) son el mismo solo si el id es el
+/// mismo (regla 2); por contenido (reglas 3 y 4) solo se empareja con lo que llegó sin id (una exportación, con
+/// «:» en `canal_id`). Así dos «ok» del mismo minuto nunca se vuelven uno.
+fn sin_otro_id(e: &Entrante, x: &Existente) -> bool {
+    e.id_whatsapp.is_none() || x.canal_id.contains(':')
+}
+
 /// Un número de WhatsApp (solo cifras), no un nombre.
 fn es_numero(t: &str) -> bool {
     !t.is_empty() && t.chars().all(|c| c.is_ascii_digit())
@@ -357,6 +377,7 @@ pub async fn juntar(
                         .enumerate()
                         .filter(|(_, x)| {
                             !usados.contains(&x.id)
+                                && sin_otro_id(e, x)
                                 && cerca(e.fecha, e.con_segundos, de_iso(&x.fecha))
                                 && mismo_contenido(e, x)
                                 && !(e.conocido
@@ -378,6 +399,7 @@ pub async fn juntar(
             }
             let mut otros = ya.iter().enumerate().filter(|(_, x)| {
                 !usados.contains(&x.id)
+                    && sin_otro_id(e, x)
                     && limite.is_none_or(|l| de_iso(&x.fecha) < l)
                     && cerca(e.fecha, e.con_segundos, de_iso(&x.fecha))
                     && misma_persona(e, x, grupo)
@@ -545,7 +567,7 @@ async fn guardar(
     .bind(&e.texto)
     .bind(&e.tipo)
     .bind(ahora())
-    .bind(origen.como_texto())
+    .bind(origen.del_mensaje())
     .bind(e.editado.then(|| iso(e.fecha)))
     .execute(&mut *con)
     .await?;

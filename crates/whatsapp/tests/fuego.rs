@@ -148,40 +148,6 @@ async fn un_chat_que_falla_corta_la_revision_y_al_volver_no_falta_ni_sobra_nada(
 }
 
 #[tokio::test]
-async fn una_revision_cortada_por_el_conector_sigue_donde_iba_sin_repetir() {
-    let b = banco().await;
-    let mut c = Falso::default();
-    c.chat(GRUPO, "Obra", Vec::new());
-    revisar(&b.destino(), &mut c).await.unwrap();
-    trabajo(&b, GRUPO).await;
-    let mut lista: Vec<Mensaje> = (0..20)
-        .map(|i| texto(&format!("T{i}"), 2, 20 - i, "texto"))
-        .collect();
-    lista.push(con_medio("F1", 1, "image", None));
-    lista.extend((0..20).map(|i| texto(&format!("U{i}"), 0, 20 - i, "después")));
-    c.mensajes.insert(GRUPO.into(), lista);
-    // Se corta al bajar la foto (el conector se apagó).
-    c.apagado_para_archivos = true;
-    assert!(matches!(
-        revisar(&b.destino(), &mut c).await,
-        Err(Error::SinConexion(_))
-    ));
-    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_mensajes").await, 20);
-    c.apagado_para_archivos = false;
-    c.archivos.insert("F1".into(), b"\xFF\xD8foto".to_vec());
-    revisar(&b.destino(), &mut c).await.unwrap();
-    revisar(&b.destino(), &mut c).await.unwrap();
-    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_mensajes").await, 41);
-    assert_eq!(
-        b.contar("SELECT COUNT(*) FROM wa_adjuntos WHERE huella IS NOT NULL")
-            .await,
-        1
-    );
-    // Cerrada la base, la carpeta temporal se puede borrar (en Windows, abierta no).
-    b.pool.close().await;
-}
-
-#[tokio::test]
 async fn mensajes_con_la_misma_fecha_que_llegan_tarde_se_guardan() {
     let b = banco().await;
     let mut c = Falso::default();

@@ -387,9 +387,16 @@ pub fn permisos(programa: &Path, datos: &Path, config: &Config) -> Value {
             patron(&Path::new(externa).join("Tablero"))
         ));
     }
+    // shortcut (paso 4.5h): la carpeta del conector viejo, por traer (en la config) o ya traída (su marca), mientras
+    // siga en el PC; se quita junto con `whatsapp::conector_viejo`.
     let conector = config.whatsapp.carpeta_conector.trim();
-    if !conector.is_empty() {
-        privados.push(format!("{}/**", patron(Path::new(conector))));
+    let traida = whatsapp::conector_viejo::carpeta_traida(datos);
+    for c in (!conector.is_empty())
+        .then(|| PathBuf::from(conector))
+        .into_iter()
+        .chain(traida)
+    {
+        privados.push(format!("{}/**", patron(&c)));
     }
     if let Some(casa) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
         privados.push(format!("{}/**", patron(&Path::new(&casa).join(".claude"))));
@@ -627,6 +634,16 @@ mod pruebas {
             &Config::de_fabrica(),
         );
         assert!(!v.to_string().contains("apps/**"));
+        // Paso 4.5h: ya traído lo del conector viejo, su carpeta sale de la config pero sigue prohibida (su marca).
+        let datos = otro.path().join("p").join("datos");
+        std::fs::create_dir_all(datos.join("whatsapp")).unwrap();
+        std::fs::write(
+            datos.join("whatsapp").join("conector-viejo.toml"),
+            "carpeta = 'C:\\conector\\store'\nfecha = 'x'\nmensajes = 0\narchivos = 0\nchats_saltados = 0\n",
+        )
+        .unwrap();
+        let v = permisos(&otro.path().join("p"), &datos, &Config::de_fabrica());
+        assert!(v.to_string().contains("Read(//c/conector/store/**)"), "{v}");
     }
 
     #[test]

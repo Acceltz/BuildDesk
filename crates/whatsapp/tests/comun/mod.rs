@@ -111,7 +111,6 @@ pub struct Falso {
     pub mensajes: HashMap<String, Vec<Mensaje>>,
     /// Archivos por id de mensaje; si falta, «ya no está en WhatsApp».
     pub archivos: HashMap<String, Vec<u8>>,
-    pub apagado_para_archivos: bool,
     /// Como el motor desconectado: los mensajes se leen, los archivos esperan.
     pub archivos_despues: bool,
     /// Desde cuándo pidió mensajes cada chat (para revisar la relectura).
@@ -150,9 +149,6 @@ impl Canal for Falso {
     }
 
     async fn medio(&mut self, _chat: &str, mensaje: &str) -> Resultado<Vec<u8>> {
-        if self.apagado_para_archivos {
-            return Err(Error::SinConexion("apagado en la prueba".into()));
-        }
         if self.archivos_despues {
             return Err(Error::Despues("desconectado en la prueba".into()));
         }

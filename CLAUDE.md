@@ -51,7 +51,7 @@ crates/nucleo     carpeta de datos, config.toml, claves (DPAPI), base SQLite y m
 crates/correo     paso 2: lectura IMAP (Gmail, hosting) y Microsoft Graph, MIME, clasificación, guardado sin duplicados;
                   pendientes (paso 4.3c: contrato por remitente que aprende, correos hechos); envio (paso 4.3d:
                   armar el correo, SMTP con lettre, Graph sendMail, copia en Enviados por IMAP)
-crates/whatsapp   paso 3: trait Canal; conector.rs lee el conector del PC; chats.rs (marcas); sincronizar.rs
+crates/whatsapp   paso 3: trait Canal; chats.rs (marcas); sincronizar.rs
                   (guarda todos los chats; archivos solos en los de trabajo, «a pedido» en los demás);
                   paso 4.2: motor.rs (motor propio con whatsapp-rust, un motor por número, buzón como Canal) y
                   cuentas.rs (los números)
@@ -78,12 +78,12 @@ una función de `src/datos.rs` con su prueba.
 
 ## Cambiar el canal de WhatsApp
 
-Todo lo que sabe del conector actual está en `crates/whatsapp/src/conector.rs`. Para otro canal: escribir otro
-`impl Canal` (chats, mensajes desde una fecha, archivo de un mensaje), cambiar `whatsapp::abrir` y sus pruebas
-(`crates/whatsapp/tests/conector.rs`). `chats.rs`, `sincronizar.rs`, la base, los comandos y el servicio no
-cambian; las pruebas de `tests/sincronizar.rs` usan un canal en memoria y deben seguir pasando igual.
-Las bases del conector se abren solo en lectura: el Tablero nunca escribe en ellas ni envía nada.
-El motor propio (`motor.rs`, `[whatsapp] motor = true`) ya es otro `impl Canal` (`motor::Buzon`); presencia
+WhatsApp llega por el motor propio (`motor.rs`, `[whatsapp] motor = true`), que es un `impl Canal` (`motor::Buzon`).
+Para otro canal: escribir otro `impl Canal` (chats, mensajes desde una fecha, archivo de un mensaje). `chats.rs`,
+`sincronizar.rs`, la base y los comandos no cambian; las pruebas de `tests/sincronizar.rs` usan un canal en memoria.
+El conector viejo (whatsapp-mcp) ya no se lee (paso 4.5h): `conector_viejo.rs` solo trae una vez lo que le faltaba
+al Tablero al arrancar el servicio (copia su `messages.db`, nunca escribe en su carpeta) y se borra cuando el usuario
+quite sus carpetas. El motor: presencia
 manual; solo envía por `motor::enviar`, que se llama desde `tablero::envio`. Sus sesiones (`datos\whatsapp\motor\*.db`) guardan llaves: nunca a pruebas ni al
 repositorio. Para probar la ventana con el motor, solo mirar el QR; nunca vincular un número real en una prueba.
 

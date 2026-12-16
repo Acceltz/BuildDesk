@@ -4769,7 +4769,6 @@ dependencies = [
  "whatsapp",
  "whisper-rs",
  "windows 0.101.0",
- "wiremock",
 ]
 
 [[package]]
@@ -6040,7 +6039,6 @@ dependencies = [
  "hex",
  "nucleo",
  "regex",
- "reqwest",
  "serde",
  "serde_json",
  "sha2",
@@ -6048,10 +6046,10 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "toml",
  "tracing",
  "uuid",
  "whatsapp-rust",
- "wiremock",
  "zip",
 ]
 

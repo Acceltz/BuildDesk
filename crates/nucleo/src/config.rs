@@ -219,32 +219,23 @@ impl Default for Microsoft {
     }
 }
 
-/// WhatsApp se lee del conector que ya corre en el PC o del motor propio del Tablero (paso 4.2, 08-decisiones).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// WhatsApp va por el motor propio del Tablero (paso 4.2, 08-decisiones). Una config vieja con `url_conector` se
+/// sigue leyendo (esa línea se ignora y desaparece la próxima vez que se guarde).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Whatsapp {
-    /// Carpeta `store` del conector (donde están messages.db y whatsapp.db). Vacía: WhatsApp apagado.
+    /// shortcut: la carpeta `store` del conector viejo (whatsapp-mcp), solo para traer una vez lo que le faltaba al
+    /// Tablero (paso 4.5h, `whatsapp::conector_viejo`); al terminar queda vacía y la línea sale del archivo. Se borra
+    /// cuando el usuario quite las carpetas del conector, después del piloto.
     pub carpeta_conector: String,
-    /// Dirección del conector en este PC, para bajar fotos, audios y documentos.
-    pub url_conector: String,
-    /// El motor propio del Tablero (vinculado con QR desde la app) en vez del conector.
+    /// El motor propio del Tablero (vinculado con QR desde la app). Apagado: WhatsApp apagado.
     pub motor: bool,
 }
 
 impl Whatsapp {
-    /// WhatsApp prendido: con el motor propio o con la carpeta del conector.
+    /// WhatsApp prendido: con el motor propio.
     pub fn prendido(&self) -> bool {
-        self.motor || !self.carpeta_conector.trim().is_empty()
-    }
-}
-
-impl Default for Whatsapp {
-    fn default() -> Self {
-        Self {
-            carpeta_conector: String::new(),
-            url_conector: "http://127.0.0.1:8080/api".into(),
-            motor: false,
-        }
+        self.motor
     }
 }
 
@@ -416,12 +407,9 @@ client_id = {client_id}
 inquilino = {inquilino}
 
 [whatsapp]
-# Carpeta «store» del conector de WhatsApp de este PC (la que tiene messages.db). Vacía: WhatsApp apagado.
-carpeta_conector = {carpeta_conector}
-url_conector = {url_conector}
-# true: el motor propio del Tablero, vinculado con un QR desde la app (Configuración); el conector ya no se lee.
+# true: el motor propio del Tablero, vinculado con un QR desde la app (Configuración). false: WhatsApp apagado.
 motor = {motor}
-
+{conector_viejo}
 [claude]
 # true: Claude puede leer lo de trabajo (correos sin la etiqueta Personal y chats de trabajo) y dejar propuestas
 # que usted acepta en la app. Nada se envía.
@@ -457,8 +445,7 @@ pdf_con_windows = {pdf_con_windows}
             p2 = lista_toml(&self.correo.palabras_p2),
             client_id = toml::Value::String(self.correo.microsoft.client_id.clone()),
             inquilino = toml::Value::String(self.correo.microsoft.inquilino.clone()),
-            carpeta_conector = toml::Value::String(self.whatsapp.carpeta_conector.clone()),
-            url_conector = toml::Value::String(self.whatsapp.url_conector.clone()),
+            conector_viejo = conector_viejo(&self.whatsapp.carpeta_conector),
             motor = self.whatsapp.motor,
             claude_leer = self.claude.leer,
             claude_programa = toml::Value::String(self.claude.programa.clone()),
@@ -469,6 +456,18 @@ pdf_con_windows = {pdf_con_windows}
             pdf_con_windows = self.visor.pdf_con_windows,
         )
     }
+}
+
+/// shortcut (paso 4.5h): la línea del conector viejo, solo mientras falte traer lo suyo; vacía, no se escribe.
+fn conector_viejo(carpeta: &str) -> String {
+    if carpeta.trim().is_empty() {
+        return String::new();
+    }
+    format!(
+        "# El conector viejo de WhatsApp: al abrir el Tablero se trae una vez lo que falte y esta línea se quita \
+         sola.\ncarpeta_conector = {}\n",
+        toml::Value::String(carpeta.to_string())
+    )
 }
 
 fn lista_toml(palabras: &[String]) -> String {
@@ -576,6 +575,37 @@ mod pruebas {
         config.whatsapp.carpeta_conector = r#"C:\Usuarios\Prueba "x"\store"#.into();
         config.visor.pdf_con_windows = true;
         fs::write(&ruta, config.a_texto()).unwrap();
+        assert_eq!(Config::cargar(&ruta).unwrap(), config);
+    }
+
+    /// Paso 4.5h: una config de antes, con las dos líneas del conector, se lee bien; al guardarla sin la carpeta (lo
+    /// que hace el servicio cuando ya trajo lo del conector viejo) ninguna de las dos queda en el archivo.
+    #[test]
+    fn la_config_vieja_del_conector_se_lee_y_al_guardarla_sin_carpeta_ya_no_las_tiene() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ruta = tmp.path().join("config.toml");
+        fs::write(
+            &ruta,
+            "[organizacion]\nid = \"6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5\"\nnombre = \"Prueba\"\n\n[whatsapp]\n\
+             carpeta_conector = 'C:\\Usuarios\\Prueba\\whatsapp-mcp\\whatsapp-bridge\\store'\n\
+             url_conector = \"http://127.0.0.1:8080/api\"\nmotor = true\n",
+        )
+        .unwrap();
+        let mut config = Config::cargar(&ruta).unwrap();
+        assert!(config.whatsapp.motor);
+        assert!(config.whatsapp.carpeta_conector.ends_with(r"\store"));
+        // Mientras falte traerlo, la carpeta se conserva al guardar.
+        config.guardar(&ruta).unwrap();
+        assert_eq!(Config::cargar(&ruta).unwrap(), config);
+        let texto = fs::read_to_string(&ruta).unwrap();
+        assert!(texto.contains("carpeta_conector") && !texto.contains("url_conector"));
+        config.whatsapp.carpeta_conector.clear();
+        config.guardar(&ruta).unwrap();
+        let texto = fs::read_to_string(&ruta).unwrap();
+        assert!(
+            !texto.contains("carpeta_conector") && !texto.contains("url_conector"),
+            "{texto}"
+        );
         assert_eq!(Config::cargar(&ruta).unwrap(), config);
     }
 

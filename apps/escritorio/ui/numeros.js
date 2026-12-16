@@ -2,7 +2,7 @@
 // un número desvinculado avisa con su botón para arreglarlo, y en Configuración se vuelve a vincular sin quitarlo.
 // Usa lo de app.js (pedir, esc, estado…), que se carga después; todo esto se llama ya con la pantalla armada.
 
-// Los números del motor (nombre, teléfono, cómo van). Vacío si WhatsApp va por el conector.
+// Los números del motor (nombre, teléfono, cómo van). Vacío si el motor está apagado.
 async function cargarNumeros() {
   const i = estado.inicio || (await pedir("inicio"));
   estado.numerosWa = i.whatsapp?.motor ? await pedir("motor_whatsapp") : [];
