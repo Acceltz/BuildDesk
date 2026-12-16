@@ -172,6 +172,13 @@ enum Regla {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    // `estado` no escribe nada (ni la carpeta temporal).
+    if !matches!(cli.comando, Comando::Estado)
+        && let Ok(c) = nucleo::carpeta::Carpeta::ubicar()
+    {
+        // SAFETY: todavía no hay otros hilos (tokio arranca justo después).
+        let _ = unsafe { c.usar_temporal_propia() };
+    }
     let tiempo = tokio::runtime::Runtime::new().expect("arranca tokio");
     let resultado = tiempo.block_on(async {
         match cli.comando {

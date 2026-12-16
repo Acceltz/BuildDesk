@@ -80,6 +80,53 @@ impl Carpeta {
     pub fn registro(&self) -> PathBuf {
         self.raiz.join("registro")
     }
+    pub fn temporal(&self) -> PathBuf {
+        self.raiz.join("temporal")
+    }
+
+    /// Lo temporal del programa y de lo que abre (SQLite, Claude, la copia del celular) va a `datos\temporal`,
+    /// nunca a la carpeta temporal de Windows (pedido del usuario del 2026-12-16). Si la carpeta de datos
+    /// todavía no existe no hace nada (no la crea).
+    ///
+    /// # Safety
+    /// Cambia `TMP` y `TEMP` del proceso: llamar al empezar `main`, antes de abrir otros hilos.
+    pub unsafe fn usar_temporal_propia(&self) -> Resultado<()> {
+        if !self.raiz.is_dir() {
+            return Ok(());
+        }
+        let dir = self.temporal();
+        fs::create_dir_all(&dir).map_err(archivo(&dir))?;
+        // SAFETY: lo promete quien llama (todavía no hay otros hilos).
+        unsafe {
+            std::env::set_var("TMP", &dir);
+            std::env::set_var("TEMP", &dir);
+        }
+        Ok(())
+    }
+
+    /// Borra de `datos\temporal` lo que lleva más de un día sin tocarse (lo que dejó un cierre a mitad).
+    pub fn limpiar_temporal(&self) {
+        let ayer = std::time::SystemTime::now() - std::time::Duration::from_secs(24 * 3600);
+        self.borrar_temporal_anterior_a(ayer);
+    }
+
+    /// Lo que no se puede borrar (abierto por otro proceso) se deja.
+    fn borrar_temporal_anterior_a(&self, limite: std::time::SystemTime) {
+        let Ok(entradas) = fs::read_dir(self.temporal()) else {
+            return;
+        };
+        for e in entradas.flatten() {
+            let tocado = e.metadata().and_then(|m| m.modified());
+            if tocado.is_ok_and(|t| t < limite) {
+                let ruta = e.path();
+                let _ = if ruta.is_dir() {
+                    fs::remove_dir_all(&ruta)
+                } else {
+                    fs::remove_file(&ruta)
+                };
+            }
+        }
+    }
 
     /// Toma el candado del servicio: solo un proceso escribe en la base. El candado se suelta
     /// cuando se suelta el archivo devuelto (o si el proceso muere).
@@ -359,5 +406,23 @@ mod pruebas {
             fs::read(tmp.path().join("datos/a/b/c.txt")).unwrap(),
             b"hola"
         );
+    }
+
+    #[test]
+    fn limpiar_temporal_borra_solo_lo_viejo() {
+        use std::time::{Duration, SystemTime};
+        let tmp = tempfile::tempdir().unwrap();
+        let c = Carpeta::en(tmp.path()).unwrap();
+        fs::create_dir_all(c.temporal().join("copia")).unwrap();
+        fs::write(c.temporal().join("copia").join("a"), b"x").unwrap();
+        fs::write(c.temporal().join("b.tmp"), b"x").unwrap();
+        c.limpiar_temporal();
+        assert!(
+            c.temporal().join("copia").join("a").exists(),
+            "lo de hoy se queda"
+        );
+        assert!(c.temporal().join("b.tmp").exists());
+        c.borrar_temporal_anterior_a(SystemTime::now() + Duration::from_secs(60));
+        assert_eq!(fs::read_dir(c.temporal()).unwrap().count(), 0);
     }
 }

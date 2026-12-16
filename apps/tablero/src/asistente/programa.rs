@@ -387,6 +387,8 @@ pub fn permisos(programa: &Path, datos: &Path, config: &Config) -> Value {
         "claude-terminal/**",
         "exportes/**",
         "listas/**",
+        // Lo temporal del Tablero (la copia del celular abierta, lo de SQLite): pedido del 2026-12-16.
+        "temporal/**",
     ]
     .iter()
     .map(|x| format!("{d}/{x}"))
@@ -697,6 +699,7 @@ mod pruebas {
             format!("Read({d}/claude-terminal/**)"),
             format!("Read({d}/exportes/**)"),
             format!("Read({d}/listas/**)"),
+            format!("Read({d}/temporal/**)"),
             "Read(//e/USB/Tablero/**)".to_string(),
             "Read(//c/conector/store/**)".to_string(),
         ] {
