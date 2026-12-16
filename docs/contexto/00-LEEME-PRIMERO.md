@@ -46,7 +46,7 @@ programa\datos\
 | 4.3c | Exportar correo y WhatsApp (solo trabajo), correos hechos, preguntas de contrato en pantalla, ver más de 300 (n.º 128-130) | Hecho y probado 2026-12-14 |
 | 4.3d | Sin ventana de cmd (solo el motor propio); envío de WhatsApp y correo, y respuestas automáticas, construido y apagado (n.º 131-136) | Hecho y probado 2026-12-15 |
 | 4.4 | Pantalla nueva («Hoy», diseño sobrio, atajos), pruebas de fuego con sus arreglos, Claude junto a cada chat y respuestas de Claude por reglas (apagadas con el envío) (n.º 137-145) | Hecho y probado 2026-12-15 |
-| 4.4a | Historial del código: git solo en este PC, sin datos reales, con `.gitattributes` para las migraciones (n.º 151, 153) | Hecho 2026-12-15 |
+| 4.4a | Historial del código en git, sin datos reales; en GitHub privado y con versiones publicadas sin rastros del PC (n.º 151, 153, 161, 162) | Hecho 2026-12-15 |
 | 4.4b | Arreglos de la revisión de errores posibles: mensajes que se pueden perder, cuentas de correo paradas, cierres sin rastro, otra cuenta de Windows, respaldos (n.º 149) | Hecho en la versión 1 (2026-12-15, n.º 156-160); falta la revisión del usuario |
 | 4.4c | Respaldos que se pueden recuperar desde la app, y copia semanal a otro disco o USB | Hecho en la versión 1 (2026-12-15, n.º 156-160); falta la revisión del usuario |
 | 4.5a | Cada número de WhatsApp con sus chats: la misma persona en dos números propios son dos chats; el grupo una sola vez; se responde siempre por el número del chat (n.º 146-147) | Hecho en la versión 1 (2026-12-15, n.º 156-160); falta la revisión del usuario |
