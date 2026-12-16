@@ -68,13 +68,6 @@ pub fn marcar_abierta(registro: &Path) -> Option<String> {
     Some(aviso)
 }
 
-/// Un aviso para la próxima vez que se abra la app (un borrado que falló después de detener el servicio: la app se
-/// reabre enseguida y el error no se alcanza a ver). Se muestra una vez.
-pub fn avisar_al_abrir(registro: &Path, texto: &str) {
-    anotar(texto);
-    let _ = fs::write(registro.join("aviso-al-abrir.txt"), texto);
-}
-
 /// El aviso que dejó la vez anterior (y se quita).
 pub fn tomar_aviso(registro: &Path) -> Option<String> {
     let archivo = registro.join("aviso-al-abrir.txt");

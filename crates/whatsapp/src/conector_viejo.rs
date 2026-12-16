@@ -477,7 +477,7 @@ async fn traer_chats(
     // otra vez): tampoco se le trae nada (la auditoría no dice cuál chat se borró).
     let primer_borrado: Option<String> = sqlx::query_scalar(
         "SELECT MIN(fecha) FROM auditoria WHERE organizacion_id = ?
-             AND accion IN ('chat_borrado', 'numero_whatsapp_borrado')",
+             AND accion IN ('chat_borrado', 'numero_whatsapp_borrado', 'whatsapp_borrado_todo')",
     )
     .bind(d.org)
     .fetch_one(d.pool)

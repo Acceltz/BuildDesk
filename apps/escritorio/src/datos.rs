@@ -549,13 +549,6 @@ pub async fn agregar_numero(d: &Datos, nombre: &str) -> R<()> {
         .map_err(texto)
 }
 
-/// Quita un número: se cierra su motor y se borra su sesión; lo ya guardado se queda.
-pub async fn quitar_numero(d: &Datos, id: &str) -> R<()> {
-    whatsapp::cuentas::quitar(&d.pool, d.org(), id)
-        .await
-        .map_err(texto)
-}
-
 /// El QR en SVG, para mostrarlo tal cual en la pantalla.
 fn qr_svg(texto: &str) -> Option<String> {
     let codigo = qrcode::QrCode::new(texto.as_bytes()).ok()?;
@@ -1877,8 +1870,9 @@ mod pruebas {
                 .iter()
                 .all(|m| m.situacion.fase == "apagado" && m.qr_svg.is_none())
         );
-        quitar_numero(&d, &lista[0].numero.id).await.unwrap();
-        assert_eq!(motores(&d, &panel).await.unwrap().len(), 1);
+        // El nombre lo pone siempre el usuario.
+        assert!(agregar_numero(&d, " ").await.is_err());
+        assert_eq!(motores(&d, &panel).await.unwrap().len(), 2);
     }
 
     #[tokio::test]

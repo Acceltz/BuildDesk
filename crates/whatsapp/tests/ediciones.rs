@@ -354,7 +354,7 @@ async fn la_edicion_del_autor_vale_aunque_su_numero_saliera_en_otra_forma() {
 }
 
 #[tokio::test]
-async fn lo_que_nunca_llega_caduca_y_borrar_o_restablecer_un_chat_limpia_sus_avisos() {
+async fn lo_que_nunca_llega_caduca() {
     let b = banco().await;
     let mut c = Falso::default();
     c.chat(GRUPO, "Obra C001", vec![texto("M1", 0, 5, "Llegan 8 m3")]);
@@ -393,30 +393,6 @@ async fn lo_que_nunca_llega_caduca_y_borrar_o_restablecer_un_chat_limpia_sus_avi
         .unwrap();
     revisar(&b.destino(), &mut c).await.unwrap();
     assert_eq!(estado(&b, "E9").await, "caducado");
-
-    // «Restablecer»: los mensajes vuelven como llegaron y la edición se aplica otra vez.
-    sqlx::query(
-        "UPDATE wa_mensajes SET texto = 'Llegan 8 m3', texto_original = NULL, editado = NULL",
-    )
-    .execute(&b.pool)
-    .await
-    .unwrap();
-    ediciones::rehacer_de_chat(&mut b.pool.acquire().await.unwrap(), ORG, GRUPO)
-        .await
-        .unwrap();
-    assert_eq!(
-        estado(&b, "R1").await,
-        "aplicado",
-        "las reacciones no se tocan"
-    );
-    revisar(&b.destino(), &mut c).await.unwrap();
-    assert_eq!(mensaje(&b, "M1").await.0, "Llegan 80 m3");
-
-    // «Borrar» el chat se lleva también sus ediciones y reacciones.
-    ediciones::borrar_de_chat(&mut b.pool.acquire().await.unwrap(), ORG, GRUPO)
-        .await
-        .unwrap();
-    assert_eq!(b.contar("SELECT COUNT(*) FROM wa_cambios").await, 0);
 }
 
 #[tokio::test]

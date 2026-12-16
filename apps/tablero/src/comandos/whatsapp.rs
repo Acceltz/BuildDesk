@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail};
 use nucleo::contratos;
 use whatsapp::chats;
 
-use super::fecha_local;
+use super::{fecha_local, preguntar};
 use tablero::servicio::whatsapp::una_revision;
 use tablero::sesion::{escritor, lector};
 
@@ -108,5 +108,44 @@ pub async fn mensajes(chat: &str, limite: i64) -> Result<()> {
             _ => {}
         }
     }
+    Ok(())
+}
+
+/// `tablero whatsapp borrar-todo`: dice qué se borra, pide escribir BORRAR (salvo con `--si`) y borra todo WhatsApp
+/// por `tablero::borrar::todo_whatsapp`, la misma función del botón «Borrar» del último número.
+pub async fn borrar_todo(si: bool) -> Result<()> {
+    use tablero::borrar::{CONFIRMAR_TODO, Que, cuanto, todo_whatsapp};
+    let s = escritor("comando").await?;
+    let c = cuanto(&s.pool, &s.carpeta, s.org(), Que::TodoWhatsapp).await?;
+    let numeros = whatsapp::cuentas::lista(&s.pool, s.org()).await?.len();
+    println!(
+        "Se borra todo WhatsApp: {numeros} número(s), {} chats ({} sin número), {} mensajes, {} archivos ({:.1} MB), \
+         {} cosas de Claude. Antes se hace un respaldo de la base (Configuración → Respaldos, «Antes de borrar»); \
+         fuera de ese respaldo no se puede deshacer, y los archivos borrados no van en él.",
+        c.chats,
+        c.sin_numero,
+        c.mensajes,
+        c.archivos,
+        c.bytes as f64 / 1_048_576.0,
+        c.claude
+    );
+    let escrito = if si {
+        CONFIRMAR_TODO.to_string()
+    } else {
+        preguntar(&format!("Para confirmar escriba {CONFIRMAR_TODO}: "))?
+    };
+    if escrito.trim() != CONFIRMAR_TODO {
+        bail!("no se borró nada");
+    }
+    let hecho = todo_whatsapp(&s.pool, &s.carpeta, s.org(), CONFIRMAR_TODO).await?;
+    println!(
+        "Listo: se borraron {} chats, {} mensajes y {} archivos ({:.1} MB). Al abrir el Tablero, WhatsApp queda vacío: \
+         agregue un número en Configuración → WhatsApp. Quite también el Tablero de «Dispositivos vinculados» en el \
+         celular.",
+        hecho.chats,
+        hecho.mensajes,
+        hecho.archivos,
+        hecho.bytes as f64 / 1_048_576.0
+    );
     Ok(())
 }

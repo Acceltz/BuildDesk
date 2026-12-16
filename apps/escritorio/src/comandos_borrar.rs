@@ -1,11 +1,10 @@
-//! Comandos de la pantalla de los pasos 4.5i (borrar o restablecer) y 4.6a (espacio). Lo que hacen está en
+//! Comandos de la pantalla de los pasos 4.5i (borrar) y 4.6a (espacio). Lo que hacen está en
 //! `datos::{borrar, espacio}`, con sus pruebas.
 
 use tablero::borrar::Cuanto;
-use tauri::AppHandle;
 
+use crate::Pedido;
 use crate::datos::{self, R};
-use crate::{Pedido, detener_servicio, vida};
 
 /// Lo que se borraría, para decirlo antes de confirmar. `tipo`: cuenta_correo, numero, correo o chat.
 #[tauri::command(rename_all = "snake_case")]
@@ -13,9 +12,9 @@ pub async fn cuanto_borrar(
     e: Pedido<'_>,
     tipo: String,
     id: String,
-    restablecer: bool,
+    sin_numero: bool,
 ) -> R<Cuanto> {
-    datos::borrar::cuanto_borrar(e.datos()?, &tipo, &id, restablecer).await
+    datos::borrar::cuanto_borrar(e.datos()?, &tipo, &id, sin_numero).await
 }
 
 /// Borra un correo o un chat suelto (el servicio sigue andando).
@@ -24,37 +23,26 @@ pub async fn borrar_suelto(e: Pedido<'_>, tipo: String, id: String) -> R<Cuanto>
     datos::borrar::borrar_suelto(e.datos()?, &tipo, &id).await
 }
 
-/// Borra o restablece una cuenta de correo o un número entero: detiene el servicio (la lectura del correo y los
-/// motores de WhatsApp se cierran y sueltan sus archivos), borra con una conexión propia y reabre la app. Si lo
-/// escrito no es el nombre o no cabe el respaldo de antes, no detiene nada. Si algo falla después de detenerlo, la
-/// app igual se reabre (nunca queda sin servicio) y el error se muestra al abrir.
+/// Borra una cuenta de correo o un número entero sin reiniciar la app: el servicio para solo lo de esa cuenta,
+/// borra y sigue (versión 3.1).
 #[tauri::command(rename_all = "snake_case")]
 pub async fn borrar_cuenta(
-    app: AppHandle,
     e: Pedido<'_>,
     tipo: String,
     id: String,
-    restablecer: bool,
+    sin_numero: bool,
     confirmacion: String,
 ) -> R<Cuanto> {
-    let d = e.datos()?;
-    datos::borrar::confirma(d, &tipo, &id, restablecer, &confirmacion).await?;
-    detener_servicio(&e).await;
-    let hecho = datos::borrar::borrar_cuenta(d, &tipo, &id, restablecer, &confirmacion).await;
-    if let Err(error) = &hecho {
-        tracing::error!("No se pudo borrar o restablecer ({tipo}): {error}");
-        if let Some(r) = &e.registro {
-            vida::avisar_al_abrir(
-                r,
-                &format!(
-                    "No se pudo {} la cuenta o el número: {error}",
-                    if restablecer { "restablecer" } else { "borrar" }
-                ),
-            );
-        }
-    }
-    app.request_restart();
-    hecho
+    let ordenes = e.ordenes.lock().unwrap().clone();
+    datos::borrar::borrar_cuenta(
+        e.datos()?,
+        ordenes.as_ref(),
+        &tipo,
+        &id,
+        sin_numero,
+        &confirmacion,
+    )
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]

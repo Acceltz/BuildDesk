@@ -83,6 +83,13 @@ enum Whatsapp {
     },
     /// Guarda ahora lo que el motor dejó en su buzón (con el servicio cerrado).
     Revisar,
+    /// Borra TODOS los números y todo lo de WhatsApp (chats, mensajes, archivos, sesiones), con un respaldo de la base
+    /// antes. Con la app cerrada. Pide escribir BORRAR para confirmar.
+    BorrarTodo {
+        /// No pregunta (ya se confirmó de otra forma).
+        #[arg(long)]
+        si: bool,
+    },
     /// Muestra los últimos mensajes guardados de un chat.
     Mensajes {
         #[arg(long)]
@@ -223,6 +230,7 @@ fn main() -> ExitCode {
                 ..
             }) => comandos::whatsapp::marcar(&chat, trabajo, contrato.as_deref()).await,
             Comando::Whatsapp(Whatsapp::Revisar) => comandos::whatsapp::revisar().await,
+            Comando::Whatsapp(Whatsapp::BorrarTodo { si }) => comandos::whatsapp::borrar_todo(si).await,
             Comando::Whatsapp(Whatsapp::Mensajes { chat, limite }) => {
                 comandos::whatsapp::mensajes(&chat, limite).await
             }

@@ -335,41 +335,6 @@ async fn al_buscador(tx: &mut SqliteConnection, cambiados: &BTreeSet<String>) ->
     Ok(())
 }
 
-/// Borra lo anotado de un chat (para «Borrar» un chat o un número: si no, quedan sus textos editados y reacciones).
-/// Va con la conexión de quien borra, dentro de su transacción.
-pub async fn borrar_de_chat(
-    c: &mut SqliteConnection,
-    org: &str,
-    chat_canal_id: &str,
-) -> Resultado<()> {
-    sqlx::query("DELETE FROM wa_cambios WHERE organizacion_id = ? AND chat_canal_id = ?")
-        .bind(org)
-        .bind(chat_canal_id)
-        .execute(c)
-        .await?;
-    Ok(())
-}
-
-/// Vuelve a dejar pendientes las ediciones y borrados de un chat (para «Restablecer»: sus mensajes se vuelven a
-/// traer del buzón con el texto con que llegaron, y la próxima revisión les aplica otra vez lo que cambió; a los que
-/// se quedaron, lo mismo que ya tenían). Va con la conexión de quien restablece, dentro de su transacción.
-pub async fn rehacer_de_chat(
-    c: &mut SqliteConnection,
-    org: &str,
-    chat_canal_id: &str,
-) -> Resultado<()> {
-    sqlx::query(
-        "UPDATE wa_cambios SET estado = 'pendiente', recibido = ?
-         WHERE organizacion_id = ? AND chat_canal_id = ? AND tipo <> 'reaccion'",
-    )
-    .bind(ahora())
-    .bind(org)
-    .bind(chat_canal_id)
-    .execute(c)
-    .await?;
-    Ok(())
-}
-
 /// Una versión del texto de un mensaje editado.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Version {
