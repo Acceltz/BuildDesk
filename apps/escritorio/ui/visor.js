@@ -242,8 +242,8 @@ async function confAudios() {
       <p class="small muted">Los audios de los chats de <b>trabajo</b> se pasan a texto solos, en este PC (nada sale a internet), uno a la vez y con poca prioridad para no frenar el PC. El texto queda debajo de cada audio, entra al buscador y Claude lo puede leer. Los chats personales y los sin decidir no se pasan.</p>
       ${
         a.instalado
-          ? `<div class="info mb"><span class="pill OK">Listo</span> Whisper está instalado junto al programa.</div>`
-          : `<div class="nota mb">Whisper no está instalado junto al programa (carpeta «whisper» al lado de tablero-app.exe), así que los audios no se pasan a texto. Se instala con instalar.cmd.</div>`
+          ? `<div class="info mb"><span class="pill OK">Listo</span> El modelo de Whisper está junto al programa.</div>`
+          : `<div class="nota mb">Falta el modelo de Whisper (el archivo ggml-….bin, en la carpeta «whisper» al lado de tablero-app.exe), así que los audios no se pasan a texto. Lo copia instalar.cmd.</div>`
       }
       <table><tbody>
         <tr><td>Pasados a texto</td><td class="num"><b>${a.hechos}</b></td></tr>

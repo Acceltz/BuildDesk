@@ -21,6 +21,7 @@ sqlx.workspace = true
 uuid.workspace = true
 ogg.workspace = true
 opus-decoder.workspace = true
+whisper-rs.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true

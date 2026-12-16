@@ -2,14 +2,26 @@
 rem Compila el Tablero y lo deja en la carpeta "programa", con sus datos al lado (programa\datos).
 rem Cierre la app del Tablero antes de correrlo.
 cd /d "%~dp0"
+rem whisper.cpp (dentro del programa) se compila con CMake, que viene con Visual Studio Build Tools: si no esta en el
+rem PATH, se busca donde lo deja Visual Studio.
+where cmake >nul 2>nul || call :buscar_cmake
 cargo build --release -p escritorio -p tablero || exit /b 1
 if not exist programa mkdir programa
 copy /y target\release\tablero-app.exe programa\ >nul || (echo No se pudo copiar: la app sigue abierta? & exit /b 1)
 copy /y target\release\tablero.exe programa\ >nul || (echo No se pudo copiar tablero.exe: cierre Claude Desktop y Claude Code, y vuelva a correrlo & exit /b 1)
-rem Whisper (audios a texto, paso 4.5f): no va en el repositorio por su tamano; se copia de local\whisper si esta.
-if exist "%~dp0local\whisper\bin\whisper-cli.exe" (
-  xcopy /e /i /y /d /q "%~dp0local\whisper" programa\whisper >nul || echo Aviso: no se pudo copiar Whisper; los audios no se pasaran a texto
+rem Whisper (audios a texto, paso 4.5f): el programa ya lo trae por dentro; solo falta el modelo, que no va en el
+rem repositorio por su tamano. Se copia de local\whisper si esta (y solo si cambio).
+if exist "%~dp0local\whisper\ggml-*.bin" (
+  if not exist programa\whisper mkdir programa\whisper
+  xcopy /d /y /q "%~dp0local\whisper\ggml-*.bin" programa\whisper\ >nul || echo Aviso: no se pudo copiar el modelo de Whisper; los audios no se pasaran a texto
 ) else (
-  echo Aviso: no esta Whisper en local\whisper; el Tablero funciona igual, pero sin pasar los audios a texto
+  echo Aviso: no esta el modelo de Whisper en local\whisper; el Tablero funciona igual, pero sin pasar los audios a texto
 )
 echo Listo: %~dp0programa\tablero-app.exe
+goto :eof
+
+:buscar_cmake
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+if not exist "%VSWHERE%" exit /b 0
+for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -property installationPath`) do set "PATH=%%i\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%PATH%"
+exit /b 0

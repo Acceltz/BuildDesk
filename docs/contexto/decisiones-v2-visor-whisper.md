@@ -22,17 +22,41 @@ Para numerar y pasar a `08-decisiones.md` al juntar las ramas.
    usuario el 2026-12-15: «Todos los de trabajo»). Los de chats personales, sin decidir o con la etiqueta Personal no
    (se usa la vista `claude_chats`, la misma que limita a Claude). Del más nuevo al más viejo. Si un chat pasa a ser de
    trabajo, sus audios ya bajados entran a la fila solos.
-5. **Whisper (whisper.cpp) en este PC, sin internet**: `instalar.cmd` copia `local\whisper` (ignorada por git:
-   `bin\whisper-cli.exe` con sus DLL y el modelo `ggml-large-v3-turbo-q5_0.bin`, 574 MB) a `programa\whisper\`. La
-   app lo busca en `whisper\` junto a su ejecutable; si no está, no pasa nada a texto y Configuración → Audios a texto
-   lo dice. Para probar a mano se puede apuntar a otra carpeta con la variable `TABLERO_WHISPER`. Se llama en español
-   (`-l es`), sin ventana, con prioridad «por debajo de lo normal» y la mitad de los núcleos (máximo 8), dentro del
-   «trabajo» de Windows de la app (se cierra con ella). Un audio tiene hasta 1 hora.
-6. **Las notas de voz de WhatsApp (Ogg Opus) se convierten en Rust antes de Whisper**: se probó y `whisper-cli` no
-   las lee («failed to read audio data»; solo lee wav, mp3, flac y Ogg Vorbis). Se pasan a WAV de 16 kHz mono con dos
-   librerías de Rust puro, `ogg` (BSD-3) y `opus-decoder` (MIT o Apache-2.0; pasa las 12 pruebas oficiales de Opus),
-   sin ffmpeg ni código en C. El WAV va a un archivo temporal que se borra al terminar (también si se cierra la app a
-   mitad). Lo que no es Opus se le pasa a Whisper tal cual.
+5. **Whisper va dentro del programa; solo el modelo queda aparte** (pedido del usuario el 2026-12-15: «al final la
+   meta es que el programa ejecute todo el código que necesita internamente»): whisper.cpp se compila dentro del
+   Tablero con la librería `whisper-rs` (Unlicense; whisper.cpp y ggml son MIT), sin GPU, y corre en un hilo aparte
+   del servicio, sin ninguna ventana ni programa externo. Lo único de afuera es el modelo `ggml-large-v3-turbo-q5_0.bin`
+   (574 MB, no va en el repositorio): `instalar.cmd` lo copia de `local\whisper\` (ignorada por git) a
+   `programa\whisper\` (solo si cambió); la app lo busca en `whisper\` junto a su ejecutable y, si no está, no pasa
+   nada a texto y Configuración → Audios a texto lo dice. Para probar a mano se puede apuntar a otra carpeta con la
+   variable `TABLERO_WHISPER`. Español, búsqueda en haz de 5 (como whisper-cli), la mitad de los núcleos (máximo 8) y el
+   hilo que lo llama con prioridad «por debajo de lo normal»; los hilos de cálculo de ggml quedan con prioridad normal
+   (whisper.cpp no deja cambiarla desde afuera), por eso se limita a la mitad de los núcleos. Probado con una nota de
+   voz inventada de 11 s: 2 s para cargar el modelo y unos 20-25 s para el texto, igual al de whisper-cli. El modelo se carga (unos
+   segundos, 600 MB de memoria) solo cuando hay audios en espera y se suelta al terminar la fila; si no carga (archivo
+   dañado), no se reintenta hasta volver a abrir el Tablero. Al cerrar, Whisper para al terminar el pedazo que está
+   calculando (señal de corte de whisper.cpp; con este modelo puede tardar hasta unos 20 s, que la app no espera porque
+   sale del todo) y ese audio queda pendiente, sin marcarse «no se pudo». La señal se pone con la función sin envoltorio
+   de whisper-rs: la «segura» (`set_abort_callback_safe`) tiene un error en la 0.16 y corta siempre (probado). Compilar pide CMake (viene con Visual Studio Build Tools): `instalar.cmd` y
+   `tools/publicar.py` lo buscan con vswhere si no está en el PATH. Ojo: un error interno de whisper.cpp cerraría la
+   app entera (antes, con whisper-cli aparte, solo cerraba ese programa).
+   **Copia corregida de `whisper-rs-sys` en `vendor/`** (con `[patch.crates-io]` en el `Cargo.toml` de la raíz): los
+   enlaces de Rust a whisper.cpp que trae la librería se hicieron en Linux y en Windows no compilan (las pruebas de
+   tamaño de tres tipos de la biblioteca de C de Linux, `FILE` y `fpos_t`, fallan porque `long` mide distinto);
+   generarlos de nuevo pide libclang, que no está. La copia es la versión 0.15.0 tal cual, con tres cambios: (1) en
+   `src/bindings.rs` se quitan esas tres pruebas de tamaño (whisper.cpp solo usa esos tipos por puntero; las de los
+   tipos de whisper.cpp sí pasan, o sea que coinciden en Windows); (2) `build.rs` usa siempre esos enlaces, sin
+   bindgen (sale de las dependencias); (3) se quitan las carpetas de los motores de GPU de ggml (CUDA, Vulkan, Metal,
+   etc.), que no se compilan. Queda en 4,9 MB de código. Para actualizar whisper-rs: bajar la versión nueva de
+   whisper-rs-sys, repetir esos tres cambios y probar `whisper_de_verdad`. `vendor/` queda fuera del workspace (no
+   pasa por fmt ni clippy).
+   Instrucciones del procesador: `instalar.cmd` compila para el procesador de este PC (el que lo usa, lo más rápido);
+   `tools/publicar.py` compila con `GGML_NATIVE=OFF` (AVX2, procesadores de 2013 en adelante) para que la versión
+   publicada abra en otros PC.
+6. **Las notas de voz de WhatsApp (Ogg Opus) se decodifican en Rust**: se probó y whisper.cpp no las lee (solo wav,
+   mp3, flac y Ogg Vorbis). Se pasan a sonido de 16 kHz mono con dos librerías de Rust puro, `ogg` (BSD-3) y
+   `opus-decoder` (MIT o Apache-2.0; pasa las 12 pruebas oficiales de Opus), sin ffmpeg ni código en C, en memoria (sin
+   archivos temporales). Solo se pasan a texto las notas de voz (Ogg Opus); un audio de otro formato queda «no se pudo».
 7. **El texto va en la fila del mensaje** (migración 0016: `wa_mensajes.transcripcion` y `transcripcion_estado`): si
    el mensaje se borra, su texto se va con él. Estado vacío = pendiente; «hecha» (el texto puede quedar vacío si no
    se entiende nada); «fallo» = no se pudo y no se vuelve a intentar solo (no se repite en bucle). Un audio reenviado

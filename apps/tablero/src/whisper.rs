@@ -2,12 +2,15 @@
 //! (whisper.cpp). El servicio los pasa solos, por detrás y uno a la vez ([`Turno`]); el texto queda en la fila del
 //! mensaje (`wa_mensajes.transcripcion`, migración 0016), entra al buscador y Claude lo lee por `claude_chats`.
 //!
-//! Whisper no viene en el repositorio (pesa 600 MB): `instalar.cmd` lo copia a `whisper\` junto al programa. Si no
-//! está, no se transcribe nada y Configuración lo dice. Las notas de voz de WhatsApp son Ogg Opus, que whisper-cli
-//! no lee: se pasan antes a WAV aquí mismo, con librerías de Rust ([`opus_a_wav`]).
+//! whisper.cpp va dentro del programa (librería whisper-rs, en un hilo aparte de poca prioridad); lo único de afuera
+//! es el modelo, que no viene en el repositorio (pesa 574 MB): `instalar.cmd` lo copia a `whisper\` junto al
+//! programa. Si no está, no se transcribe nada y Configuración lo dice. Las notas de voz de WhatsApp (Ogg Opus) se
+//! decodifican aquí mismo con librerías de Rust ([`opus_a_muestras`]).
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -15,23 +18,19 @@ use nucleo::base::SqlitePool;
 use nucleo::carpeta::Carpeta;
 use tracing::{error, info, warn};
 
-/// Para probar a mano con otra carpeta de Whisper (la que tiene `bin\whisper-cli.exe` y el modelo `ggml-*.bin`).
+/// Para probar a mano con otra carpeta que tenga el modelo (`ggml-*.bin`).
 pub const VARIABLE: &str = "TABLERO_WHISPER";
 
 /// Cada cuánto se mira, sin nada en curso, si llegaron audios nuevos.
 const CADA: Duration = Duration::from_secs(60);
 
-/// Lo más que se espera un audio (uno muy largo, con el PC ocupado, a poca prioridad).
-const ESPERA: Duration = Duration::from_secs(60 * 60);
-
-/// Dónde está Whisper en este PC.
+/// Dónde está el modelo de Whisper en este PC.
 #[derive(Debug, Clone)]
 pub struct Whisper {
-    pub exe: PathBuf,
     pub modelo: PathBuf,
 }
 
-/// `whisper\` junto al programa (o la carpeta de `TABLERO_WHISPER`). `None`: no está instalado.
+/// `whisper\` junto al programa (o la carpeta de `TABLERO_WHISPER`). `None`: el modelo no está.
 pub fn ubicar() -> Option<Whisper> {
     let carpeta = match std::env::var_os(VARIABLE) {
         Some(c) => PathBuf::from(c),
@@ -40,11 +39,8 @@ pub fn ubicar() -> Option<Whisper> {
     en(&carpeta)
 }
 
-/// Whisper en esa carpeta: `whisper-cli.exe` (en `bin\` o suelto) y un modelo `ggml-*.bin`.
+/// El modelo en esa carpeta: un archivo `ggml-*.bin`.
 pub fn en(carpeta: &Path) -> Option<Whisper> {
-    let exe = [carpeta.join("bin").join("whisper-cli.exe"), carpeta.join("whisper-cli.exe")]
-        .into_iter()
-        .find(|p| p.is_file())?;
     let modelo = std::fs::read_dir(carpeta)
         .ok()?
         .flatten()
@@ -57,34 +53,62 @@ pub fn en(carpeta: &Path) -> Option<Whisper> {
                     .is_some_and(|n| n.starts_with("ggml-"))
         })
         .min()?;
-    Some(Whisper { exe, modelo })
+    Some(Whisper { modelo })
 }
 
 // ---------------------------------------------------------------- el turno del servicio
 
-/// Lo que lleva el servicio: como mucho una tarea pasando audios. Se suelta (y con ella whisper-cli) al cerrar.
+/// Lo que lleva el servicio: como mucho una tarea pasando audios. Al cerrar se corta lo que esté pasando.
 #[derive(Default)]
 pub struct Turno {
     tarea: Option<tokio::task::JoinHandle<()>>,
     mirado: Option<Instant>,
+    /// Avisa a Whisper (que trabaja en su propio hilo) que pare ya.
+    parar: Arc<AtomicBool>,
+    /// El modelo no cargó (dañado o incompleto): no se vuelve a intentar hasta abrir otra vez el Tablero.
+    modelo_malo: Arc<AtomicBool>,
 }
 
 impl Turno {
     /// En cada pulso del servicio: si no hay nada en curso y pasó un minuto, pasa los audios pendientes, uno a la
     /// vez, del más nuevo al más viejo. Lo que estaba a medias al cerrar se retoma al abrir (sigue pendiente).
+    /// El modelo (600 MB en memoria) se carga solo si hay audios y se suelta al terminar la fila.
     pub fn lanzar(&mut self, pool: &SqlitePool, carpeta: &Carpeta, org: &str) {
         if self.tarea.as_ref().is_some_and(|t| !t.is_finished())
             || self.mirado.is_some_and(|m| m.elapsed() < CADA)
+            || self.modelo_malo.load(Ordering::Relaxed)
         {
             return;
         }
         self.mirado = Some(Instant::now());
         let Some(w) = ubicar() else { return };
         let (pool, carpeta, org) = (pool.clone(), carpeta.clone(), org.to_string());
+        let (parar, malo) = (self.parar.clone(), self.modelo_malo.clone());
         self.tarea = Some(tokio::spawn(async move {
+            match siguiente(&pool, &org).await {
+                Ok(Some(_)) => {}
+                Ok(None) => return,
+                Err(e) => return error!("No se pudo mirar si hay audios por pasar a texto: {e:#}"),
+            }
+            let p = parar.clone();
+            let motor = match tokio::task::spawn_blocking(move || Motor::cargar(&w.modelo, p)).await {
+                Ok(Ok(m)) => Arc::new(m),
+                Ok(Err(e)) => {
+                    malo.store(true, Ordering::Relaxed);
+                    return error!("No se pudo cargar el modelo de Whisper: {e:#}");
+                }
+                Err(_) => return,
+            };
             let transcribir = |archivo: PathBuf| {
-                let w = w.clone();
-                async move { transcribir(&w, &archivo).await }
+                let (motor, parar) = (motor.clone(), parar.clone());
+                async move {
+                    let r = tokio::task::spawn_blocking(move || motor.transcribir_archivo(&archivo)).await?;
+                    // Cortado por el cierre: no se guarda nada (ni «fallo»); el audio sigue pendiente.
+                    if parar.load(Ordering::Relaxed) {
+                        std::future::pending::<()>().await;
+                    }
+                    r
+                }
             };
             match pasar_pendientes(&pool, &carpeta, &org, transcribir).await {
                 Ok(0) => {}
@@ -94,8 +118,9 @@ impl Turno {
         }));
     }
 
-    /// Al cerrar: se corta lo que esté pasando (whisper-cli se cierra) y ese audio queda pendiente.
+    /// Al cerrar: Whisper para en su próximo paso y ese audio queda pendiente (no se marca como fallido).
     pub fn parar(&mut self) {
+        self.parar.store(true, Ordering::Relaxed);
         if let Some(t) = self.tarea.take() {
             t.abort();
         }
@@ -124,7 +149,7 @@ async fn siguiente(pool: &SqlitePool, org: &str) -> Result<Option<(String, Strin
     .await?)
 }
 
-/// Pasa a texto todos los audios pendientes, uno a la vez, con `transcribir` (whisper-cli, o uno de mentira en las
+/// Pasa a texto todos los audios pendientes, uno a la vez, con `transcribir` (Whisper, o uno de mentira en las
 /// pruebas). Un audio que falla queda marcado «fallo» y no se vuelve a intentar solo. Devuelve cuántos quedaron
 /// con texto. La base no queda ocupada mientras Whisper trabaja: solo se lee el siguiente y se guarda el texto.
 pub async fn pasar_pendientes<F, Fut>(
@@ -191,64 +216,82 @@ where
     Ok(hechos)
 }
 
-// ---------------------------------------------------------------- whisper-cli
+// ---------------------------------------------------------------- Whisper dentro del programa
 
-/// Pasa un audio a texto con whisper-cli, en español, sin ventana, con poca prioridad y menos de la mitad de los
-/// núcleos (el PC sigue andando). Si el Tablero se cierra, whisper-cli se cierra con él.
-pub async fn transcribir(w: &Whisper, archivo: &Path) -> Result<String> {
-    // Ogg Opus (las notas de voz de WhatsApp): a WAV en un archivo temporal que se borra al terminar.
-    let datos = tokio::fs::read(archivo)
-        .await
-        .context("no se pudo leer el audio")?;
-    let _temporal;
-    let entrada = if es_opus(&datos) {
-        let wav = tokio::task::spawn_blocking(move || opus_a_wav(&datos)).await??;
-        let ruta =
-            std::env::temp_dir().join(format!("tablero-audio-{}.wav", uuid::Uuid::new_v4()));
-        tokio::fs::write(&ruta, wav)
-            .await
-            .context("no se pudo preparar el audio")?;
-        _temporal = Temporal(ruta.clone());
-        ruta
-    } else {
-        archivo.to_path_buf()
-    };
-    let hilos = std::thread::available_parallelism()
-        .map_or(2, |n| n.get() / 2)
-        .clamp(1, 8);
-    let mut orden = tokio::process::Command::new(&w.exe);
-    orden
-        .arg("-m")
-        .arg(&w.modelo)
-        .args(["-l", "es", "-nt", "-np", "-t", &hilos.to_string(), "-f"])
-        .arg(&entrada)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
-    // Sin ventana negra (n.º 131) y con prioridad «por debajo de lo normal».
-    #[cfg(windows)]
-    orden.creation_flags(0x0800_0000 | 0x0000_4000);
-    let hijo = orden.spawn().context("no se pudo abrir whisper-cli")?;
-    #[cfg(windows)]
-    crate::asistente::programa::al_trabajo(&hijo);
-    let salida = tokio::time::timeout(ESPERA, hijo.wait_with_output())
-        .await
-        .context("whisper-cli no terminó a tiempo")?
-        .context("whisper-cli se cerró")?;
-    if !salida.status.success() {
-        let error = String::from_utf8_lossy(&salida.stderr);
-        let ultima = error.lines().rev().find(|l| !l.trim().is_empty());
-        bail!(
-            "whisper-cli no pudo ({}): {}",
-            salida.status,
-            ultima.unwrap_or("sin detalle")
-        );
-    }
-    Ok(limpiar(&String::from_utf8_lossy(&salida.stdout)))
+/// whisper.cpp dentro del Tablero (librería whisper-rs): el modelo cargado una vez para toda la fila.
+pub struct Motor {
+    ctx: whisper_rs::WhisperContext,
+    parar: Arc<AtomicBool>,
 }
 
-/// Lo que imprime whisper-cli (`-nt`): renglones con espacios al principio; queda un solo párrafo.
+impl Motor {
+    pub fn cargar(modelo: &Path, parar: Arc<AtomicBool>) -> Result<Self> {
+        // Sin esto whisper.cpp escribe su avance en la consola (y en `tablero mcp` la salida es solo para JSON).
+        whisper_rs::install_logging_hooks();
+        let mut p = whisper_rs::WhisperContextParameters::default();
+        p.use_gpu(false);
+        let ctx = whisper_rs::WhisperContext::new_with_params(modelo, p)
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        Ok(Self { ctx, parar })
+    }
+
+    /// Lee el archivo y lo pasa a texto. Corre en un hilo aparte, con prioridad «por debajo de lo normal».
+    pub fn transcribir_archivo(&self, archivo: &Path) -> Result<String> {
+        let datos = std::fs::read(archivo).context("no se pudo leer el audio")?;
+        let _prioridad = PrioridadBaja::poner();
+        self.transcribir(&opus_a_muestras(&datos)?)
+    }
+
+    /// Lo que dice un audio (16 kHz, mono), en español y en un solo párrafo. Usa la mitad de los núcleos (hasta 8)
+    /// para que el PC siga andando.
+    pub fn transcribir(&self, muestras: &[f32]) -> Result<String> {
+        use whisper_rs::{FullParams, SamplingStrategy};
+        let mut estado = self.ctx.create_state().map_err(|e| anyhow::anyhow!("{e}"))?;
+        // Como el whisper-cli de whisper.cpp: búsqueda en haz de 5, que acierta más que la voraz.
+        let mut p = FullParams::new(SamplingStrategy::BeamSearch {
+            beam_size: 5,
+            patience: -1.0,
+        });
+        let hilos = std::thread::available_parallelism()
+            .map_or(2, |n| n.get() / 2)
+            .clamp(1, 8);
+        p.set_language(Some("es"));
+        p.set_n_threads(hilos as i32);
+        p.set_no_timestamps(true);
+        p.set_print_progress(false);
+        p.set_print_realtime(false);
+        p.set_print_special(false);
+        p.set_print_timestamps(false);
+        // Señal de corte al cerrar. No se usa `set_abort_callback_safe`: en whisper-rs 0.16 lee mal su closure (la
+        // guarda en una caja y la lee como si no lo estuviera) y corta siempre.
+        // SAFETY: `cortar` solo lee el AtomicBool de `self.parar`, que vive más que esta llamada a `full`.
+        unsafe {
+            p.set_abort_callback(Some(cortar));
+            p.set_abort_callback_user_data(Arc::as_ptr(&self.parar) as *mut std::ffi::c_void);
+        }
+        estado
+            .full(p, muestras)
+            .map_err(|e| anyhow::anyhow!("Whisper no pudo: {e}"))?;
+        if self.parar.load(Ordering::Relaxed) {
+            bail!("se cerró el Tablero a mitad del audio");
+        }
+        let mut partes = Vec::new();
+        for i in 0..estado.full_n_segments() {
+            if let Some(s) = estado.get_segment(i) {
+                partes.push(s.to_str_lossy().map_err(|e| anyhow::anyhow!("{e}"))?.into_owned());
+            }
+        }
+        Ok(limpiar(&partes.join("\n")))
+    }
+}
+
+/// Lo que whisper.cpp pregunta entre paso y paso: si hay que parar (se cerró el Tablero).
+unsafe extern "C" fn cortar(dato: *mut std::ffi::c_void) -> bool {
+    // SAFETY: `dato` es el AtomicBool de `Motor::parar` (ver `Motor::transcribir`).
+    unsafe { &*(dato as *const AtomicBool) }.load(Ordering::Relaxed)
+}
+
+/// Lo que devuelve Whisper por pedazos: renglones con espacios al principio; queda un solo párrafo.
 fn limpiar(salida: &str) -> String {
     salida
         .lines()
@@ -258,28 +301,52 @@ fn limpiar(salida: &str) -> String {
         .join(" ")
 }
 
-/// Un archivo temporal que se borra al soltarlo (también si se corta la tarea al cerrar).
-struct Temporal(PathBuf);
+/// Baja la prioridad del hilo mientras vive y la devuelve al soltarse (los hilos de Tokio se reutilizan).
+struct PrioridadBaja;
 
-impl Drop for Temporal {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+impl PrioridadBaja {
+    fn poner() -> Self {
+        #[cfg(windows)]
+        // SAFETY: cambia solo la prioridad del hilo actual.
+        unsafe {
+            use windows::Win32::System::Threading::{
+                GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+            };
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        }
+        Self
     }
 }
 
-// ---------------------------------------------------------------- Ogg Opus a WAV
+impl Drop for PrioridadBaja {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        // SAFETY: igual que arriba.
+        unsafe {
+            use windows::Win32::System::Threading::{
+                GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_NORMAL,
+            };
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Ogg Opus a muestras
 
 /// Ogg con Opus adentro (la cabecera `OpusHead` va en la primera página).
 pub fn es_opus(datos: &[u8]) -> bool {
     datos.starts_with(b"OggS") && datos.windows(8).take(80).any(|v| v == b"OpusHead")
 }
 
-/// Lo que Whisper quiere: WAV de 16 kHz, mono, 16 bits.
+/// Lo que Whisper quiere: 16 kHz, mono.
 const TASA: u32 = 16_000;
 
-/// Decodifica un Ogg Opus a WAV (16 kHz, mono). Librerías de Rust: `ogg` para separar los paquetes y
-/// `opus-decoder` para el sonido (sin código en C ni programas de afuera).
-pub fn opus_a_wav(datos: &[u8]) -> Result<Vec<u8>> {
+/// Decodifica un Ogg Opus (las notas de voz de WhatsApp) a muestras de 16 kHz, mono. Librerías de Rust puro: `ogg`
+/// para separar los paquetes y `opus-decoder` para el sonido (sin código en C ni programas de afuera).
+pub fn opus_a_muestras(datos: &[u8]) -> Result<Vec<f32>> {
+    if !es_opus(datos) {
+        bail!("solo se pasan a texto las notas de voz (Ogg Opus)");
+    }
     let mut lector = ogg::PacketReader::new(std::io::Cursor::new(datos));
     let cabecera = lector
         .read_packet()?
@@ -292,8 +359,8 @@ pub fn opus_a_wav(datos: &[u8]) -> Result<Vec<u8>> {
     let saltar = u16::from_le_bytes([cabecera[10], cabecera[11]]) as usize * TASA as usize / 48_000;
     let mut decodificador = opus_decoder::OpusDecoder::new(TASA, 1)
         .map_err(|e| anyhow::anyhow!("no se pudo preparar el decodificador: {e}"))?;
-    let mut cuadro = vec![0i16; decodificador.max_frame_size_per_channel()];
-    let mut muestras: Vec<i16> = Vec::new();
+    let mut cuadro = vec![0f32; decodificador.max_frame_size_per_channel()];
+    let mut muestras = Vec::new();
     let mut primero = true;
     while let Some(paquete) = lector.read_packet()? {
         // El segundo paquete son las etiquetas (OpusTags), no sonido.
@@ -301,37 +368,15 @@ pub fn opus_a_wav(datos: &[u8]) -> Result<Vec<u8>> {
             continue;
         }
         let n = decodificador
-            .decode(&paquete.data, &mut cuadro, false)
+            .decode_float(&paquete.data, &mut cuadro, false)
             .map_err(|e| anyhow::anyhow!("audio dañado: {e}"))?;
         muestras.extend_from_slice(&cuadro[..n]);
     }
-    let muestras = muestras.get(saltar..).unwrap_or_default();
+    let muestras = muestras.split_off(saltar.min(muestras.len()));
     if muestras.is_empty() {
         bail!("el audio no tiene sonido");
     }
-    Ok(wav(muestras))
-}
-
-/// Un WAV PCM de 16 bits, mono, a [`TASA`].
-fn wav(muestras: &[i16]) -> Vec<u8> {
-    let bytes = (muestras.len() * 2) as u32;
-    let mut w = Vec::with_capacity(44 + bytes as usize);
-    w.extend_from_slice(b"RIFF");
-    w.extend_from_slice(&(36 + bytes).to_le_bytes());
-    w.extend_from_slice(b"WAVEfmt ");
-    w.extend_from_slice(&16u32.to_le_bytes()); // tamaño del bloque fmt
-    w.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    w.extend_from_slice(&1u16.to_le_bytes()); // mono
-    w.extend_from_slice(&TASA.to_le_bytes());
-    w.extend_from_slice(&(TASA * 2).to_le_bytes()); // bytes por segundo
-    w.extend_from_slice(&2u16.to_le_bytes()); // bytes por muestra
-    w.extend_from_slice(&16u16.to_le_bytes()); // bits
-    w.extend_from_slice(b"data");
-    w.extend_from_slice(&bytes.to_le_bytes());
-    for m in muestras {
-        w.extend_from_slice(&m.to_le_bytes());
-    }
-    w
+    Ok(muestras)
 }
 
 #[cfg(test)]
@@ -345,61 +390,61 @@ mod pruebas {
     const TONO: &[u8] = include_bytes!("../tests/audios/tono-1s.ogg");
 
     #[test]
-    fn un_ogg_opus_pasa_a_wav_de_16_khz() {
+    fn un_ogg_opus_pasa_a_muestras_de_16_khz() {
         assert!(es_opus(TONO));
-        let w = opus_a_wav(TONO).unwrap();
-        assert_eq!(&w[..4], b"RIFF");
-        assert_eq!(&w[8..16], b"WAVEfmt ");
-        assert_eq!(u32::from_le_bytes(w[24..28].try_into().unwrap()), 16_000);
-        let muestras = (w.len() - 44) / 2;
+        let m = opus_a_muestras(TONO).unwrap();
         // 1 s a 16 kHz (más o menos un cuadro de 20 ms por el relleno del final).
-        assert!((15_500..=16_700).contains(&muestras), "{muestras} muestras");
-        // Suena: no es silencio.
-        let alto = w[44..]
-            .chunks(2)
-            .map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs())
-            .max()
-            .unwrap();
-        assert!(alto > 1000, "pico {alto}");
-        // Lo que no es Opus no se decodifica (whisper-cli lee directo mp3, wav, flac y Ogg Vorbis).
+        assert!((15_500..=16_700).contains(&m.len()), "{} muestras", m.len());
+        // Suena (no es silencio) y no se pasa de la escala.
+        let alto = m.iter().fold(0f32, |a, x| a.max(x.abs()));
+        assert!(alto > 0.03 && alto <= 1.0, "pico {alto}");
+        // Lo que no es una nota de voz no se pasa (queda «no se pudo»).
         assert!(!es_opus(b"RIFF....WAVE"));
-        assert!(opus_a_wav(b"OggS basura").is_err());
-        assert!(opus_a_wav(&TONO[..200]).is_err());
+        assert!(opus_a_muestras(b"RIFF....WAVE").is_err());
+        assert!(opus_a_muestras(b"OggS basura").is_err());
+        assert!(opus_a_muestras(&TONO[..200]).is_err());
     }
 
-    /// A mano, con el Whisper de verdad y un audio inventado (nunca uno real del usuario):
-    /// `TABLERO_WHISPER=<carpeta de whisper> TABLERO_AUDIO_PRUEBA=<nota.ogg> cargo test -p tablero --lib
+    /// A mano, con el modelo de verdad y un audio inventado (nunca uno real del usuario):
+    /// `TABLERO_WHISPER=<carpeta con el modelo> TABLERO_AUDIO_PRUEBA=<nota.ogg> cargo test -p tablero --lib
     /// whisper_de_verdad -- --ignored --nocapture`
-    #[tokio::test]
-    #[ignore = "usa el Whisper instalado en el PC; se corre a mano"]
-    async fn whisper_de_verdad() {
-        let w = ubicar().expect("falta TABLERO_WHISPER con whisper-cli y el modelo");
+    #[test]
+    #[ignore = "usa el modelo de Whisper del PC; se corre a mano"]
+    fn whisper_de_verdad() {
+        let w = ubicar().expect("falta TABLERO_WHISPER con el modelo");
         let audio = std::env::var_os("TABLERO_AUDIO_PRUEBA").expect("falta TABLERO_AUDIO_PRUEBA");
         let inicio = Instant::now();
-        let texto = transcribir(&w, Path::new(&audio)).await.unwrap();
+        let motor = Motor::cargar(&w.modelo, Arc::default()).unwrap();
+        println!("modelo cargado en {:.1} s", inicio.elapsed().as_secs_f64());
+        let inicio = Instant::now();
+        let texto = motor.transcribir_archivo(Path::new(&audio)).unwrap();
         println!("({:.0} s) {texto}", inicio.elapsed().as_secs_f64());
         assert!(!texto.is_empty());
+        // Si se pide parar (se cierra el Tablero), corta y no devuelve texto.
+        let parar = Arc::new(AtomicBool::new(true));
+        let motor = Motor { parar, ..motor };
+        let inicio = Instant::now();
+        assert!(motor.transcribir_archivo(Path::new(&audio)).is_err());
+        println!("cortado en {:.0} s", inicio.elapsed().as_secs_f64());
     }
 
     #[test]
-    fn lo_que_imprime_whisper_queda_en_un_parrafo() {
+    fn lo_que_devuelve_whisper_queda_en_un_parrafo() {
         assert_eq!(
-            limpiar("\r\n Buenos días.\r\n  El vaciado es el viernes.\r\n"),
+            limpiar(" Buenos días.\n  El vaciado es el viernes.\n"),
             "Buenos días. El vaciado es el viernes."
         );
         assert_eq!(limpiar("\n\n"), "");
     }
 
     #[test]
-    fn whisper_se_busca_en_su_carpeta() {
+    fn el_modelo_se_busca_en_su_carpeta() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(en(tmp.path()).is_none());
-        std::fs::create_dir(tmp.path().join("bin")).unwrap();
-        std::fs::write(tmp.path().join("bin").join("whisper-cli.exe"), b"").unwrap();
-        assert!(en(tmp.path()).is_none(), "sin modelo no sirve");
+        std::fs::write(tmp.path().join("otro.bin"), b"").unwrap();
+        assert!(en(tmp.path()).is_none(), "solo modelos ggml-*.bin");
         std::fs::write(tmp.path().join("ggml-prueba.bin"), b"").unwrap();
-        let w = en(tmp.path()).unwrap();
-        assert!(w.exe.ends_with("whisper-cli.exe") && w.modelo.ends_with("ggml-prueba.bin"));
+        assert!(en(tmp.path()).unwrap().modelo.ends_with("ggml-prueba.bin"));
     }
 
     async fn base_con_audios(tmp: &Path) -> (SqlitePool, Carpeta) {
@@ -471,7 +516,7 @@ mod pruebas {
             pedidos.lock().unwrap().push(nombre.clone());
             async move {
                 match nombre.as_str() {
-                    "a1.ogg" => bail!("whisper-cli se cayó"),
+                    "a1.ogg" => bail!("Whisper no pudo"),
                     _ => Ok("El vaciado de la losa queda para el viernes".to_string()),
                 }
             }

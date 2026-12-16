@@ -55,13 +55,14 @@ Agregadas en el paso 4.2 (motor propio de WhatsApp), revisado el 2026-12-14:
 | base64 | 0.22.1 | MIT o Apache-2.0 | el correo armado que se le pasa a Microsoft Graph |
 | ogg | 0.9.2 | BSD-3-Clause | separar los paquetes de las notas de voz de WhatsApp (Ogg) para pasarlas a texto (paso 4.5f) |
 | opus-decoder (y `thiserror`, ya usada) | 0.1.1 | MIT o Apache-2.0 | decodificar el sonido Opus de las notas de voz, en Rust puro, sin código en C (paso 4.5f) |
+| whisper-rs (y `whisper-rs-sys`, en copia corregida en `vendor/`; para compilar trae `cmake` y `fs_extra`, MIT o Apache-2.0) | 0.16.0 (0.15.0) | Unlicense | Whisper dentro del programa: pasar los audios de trabajo a texto en el PC, sin internet (paso 4.5f) |
+| whisper.cpp y ggml (el código en C/C++ que trae `whisper-rs-sys` y queda dentro del programa; su licencia en `vendor/whisper-rs-sys/whisper.cpp/LICENSE`) | 1.8.3 | MIT | el motor de Whisper |
 
-Programas que no son librerías de Rust y no van en el repositorio (los copia `instalar.cmd` desde `local\whisper`):
+Lo que no va en el repositorio (lo copia `instalar.cmd` desde `local\whisper`):
 
-| Programa | Licencia | Para qué |
+| Archivo | Licencia | Para qué |
 |---|---|---|
-| whisper.cpp (`whisper-cli.exe` y sus DLL `whisper`, `ggml`) | MIT | pasar los audios de trabajo a texto en el PC, sin internet (paso 4.5f) |
-| Modelo `ggml-large-v3-turbo-q5_0.bin` (Whisper large-v3-turbo de OpenAI, cuantizado para whisper.cpp) | MIT | el modelo que usa whisper.cpp |
+| Modelo `ggml-large-v3-turbo-q5_0.bin` (Whisper large-v3-turbo de OpenAI, cuantizado para whisper.cpp) | MIT | el modelo que usa Whisper |
 
 Ninguna es GPL ni AGPL (se revisaron todas las del `Cargo.lock`; las únicas con MPL o GPL como alternativa son las
 de Tauri y las ya anotadas abajo).
