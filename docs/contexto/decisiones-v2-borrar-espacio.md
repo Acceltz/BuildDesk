@@ -50,48 +50,67 @@ Se juntan con `08-decisiones.md` al cerrar la versión. Cada una con su porqué.
     `correos_borrados`, `chat_borrado`, y las de restablecer), el nombre de la cuenta o del número en las enteras, y
     cuántos correos, chats, mensajes, archivos y cosas de Claude. Ni asuntos, ni nombres de chats, ni textos.
 
+13. **Al juntar con las otras ramas, «Borrar» y «Restablecer» deben borrar también** (en `aplicar` de
+    `apps/tablero/src/borrar.rs`, dentro de la misma transacción, sobre las tablas temporales `b_chats`, `b_jids`,
+    `b_mensajes` y `b_correos`):
+    - **ediciones**: `wa_cambios` de los chats borrados (por `chat_canal_id IN b_jids`), con la función que deja esa
+      rama; también al restablecer un número (son cambios de mensajes que se borran y vuelven a llegar).
+    - **importar-chat**: `wa_juntados` se va sola (cascada). Ojo con la columna `origen`: los mensajes importados de
+      un archivo no están en el buzón del motor, así que «Restablecer» un número los perdería para siempre. Al
+      juntar, «Restablecer» no debe borrar los mensajes con `origen` de importado (o debe avisarlo antes).
+    - **evidencia-resumen**: `claude_resumenes` de los chats o correos borrados (si guarda por chat o por correo);
+      los resúmenes del día que solo los citan en el texto se quedan.
+    - **Whisper**: nada más; el texto del audio va en la misma fila del buscador del mensaje, que ya se borra por
+      `busqueda_filas`. Si guarda archivos aparte (por ejemplo, el audio convertido), apuntarlos en
+      `archivos_por_borrar`.
+    - La prueba `apps/tablero/tests/borrar.rs` debe agregar una fila de cada tabla nueva y revisar que se va.
+
 ## Paso 4.6a: espacio y rapidez
 
-13. **Prueba de carga con datos inventados** (`apps/escritorio/src/datos/carga.rs`, `#[ignore]`): 150.000 correos
+14. **Prueba de carga con datos inventados** (`apps/escritorio/src/datos/carga.rs`, `#[ignore]`): 150.000 correos
     (3 cuentas), 2.000 chats y 600.000 mensajes (un grupo con 50.000), en una carpeta temporal. Se corre a mano con
     `cargo test -p escritorio --release carga -- --ignored --nocapture` (con `TABLERO_CARGA` se reutiliza la carpeta).
     Mide el buscador, las pantallas, el cambio de nombre de un chat y el respaldo. Las cifras de antes y después
     están al final.
-14. **Buscador: la fecha de cada fila sale de una tabla pequeña** (`busqueda_filas`, migración 0017: fila, tipo,
+15. **Buscador: la fecha de cada fila sale de una tabla pequeña** (`busqueda_filas`, migración 0017: fila, tipo,
     id y fecha). Antes, para dejar los 200 más recientes, SQLite leía la fila entera (con todo el texto) de cada
     resultado: con una palabra común, cientos de miles. Ahora ordena con esa tabla y arma el pedazo resaltado solo
     de los 200 que se muestran. La misma tabla deja borrar un correo o un mensaje del buscador sin recorrerlo
     entero. Se llena sola desde los disparadores de siempre; una fila que no esté (por ejemplo, si otra parte del
     programa agrega al buscador sin pasar por ella) igual se encuentra, solo que se lee aparte.
-15. **El nombre de los chats tiene su propio buscador** (`busqueda_chats`, migración 0017). Antes cada mensaje
+16. **El nombre de los chats tiene su propio buscador** (`busqueda_chats`, migración 0017). Antes cada mensaje
     llevaba el nombre de su chat en el buscador, y cambiarle el nombre a un grupo grande reescribía todos sus mensajes
     (de 15 s a un minuto con la base trabada). Ahora el cambio toca una fila. El buscador muestra primero los chats
     cuyo nombre coincide (hasta 20, abren el chat) y después los mensajes, cada uno con el nombre de hoy de su chat.
     Los mensajes ya guardados conservan en el buscador el nombre que tenía el chat (quitarlo era reescribir 600.000
     filas al actualizar); los nuevos entran sin él.
-16. **«Hoy» y la lista de correos con un índice que tiene todo lo que miran los filtros** (`correos_para_listas`,
+17. **«Hoy» y la lista de correos con un índice que tiene todo lo que miran los filtros** (`correos_para_listas`,
     migración 0017, que reemplaza a `correos_por_fecha`). Las columnas que se agregaron a `correos` después quedan al
     final de cada fila, detrás del texto: para saber si un correo era urgente SQLite leía el correo entero, y «Hoy»
     recorría así toda la base (50 s en la prueba de carga). La primera vez que se abre la versión nueva con una base
     grande, la 0017 tarda (llena la tabla de filas y el índice); se mide abajo.
-17. **Respaldo en caliente con la copia de SQLite** (en lugar de `VACUUM INTO`, que reescribe la base entera). Es una
+18. **Respaldo en caliente con la copia de SQLite** (en lugar de `VACUUM INTO`, que reescribe la base entera). Es una
     copia de las páginas tal cual, en un hilo aparte, y queda en modo normal (sin `-wal`) para poder recuperarla.
     Sirve para el diario, el de al cerrar, el de antes de borrar y la copia a otro disco.
-18. **Espacio en disco: aviso con menos de 5 GB libres, y con menos de 2 GB las descargas grandes se detienen solas**
+19. **Espacio en disco: aviso con menos de 5 GB libres, y con menos de 2 GB las descargas grandes se detienen solas**
     (archivos de los chats y correos con sus adjuntos); siguen solas cuando vuelve a haber espacio, sin gastar
     intentos. Los mensajes de WhatsApp (texto) se siguen guardando siempre, para no perder nada. 2 GB dejan lugar para
     la base, el respaldo diario y Windows; 5 GB dan tiempo de reaccionar. Si no se puede saber cuánto queda, no se
     detiene nada. Las pruebas usan un espacio de mentira por carpeta (`nucleo::disco::simular`).
-19. **Configuración → Espacio** muestra además cuánto queda en el disco y WhatsApp por tipo (fotos, videos, audios,
+20. **Configuración → Espacio** muestra además cuánto queda en el disco y WhatsApp por tipo (fotos, videos, audios,
     documentos, stickers), midiendo los archivos de verdad (un repetido cuenta una vez).
 
-20. **Abrir un chat usa el índice del chat.** Con la base grande, SQLite 3.54 (el de sqlx) escogía el índice de
+21. **Abrir un chat usa el índice del chat.** Con la base grande, SQLite 3.54 (el de sqlx) escogía el índice de
     organización, chat y fecha saltándose la organización y ordenaba aparte todo el chat (6 a 8 s con 90.000
     mensajes). La consulta dice ahora qué índice usar (`INDEXED BY wa_mensajes_por_chat`).
-21. **Lo que no se cambió**: el respaldo de antes de borrar copia la base entera, así que borrar un solo correo en
+22. **Lo que no se cambió**: el respaldo de antes de borrar copia la base entera, así que borrar un solo correo en
     una base muy grande tarda lo que el respaldo (unos 14 s con 2,7 GB; con 1,5 GB, unos 8 s). Se prefirió eso a
     borrar sin respaldo. El respaldo al cerrar el Tablero se sigue haciendo siempre, ahora en la cuarta o quinta
     parte del tiempo.
+
+23. **Todo dentro del programa, sin ventanas**: el respaldo usa la copia de SQLite que ya viene dentro (librería
+    `libsqlite3-sys`, que sqlx ya traía) y el espacio libre se pregunta a Windows directamente; nada de lo de estos
+    dos pasos lanza un programa externo.
 
 ## Medidas (base de prueba grande, compilación optimizada, en este PC)
 
