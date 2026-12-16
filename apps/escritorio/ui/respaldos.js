@@ -3,7 +3,7 @@
 "use strict";
 
 const nombreRespaldo = (n) =>
-  n.startsWith("antes-de-actualizar") ? "Antes de actualizar el programa" : n.startsWith("antes-de-recuperar") ? "La base que había antes de recuperar" : n.startsWith("antes-de-borrar") ? "Antes de borrar o restablecer" : `Respaldo diario del ${n}`;
+  n.startsWith("antes-de-actualizar") ? "Antes de actualizar el programa" : n.startsWith("antes-de-recuperar") ? "La base que había antes de recuperar" : n.startsWith("antes-de-cargar-copia") ? "Antes de cargar una copia completa" : n.startsWith("antes-de-borrar") ? "Antes de borrar o restablecer" : `Respaldo diario del ${n}`;
 
 async function confRespaldos() {
   const [lista, copia, c] = await Promise.all([pedir("respaldos"), pedir("copia_externa"), pedir("config")]);
@@ -14,7 +14,7 @@ async function confRespaldos() {
         <td class="small">${esc(r.hecho || "—")}</td>
         <td class="num">${r.completo ? tamano(r.tamano) : "—"}</td>
         <td>${r.completo ? `<span class="pill OK">Completo</span>${r.con_config ? "" : ` <span class="small faint">(sin config.toml)</span>`}` : `<span class="pill MAL">Incompleto</span>`}</td>
-        <td class="row">${r.completo ? `<button class="btn sm" data-recuperar="${esc(r.nombre)}">Recuperar este</button>` : ""}<button class="btn sm" data-borrar-respaldo="${esc(r.nombre)}" title="Para liberar espacio. El más reciente que está sano y el único no se borran.">Borrar</button></td>
+        <td class="row">${r.completo && !r.nombre.startsWith("antes-de-cargar-copia") ? `<button class="btn sm" data-recuperar="${esc(r.nombre)}">Recuperar este</button>` : ""}<button class="btn sm" data-borrar-respaldo="${esc(r.nombre)}" title="Para liberar espacio. El más reciente que está sano y el único no se borran.">Borrar</button></td>
       </tr>`
     )
     .join("");

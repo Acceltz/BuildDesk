@@ -29,6 +29,7 @@ ttf-parser.workspace = true
 subsetter.workspace = true
 image.workspace = true
 base64.workspace = true
+zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true

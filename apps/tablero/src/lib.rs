@@ -5,6 +5,7 @@
 pub mod asistente;
 pub mod borrar;
 pub mod claude;
+pub mod copia;
 pub mod envio;
 pub mod evidencia;
 pub mod exportar;

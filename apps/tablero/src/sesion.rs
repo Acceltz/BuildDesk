@@ -49,6 +49,9 @@ pub async fn abrir(carpeta: Carpeta, quien: &str) -> Result<Escritor> {
         }
         Err(e) => return Err(e.into()),
     };
+    // Versión 3.1: si quedó lista una copia completa por cargar, se pone ahora, antes de que nadie abra la base.
+    crate::copia::terminar_pendiente(&carpeta)
+        .context("no se pudo terminar de cargar la copia completa")?;
     let config = Config::cargar_o_rehacer(&carpeta).await?;
     // Antes de actualizar la base a esta versión, una copia (4.4b, punto 8).
     nucleo::respaldo::antes_de_actualizar(&carpeta)

@@ -143,7 +143,7 @@ async fn copiar_base(
 /// como estaba en un instante, aunque el servicio siga escribiendo. Paso 4.6a: `VACUUM INTO` rehacía cada tabla e
 /// índice y con una base de 1,5 GB tardaba cerca de un minuto (también al cerrar la app); así tarda lo que tarda
 /// copiar el archivo. La copia queda en modo normal (sin WAL), lista para abrirse sola o para recuperarse.
-fn copia_en_caliente(origen: &Path, destino: &Path) -> Resultado<()> {
+pub fn copia_en_caliente(origen: &Path, destino: &Path) -> Resultado<()> {
     use libsqlite3_sys as ffi;
     use std::ffi::{CStr, CString};
 

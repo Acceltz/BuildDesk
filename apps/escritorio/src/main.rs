@@ -12,6 +12,7 @@ mod comandos_cable;
 mod comandos_celular;
 mod comandos_claude;
 mod comandos_conector_viejo;
+mod comandos_copia;
 mod comandos_correo;
 mod comandos_documentos;
 mod comandos_ediciones;
@@ -282,6 +283,12 @@ fn main() {
             contrato_correo,
             hecho_correo,
             exportar,
+            comandos_copia::copia_destino,
+            comandos_copia::copia_elegir,
+            comandos_copia::copia_avance,
+            comandos_copia::copia_exportar,
+            comandos_copia::copia_revisar,
+            comandos_copia::copia_cargar,
             enviar_whatsapp,
             enviar_correo,
             respuesta_auto,

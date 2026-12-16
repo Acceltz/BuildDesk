@@ -27,6 +27,7 @@ mod carga;
 pub mod celular;
 pub mod claude;
 pub mod conector_viejo;
+pub mod copia;
 pub mod documentos;
 pub mod ediciones;
 pub mod espacio;
