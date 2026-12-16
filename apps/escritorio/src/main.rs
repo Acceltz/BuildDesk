@@ -8,6 +8,7 @@
 #[cfg(windows)]
 mod avisos;
 mod comandos_borrar;
+mod comandos_cable;
 mod comandos_correo;
 mod comandos_documentos;
 mod comandos_ediciones;
@@ -318,6 +319,10 @@ fn main() {
             importar::importar_chat,
             comandos_documentos::ver_documento,
             comandos_documentos::ver_en_zip,
+            comandos_cable::cable_buscar,
+            comandos_cable::cable_estado,
+            comandos_cable::cable_soltar,
+            comandos_cable::cable_revisar,
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo abrir la ventana del Tablero");

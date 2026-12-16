@@ -1003,6 +1003,7 @@ async function verWhatsapp() {
             <select id="w-etiqueta" style="padding:5px 6px">${opcionesEtiqueta(w.etiqueta, "Toda etiqueta")}</select>
             ${filtroNumero("w-numero", w.numero)}
             <button class="btn sm" id="w-importar" title="Importar un chat que exportó desde el celular (.zip o .txt). También puede soltar el archivo en la ventana." aria-label="Importar chat exportado">${ico("importar")}</button>
+            <button class="btn sm" id="w-cable" title="Traer historial del celular por cable (solo Android): años de mensajes y fotos de la copia de WhatsApp" aria-label="Traer historial del celular por cable">${ico("cable")}</button>
           </div>
         </div>
         <div id="w-lista">${vistos.length ? vistos.map(itemChat).join("") : vacio("whatsapp", "No hay chats aquí")}</div>
