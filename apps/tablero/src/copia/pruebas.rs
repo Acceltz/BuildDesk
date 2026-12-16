@@ -9,6 +9,9 @@ const CLAVE: &str = "correo-obra_ejemplo.example";
 const SECRETO: &str = "clave-inventada ñandú 123";
 const LLAVE_SESION: &str = "llave-de-sesion-inventada-777";
 
+/// Una copia a la vez en todo el programa: las pruebas van de a una.
+static DE_A_UNA: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Una carpeta de datos con algo de todo, como la de un usuario.
 async fn llena(raiz: &Path) -> Carpeta {
     let carpeta = Carpeta::en(raiz).unwrap();
@@ -154,6 +157,7 @@ fn nombres_del_zip(paquete: &Path) -> Vec<String> {
 
 #[tokio::test]
 async fn exportar_y_cargar_en_otra_carpeta_deja_todo_igual_y_enlazado() {
+    let _una = DE_A_UNA.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     let origen = llena(&tmp.path().join("pc1").join("datos")).await;
     let usb = tmp.path().join("usb");
@@ -287,6 +291,7 @@ async fn exportar_y_cargar_en_otra_carpeta_deja_todo_igual_y_enlazado() {
 
 #[tokio::test]
 async fn una_copia_vieja_se_pone_al_dia_y_una_mas_nueva_no_se_carga() {
+    let _una = DE_A_UNA.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     // Una base de una versión anterior: con solo 20 migraciones.
     let origen = Carpeta::en(tmp.path().join("viejo")).unwrap();
@@ -348,6 +353,7 @@ async fn una_copia_vieja_se_pone_al_dia_y_una_mas_nueva_no_se_carga() {
 
 #[tokio::test]
 async fn un_corte_a_mitad_no_dana_la_carpeta() {
+    let _una = DE_A_UNA.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     let origen = llena(&tmp.path().join("pc1")).await;
     let paquete = tmp.path().join("copia.tablero");
@@ -387,6 +393,7 @@ async fn un_corte_a_mitad_no_dana_la_carpeta() {
 
 #[tokio::test]
 async fn la_sesion_de_whatsapp_mas_nueva_de_este_pc_se_queda() {
+    let _una = DE_A_UNA.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     let origen = llena(&tmp.path().join("pc1")).await;
     let paquete = tmp.path().join("copia.tablero");
@@ -412,6 +419,7 @@ async fn la_sesion_de_whatsapp_mas_nueva_de_este_pc_se_queda() {
 
 #[tokio::test]
 async fn no_se_exporta_dentro_de_la_carpeta_ni_a_un_disco_que_no_esta() {
+    let _una = DE_A_UNA.lock().await;
     let tmp = tempfile::tempdir().unwrap();
     let origen = Carpeta::en(tmp.path().join("datos")).unwrap();
     let a = Arc::new(Avance::default());

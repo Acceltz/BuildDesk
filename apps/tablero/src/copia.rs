@@ -830,6 +830,7 @@ async fn preparar(carpeta: &Carpeta, paquete: &Path, avance: Arc<Avance>) -> Res
     let mut nombres: Vec<String> = fs::read_dir(&armada)?
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !SE_QUEDAN.contains(&n.as_str()))
         .collect();
     nombres.sort();
     let marca = Marca {
@@ -843,7 +844,7 @@ async fn preparar(carpeta: &Carpeta, paquete: &Path, avance: Arc<Avance>) -> Res
     let ruta = carpeta.raiz().join(MARCA);
     let nueva = ruta.with_extension("json.nuevo");
     fs::write(&nueva, serde_json::to_string_pretty(&marca)?)?;
-    File::open(&nueva)?.sync_all()?;
+    File::options().write(true).open(&nueva)?.sync_all()?;
     fs::rename(&nueva, &ruta)?;
     avance.fase("Listo: el Tablero se cierra y se vuelve a abrir con la copia.");
     Ok(vista)
@@ -954,7 +955,8 @@ fn cambiar(carpeta: &Carpeta, cortar_en: Option<usize>) -> Result<Option<String>
             .with_context(|| format!("no se pudo mover {} a {}", de.display(), a.display()))
     };
     // 1. Lo de antes, aparte (lo que ya es de la copia se deja).
-    for e in fs::read_dir(raiz)?.flatten() {
+    let de_antes: Vec<fs::DirEntry> = fs::read_dir(raiz)?.flatten().collect();
+    for e in de_antes {
         let nombre = e.file_name().to_string_lossy().into_owned();
         if SE_QUEDAN.contains(&nombre.as_str()) || nombre.ends_with(".json.nuevo") {
             continue;
