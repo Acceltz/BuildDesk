@@ -1720,3 +1720,8 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     antes; vuelta sola a la versión anterior si la nueva no abre; ningún enlace se pierde (WhatsApp vinculado,
     cuentas de correo, conector de Claude, acceso directo, avisos de Windows). Falta decidir dónde quedan las
     versiones públicas (el repositorio hoy es privado) y si se compra un certificado de firma de código.
+297. *2026-12-16, respuesta del usuario a la pregunta de 4.9.* «Yo haré el repositorio público una vez terminemos
+    está versión»: las versiones para actualizar se bajan del mismo repositorio, que el usuario vuelve público al
+    terminar la versión 3. Por eso, desde ya, cada subida se revisa como si fuera pública (sin rastros del PC ni del
+    usuario, decisión 161) y la rama local `historial-local` nunca se sube. Queda pendiente lo del certificado de
+    firma de código.
