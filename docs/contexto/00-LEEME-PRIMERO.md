@@ -69,6 +69,8 @@ programa\datos\
 | 4.7a | Exportar un chat a PDF como evidencia (quién, fecha y hora, fotos, huella de los archivos) | Hecho en la versión 2 (2026-12-16, n.º 195-213), espera revisión del usuario |
 | 4.7b | Resumen del día hecho por Claude en «Hoy» (solo trabajo; cada punto lleva a su correo o chat) | Hecho en la versión 2 (2026-12-16, n.º 214-231), espera revisión del usuario |
 | 4.7c | Prender el envío: lista de revisión con el usuario y por partes; hasta aquí sigue prohibido | Por hacer; solo con el «sí» del usuario |
+| 4.7d | Listas para escribirle a muchos (cotizaciones, contratar personal u otro fin): leer una carpeta de documentos, tabla revisada por el usuario, buscar a cada uno, camino y mensaje por cada uno, cuadro comparativo de respuestas; sin envío (n.º 298) | Por hacer; versión 3 |
+| 4.7e | Envío escalonado de las listas: horario, tope de chats nuevos por día y por número, freno automático (n.º 298) | Por hacer; después del 4.7c |
 | 4.8 | Inicio de sesión del Tablero: una clave propia que cifra las claves de los correos y sirve desde cualquier cuenta de Windows; seguridad moderada (n.º 150) | Por hacer; de último, el usuario quiere probar antes |
 | 4.9 | Actualizar el Tablero solo desde GitHub, sin preguntar a usuarios novatos, sin perder datos ni enlaces (WhatsApp vinculado, cuentas de correo, conector de Claude), con firma y vuelta atrás si falla (n.º 296) | Por hacer; versión 4, antes de compartir la app |
 

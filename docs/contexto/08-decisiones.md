@@ -1725,3 +1725,15 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     terminar la versión 3. Por eso, desde ya, cada subida se revisa como si fuera pública (sin rastros del PC ni del
     usuario, decisión 161) y la rama local `historial-local` nunca se sube. Queda pendiente lo del certificado de
     firma de código.
+298. *2026-12-16, pedido del usuario.* **Listas para escribirle a muchos (4.7d, versión 3) y su envío escalonado
+    (4.7e, después del 4.7c).** Para casos como pedir o actualizar cotizaciones a decenas de empresas partiendo de
+    una carpeta de cotizaciones viejas, o escribirle a candidatos para un cargo. Genérico: cada lista dice para qué
+    es y qué se saca de cada documento (modelos Cotización y Contratación, o columnas propias). Claude lee los
+    documentos y arma una tabla que el usuario revisa antes de seguir; se busca cada uno en lo que ya hay y se
+    escoge el camino en orden: chat o correo existente, correo del documento, WhatsApp nuevo si el número tiene
+    WhatsApp, «Llamar». Claude adapta cada mensaje (quién escribe, para qué, de dónde salió el contacto; sin
+    enlaces) y el usuario los aprueba; las respuestas llenan un cuadro comparativo. Se descartó meter Claude Code
+    completo en la app (cambia archivos y código, y es técnico para usuarios novatos): un panel de Claude por lista
+    que solo lee y propone. El envío (4.7e) va por una cola con horario laboral, pausas al azar, tope de chats
+    nuevos por día y por número (10 la primera semana, luego 20-30), freno automático y el mismo interruptor de
+    envío. WhatsApp no publica un límite seguro: se recomienda un número aparte para estas listas.
