@@ -26,10 +26,17 @@ function contarReacciones(r) {
   return [...n].map(([e, k]) => esc(e) + (k > 1 ? " " + k : "")).join(" ");
 }
 
+// Quién borró lo de otro en un grupo: «+» solo delante de un teléfono (de 8 a 13 dígitos); el identificador
+// interno de WhatsApp («LID», 14 o más dígitos) no es un número que se pueda llamar.
+function quienBorro(n) {
+  if (/^\d{8,13}$/.test(n)) return "+" + esc(n);
+  return n ? "otro integrante del grupo" : "un administrador";
+}
+
 // Lo que va arriba del texto (eliminado), antes de la hora (editado) y debajo (reacciones).
 function marcasEdicion(m) {
   const quien = m.eliminado_por == null ? "Quien lo escribió lo borró para todos en WhatsApp." : "Lo borró para todos un administrador del grupo, no quien lo escribió.";
-  const por = m.eliminado_por == null ? "" : m.eliminado_por ? " por +" + esc(m.eliminado_por) : " por un administrador";
+  const por = m.eliminado_por == null ? "" : " por " + quienBorro(m.eliminado_por);
   return {
     clase: m.eliminado ? " borrado" : "",
     arriba: m.eliminado

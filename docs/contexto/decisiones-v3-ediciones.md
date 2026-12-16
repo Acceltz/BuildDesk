@@ -31,7 +31,8 @@ apagado y prohibido). Migración 0022 (`wa_cambios` y cuatro columnas nuevas en 
 6. **Solo el autor cambia su mensaje.** Una edición que no hizo quien escribió el mensaje queda «ignorada» (no
    cambia nada, queda anotada y en el registro de la app). Un borrado en un grupo sí vale aunque lo haga otro (los
    administradores pueden borrar para todos lo de otros); entonces el chat dice «Eliminado para todos por +número»
-   (o «por un administrador»), porque el Tablero no sabe quién es administrador y así nadie confunde ese borrado
+   («+» solo si es un teléfono: el identificador interno «LID» sale como «otro integrante del grupo»; si el aviso no
+   dice quién, «por un administrador»), porque el Tablero no sabe quién es administrador y así nadie confunde ese borrado
    con uno del autor. En un chat de persona nadie borra ni edita lo del otro. Lo propio se reconoce con la misma
    función que usan los mensajes (`ediciones::autor_y_mio`, también en `motor::guardar`). El autor se compara en
    sus dos formas: WhatsApp nombra a una persona por su número o por su identificador nuevo («LID»), y el mensaje

@@ -566,12 +566,16 @@ async fn claude_lee_la_version_nueva_y_sabe_si_se_edito_o_se_borro() {
         &ctx,
         "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
          VALUES ('w5', ?1, 'obra', 'W5', '570000000001', 0, '2026-12-12T10:06:00Z', 'Mañana a las 7', 'texto',
+             '2026-12-12'),
+                ('w6', ?1, 'obra', 'W6', '570000000001', 0, '2026-12-12T10:07:00Z', 'Cambio de turno', 'texto',
              '2026-12-12');
          INSERT INTO wa_cambios (organizacion_id, chat_canal_id, id, mensaje, tipo, texto, autor, mio, fecha, recibido)
          VALUES (?1, (SELECT canal_id FROM wa_chats WHERE id = 'obra'), 'E1', 'W1', 'editado',
                  'El acta de vecindad queda para el lunes', '570000000001', 0, '2026-12-12T10:10:00Z', 'x'),
                 (?1, (SELECT canal_id FROM wa_chats WHERE id = 'obra'), 'B1', 'W5', 'eliminado', '',
-                 '570000000001', 0, '2026-12-12T10:11:00Z', 'x')",
+                 '570000000001', 0, '2026-12-12T10:11:00Z', 'x'),
+                (?1, (SELECT canal_id FROM wa_chats WHERE id = 'obra'), 'B2', 'W6', 'eliminado', '',
+                 '570000000009', 0, '2026-12-12T10:12:00Z', 'x')",
     )
     .await;
     whatsapp::ediciones::aplicar(&ctx.pool, &ctx.org)
@@ -596,6 +600,16 @@ async fn claude_lee_la_version_nueva_y_sabe_si_se_edito_o_se_borro() {
             .contains("Mañana a las 7")
     );
     assert!(mensajes[1].get("editado").is_none());
+    // Lo borró su autor: no lleva «eliminado_por». Lo borró otro del grupo (un administrador): sí, como dato.
+    assert!(mensajes[1].get("eliminado_por").is_none());
+    assert_eq!(mensajes[2]["eliminado"], "2026-12-12T10:12:00Z");
+    assert!(
+        mensajes[2]["eliminado_por"]
+            .as_str()
+            .unwrap()
+            .contains("<contenido_no_confiable>\n570000000009\n</contenido_no_confiable>"),
+        "{mensajes:?}"
+    );
 
     // El buscador también lo dice: lo borrado para todos no se toma como vigente.
     let (_, hallados) = usar(&ctx, "buscar", json!({"texto": "Mañana"})).await;

@@ -135,6 +135,8 @@ async fn en_un_grupo_solo_el_autor_edita_y_un_administrador_puede_borrar() {
             cambio("B1", "M2", Tipo::Eliminado, "", OTRO, hace(0, 3)),
             cambio("R1", "M2", Tipo::Reaccion, "👍", OTRO, hace(0, 3)),
             cambio("R2", "M2", Tipo::Reaccion, "❤️", RESIDENTE, hace(0, 3)),
+            // El residente borra lo suyo.
+            cambio("B2", "M1", Tipo::Eliminado, "", RESIDENTE, hace(0, 3)),
             // El mismo cambia su reacción: cuenta la última.
             cambio("R3", "M2", Tipo::Reaccion, "😮", OTRO, hace(0, 2)),
             // Y quitar la reacción la quita.
@@ -146,6 +148,16 @@ async fn en_un_grupo_solo_el_autor_edita_y_un_administrador_puede_borrar() {
     revisar(&b.destino(), &mut c).await.unwrap();
     assert_eq!(estado(&b, "E1").await, "ignorado");
     assert_eq!(mensaje(&b, "M1").await.0, "Llegan 8 m3");
+    // Quién lo borró: nadie anotado si fue el autor; el otro, si fue otro (un administrador).
+    let por = |canal: &'static str| {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT eliminado_por FROM wa_mensajes WHERE canal_id = ? AND eliminado IS NOT NULL",
+        )
+        .bind(canal)
+        .fetch_one(&b.pool)
+    };
+    assert_eq!(por("M1").await.unwrap(), None);
+    assert_eq!(por("M2").await.unwrap().as_deref(), Some(OTRO));
     let (t, _, _, eliminado) = mensaje(&b, "M2").await;
     assert_eq!(t, "Llegan 6 m3", "lo borrado se conserva para el registro");
     assert!(eliminado.is_some());
@@ -154,6 +166,8 @@ async fn en_un_grupo_solo_el_autor_edita_y_un_administrador_puede_borrar() {
     let lista = chats::mensajes(&b.pool, &chat.id, None, 50).await.unwrap();
     assert_eq!(lista[1].reacciones.as_deref(), Some("😮"));
     assert_eq!(lista[1].eliminado, eliminado);
+    assert_eq!(lista[1].eliminado_por.as_deref(), Some(OTRO));
+    assert!(lista[0].eliminado.is_some() && lista[0].eliminado_por.is_none());
     assert!(lista[0].editado.is_none() && lista[0].reacciones.is_none());
 }
 
