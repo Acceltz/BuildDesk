@@ -10,7 +10,7 @@ document.head.insertAdjacentHTML(
   "beforeend",
   `<style>
   .globo{position:relative}
-  .st-acc{position:absolute;top:-12px;right:6px;display:none;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1px 4px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+  .st-acc{position:absolute;bottom:calc(100% - 6px);right:6px;z-index:2;white-space:nowrap;display:none;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1px 4px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
   .globo:hover .st-acc,.globo:focus-within .st-acc{display:flex}
   .st-acc button{border:0;background:none;padding:2px 5px;font:inherit;font-size:12px;color:var(--muted);cursor:pointer;border-radius:8px}
   .st-acc button:hover{background:var(--line);color:var(--text)}
