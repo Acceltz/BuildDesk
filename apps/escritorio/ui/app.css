@@ -287,3 +287,8 @@ input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px}
 .cl-nota summary{cursor:pointer}
 .cl-nota textarea{width:100%;margin:4px 0 6px}
 .alerta-ia{color:var(--p1);background:var(--p1bg);border-radius:4px;padding:2px 6px;margin-bottom:4px;font-size:12px;font-weight:650}
+/* Versión 3.1 («se nota demasiado lag»), medido con 463 chats: las filas que no se ven no se dibujan ni se miden, y la
+   lista de chats y la conversación se acomodan cada una por su lado (escribir en «Buscar un chat» ya no vuelve a
+   medir los 500 globos del chat abierto). Su tamaño lo pone la grilla, no lo que tienen adentro. */
+.chat,.mitem{content-visibility:auto;contain-intrinsic-size:auto 78px}
+#w-panel,#w-grilla>.mlist{contain:strict}

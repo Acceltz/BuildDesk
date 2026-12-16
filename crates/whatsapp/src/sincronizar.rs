@@ -291,6 +291,16 @@ async fn bajar<C: Canal>(
     }
 }
 
+/// La cola de archivos por bajar. Versión 3.1 («se nota demasiado lag»; en el registro del usuario pasaba de 1 s cada
+/// 15 s): de cada mensaje solo se lee el índice `wa_mensajes_cola` (migración 0028), no la fila con su texto.
+#[doc(hidden)] // pública solo para la prueba de carga de la app (apps/escritorio/src/datos/carga.rs)
+pub const SQL_COLA: &str = "SELECT a.id, w.canal_id, m.canal_id, a.ruta, a.huella_canal, a.intentos
+     FROM wa_adjuntos a JOIN wa_mensajes m INDEXED BY wa_mensajes_cola ON m.id = a.mensaje_id
+          JOIN wa_chats w ON w.id = m.chat_id
+     WHERE a.organizacion_id = ? AND a.huella IS NULL AND a.intentos < ?
+       AND (w.marca = 'trabajo' OR a.a_pedido = 0) AND (a.proximo IS NULL OR a.proximo <= ?)
+     ORDER BY m.fecha DESC LIMIT ?";
+
 /// Baja los archivos pendientes: los de chats de trabajo que no se pudieron bajar (el teléfono sin señal,
 /// el conector desconectado…) o que no cupieron, y los que el usuario pidió. Hasta [`INTENTOS`] veces cada uno.
 async fn reintentar<C: Canal>(
@@ -303,19 +313,13 @@ async fn reintentar<C: Canal>(
         return Ok(());
     }
     type Pendiente = (String, String, String, String, Option<String>, i64);
-    let pendientes: Vec<Pendiente> = sqlx::query_as(
-        "SELECT a.id, w.canal_id, m.canal_id, a.ruta, a.huella_canal, a.intentos
-         FROM wa_adjuntos a JOIN wa_mensajes m ON m.id = a.mensaje_id JOIN wa_chats w ON w.id = m.chat_id
-         WHERE a.organizacion_id = ? AND a.huella IS NULL AND a.intentos < ?
-           AND (w.marca = 'trabajo' OR a.a_pedido = 0) AND (a.proximo IS NULL OR a.proximo <= ?)
-         ORDER BY m.fecha DESC LIMIT ?",
-    )
-    .bind(d.org)
-    .bind(INTENTOS)
-    .bind(iso(Utc::now()))
-    .bind(*cupo as i64)
-    .fetch_all(d.pool)
-    .await?;
+    let pendientes: Vec<Pendiente> = sqlx::query_as(SQL_COLA)
+        .bind(d.org)
+        .bind(INTENTOS)
+        .bind(iso(Utc::now()))
+        .bind(*cupo as i64)
+        .fetch_all(d.pool)
+        .await?;
     *cupo -= pendientes.len();
     for (id, chat, mensaje, ruta, huella_canal, intentos) in pendientes {
         let igual = match &huella_canal {
@@ -495,4 +499,33 @@ async fn guardar<C: Canal>(
     }
     resumen.mensajes += 1;
     Ok(())
+}
+
+#[cfg(test)]
+mod pruebas {
+    /// Versión 3.1: la cola de archivos no lee la fila entera de cada mensaje (solo su índice).
+    #[tokio::test]
+    async fn la_cola_de_archivos_lee_solo_el_indice_de_los_mensajes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pool = nucleo::base::abrir(&tmp.path().join("tablero.db"))
+            .await
+            .unwrap();
+        let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "EXPLAIN QUERY PLAN {}",
+            super::SQL_COLA
+        )))
+        .bind("o")
+        .bind(5)
+        .bind("2026-12-16T00:00:00Z")
+        .bind(50)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let plan = plan
+            .into_iter()
+            .map(|f| f.3)
+            .collect::<Vec<_>>()
+            .join(" | ");
+        assert!(plan.contains("COVERING INDEX wa_mensajes_cola"), "{plan}");
+    }
 }

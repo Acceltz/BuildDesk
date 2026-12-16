@@ -918,7 +918,8 @@ pub async fn personas(d: &Datos) -> R<Vec<Persona>> {
         "WITH gente AS (
              SELECT 'correo' AS canal, LOWER(remitente) AS quien, MAX(remitente_nombre) AS nombre,
                     COUNT(*) AS cuantos, MAX(fecha) AS ultimo
-             FROM correos WHERE organizacion_id = ?1 AND carpeta = 'recibidos' AND origen = 'persona'
+             FROM correos INDEXED BY correos_personas -- 0028: sale todo del índice, sin leer cada correo
+             WHERE organizacion_id = ?1 AND carpeta = 'recibidos' AND origen = 'persona'
                AND remitente IS NOT NULL GROUP BY LOWER(remitente)
              UNION ALL
              SELECT 'wa', remitente, MAX(remitente_nombre), COUNT(*), MAX(fecha)

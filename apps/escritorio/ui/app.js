@@ -382,11 +382,28 @@ tauri.event.listen("abrir-chat", ({ payload }) => {
   Object.assign(estado.whatsapp, { marca: "", etiqueta: "", buscar: "", sel: payload, hasta: null });
   ir("whatsapp");
 });
+// Versión 3.1: un solo repintado a la vez; los avisos que llegan mientras tanto (un grupo activo manda varios por
+// minuto) se juntan en uno, y entre uno y otro hay un respiro para que la pantalla no se trabe.
+const llegados = new Set();
+let repintando = false;
 tauri.event.listen("datos-nuevos", async ({ payload }) => {
-  await alDia();
-  if (ocupado()) return;
-  if (estado.vista === "hoy") verHoy().catch(() => {});
-  else if (estado.vista === "whatsapp" && payload === "whatsapp") verWhatsapp();
+  llegados.add(payload);
+  if (repintando) return;
+  repintando = true;
+  try {
+    while (llegados.size) {
+      const de = new Set(llegados);
+      llegados.clear();
+      await alDia();
+      if (!ocupado()) {
+        if (estado.vista === "hoy") await verHoy().catch(() => {});
+        else if (estado.vista === "whatsapp" && de.has("whatsapp")) await verWhatsapp().catch(() => {});
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  } finally {
+    repintando = false;
+  }
 });
 
 // ------------------------------------------------------------------ hoy
@@ -800,14 +817,18 @@ async function abrirCorreo(x, op = {}) {
 const esImagen = (a) => /\.(jpe?g|png|gif|webp|bmp)$/i.test(a.nombre || "");
 
 // Las fotos guardadas se muestran directo de la carpeta de datos (si falta el archivo, se dice).
+// Versión 3.1: todas a la vez (antes una tras otra: 56 fotos, 7 s) y las que no se ven se cargan al llegar a ellas.
 async function cargarImagenes(el) {
-  for (const img of el.querySelectorAll("img[data-relativa]")) {
-    try {
-      img.src = tauri.core.convertFileSrc(await pedir("ruta", { relativa: img.dataset.relativa }));
-    } catch {
-      img.replaceWith(Object.assign(document.createElement("div"), { className: "small faint", textContent: `${img.alt} (no está en la carpeta)` }));
-    }
-  }
+  await Promise.all(
+    [...el.querySelectorAll("img[data-relativa]")].map(async (img) => {
+      img.loading = "lazy";
+      try {
+        img.src = tauri.core.convertFileSrc(await pedir("ruta", { relativa: img.dataset.relativa }));
+      } catch {
+        img.replaceWith(Object.assign(document.createElement("div"), { className: "small faint", textContent: `${img.alt} (no está en la carpeta)` }));
+      }
+    })
+  );
 }
 
 const tamano = (n) => (n == null ? "" : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
