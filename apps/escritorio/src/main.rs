@@ -13,6 +13,7 @@ mod comandos_correo;
 mod comandos_documentos;
 mod comandos_ediciones;
 mod comandos_evidencia;
+mod comandos_historial;
 mod comandos_visor;
 mod datos;
 #[cfg(windows)]
@@ -314,6 +315,9 @@ fn main() {
             comandos_evidencia::actualizar_resumen,
             comandos_evidencia::correo_del_resumen,
             comandos_ediciones::versiones_mensaje,
+            comandos_historial::historial_anio,
+            comandos_historial::traer_anio,
+            comandos_historial::detener_anio,
             importar::importar_elegir,
             importar::importar_revisar,
             importar::importar_chat,
