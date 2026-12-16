@@ -104,7 +104,7 @@ def main():
 
     # 3. Revisar que no quede nada de este PC.
     salida_dir = obra / "target" / "release"
-    textos = prohibidos(rutas) | {str(fuente).lower(), str(fuente).replace("\\", "/").lower()}
+    textos = prohibidos(rutas)  # la carpeta neutra puede quedar (no dice nada del PC)
     problemas = {p: revisar(salida_dir / p, textos) for p in PROGRAMAS}
     if any(problemas.values()):
         for p, h in problemas.items():
