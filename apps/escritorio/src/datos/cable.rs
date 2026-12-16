@@ -260,7 +260,7 @@ fn celular_de(p: &Puesto) -> R<Box<dyn Celular>> {
     match tomar(p).cable.clone() {
         Some(k) if k.vivo() => Ok(Box::new(k)),
         _ => Err(
-            "Conecte primero el celular por cable (WhatsApp → «Traer del celular por cable»)."
+            "Conecte primero el celular por cable (WhatsApp → «Traer historial del celular» → «Buscar el celular»)."
                 .into(),
         ),
     }
