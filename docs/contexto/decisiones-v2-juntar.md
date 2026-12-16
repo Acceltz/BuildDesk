@@ -12,7 +12,8 @@ Para numerar y pasar a `08-decisiones.md` con las de las ramas.
    detector de órdenes a una IA igual que el texto; como un audio se pasa a texto después de llegar, el detector
    revisa también el texto de los audios de los mensajes que lee una regla (los últimos 30), no solo lo de los
    últimos minutos. Por qué: el usuario pidió transcribir todos los audios de trabajo para que cuenten como lo
-   escrito.
+   escrito, y lo confirmó: «claude tambien puede ver las transcripciones de los audios». Claude ve el texto de los
+   audios en todas sus entradas (reglas, resumen, conector: buscar y leer_chat).
 3. **Lo editado y lo borrado se marca en lo que sale del Tablero**: el PDF de evidencia pone «(editado HH:MM; decía:
    …)» y «(eliminado para todos HH:MM)» (con «por +número» si en un grupo lo borró otro); el resumen del día y las
    reglas, junto a la fecha, fuera del bloque de otros. Lo borrado se conserva.
@@ -20,7 +21,13 @@ Para numerar y pasar a `08-decisiones.md` con las de las ramas.
    reglas, el resumen y el conector (antes solo lo hacía el resumen, con su propia copia). Así nada de otros puede
    verse como la etiqueta de cierre del bloque, ni con letras parecidas.
 5. **El PDF de evidencia se abre en el visor del Tablero** («Ver el PDF»), con «Abrir con Windows» como botón
-   secundario arriba en el visor. Por qué: el usuario pidió ver todo ahí mismo, sin otro programa. El visor puede
+   secundario arriba en el visor. Por qué: el usuario pidió ver todo ahí mismo, sin otro programa. Y pidió: «en
+   configuracion se puede decidir si abrir los pdf por fuera (por defecto se abren dentro de la app)»: en
+   Configuración → Visor y audios a texto, «Abrir los PDF con otro programa de Windows», apagado de fábrica
+   (`[visor] pdf_con_windows = false` en config.toml, como los demás ajustes; prueba de que viene apagado).
+   Apagado, todo PDF (adjuntos del correo, archivos de WhatsApp y el PDF de evidencia) se ve en el visor;
+   prendido, se abre con el programa de Windows (por el mismo camino de «Abrir con Windows», sin ventana negra).
+   Cambiarlo reabre el Tablero, como los demás ajustes. El visor puede
    mostrar solo los archivos sueltos de `datos\exportes` (donde quedan esos PDF), no lo de las carpetas de
    exportación a CSV.
 6. **Ninguna ventana negra, comprobado por una prueba**: `apps/tablero/tests/sin_ventanas.rs` lee el código y falla

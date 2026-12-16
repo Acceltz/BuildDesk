@@ -25,6 +25,18 @@ pub struct Config {
     pub envio: Envio,
     #[serde(default)]
     pub propuestos: Propuestos,
+    #[serde(default)]
+    pub visor: Visor,
+}
+
+/// El visor de archivos (versión 2). Por defecto todo se ve dentro del Tablero (pedido del usuario: «por defecto se
+/// abren dentro de la app»).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Visor {
+    /// true: los PDF (adjuntos, archivos de WhatsApp y el PDF de evidencia) se abren con el programa de Windows en
+    /// vez del visor del Tablero.
+    pub pdf_con_windows: bool,
 }
 
 /// Chats propuestos como de trabajo por reglas fijas, sin IA (paso 4.5c).
@@ -251,6 +263,7 @@ impl Config {
             claude: Claude::default(),
             envio: Envio::default(),
             propuestos: Propuestos::default(),
+            visor: Visor::default(),
         }
     }
 
@@ -426,6 +439,10 @@ prendido = {envio}
 [propuestos]
 # Palabras de obra: en el nombre de un chat o en sus mensajes, ayudan a proponerlo como de trabajo.
 palabras_obra = {palabras_obra}
+
+[visor]
+# true: los PDF se abren con el programa de Windows. false (así viene): se ven dentro del Tablero.
+pdf_con_windows = {pdf_con_windows}
 "#,
             id = self.organizacion.id,
             nombre = toml::Value::String(self.organizacion.nombre.clone()),
@@ -449,6 +466,7 @@ palabras_obra = {palabras_obra}
             envio = self.envio.prendido,
             copia_externa = toml::Value::String(self.respaldo.copia_externa.clone()),
             palabras_obra = lista_toml(&self.propuestos.palabras_obra),
+            pdf_con_windows = self.visor.pdf_con_windows,
         )
     }
 }
@@ -556,6 +574,7 @@ mod pruebas {
         let ruta = tmp.path().join("config.toml");
         let mut config = Config::de_fabrica();
         config.whatsapp.carpeta_conector = r#"C:\Usuarios\Prueba "x"\store"#.into();
+        config.visor.pdf_con_windows = true;
         fs::write(&ruta, config.a_texto()).unwrap();
         assert_eq!(Config::cargar(&ruta).unwrap(), config);
     }
@@ -575,6 +594,11 @@ mod pruebas {
         assert_eq!(config.correo, Correo::default());
         assert_eq!(config.whatsapp, Whatsapp::default());
         assert!(!config.envio.prendido, "el envío viene apagado");
+        assert!(
+            !config.visor.pdf_con_windows,
+            "los PDF se ven dentro del Tablero si no se dice otra cosa"
+        );
+        assert!(!Config::de_fabrica().visor.pdf_con_windows);
     }
 
     #[test]

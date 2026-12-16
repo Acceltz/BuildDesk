@@ -17,13 +17,27 @@ window.addEventListener(
     ev.preventDefault();
     const caja = el.closest("#w-conv, .lector-cuerpo, #cajon-cuerpo") || document;
     const fotos = el.tagName === "IMG" && !el.classList.contains("sticker") ? [...caja.querySelectorAll("img[data-relativa]:not(.sticker)")] : [el];
-    verArchivos(
+    verArchivo(
       fotos.map((x) => x.dataset.relativa),
       Math.max(0, fotos.indexOf(el))
     );
   },
   true
 );
+
+// Configuración → Visor y audios: «Abrir los PDF con otro programa de Windows» (apagado, así viene: dentro del
+// Tablero). Guardar la configuración reabre la app, así que basta leerlo una vez.
+let pdfAfuera = null;
+async function pdfConWindows() {
+  if (pdfAfuera === null) pdfAfuera = !!(await pedir("config").catch(() => null))?.visor?.pdf_con_windows;
+  return pdfAfuera;
+}
+
+// Abre un archivo: un PDF con Windows si así se escogió; lo demás (y los PDF por defecto), en el visor.
+async function verArchivo(lista, i) {
+  if (claseArchivo(lista[i]) === "pdf" && (await pdfConWindows())) return abrir({ relativa: lista[i] });
+  verArchivos(lista, i);
+}
 
 const extension = (n) => ((n || "").match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || "";
 function claseArchivo(nombre) {
@@ -248,8 +262,15 @@ async function cargarSonidos(el) {
 
 // Configuración → Audios a texto.
 async function confAudios() {
-  const a = await pedir("audios_a_texto");
+  const [a, c] = await Promise.all([pedir("audios_a_texto"), pedir("config")]);
+  const fuera = !!c.visor?.pdf_con_windows;
   $("conf").innerHTML = `
+    <div class="card mb" style="max-width:760px">
+      <h2>Ver archivos</h2>
+      <p class="small muted">Las fotos, los PDF, los videos, los audios y los documentos de los correos y de WhatsApp se ven dentro del Tablero, sin abrir otro programa. Arriba en el visor siempre está «Abrir con Windows».</p>
+      <label class="row"><input type="checkbox" id="vi-pdf" ${fuera ? "checked" : ""}> Abrir los PDF con otro programa de Windows</label>
+      <p class="small faint">Así viene: apagado (los PDF se ven dentro). Al cambiarlo, el Tablero se reabre.</p>
+    </div>
     <div class="card" style="max-width:760px">
       <h2>Audios a texto</h2>
       <p class="small muted">Los audios de los chats de <b>trabajo</b> se pasan a texto solos, en este PC (nada sale a internet), uno a la vez y con poca prioridad para no frenar el PC. El texto queda debajo de cada audio, entra al buscador y Claude lo puede leer. Los chats personales y los sin decidir no se pasan.</p>
@@ -269,4 +290,13 @@ async function confAudios() {
       </tbody></table>
       <p class="small faint mt">Un audio de un minuto tarda más o menos un minuto. Los que no se pudieron pasar (un archivo dañado, por ejemplo) no se vuelven a intentar solos.</p>
     </div>`;
+  $("vi-pdf").addEventListener("change", async (ev) => {
+    c.visor = { ...(c.visor || {}), pdf_con_windows: ev.target.checked };
+    try {
+      await pedir("guardar_config", { config: c });
+    } catch (e) {
+      ev.target.checked = !ev.target.checked;
+      fallo(e);
+    }
+  });
 }

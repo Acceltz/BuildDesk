@@ -1778,7 +1778,7 @@ const opciones = (pares, actual) => {
   return pares.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(actual) ? "selected" : ""}>${esc(t)}</option>`).join("");
 };
 
-const secciones = [["cuentas", "Cuentas de correo", "cuentas"], ["whatsapp", "WhatsApp", "whatsapp"], ["audios", "Audios a texto", "escribir"], ["envio", "Envío", "enviar"], ["claude", "Claude", "propuestas"], ["etiquetas", "Etiquetas y sus reglas", "etiqueta"], ["reglas", "Reglas de contrato", "reglas"], ["general", "General", "configuracion"], ["espacio", "Espacio en disco", "disco"], ["respaldos", "Respaldos", "disco"], ["exportar", "Exportar", "exportar"]];
+const secciones = [["cuentas", "Cuentas de correo", "cuentas"], ["whatsapp", "WhatsApp", "whatsapp"], ["audios", "Visor y audios a texto", "escribir"], ["envio", "Envío", "enviar"], ["claude", "Claude", "propuestas"], ["etiquetas", "Etiquetas y sus reglas", "etiqueta"], ["reglas", "Reglas de contrato", "reglas"], ["general", "General", "configuracion"], ["espacio", "Espacio en disco", "disco"], ["respaldos", "Respaldos", "disco"], ["exportar", "Exportar", "exportar"]];
 
 // ------------------------------------------------------------------ propuestas de Claude (paso 4.3a)
 

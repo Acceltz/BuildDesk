@@ -70,6 +70,7 @@ function pdfListo(e, res) {
   if (res.isConnected && abierto) res.innerHTML = html;
   else if (!abierto) cajon("PDF listo", html);
   else return aviso(`PDF listo: quedó en «${e.ruta}».`);
-  // En el visor del Tablero (visor.js), que también ofrece «Abrir con Windows».
-  $("pdf-abrir").addEventListener("click", () => verArchivos([e.ruta], 0));
+  // En el visor del Tablero (visor.js), que también ofrece «Abrir con Windows»; o con Windows, si así se escogió en
+  // Configuración.
+  $("pdf-abrir").addEventListener("click", () => verArchivo([e.ruta], 0));
 }
