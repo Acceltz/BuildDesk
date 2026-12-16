@@ -215,37 +215,115 @@ pub fn sabe(ext: &str) -> bool {
 /// muestran fotos y texto, que afuera los muestra el visor general; un .zip dentro de otro no se abre).
 pub fn ver_bytes(bytes: &[u8], nombre: &str, en_zip: bool) -> Documento {
     let ext = extension(nombre);
+    // La extensión solo dice qué familia se espera; qué es de verdad lo dice el contenido (su firma). Un archivo
+    // disfrazado (un «.docx» que es HTML, por ejemplo) no se abre.
+    let firma = Firma::de(bytes);
+    let disfrazado = || {
+        Err::<Documento, String>(format!(
+            "Este archivo dice ser .{ext} pero por dentro es otra cosa: no se abre aquí. Ábralo con Windows solo \
+             si confía en quien lo mandó."
+        ))
+    };
     let hecho = match ext.as_str() {
-        "docx" | "docm" | "dotx" | "dotm" => word::docx(bytes),
-        "doc" | "dot" => word::doc(bytes),
-        "rtf" => texto::rtf(bytes),
-        "xlsx" | "xlsm" | "xltx" | "xltm" | "xlsb" | "xls" | "ods" => hojas::libro(bytes),
-        "pptx" | "pptm" | "ppsx" | "ppsm" | "potx" => presentacion::pptx(bytes),
-        "ppt" | "pps" => presentacion::ppt(bytes),
-        "eml" => Ok(texto::eml(bytes)),
-        "heic" | "heif" => heic(bytes),
+        "docx" | "docm" | "dotx" | "dotm" | "doc" | "dot" => match firma {
+            Firma::Zip => word::docx(bytes),
+            Firma::Cfb => word::doc(bytes),
+            _ => disfrazado(),
+        },
+        "rtf" => match firma {
+            Firma::Rtf => texto::rtf(bytes),
+            _ => disfrazado(),
+        },
+        "xlsx" | "xlsm" | "xltx" | "xltm" | "xlsb" | "xls" | "ods" => match firma {
+            Firma::Zip | Firma::Cfb => hojas::libro(bytes),
+            _ => disfrazado(),
+        },
+        "pptx" | "pptm" | "ppsx" | "ppsm" | "potx" | "ppt" | "pps" => match firma {
+            Firma::Zip => presentacion::pptx(bytes),
+            Firma::Cfb => presentacion::ppt(bytes),
+            _ => disfrazado(),
+        },
+        "heic" | "heif" => match firma {
+            Firma::Heif => heic(bytes),
+            _ => disfrazado(),
+        },
         "zip" if en_zip => Err("Es un .zip dentro de otro .zip: ábralo con Windows.".into()),
-        "zip" => lista_zip(bytes),
+        "zip" => match firma {
+            Firma::Zip => lista_zip(bytes),
+            _ => disfrazado(),
+        },
+        // Texto: se muestra escapado, sea lo que sea (un HTML se ve como letras, no se ejecuta).
+        "eml" => Ok(texto::eml(bytes)),
         "txt" | "csv" | "log" => Ok(texto::plano(bytes)),
-        _ => match tipo_imagen(&ext) {
-            Some(tipo) => Ok(Documento::Html {
+        _ if tipo_imagen(&ext).is_some() => match firma {
+            Firma::Imagen(tipo) => Ok(Documento::Html {
                 html: format!(
                     "<img class=\"doc-foto\" alt=\"\" src=\"{}\">",
                     data_uri(tipo, bytes)
                 ),
                 recortado: false,
             }),
-            None => Err(format!(
-                "Los archivos .{} no se pueden ver dentro del Tablero.",
-                if ext.is_empty() {
-                    "sin extensión"
-                } else {
-                    &ext
-                }
-            )),
+            _ => disfrazado(),
         },
+        _ => Err(format!(
+            "Los archivos .{} no se pueden ver dentro del Tablero.",
+            if ext.is_empty() {
+                "sin extensión"
+            } else {
+                &ext
+            }
+        )),
     };
     hecho.unwrap_or_else(no_se_puede)
+}
+
+/// Qué es un archivo según sus primeros bytes.
+#[derive(Debug, PartialEq)]
+enum Firma {
+    /// .docx, .xlsx, .pptx, .ods, .zip.
+    Zip,
+    /// Los de Office viejos (.doc, .xls, .ppt) y los nuevos protegidos con clave.
+    Cfb,
+    Rtf,
+    /// Fotos HEIC/HEIF (caja `ftyp` al principio).
+    Heif,
+    /// Una imagen que el visor muestra, con su tipo real.
+    Imagen(&'static str),
+    Otra,
+}
+
+impl Firma {
+    fn de(b: &[u8]) -> Self {
+        if b.starts_with(b"PK\x03\x04") || b.starts_with(b"PK\x05\x06") {
+            Firma::Zip
+        } else if b.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) {
+            Firma::Cfb
+        } else if b.starts_with(b"{\\rtf") {
+            Firma::Rtf
+        } else if b.get(4..8) == Some(b"ftyp") {
+            Firma::Heif
+        } else {
+            imagen_real(b).map_or(Firma::Otra, Firma::Imagen)
+        }
+    }
+}
+
+/// El tipo de una imagen por su contenido (nunca por el nombre): PNG, JPEG, GIF, BMP o WebP. SVG no (puede traer
+/// código).
+fn imagen_real(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if b.starts_with(b"BM") && b.len() > 26 {
+        Some("image/bmp")
+    } else if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") {
+        Some("image/webp")
+    } else {
+        None
+    }
 }
 
 /// El mensaje de siempre cuando un archivo no se deja leer.
@@ -468,11 +546,13 @@ impl<'a> Paquete<'a> {
 
     /// Una imagen del paquete como `data:`; `None` si no se puede mostrar (EMF, TIFF, muy grande, ya hay muchas).
     fn imagen_src(&mut self, parte: &str) -> Option<String> {
-        let tipo = tipo_imagen(&extension(parte))?;
+        tipo_imagen(&extension(parte))?;
         if self.imagenes >= MAX_IMAGENES {
             return None;
         }
         let datos = self.bytes(parte, MAX_IMAGEN)?;
+        // El tipo lo dice el contenido, no el nombre de la parte.
+        let tipo = imagen_real(&datos)?;
         self.imagenes += datos.len();
         Some(data_uri(tipo, &datos))
     }

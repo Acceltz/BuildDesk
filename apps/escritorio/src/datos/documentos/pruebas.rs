@@ -624,3 +624,53 @@ fn muestras() {
         std::fs::write(carpeta.join(nombre), bytes).unwrap();
     }
 }
+
+/// Un archivo disfrazado (un «.docx», «.pdf» o «.png» que por dentro es una página web con código): no se abre, y
+/// lo que manda es el contenido, no el nombre.
+#[test]
+fn la_extension_no_manda_el_contenido_si() {
+    let pagina = b"<html><body><script>alert(1)</script><img src=x onerror=alert(1)></body></html>";
+    for nombre in [
+        "a.docx", "a.doc", "a.xlsx", "a.xls", "a.pptx", "a.ppt", "a.rtf", "a.zip", "a.heic",
+        "a.png", "a.jpg",
+    ] {
+        match ver_bytes(pagina, nombre, true) {
+            Documento::NoSePuede { razon } => {
+                assert!(razon.contains("otra cosa"), "{nombre}: {razon}")
+            }
+            otro => panic!("{nombre}: {otro:?}"),
+        }
+    }
+    // Un .txt o .eml con HTML se ve como letras.
+    let (h, _) = html(ver_bytes(pagina, "a.txt", true));
+    assert!(h.contains("&lt;script&gt;") && !h.contains("<script"));
+
+    // Un Word guardado como .doc (o al revés) se ve igual: manda lo que es.
+    let (h, _) = html(ver_bytes(&docx_prueba(), "renombrado.doc", false));
+    assert!(h.contains("Informe de interventoría"));
+    // Una foto con otra extensión sale con su tipo real.
+    let (h, _) = html(ver_bytes(&png(), "foto.jpg", true));
+    assert!(h.contains("src=\"data:image/png;base64,"));
+
+    // Dentro de un Word, una «imagen» que es SVG (o HTML) con nombre de PNG no se muestra.
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>"#;
+    let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let docx = docx_prueba();
+    let mut original = zip::ZipArchive::new(Cursor::new(&docx[..])).unwrap();
+    for i in 0..original.len() {
+        let mut e = original.by_index(i).unwrap();
+        let nombre = e.name().unwrap().to_string();
+        let mut datos = Vec::new();
+        e.read_to_end(&mut datos).unwrap();
+        if nombre.ends_with(".png") {
+            datos = svg.to_vec();
+        }
+        z.start_file(nombre, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(&datos).unwrap();
+    }
+    let falsa = z.finish().unwrap().into_inner();
+    let (h, _) = html(ver_bytes(&falsa, "informe.docx", false));
+    assert!(!h.contains("<img") && h.contains("[imagen]") && !h.contains("onload"));
+    sin_peligro(&h);
+}
