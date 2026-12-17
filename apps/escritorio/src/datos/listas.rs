@@ -417,6 +417,14 @@ pub async fn ver_lista(d: &Datos, id: &str) -> R<Lista> {
     .fetch_all(&d.pool)
     .await
     .map_err(texto)?;
+    let agente: Option<AgenteDeLista> = sqlx::query_as(
+        "SELECT id, estado, resumen, terminado FROM claude_agentes WHERE organizacion_id = ? AND lista_id = ?",
+    )
+    .bind(d.org())
+    .bind(id)
+    .fetch_optional(&d.pool)
+    .await
+    .map_err(texto)?;
     let cal = calendario(d).await;
     let hoy = Local::now().date_naive();
     let mut vistas = Vec::new();
@@ -437,7 +445,8 @@ pub async fn ver_lista(d: &Datos, id: &str) -> R<Lista> {
             }
             None => None,
         };
-        let recordatorio = (f.estado == "enviado")
+        // Versión 3.8: en una lista con agente, el recordatorio lo pone la fila de agentes como mensaje por aprobar.
+        let recordatorio = (f.estado == "enviado" && agente.is_none())
             .then(|| f.enviado.as_deref().and_then(dia_local))
             .flatten()
             .filter(|dia| cal.habiles_entre(*dia, hoy).unwrap_or(0) >= DIAS_RECORDATORIO)
@@ -473,14 +482,6 @@ pub async fn ver_lista(d: &Datos, id: &str) -> R<Lista> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .contains(id);
-    let agente: Option<AgenteDeLista> = sqlx::query_as(
-        "SELECT id, estado, resumen, terminado FROM claude_agentes WHERE organizacion_id = ? AND lista_id = ?",
-    )
-    .bind(d.org())
-    .bind(id)
-    .fetch_optional(&d.pool)
-    .await
-    .map_err(texto)?;
     Ok(Lista {
         por_cosas: l.por_cosas,
         agente,

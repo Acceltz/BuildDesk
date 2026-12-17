@@ -188,11 +188,11 @@ function tablaFilas(v) {
     ${v.filas.map((f) => `<tr ${f.estado === "descartado" ? `style="opacity:.55"` : ""}>
       <td><input type="checkbox" data-sel="${esc(f.id)}"></td>
       <td><input type="checkbox" data-escribir="${esc(f.id)}" ${f.estado === "descartado" ? "" : "checked"}></td>
-      <td><b>${esc(f.nombre)}</b>${f.contacto ? `<div class="small muted">${esc(f.contacto)}</div>` : ""}${f.dudoso ? `<div><span class="pill MAL" title="${esc(f.dudoso)}">Dudoso</span> <span class="small">${esc(f.dudoso)}</span></div>` : ""}</td>
-      <td class="small">${f.telefonos.map((t) => esc(t)).join("<br>")}</td>
+      <td style="min-width:150px"><b>${esc(f.nombre)}</b>${f.contacto ? `<div class="small muted">${esc(f.contacto)}</div>` : ""}${f.dudoso ? `<div><span class="pill MAL" title="${esc(f.dudoso)}">Dudoso</span> <span class="small">${esc(f.dudoso)}</span></div>` : ""}</td>
+      <td class="small" style="white-space:nowrap">${f.telefonos.map((t) => esc(t)).join("<br>")}</td>
       <td class="small">${f.correos.map((c) => esc(c)).join("<br>")}</td>
       ${v.columnas.map((c) => `<td class="small">${esc(f.datos[c] || "")}</td>`).join("")}
-      <td class="small faint">${esc(f.origen)}</td>
+      <td class="small faint" style="min-width:140px">${esc(f.origen)}</td>
       ${v.revisada ? `<td>${yaHay(f)}</td><td><select data-camino="${esc(f.id)}">${["", "chat", "correo_existente", "correo", "whatsapp", "llamar"].map((c) => `<option value="${c}" ${(f.camino_propio ? f.camino : "") === c ? "selected" : ""}>${c ? esc(caminoNombre[c]) : `Automático: ${esc(caminoNombre[f.camino || "sin_camino"])}`}</option>`).join("")}</select></td><td><span class="pill ${estadoFila[f.estado][0]}">${estadoFila[f.estado][1]}</span></td>` : ""}
       <td style="white-space:nowrap"><button class="btn sm" data-editar="${esc(f.id)}">Corregir</button> <button class="btn sm" data-quitar="${esc(f.id)}">Quitar</button></td></tr>`).join("")}
   </tbody></table>`;
@@ -258,11 +258,11 @@ function seccionesRevisada(v) {
     </div>
 
     <div class="card mb"><h2>5. Respuestas y cuadro comparativo</h2>
-      <p class="small muted">Lo que respondan por esos chats y correos queda unido a su fila; Claude saca ${v.campos_respuesta.length ? esc(v.campos_respuesta.join(", ").toLowerCase()) : "lo importante"}.</p>
+      <p class="small muted">Lo que respondan por esos chats y correos queda unido a su fila; Claude saca ${v.por_cosas ? "el precio y el plazo de cada cosa" : v.campos_respuesta.length ? esc(v.campos_respuesta.join(", ").toLowerCase()) : "lo importante"}.</p>
       <div class="row wrap"><button class="btn" id="l-respuestas" ${v.trabajando || !respondieron.length ? "disabled" : ""}>Leer las respuestas con Claude</button><span class="grow"></span><button class="btn" id="l-cuadro">${ico("exportar")}Sacar el cuadro a Excel (CSV)</button></div>
-      ${respondieron.length ? `<table class="mt"><thead><tr><th>Nombre</th>${v.campos_respuesta.map((c) => `<th>${esc(c)}</th>`).join("")}<th>Resumen</th><th>Estado</th></tr></thead><tbody>
-        ${respondieron.map((f) => `<tr><td>${esc(f.nombre)}</td>${v.campos_respuesta.map((c) => `<td>${esc(f.respuesta[c] || "")}</td>`).join("")}<td class="small">${esc(f.respuesta.resumen || "")}</td><td><span class="pill ${estadoFila[f.estado][0]}">${estadoFila[f.estado][1]}</span></td></tr>`).join("")}
-      </tbody></table>` : `<div class="small faint mt">Todavía no le ha escrito a nadie.</div>`}
+      ${respondieron.length ? `<div style="overflow:auto"><table class="mt"><thead><tr><th>Nombre</th>${v.campos_respuesta.map((c) => `<th>${esc(c)}</th>`).join("")}<th>Resumen</th><th>Estado</th></tr></thead><tbody>
+        ${respondieron.map((f) => `<tr><td style="min-width:150px">${esc(f.nombre)}</td>${v.campos_respuesta.map((c) => `<td>${esc(f.respuesta[c] || "")}</td>`).join("")}<td class="small">${esc(f.respuesta.resumen || "")}</td><td><span class="pill ${estadoFila[f.estado][0]}">${estadoFila[f.estado][1]}</span></td></tr>`).join("")}
+      </tbody></table></div>` : `<div class="small faint mt">Todavía no le ha escrito a nadie.</div>`}
       ${recordar.length ? `<h3 class="mt">Sin respuesta en 3 días hábiles: recordatorio propuesto</h3>${recordar.map((f) => `<div class="row mt" style="align-items:flex-start"><div class="grow"><b>${esc(f.nombre)}</b><div class="small" style="white-space:pre-wrap">${esc(f.recordatorio)}</div></div><button class="btn sm" data-recordar="${esc(f.id)}">Copiar</button></div>`).join("")}` : ""}
     </div>`;
 }
