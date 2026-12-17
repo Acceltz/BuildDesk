@@ -22,6 +22,8 @@ use whatsapp::chats::{self, FilaChat, FilaMensaje};
 
 pub mod borrar;
 pub mod cable;
+/// Versión 3.3: la foto de perfil de cada chat y «Claude puede leer este chat».
+pub mod cada_chat;
 #[cfg(test)]
 mod carga;
 pub mod celular;
@@ -982,7 +984,16 @@ pub async fn guardar_persona(
     personas::guardar(&d.pool, d.org(), &id, nombre, equipo, nota)
         .await
         .map_err(texto)?;
+    nombres_de_chats(d).await?;
     Ok(id)
+}
+
+/// Versión 3.3 (n.º 389): el nombre de la ficha manda sobre el de la agenda en los chats de esa persona.
+async fn nombres_de_chats(d: &Datos) -> R<()> {
+    whatsapp::contactos::poner_todos(&d.pool, d.org())
+        .await
+        .map(drop)
+        .map_err(texto)
 }
 
 /// Junta otro correo o número a la ficha (si era de otra ficha, quedan como una); devuelve su id.
@@ -997,6 +1008,7 @@ pub async fn juntar_persona(
     personas::juntar(&d.pool, d.org(), &id, canal, quien, "manual")
         .await
         .map_err(texto)?;
+    nombres_de_chats(d).await?;
     Ok(id)
 }
 
@@ -1004,7 +1016,8 @@ pub async fn separar_contacto(d: &Datos, canal: &str, quien: &str) -> R<()> {
     personas::separar(&d.pool, d.org(), canal, quien)
         .await
         .map(drop)
-        .map_err(texto)
+        .map_err(texto)?;
+    nombres_de_chats(d).await
 }
 
 pub async fn equipo(d: &Datos) -> R<Vec<personas::DelEquipo>> {

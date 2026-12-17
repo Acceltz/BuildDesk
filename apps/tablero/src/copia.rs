@@ -196,9 +196,12 @@ fn va_con_los_archivos(rel: &str) -> bool {
     {
         return false;
     }
+    // Versión 3.3 (n.º 392): las fotos de perfil no van; se vuelven a bajar solas.
     if rel == "whatsapp/motor"
         || rel.starts_with("whatsapp/motor/")
         || rel.starts_with("whatsapp/.conector-viejo")
+        || rel == "whatsapp/fotos"
+        || rel.starts_with("whatsapp/fotos/")
     {
         return false;
     }

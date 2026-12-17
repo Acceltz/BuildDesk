@@ -248,6 +248,11 @@ async fn marcar(c: &mut SqliteConnection, raiz: &Path, org: &str, que: Que<'_>) 
                 nucleo::carpeta::nombre_seguro(id, "numero")
             );
             sueltos.extend(["", "-wal", "-shm"].map(|x| format!("{sesion}{x}")));
+            // Versión 3.3: sus fotos de perfil (se vuelven a bajar si se agrega otra vez).
+            carpetas.push(format!(
+                "whatsapp/fotos/{}",
+                nucleo::carpeta::nombre_seguro(id, "numero")
+            ));
             if otros == 0 {
                 // El último número: todo WhatsApp, también lo que no es de ningún número.
                 m.ultimo = true;
@@ -328,7 +333,11 @@ async fn marcar(c: &mut SqliteConnection, raiz: &Path, org: &str, que: Que<'_>) 
         Que::TodoWhatsapp => {
             m.ultimo = true;
             marcar_todo_whatsapp(c, org).await?;
-            carpetas.extend(["whatsapp/medios".into(), "whatsapp/.conector-viejo".into()]);
+            carpetas.extend([
+                "whatsapp/medios".into(),
+                "whatsapp/.conector-viejo".into(),
+                "whatsapp/fotos".into(),
+            ]);
             let ids: Vec<String> =
                 sqlx::query_scalar("SELECT id FROM wa_cuentas WHERE organizacion_id = ?")
                     .bind(org)
@@ -886,6 +895,19 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
                 .bind(id)
                 .execute(&mut *c)
                 .await?;
+            // Versión 3.3: sus fotos de perfil y lo que se sabía de sus contactos (sus archivos van con la carpeta).
+            sqlx::query("DELETE FROM wa_fotos WHERE organizacion_id = ? AND cuenta_id = ?")
+                .bind(org)
+                .bind(id)
+                .execute(&mut *c)
+                .await?;
+            if otro_igual == 0 {
+                sqlx::query("DELETE FROM wa_contactos WHERE organizacion_id = ? AND propio = ?")
+                    .bind(org)
+                    .bind(numero.as_deref().unwrap_or_default())
+                    .execute(&mut *c)
+                    .await?;
+            }
             sqlx::query("DELETE FROM wa_cuentas WHERE id = ?")
                 .bind(id)
                 .execute(&mut *c)
@@ -922,6 +944,8 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
                 "DELETE FROM wa_motor_chats WHERE organizacion_id = ?1",
                 "DELETE FROM wa_chat_numeros WHERE organizacion_id = ?1",
                 "DELETE FROM wa_personales WHERE organizacion_id = ?1",
+                "DELETE FROM wa_contactos WHERE organizacion_id = ?1",
+                "DELETE FROM wa_fotos WHERE organizacion_id = ?1",
                 "UPDATE lista_filas SET chat_id = NULL,
                         camino = CASE WHEN camino = 'chat' THEN NULL ELSE camino END,
                         camino_propio = CASE WHEN camino = 'chat' THEN 0 ELSE camino_propio END
@@ -1232,6 +1256,7 @@ fn quitar_vacias(raiz: &Path, archivo: &Path) {
         raiz.join("whatsapp"),
         raiz.join("whatsapp").join("medios"),
         raiz.join("whatsapp").join("motor"),
+        raiz.join("whatsapp").join("fotos"),
     ];
     let mut dir = archivo.parent();
     while let Some(d) = dir {

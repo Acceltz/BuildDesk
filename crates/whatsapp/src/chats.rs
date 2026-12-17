@@ -27,6 +27,8 @@ pub struct FilaChat {
     pub vigilado: bool,
     /// Los números propios del chat (teléfonos separados por coma; paso 4.5a). Vacío: del conector viejo.
     pub numeros: Option<String>,
+    /// Versión 3.3: el usuario dejó que Claude lea este chat aunque no sea de trabajo ([`claude_lee`]).
+    pub claude_lee: bool,
 }
 
 /// Un aviso de un chat vigilado: lo nuevo desde el último aviso.
@@ -65,6 +67,7 @@ pub async fn lista(
     Ok(sqlx::query_as(
         "SELECT * FROM (
              SELECT w.id, w.canal_id, w.nombre, w.es_grupo, c.codigo AS contrato, w.ultimo_mensaje, w.vigilado,
+                    w.claude_lee,
                     (SELECT COUNT(*) FROM wa_mensajes m WHERE m.chat_id = w.id) AS mensajes,
                     (SELECT GROUP_CONCAT(n.numero) FROM wa_chat_numeros n
                       WHERE n.organizacion_id = w.organizacion_id AND n.chat_jid = w.canal_id) AS numeros,
@@ -163,6 +166,31 @@ pub async fn marcar_trabajo(
         etiquetas::quitar(pool, org, &personal, "wa_chat", &chat.id).await?;
     }
     auditar(pool, org, "usuario", "whatsapp_trabajo", Some(&chat.id)).await?;
+    Ok(())
+}
+
+/// Versión 3.3 (08-decisiones, n.º 393): «Claude puede leer este chat» en uno personal o sin decidir. Queda prendido
+/// aunque cambie la marca, hasta que el usuario lo apague; Claude lo ve por la vista `claude_chats` como uno de
+/// trabajo (un Claude de etiqueta, solo si tiene su etiqueta). Los archivos siguen «a pedido».
+pub async fn claude_lee(pool: &SqlitePool, org: &str, chat_id: &str, si: bool) -> Resultado<()> {
+    let n = sqlx::query("UPDATE wa_chats SET claude_lee = ? WHERE organizacion_id = ? AND id = ?")
+        .bind(si)
+        .bind(org)
+        .bind(chat_id)
+        .execute(pool)
+        .await?
+        .rows_affected();
+    if n == 0 {
+        return Err(Error::Datos("ese chat ya no está".into()));
+    }
+    auditar(
+        pool,
+        org,
+        "usuario",
+        if si { "claude_lee_chat" } else { "claude_no_lee_chat" },
+        Some(chat_id),
+    )
+    .await?;
     Ok(())
 }
 

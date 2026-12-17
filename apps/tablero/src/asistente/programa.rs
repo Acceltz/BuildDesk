@@ -395,6 +395,8 @@ pub fn permisos(programa: &Path, datos: &Path, config: &Config) -> Value {
         "temporal/**",
         // Versión 3.1: la copia completa a medio armar (la base, las sesiones de WhatsApp y las claves de la copia).
         "copia-temporal/**",
+        // Versión 3.3: las fotos de perfil de los chats (ya quedan dentro de whatsapp/**; aparte por si eso cambia).
+        "whatsapp/fotos/**",
     ]
     .iter()
     .map(|x| format!("{d}/{x}"))
@@ -716,6 +718,8 @@ mod pruebas {
             format!("Read({d}/listas/**)"),
             format!("Read({d}/temporal/**)"),
             format!("Read({d}/copia-temporal/**)"),
+            format!("Read({d}/whatsapp/fotos/**)"),
+            format!("Edit({d}/whatsapp/fotos/**)"),
             "Read(//e/USB/BuildDesk/**)".to_string(),
             "Read(//e/USB/Tablero/**)".to_string(),
             "Read(//c/conector/store/**)".to_string(),

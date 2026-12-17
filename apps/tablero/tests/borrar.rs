@@ -1103,6 +1103,25 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
          VALUES (?1, '570000000033@s.whatsapp.net', 'S1', '570000000033', 0, '2026-12-13T00:00:00Z', 'x', 'n1')",
     )
     .await;
+    // Versión 3.3: la foto de perfil de cada chat (en la carpeta de su número) y el nombre de la agenda de cada número.
+    b.sql(
+        "INSERT INTO wa_fotos (organizacion_id, cuenta_id, jid, archivo, revisada) VALUES
+             (?1, 'n1', '570000000011@s.whatsapp.net', 'r.jpg', 'x'),
+             (?1, 'n2', '570000000022@s.whatsapp.net', 'p.jpg', 'x')",
+    )
+    .await;
+    b.sql(
+        "INSERT INTO wa_contactos (organizacion_id, propio, jid, agenda, actualizado) VALUES
+             (?1, '573000000001', '570000000011@s.whatsapp.net', 'Residente', 'x'),
+             (?1, '573000000002', '570000000022@s.whatsapp.net', 'Proveedor', 'x')",
+    )
+    .await;
+    for (cuenta, archivo) in [("n1", "r.jpg"), ("n2", "p.jpg")] {
+        let dir = whatsapp::motor::fotos::carpeta_de(&b.carpeta, cuenta);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(archivo), b"JPEG").unwrap();
+    }
+    let foto_1 = "whatsapp/fotos/n1/r.jpg".to_string();
     let residente = chats::buscar(&b.pool, ORG, "Residente").await.unwrap();
     let proveedor = chats::buscar(&b.pool, ORG, "Proveedor").await.unwrap();
     let de_chat = "SELECT id FROM wa_mensajes WHERE chat_id = ?";
@@ -1138,6 +1157,7 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
         .to_string_lossy()
         .replace('\\', "/");
     assert!(archivos_antes.contains_key(&sesion_1));
+    assert!(archivos_antes.contains_key(&foto_1));
 
     let n1 = Que::Numero {
         id: "n1",
@@ -1145,10 +1165,10 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
     };
     let previo = cuanto(&b.pool, &b.carpeta, ORG, n1).await.unwrap();
     assert_eq!(
-        previo.archivos, 1,
-        "el PDF; la foto la usa también el número 2"
+        previo.archivos, 2,
+        "el PDF y su foto de perfil; la foto del chat la usa también el número 2"
     );
-    assert_eq!(previo.bytes, b"%PDF-1.4 acta".len() as i64);
+    assert_eq!(previo.bytes, (b"%PDF-1.4 acta".len() + b"JPEG".len()) as i64);
     assert!(!previo.ultimo);
     hacer(&b.pool, &b.carpeta, ORG, n1, Some("Celular de obra"))
         .await
@@ -1173,8 +1193,9 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
     // Archivos: sin el PDF ni la sesión del número 1; todo lo demás, igual.
     let esperados: std::collections::BTreeMap<_, _> = archivos_antes
         .into_iter()
-        .filter(|(r, _)| *r != pdf && !r.starts_with(&sesion_1))
+        .filter(|(r, _)| *r != pdf && !r.starts_with(&sesion_1) && *r != foto_1)
         .collect();
+    assert!(esperados.contains_key("whatsapp/fotos/n2/p.jpg"), "la foto del otro número se queda");
     assert_eq!(archivos_con_contenido(&b), esperados);
     assert!(esperados.contains_key(&foto));
     assert_eq!(

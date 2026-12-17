@@ -169,6 +169,7 @@ async fn bajar(b: &Buzon, cuenta: &str, cliente: &Arc<Client>, dir: &Path) -> Re
     let Some(propio) = super::numero_propio(&b.pool, &b.org, cuenta).await else {
         return Ok(());
     };
+    faltantes(b, cuenta, dir).await?;
     let mut bajadas = 0;
     loop {
         tokio::time::sleep(PAUSA).await;
@@ -188,6 +189,34 @@ async fn bajar(b: &Buzon, cuenta: &str, cliente: &Arc<Client>, dir: &Path) -> Re
         info!("WhatsApp: se revisaron {bajadas} fotos de perfil");
     }
     Ok(())
+}
+
+/// Las fotos anotadas cuyo archivo ya no está (la copia completa no las lleva, o se borraron a mano) se vuelven a
+/// pedir.
+pub async fn faltantes(b: &Buzon, cuenta: &str, dir: &Path) -> Resultado<usize> {
+    let anotadas: Vec<(String, String)> = sqlx::query_as(
+        "SELECT jid, archivo FROM wa_fotos WHERE organizacion_id = ? AND cuenta_id = ? AND archivo IS NOT NULL",
+    )
+    .bind(&b.org)
+    .bind(cuenta)
+    .fetch_all(&b.pool)
+    .await?;
+    let mut n = 0;
+    for (jid, archivo) in anotadas {
+        if !dir.join(&archivo).is_file() {
+            sqlx::query(
+                "UPDATE wa_fotos SET archivo = NULL, foto_id = NULL, revisada = ''
+                 WHERE organizacion_id = ? AND cuenta_id = ? AND jid = ?",
+            )
+            .bind(&b.org)
+            .bind(cuenta)
+            .bind(&jid)
+            .execute(&b.pool)
+            .await?;
+            n += 1;
+        }
+    }
+    Ok(n)
 }
 
 /// Pide la foto chica de un chat y la guarda.

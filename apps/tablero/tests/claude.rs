@@ -663,6 +663,100 @@ async fn claude_lee_la_version_nueva_y_sabe_si_se_edito_o_se_borro() {
     assert!(hallados[0].get("eliminado").is_none());
 }
 
+/// Versión 3.3 (n.º 393): «Claude puede leer este chat» en uno sin decidir o personal. Lo ve el conector (lista,
+/// leer, buscar) con el texto de otros dentro de <contenido_no_confiable>; queda prendido aunque cambie la marca; un
+/// Claude de etiqueta no lo ve sin esa etiqueta.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn un_chat_personal_con_permiso_lo_lee_claude() {
+    let tmp = ::pruebas::carpeta();
+    let datos = tmp.path().join("datos");
+    let ctx = banco(&datos, true).await;
+    let ve = |chats: &str| chats.contains("Familia");
+    let (_, chats) = usar(&ctx, "chats", json!({})).await;
+    assert!(!ve(&chats), "sin el permiso no: {chats}");
+    let (error, _) = usar(&ctx, "leer_chat", json!({"chat_id": "familia"})).await;
+    assert!(error);
+
+    sql(
+        &ctx,
+        "UPDATE wa_chats SET claude_lee = 1 WHERE organizacion_id = ?1 AND id = 'familia'",
+    )
+    .await;
+    let (_, chats) = usar(&ctx, "chats", json!({})).await;
+    assert!(ve(&chats), "{chats}");
+    let (error, mensajes) = usar(&ctx, "leer_chat", json!({"chat_id": "familia"})).await;
+    assert!(!error && mensajes.contains("bautizo"), "{mensajes}");
+    assert!(
+        mensajes.contains("<contenido_no_confiable"),
+        "lo de otros sigue marcado: {mensajes}"
+    );
+    let (_, hallazgos) = usar(&ctx, "buscar", json!({"texto": "bautizo"})).await;
+    assert!(hallazgos.contains("familia"), "{hallazgos}");
+
+    // «Es personal» (la etiqueta Personal) y luego otra vez sin decidir: sigue prendido.
+    for (paso, consulta) in [
+        (
+            "personal",
+            "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
+             VALUES (?1, 'e1', 'wa_chat', 'familia', 'manual', 'x')",
+        ),
+        (
+            "sin decidir",
+            "DELETE FROM etiquetados WHERE organizacion_id = ?1 AND objeto_id = 'familia'",
+        ),
+    ] {
+        sql(&ctx, consulta).await;
+        let (_, chats) = usar(&ctx, "chats", json!({})).await;
+        assert!(ve(&chats), "{paso}: {chats}");
+    }
+
+    // Un Claude de etiqueta: sin la etiqueta no lo ve; con ella, sí.
+    sql(
+        &ctx,
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('cot', ?1, 'Cotizaciones', 'x')",
+    )
+    .await;
+    let base = Carpeta::en(&datos).unwrap().base();
+    let sin = Contexto {
+        carpeta: Carpeta::en(&datos).unwrap(),
+        pool: tablero::claude::abrir_para_etiqueta(&base, "cot")
+            .await
+            .unwrap(),
+        org: ctx.org.clone(),
+    };
+    let (_, chats) = usar(&sin, "chats", json!({})).await;
+    assert!(!ve(&chats), "{chats}");
+    let (error, _) = usar(&sin, "leer_chat", json!({"chat_id": "familia"})).await;
+    assert!(error);
+    sin.pool.close().await;
+    sql(
+        &ctx,
+        "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
+         VALUES (?1, 'cot', 'wa_chat', 'familia', 'manual', 'x')",
+    )
+    .await;
+    let con = Contexto {
+        carpeta: Carpeta::en(&datos).unwrap(),
+        pool: tablero::claude::abrir_para_etiqueta(&base, "cot")
+            .await
+            .unwrap(),
+        org: ctx.org.clone(),
+    };
+    let (_, chats) = usar(&con, "chats", json!({})).await;
+    assert!(ve(&chats), "{chats}");
+    con.pool.close().await;
+
+    // Apagado, deja de verlo.
+    sql(
+        &ctx,
+        "UPDATE wa_chats SET claude_lee = 0 WHERE organizacion_id = ?1 AND id = 'familia'",
+    )
+    .await;
+    let (_, chats) = usar(&ctx, "chats", json!({})).await;
+    assert!(!ve(&chats), "{chats}");
+    ctx.pool.close().await;
+}
+
 /// Paso 4.5i: el conector de la conversación de una etiqueta (`tablero mcp` con `TABLERO_ETIQUETA`) solo ve los
 /// chats y correos con esa etiqueta, dentro de lo de trabajo: ponerle la etiqueta a algo Personal no lo abre, y lo de
 /// otras etiquetas no se ve con ninguna herramienta. El conector normal sigue viendo todo lo de trabajo.

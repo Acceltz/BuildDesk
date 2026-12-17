@@ -8,6 +8,7 @@
 #[cfg(windows)]
 mod avisos;
 mod comandos_borrar;
+mod comandos_cada_chat;
 mod comandos_cable;
 mod comandos_celular;
 mod comandos_claude;
@@ -407,6 +408,9 @@ fn main() {
             comandos_cable::cable_estado,
             comandos_cable::cable_soltar,
             comandos_cable::cable_revisar,
+            comandos_cada_chat::fotos_chats,
+            comandos_cada_chat::foto_chat,
+            comandos_cada_chat::claude_lee_chat,
             comandos_claude::claude_seccion,
             comandos_claude::claude_mensajes,
             comandos_claude::claude_preguntar,

@@ -1306,7 +1306,7 @@ async function preguntarAClaude(c, charla, texto) {
   }
 }
 
-// Los borradores que Claude dejó para este chat: se ponen en la caja de escribir o se copian.
+// Los borradores que Claude dejó para este chat: se envían (versión 3.3, con confirmación) o se copian.
 async function pintarBorradores(c) {
   let lista = [];
   try {
@@ -1320,7 +1320,7 @@ async function pintarBorradores(c) {
   caja.innerHTML = `<div class="cl-sub">Borradores de Claude</div>` + lista
     .map((p) => `<div class="cl-borrador" data-id="${esc(p.id)}"><div>${textoClaude(p.valor)}</div>
       <div class="row mt"><button class="btn sm fantasma" data-no>Descartar</button><span class="grow"></span>
-      <button class="btn sm" data-copiar>Copiar</button>${envio ? `<button class="btn sm primary" data-caja>Poner en la caja</button>` : ""}</div></div>`)
+      <button class="btn sm" data-copiar>Copiar</button>${envio ? `<button class="btn sm primary" data-enviar>Enviar</button>` : ""}</div></div>`)
     .join("");
   lista.forEach((p) => {
     const b = caja.querySelector(`[data-id="${CSS.escape(p.id)}"]`);
@@ -1339,14 +1339,26 @@ async function pintarBorradores(c) {
       aviso("Texto copiado.");
       resolver(true);
     });
-    b.querySelector("[data-caja]")?.addEventListener("click", () => {
-      const t = $("w-texto");
-      t.value = p.valor;
-      (estado.whatsapp.escritos ||= {})[c.id] = p.valor;
-      t.focus();
-      aviso("Quedó en la caja: revíselo y envíelo usted.");
-      resolver(true);
-    });
+    // Versión 3.3: «Enviar» manda el borrador al chat por el camino de siempre (con el interruptor del envío) y lo da
+    // por aceptado. Pide un segundo clic; si no sale, el borrador se queda.
+    const boton = b.querySelector("[data-enviar]");
+    if (boton) {
+      conConfirmacion(boton, "Sí, enviar este texto al chat", async () => {
+        const desde = $("w-desde") ? $("w-desde").value : null;
+        if ($("w-desde") && !desde) return aviso("En este chat están varios de sus números: escoja desde cuál sale.", true);
+        boton.disabled = true;
+        textoFijo(boton, "Enviando…");
+        try {
+          await pedir("enviar_whatsapp", { chat_id: c.id, mensaje: p.valor, desde });
+        } catch (e) {
+          boton.disabled = false;
+          textoFijo(boton, "Enviar");
+          return fallo(e);
+        }
+        aviso("Enviado. Aparece en el chat en unos segundos.");
+        resolver(true);
+      });
+    }
   });
   $("cl-conv").scrollTop = $("cl-conv").scrollHeight;
 }
@@ -1859,12 +1871,12 @@ async function verPropuestas() {
         <button class="btn sm" data-ver>Ver el ${p.objeto_tipo === "correo" ? "correo" : "chat"}</button>
         <span class="grow"></span>
         <button class="btn sm" data-no>Descartar</button>
-        ${p.tipo === "respuesta" && envio && p.objeto ? `<button class="btn sm" data-escribir>Escribirla para enviar</button>` : ""}
+        ${p.tipo === "respuesta" && envio && p.objeto ? (p.objeto_tipo === "wa_chat" ? `<button class="btn sm" data-enviar>Enviar</button>` : `<button class="btn sm" data-escribir>Escribirla para enviar</button>`) : ""}
         <button class="btn sm primary" data-si>${p.tipo === "respuesta" ? "Copiar el texto" : "Aceptar"}</button>
       </div>
     </div>`;
   $("vista").innerHTML = `
-    <p class="sub">Lo que Claude sugiere después de leer el correo y los chats de trabajo. Nada cambia hasta que usted lo acepta, y Claude nunca envía nada: un borrador de respuesta se copia${envio ? ", o se pone en la caja de escribir para que usted lo revise y lo envíe" : ""}.</p>
+    <p class="sub">Lo que Claude sugiere después de leer el correo y los chats de trabajo. Nada cambia hasta que usted lo acepta, y Claude nunca envía nada: un borrador de respuesta se copia${envio ? ", o lo envía usted con «Enviar» (un chat) o «Escribirla para enviar» (un correo)" : ""}.</p>
     ${lista.length ? lista.map(tarjeta).join("") : `<div class="empty">No hay propuestas por revisar. Claude las deja aquí cuando usted le pide, desde Claude, que revise BuildDesk (se prende en Configuración → Claude).</div>`}`;
   lista.forEach((p) => {
     const caja = document.querySelector(`[data-id="${CSS.escape(p.id)}"]`);
@@ -1880,6 +1892,27 @@ async function verPropuestas() {
     };
     caja.querySelector("[data-si]").addEventListener("click", () => resolver(true));
     caja.querySelector("[data-no]").addEventListener("click", () => resolver(false));
+    const enviarBorrador = caja.querySelector("[data-enviar]");
+    if (enviarBorrador) {
+      conConfirmacion(enviarBorrador, "Sí, enviar este texto al chat", async () => {
+        enviarBorrador.disabled = true;
+        textoFijo(enviarBorrador, "Enviando…");
+        try {
+          await pedir("enviar_whatsapp", { chat_id: p.objeto_id, mensaje: p.valor, desde: null });
+        } catch (e) {
+          enviarBorrador.disabled = false;
+          textoFijo(enviarBorrador, "Enviar");
+          return fallo(e);
+        }
+        try {
+          await pedir("resolver_propuesta", { id: p.id, aceptar: true });
+        } catch (e) {
+          fallo(e);
+        }
+        aviso("Enviado. Aparece en el chat en unos segundos.");
+        await verPropuestas();
+      });
+    }
     caja.querySelector("[data-escribir]")?.addEventListener("click", async () => {
       try {
         await pedir("resolver_propuesta", { id: p.id, aceptar: true });
