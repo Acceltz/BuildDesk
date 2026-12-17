@@ -598,6 +598,8 @@ El usuario: «sigue con el paso 4, probaremos los whatsapp y los correos con la 
     ahora). Lo enviado entra al Tablero desde Enviados en la revisión que se pide al enviar. Cada envío se anota en la
     auditoría (cuenta o chat, nunca el texto). Las pruebas usan servidores de mentira en 127.0.0.1 y wiremock; ninguna
     prueba envía de verdad ni vincula un número.
+    (Al día, 0.3.8: el usuario lo prendió el 2026-12-16, en la 0.3.4. Claude, como asistente, nunca envía por su
+    cuenta ni toca el interruptor, y ninguna prueba envía.)
 133. Respuestas automáticas de WhatsApp (respuesta: «Un texto fijo por número»): se ponen por chat, solo en chats de
     una persona (nunca grupos), con un texto que escribe el usuario (tabla `wa_respuestas_auto`). Salen solo con el
     envío prendido y el motor conectado, solo a mensajes que llegaron en los últimos 15 minutos y después de poner la
@@ -765,6 +767,8 @@ El usuario: «sigue con el paso 4, probaremos los whatsapp y los correos con la 
     Como sigue en pie la prohibición de envío, tampoco puede tocar config.toml, claves ni base (lo del Tablero va
     por el conector), y va sin consola porque en Windows no se puede cercar por permisos; las respuestas por reglas
     siguen solo con el conector.
+    (Al día, 0.3.8: el usuario prendió el envío el 2026-12-16, en la 0.3.4; las conversaciones siguen sin tocar
+    config.toml, claves ni base, y Claude, como asistente, nunca envía por su cuenta ni toca el interruptor.)
 152. **Chats propuestos como de trabajo, sin IA** (pedido del usuario el 2026-12-15; paso 4.5c, por hacer): la app
     propone por reglas fijas qué chats «sin decidir» parecen de trabajo, con sus razones (teléfono en firmas de
     correos de trabajo, Personas, código o nombre de contrato y palabras de obra en el nombre, grupos de trabajo
@@ -1737,6 +1741,8 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     que solo lee y propone. El envío (4.7e) va por una cola con horario laboral, pausas al azar, tope de chats
     nuevos por día y por número (10 la primera semana, luego 20-30), freno automático y el mismo interruptor de
     envío. WhatsApp no publica un límite seguro: se recomienda un número aparte para estas listas.
+    (Ya no vale lo de «se descartó meter Claude Code completo en la app»: desde las n.º 401, 403 y la 0.3.7 la app
+    usa Claude Code oculto.)
 299. *2026-12-16, pedido del usuario.* **Claude principal, Claude por etiqueta y abrir en terminal (paso 4.5i, versión
     3).** Para que no haya «muchísimas conversaciones con Claude que no se puedan controlar»: una conversación
     principal que mira lo pendiente en todo lo que Claude puede leer, y una por cada etiqueta a la que el usuario le
@@ -1748,6 +1754,9 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     única ventana que el programa abre y solo al tocar el botón. Las conversaciones se guardan como sesiones de
     Claude Code en `datos\claude` para verlas y seguirlas desde Claude Desktop (pestaña Code), con las mismas
     prohibiciones en `datos\claude\.claude\settings.json`; falta comprobar que Claude Desktop las muestre.
+    (Al día, 0.3.8: el tope diario común se quitó en la n.º 397; verlas desde Claude Desktop sigue sin comprobar,
+    lo comprueba el usuario (n.º 328). En el repositorio este paso es el 4.5j desde la 0.3.8, porque había dos
+    4.5i; en el plan y en lo de antes figura como 4.5i.)
 
 ### Versión 3: quitar el conector viejo de WhatsApp (4.5h)
 
@@ -1895,6 +1904,7 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     resumen, listas) más las respuestas de las reglas, desde la medianoche de Colombia; `asistente::consultas::contar`
     la anota dentro de una transacción que no deja pasar del tope. Las reglas siguen con su tope de 60 dentro. Lo que
     se habla en la terminal o en Claude Desktop no se cuenta. Una pregunta a la vez por conversación.
+    (Ya no vale: sin tope diario desde la n.º 397; la cuenta queda solo para mostrar.)
 327. *Versión 3, Claude.* **«Abrir en terminal» es la única ventana que abre el Tablero, y solo con ese botón**: los
     mismos argumentos del panel con la sesión interactiva (`--resume` o `--session-id`), en Windows Terminal o
     PowerShell, con lo que necesita en archivos de `datos\claude-terminal`. `tests/sin_ventanas.rs` acepta solo ese
@@ -1938,6 +1948,7 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
 334. *Versión 3, al juntar.* **Las listas cuentan en el tope común**: `listas::consultar` llama a
     `asistente::consultas::contar(pool, config, Uso::Lista)` antes de preguntarle a Claude; con el tope cumplido no se le
     pregunta y dice «Sigue mañana».
+    (Ya no vale: sin tope diario desde la n.º 397; las listas solo se cuentan, nunca esperan a mañana.)
 335. *Versión 3, al juntar.* **Crear una lista prende «Claude para esta etiqueta»** en su etiqueta. El botón «Claude de
     esta lista» la prende otra vez (por si el usuario la apagó en la sección Claude) y abre esa conversación.
 336. *Versión 3, al juntar.* **Un chat sin decidir que entra a una lista se queda sin decidir.** Al unirlo por su
@@ -2385,6 +2396,8 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
       «leyendo <chat>…» o «escribiendo borrador para <chat>…»; la pantalla la pide cada 2,5 s (solo lee la base).
     - Solo con `[claude] leer = true`; corre dentro del servicio, sin ventanas (`programa::correr`, CREATE_NO_WINDOW).
       El resto de BuildDesk sigue con el modelo de siempre.
+    - (Al día: desde la 0.3.7 el modelo de cada uso se escoge en Configuración → Claude, n.º 446 y 462; Haiku y
+      Opus quedan como los de fábrica del Vigilante.)
 397. *Versión 3.4.* **Sin tope diario de consultas.** Pedido del usuario: «eso de tope diario eliminalo». Se quita el
     tope común del día de todo BuildDesk (paso 4.5i, n.º 299): `asistente::consultas` ya no frena, no hay avisos ni
     espera hasta el otro día, y sale `[claude] tope_dia` de config.toml y de Configuración → Claude. Un config.toml

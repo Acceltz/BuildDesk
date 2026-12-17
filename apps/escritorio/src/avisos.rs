@@ -1,4 +1,5 @@
-//! Avisos de Windows de los chats vigilados (paso 4.3b): un recuadro en la esquina con el chat, quién escribió y
+//! Avisos de Windows (paso 4.3b, al principio solo de los chats vigilados; desde la 3.7, lo nuevo de otra persona
+//! según `avisar.rs` y `datos::avisos`, n.º 452-456 y 467): un recuadro en la esquina con el chat, quién escribió y
 //! el comienzo del mensaje; al tocarlo se abre ese chat. Solo mientras la app está abierta (08-decisiones, n.º 125).
 //!
 //! Windows muestra avisos de una app que se registra con un nombre (AUMID). La app se registra al abrir, en el

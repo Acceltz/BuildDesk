@@ -382,6 +382,7 @@ function pintarFija() {
   const principal = ambito === "principal";
   const titulo = principal ? "Orquestador (Claude principal)" : `Claude de «${esc(nombreDe(s, ambito) || "")}»`;
   const sesion = principal ? "BuildDesk · principal" : `BuildDesk · ${nombreDe(s, ambito) || ""}`;
+  const escribia = document.activeElement?.id === "cf-texto";
   p.innerHTML = `<div class="cl-cab">${ico("claude")}<b>${titulo}</b><span class="grow"></span>
       <button class="btn sm" id="cf-terminal" ${s.sin_claude ? `title="${esc(s.sin_claude)}"` : ""}>Abrir en terminal</button></div>
     <div class="cl-cuerpo" id="cf-conv">
@@ -389,15 +390,17 @@ function pintarFija() {
       ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">${principal ? "El orquestador ve todo lo de trabajo (correos y chats de trabajo, nunca lo Personal). Puede decirle muchas cosas de distintas personas o proyectos: si algo no está claro le pregunta, y cuando entiende despliega un agente por persona, chat o tarea y le cuenta a quién le asignó qué." : queVe(s, ambito) + "."} <b>No envía nada</b>: lo que proponga lo revisa usted.</div>`}
       ${charla.mensajes.map(burbuja).join("")}
       ${charla.pensando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span class="cl-paso">${esc(charla.paso || "Claude está leyendo…")}</span></div>` : ""}
+      ${colaHtml(charla)}
       <details class="small faint"><summary>Seguirla en la terminal o en Claude Desktop</summary>
         <p>«Abrir en terminal» abre esta misma conversación en una ventana de Claude Code, con los mismos permisos que aquí. En Claude Desktop: pestaña <b>Code</b>, escriba <b>/resume</b> y busque <b>${esc(sesion)}</b> (aparece después de la primera pregunta). Allí Claude no consulta BuildDesk; para eso, este panel o la terminal. Lo que hable allá se ve aquí al volver a abrir la conversación.</p>
       </details>
     </div>
     <div class="cl-escribir">
-      <textarea id="cf-texto" rows="2" placeholder="Pregúntele a Claude (Enter envía, Mayús+Enter salto de línea)" ${charla.pensando ? "disabled" : ""}>${esc(charla.escrito || "")}</textarea>
-      <button class="btn primary" id="cf-enviar" ${charla.pensando ? "disabled" : ""}>${ico("enviar")}</button>
+      <textarea id="cf-texto" rows="2" placeholder="${charla.pensando ? "Escriba otra pregunta: queda en cola y sale sola" : "Pregúntele a Claude (Enter envía, Mayús+Enter salto de línea)"}">${esc(charla.escrito || "")}</textarea>
+      <button class="btn primary" id="cf-enviar" title="${charla.pensando ? "Poner en cola" : "Preguntar"}">${ico("enviar")}</button>
     </div>
     ${charla.mensajes.length && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cf-otra">Archivar y empezar otra</button> <span>(empieza de cero ${principal ? "el orquestador, también en la barra lateral y en el panel de cada chat" : "este Claude, también en el panel de sus chats"}; esta queda en «Guardadas»)</span></div>` : ""}`;
+  engancharCola(p, charla, pintarFija);
   const conv = $("cf-conv");
   conv.scrollTop = conv.scrollHeight;
   const caja = $("cf-texto");
@@ -433,22 +436,43 @@ function pintarFija() {
   });
   if (principal) pintarPendientes($("cf-pendientes"), verClaude);
   if (!charla.pensando) caja.focus({ preventScroll: true });
+  volverACaja(caja, escribia);
 }
 
-async function preguntarFija(ambito, texto) {
+// Versión 3.8: con Claude contestando, la pregunta queda en cola (preguntas.js) y sale sola al terminar la anterior.
+function preguntarFija(ambito, texto) {
   const charla = fija().charlas[ambito];
-  texto = texto.trim();
-  if (!texto || charla.pensando) return;
+  if (!aLaCola(charla, texto, (t, ultima) => preguntarFijaUna(ambito, charla, t, ultima, null))) return;
+  charla.escrito = "";
+  repintarFija();
+  $("cf-texto")?.focus({ preventScroll: true });
+}
+
+// La del orquestador se ve en la sección Claude y en la barra lateral: se pinta donde esté.
+function repintarFija() {
+  if (estado.vista === "claude") pintarFija();
+  else window.pintarBarra?.();
+}
+
+// Una pregunta de la sección Claude o de la barra (`pantalla`: lo que el usuario miraba al escribirla).
+async function preguntarFijaUna(ambito, charla, texto, ultima, pantalla) {
   charla.mensajes.push({ rol: "usuario", texto });
-  Object.assign(charla, { escrito: "", pensando: true, paso: "" });
-  pintarFija();
+  Object.assign(charla, { pensando: true, paso: "" });
+  repintarFija();
   try {
-    await pedir("claude_preguntar", { ambito, chat_id: null, pregunta: texto });
+    const r = await pedir("claude_preguntar", { ambito, chat_id: null, pregunta: texto, pantalla });
+    charla.mensajes.push({ rol: "claude", texto: r?.texto || "(Claude no dijo nada)" });
   } catch (e) {
-    fallo(e);
+    charla.mensajes.push({ rol: "error", texto: String(e) });
   } finally {
     charla.pensando = false;
-    if (estado.vista === "claude") verClaude(); // vuelve a leer lo guardado (y el contador)
+    if (!ultima()) repintarFija();
+    else {
+      // Sin nada más en cola: vuelve a leer lo guardado (y el contador).
+      charla.cargadaBarra = false;
+      if (estado.vista === "claude") verClaude();
+      else window.pintarBarra?.();
+    }
   }
 }
 

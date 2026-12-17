@@ -129,7 +129,7 @@ pub async fn preguntar_con(
     .map_err(texto)
 }
 
-/// «Empezar otra conversación»: la abierta queda guardada (en «Conversaciones anteriores»).
+/// «Archivar y empezar otra»: la abierta queda guardada (en «Guardadas» de la sección Claude).
 pub async fn otra(d: &Datos, a: &str) -> R<()> {
     fijas::nueva(&d.pool, d.org(), &ambito(a)?)
         .await

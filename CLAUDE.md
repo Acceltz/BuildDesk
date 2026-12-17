@@ -20,7 +20,8 @@ repositorio («Tablero»). En los documentos, «el Tablero» de antes es el mism
 - La base y las claves no salen del PC: no hay sincronización ni copia a la nube en esta etapa.
 - Cambios de base solo con una migración nueva y su prueba.
 - Nada se envía sin el interruptor: todo envío pasa por `apps/tablero/src/envio.rs` (paso 4.3d), que no deja salir
-  nada con `[envio] prendido = false` (así viene). Nunca prenderlo por el usuario, y ninguna prueba envía de verdad:
+  nada con `[envio] prendido = false` (así viene). El usuario lo prendió en su configuración el 2026-12-16 (0.3.4):
+  Claude, como asistente, nunca envía por su cuenta ni toca el interruptor, y ninguna prueba envía de verdad:
   SMTP e IMAP de mentira en 127.0.0.1 (`crates/correo/tests/comun/`) y wiremock para Microsoft.
 - Nada del cliente en el código: cuentas, contratos y reglas van en `config.toml` y en la base.
 
@@ -78,7 +79,7 @@ apps/tablero      ejecutable de consola builddesk-consola.exe (servicio, estado,
                   (paso 4.3c: lo de trabajo a CSV con sus archivos, en datos\exportes), envio (paso 4.3d: el
                   interruptor, enviar WhatsApp y correo, respuestas automáticas; envio/acciones.rs stickers,
                   editar, borrar y reaccionar), stickers (4.6e) y asistente (paso 4.4: las reglas con que Claude
-                  responde solo; 4.5i: fijas.rs el Claude principal y uno por etiqueta, consultas.rs la cuenta de
+                  responde solo; 4.5j: fijas.rs el Claude principal y uno por etiqueta, consultas.rs la cuenta de
                   consultas del día (sin tope desde la 3.4), pendientes.rs, terminal.rs «Abrir en terminal»; listas.rs
                   el Claude de las listas, 4.7d; versión 3.4: vigilante.rs el Vigilante de Claude; versión 3.5:
                   carpetas.rs las carpetas de referencia de cada etiqueta; versión 3.7: agentes.rs los agentes del
@@ -99,6 +100,7 @@ apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras es
                   ui/avisos.js y ui/correo_html.js con src/datos/archivos.rs, avisos.rs, correo_html.rs y
                   src/comandos_avisos.rs (archivos por chat, avisos de Windows, correo con formato); el grupo y la
                   etiqueta de cada aviso, para quitarlo al borrar, en apps/tablero/src/avisos.rs
+                  versión 3.8: ui/preguntas.js (las preguntas a Claude en cola, en el panel, la sección Claude y la barra)
 ```
 
 ## La app (paso 4)
@@ -115,25 +117,28 @@ una función de `src/datos.rs` con su prueba.
 
 WhatsApp llega por el motor propio (`motor.rs`, `[whatsapp] motor = true`), que es un `impl Canal` (`motor::Buzon`).
 Desde la versión 3.5 la familia whatsapp-rust se toma de git en un commit fijo (`[patch.crates-io]` del `Cargo.toml`,
-decisión 398: arregla el «error 400» al enviar a grupos); se vuelve a crates.io con la 0.8.1 o la 0.9.
+decisión 398: arregla el «error 400» al enviar a grupos); se vuelve a crates.io con la 0.8.1 o la 0.9 (revisado el
+2026-12-17: en crates.io la última sigue siendo la 0.8.0).
 Para otro canal: escribir otro `impl Canal` (chats, mensajes desde una fecha, archivo de un mensaje). `chats.rs`,
 `sincronizar.rs`, la base y los comandos no cambian; las pruebas de `tests/sincronizar.rs` usan un canal en memoria.
 El conector viejo (whatsapp-mcp) ya no se lee (paso 4.5h): `conector_viejo.rs` solo trae una vez lo que le faltaba
-al Tablero al arrancar el servicio (copia su `messages.db`, nunca escribe en su carpeta) y se borra cuando el usuario
-quite sus carpetas. El motor: presencia
+al Tablero al arrancar el servicio (copia su `messages.db`, nunca escribe en su carpeta). La carpeta `whatsapp-mcp` ya
+está en la papelera; falta que el usuario quite «Claude PC» del celular, y después del piloto se borra
+`conector_viejo.rs` con lo que lo llama (ver «Atajos conocidos» en el Léame). El motor: presencia
 manual; solo envía por `motor::enviar`, que se llama desde `tablero::envio`. Sus sesiones (`datos\whatsapp\motor\*.db`) guardan llaves: nunca a pruebas ni al
 repositorio. Para probar la ventana con el motor, solo mirar el QR; nunca vincular un número real en una prueba.
 
 ## Claude (paso 4.3a)
 
 `builddesk-consola.exe mcp` es el conector MCP (en Claude se llama «builddesk») (JSON-RPC por entrada y salida estándar; en la salida solo va JSON, nunca
-registros ni `println!`). Solo lee por las vistas `claude_correos` y `claude_chats` (lo de trabajo) y solo escribe
-en `propuestas`; todo apagado si `[claude] leer = false`. Una herramienta nueva debe pasar por esas vistas y su
+registros ni `println!`). Los correos y chats solo los lee por las vistas `claude_correos` y `claude_chats` (lo de
+trabajo) y solo escribe en `propuestas` y, el del orquestador (`desplegar_agente`, versión 3.7), en `claude_agentes`;
+todo apagado si `[claude] leer = false`. Una herramienta nueva debe pasar por esas vistas y su
 prueba va en `apps/tablero/tests/claude.rs`.
 
 Paso 4.4 y 4.5d (`apps/tablero/src/asistente.rs`, `asistente/programa.rs`): las **reglas** y las **listas** (4.7d)
-corren `claude -p` sin ninguna herramienta ni configuración (`--tools ""`, `--setting-sources ""`). Desde el 4.5i ya
-no hay una conversación por chat: hay la del **Claude principal** y una por cada **etiqueta** con Claude
+corren `claude -p` sin ninguna herramienta ni configuración (`--tools ""`, `--setting-sources ""`). Desde el 4.5j (en el plan
+y en 08-decisiones, 4.5i) ya no hay una conversación por chat: hay la del **Claude principal** y una por cada **etiqueta** con Claude
 (`asistente/fijas.rs`); la de una etiqueta lanza el conector con `TABLERO_ETIQUETA`, que tapa las vistas para que solo
 vea lo de esa etiqueta (`claude::abrir_para_etiqueta`). Toda consulta del Tablero a Claude se cuenta (solo para mostrar,
 sin tope desde la versión 3.4: `asistente::consultas::contar`). Desde la 3.4 cada mensaje de esas conversaciones sabe
@@ -163,12 +168,15 @@ Desde la 3.7 (n.º 464) el bloque es corto (`fijas::contexto_del_turno` y `fijas
 pantalla y la hora, o «sin cambios» si es igual al turno anterior (`claude_conversaciones.ultimo_contexto`); lo fijo
 va solo en las instrucciones y, si cambian, una vez en el bloque (`claude_conversaciones.instrucciones`, la huella).
 Lo pendiente no va en el bloque: el orquestador lo pide con la herramienta `pendientes`.
+Desde la 3.8 las preguntas a una misma conversación esperan su turno, en orden de llegada (`fijas::esperar_turno`,
+una fila por conversación; las distintas van en paralelo), y la pantalla deja las que se escriben mientras Claude
+contesta «En cola» (`ui/preguntas.js`, solo en memoria).
 Sin memoria propia de Claude Code ni CLAUDE.md. **La única ventana que abre el Tablero** es «Abrir en terminal»
 (`asistente/terminal.rs`, marcada «VENTANA PEDIDA»; `tests/sin_ventanas.rs` solo acepta esa), y solo al tocar el
 botón; todo otro programa externo va con `CREATE_NO_WINDOW`.
 El **Vigilante** (versión 3.4, `asistente/vigilante.rs`): corre en el servicio, mira la base cada 3 s (sin gastar
 consultas) y, en los chats que Claude puede leer con una etiqueta con Vigilante prendido, pasa lo nuevo a Haiku
-(`--model haiku`, sin herramientas) que solo dice si hace falta responder; si sí, Opus (`--model opus`) escribe un
+(de fábrica: `--model haiku`, sin herramientas) que solo dice si hace falta responder; si sí, Opus (`--model opus`) escribe un
 borrador que queda como propuesta automática. Nunca envía. Desde la 3.5 el Opus es Claude Code oculto de **solo
 lectura** (regla de seguridad: lo despierta otra persona): Read, Glob, Grep, WebSearch (sin WebFetch desde la 3.6) y
 el conector tapado a su etiqueta, solo las carpetas de referencia de esa etiqueta, escribe solo en `datos\claude-vigilante\<etiqueta>`
