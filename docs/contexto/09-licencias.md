@@ -147,3 +147,13 @@ verificar el código o para otros sistemas): no entran al programa. Salen del lo
 `jobserver` y versiones viejas de `foldhash` y `hashbrown`.
 
 Ninguna es GPL ni AGPL.
+
+Versión 3.7 (el correo con formato, `docs/contexto/decisiones-v37-avisos.md`), revisado el 2026-12-17:
+
+| Librería | Versión | Licencia | Para qué |
+|---|---|---|---|
+| ammonia | 4.2.6 | MIT o Apache-2.0 | limpiar el HTML de los correos antes de mostrarlo (sin scripts, formularios ni marcos) |
+| maplit | 1.0.2 | MIT o Apache-2.0 | macros pequeñas que trae `ammonia` |
+
+`ammonia` usa `html5ever` (MIT o Apache-2.0), que ya estaba en el `Cargo.lock`. `reqwest` (ya estaba) baja las
+imágenes de internet de un correo solo cuando el usuario las permite.

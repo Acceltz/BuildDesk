@@ -295,11 +295,25 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 31,
+            ultima, 33,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
-             0031 terminado y archivado"
+             0031 terminado y archivado, 0033 archivos, avisos y correo con formato"
         );
+        // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
+        let (archivos, silenciado): (Option<String>, bool) =
+            sqlx::query_as("SELECT archivos, silenciado FROM wa_chats WHERE id = 'w'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!((archivos, silenciado), (None, false));
+        for (modo, vale) in [("siempre", true), ("nunca", true), ("a veces", false)] {
+            let r = sqlx::query("UPDATE wa_chats SET archivos = ? WHERE id = 'w'")
+                .bind(modo)
+                .execute(&pool)
+                .await;
+            assert_eq!(r.is_ok(), vale, "{modo}");
+        }
         // Lo de antes sigue: lo juntado, la conversación del chat (ahora tipo «chat») y la respuesta de la regla.
         let juntado: String = sqlx::query_scalar("SELECT origen FROM wa_juntados")
             .fetch_one(&pool)
@@ -327,6 +341,7 @@ mod pruebas {
             "INSERT INTO wa_historial_pedidos (chat_id, organizacion_id, hasta, estado, creado, actualizado)
              VALUES ('w', ?1, '2025-01-01', 'trayendo', 'x', 'x')",
             "INSERT INTO wa_reglas_stickers VALUES (?1, 'g@g.us', 'listo', 'h', x'00', 'x')",
+            "INSERT INTO correo_imagenes_permitidas VALUES (?1, 'ana@entidad.example', 'x')",
         ] {
             sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
         }

@@ -39,6 +39,9 @@ zeroize = "1.9"
 lopdf = { version = "0.48", default-features = false }
 flate2 = "1"
 uuid.workspace = true
+# Versión 3.7: limpiar el HTML de los correos antes de mostrarlo, y bajar sus imágenes de afuera solo si se permiten.
+ammonia = "4"
+reqwest.workspace = true
 
 [dev-dependencies]
 pruebas.workspace = true

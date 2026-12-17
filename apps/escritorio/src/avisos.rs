@@ -7,6 +7,9 @@
 //!
 //! Versión 3.2: la app se llama BuildDesk; el nombre de antes (`TableroDeObras.Tablero`) se borra del registro al
 //! registrar el nuevo, para que en la configuración de Windows no quede una app «Tablero de obras» suelta.
+//!
+//! Versión 3.7: el aviso lleva la foto de perfil de quien escribe (recortada en círculo) y una etiqueta por chat o
+//! correo: el aviso nuevo de un chat reemplaza al anterior («3 mensajes nuevos») en vez de apilarse.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -81,13 +84,57 @@ pub fn mostrar(
     texto: &str,
     al_tocar: impl Fn() + Send + Sync + 'static,
 ) -> windows::core::Result<()> {
-    let contenido = XmlDocument::new()?;
-    contenido.LoadXml(&HSTRING::from(format!(
-        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+    mostrar_con(titulo, texto, None, None, al_tocar)
+}
+
+/// Versión 3.7: la dirección `file:///` de una imagen del disco, para el aviso.
+fn archivo_uri(ruta: &std::path::Path) -> String {
+    let mut uri = String::from("file:///");
+    for c in ruta.to_string_lossy().chars() {
+        match c {
+            '\\' => uri.push('/'),
+            ' ' => uri.push_str("%20"),
+            '%' => uri.push_str("%25"),
+            '#' => uri.push_str("%23"),
+            otro => uri.push(otro),
+        }
+    }
+    uri
+}
+
+/// El XML del aviso: título, texto y, si hay, la foto de perfil en círculo en lugar del logo de la app.
+fn xml_aviso(titulo: &str, texto: &str, foto: Option<&std::path::Path>) -> String {
+    let imagen = foto.map_or(String::new(), |f| {
+        format!(
+            "<image placement=\"appLogoOverride\" hint-crop=\"circle\" src=\"{}\"/>",
+            xml(&archivo_uri(f))
+        )
+    });
+    format!(
+        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text>{imagen}</binding></visual></toast>",
         xml(titulo),
         xml(texto)
-    )))?;
+    )
+}
+
+/// Versión 3.7: un aviso con la foto de quien escribe (`foto`, un archivo de `datos\whatsapp\fotos`) y una etiqueta
+/// (`etiqueta`: el chat o el correo): otro aviso con la misma etiqueta reemplaza a este.
+pub fn mostrar_con(
+    titulo: &str,
+    texto: &str,
+    foto: Option<&std::path::Path>,
+    etiqueta: Option<&str>,
+    al_tocar: impl Fn() + Send + Sync + 'static,
+) -> windows::core::Result<()> {
+    let contenido = XmlDocument::new()?;
+    contenido.LoadXml(&HSTRING::from(xml_aviso(titulo, texto, foto)))?;
     let aviso = ToastNotification::CreateToastNotification(&contenido)?;
+    if let Some(e) = etiqueta {
+        // Windows acepta etiquetas de hasta 64 caracteres.
+        let corta: String = e.chars().take(64).collect();
+        aviso.SetTag(&HSTRING::from(corta))?;
+        aviso.SetGroup(&HSTRING::from("BuildDesk"))?;
+    }
     aviso.Activated(&TypedEventHandler::new(move |_, _| {
         al_tocar();
         Ok(())
@@ -133,6 +180,31 @@ mod pruebas {
         };
         r.is_ok()
             .then(|| String::from_utf16_lossy(&buf[..(largo as usize / 2).saturating_sub(1)]))
+    }
+
+    /// Versión 3.7: la foto va en círculo, con su ruta como dirección de archivo (espacios y tildes incluidos), y el
+    /// texto de otros nunca rompe el XML.
+    #[test]
+    fn el_aviso_lleva_la_foto_en_circulo() {
+        let x = xml_aviso(
+            "Comité <obra>",
+            "Ana: \"listo\" & ya",
+            Some(std::path::Path::new(
+                r"C:\Datos de prueba\whatsapp\fotos\n1\ana#1.jpg",
+            )),
+        );
+        assert!(
+            x.contains("placement=\"appLogoOverride\" hint-crop=\"circle\""),
+            "{x}"
+        );
+        assert!(
+            x.contains("src=\"file:///C:/Datos%20de%20prueba/whatsapp/fotos/n1/ana%231.jpg\""),
+            "{x}"
+        );
+        assert!(x.contains("Comité &lt;obra&gt;") && x.contains("&quot;listo&quot; &amp; ya"));
+        let doc = XmlDocument::new().unwrap();
+        doc.LoadXml(&HSTRING::from(x)).unwrap();
+        assert!(!xml_aviso("a", "b", None).contains("<image"));
     }
 
     /// Versión 3.2: los avisos salen a nombre de BuildDesk y el nombre de antes se borra. Se prueba en un registro de

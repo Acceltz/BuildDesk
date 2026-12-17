@@ -15,7 +15,7 @@ use tracing::{error, info};
 
 use whatsapp::cuentas;
 use whatsapp::motor::{Buzon, Motor, Panel};
-use whatsapp::sincronizar::{Destino, Resumen, revisar};
+use whatsapp::sincronizar::{Destino, Opciones, Resumen, revisar_con};
 
 use std::time::Duration;
 
@@ -62,7 +62,14 @@ pub async fn una_revision(
     let mut buzon = buzon.unwrap_or_else(|| {
         Buzon::nuevo(pool.clone(), config.organizacion.id.clone(), Arc::default())
     });
-    revisar(&destino, &mut buzon).await.map(Some)
+    // Versión 3.7: «Bajar archivos solos» se cambia en la app sin reabrirla: se lee del archivo en cada vuelta (es
+    // chico); si no se puede leer, vale el de cuando arrancó el servicio.
+    let opciones = Opciones {
+        bajar_solos: Config::cargar(&carpeta.config())
+            .map(|c| c.whatsapp.bajar_archivos)
+            .unwrap_or(config.whatsapp.bajar_archivos),
+    };
+    revisar_con(&destino, &mut buzon, opciones).await.map(Some)
 }
 
 /// Paso 4.5h: lo que faltaba del conector viejo, una sola vez (ver `whatsapp::conector_viejo`). Si no se puede, se

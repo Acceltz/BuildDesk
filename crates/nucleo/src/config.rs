@@ -27,6 +27,30 @@ pub struct Config {
     pub propuestos: Propuestos,
     #[serde(default)]
     pub visor: Visor,
+    /// Versión 3.7: los avisos de Windows de lo que llega.
+    #[serde(default)]
+    pub avisos: Avisos,
+}
+
+/// Versión 3.7: qué mensajes y correos nuevos salen como aviso de Windows (Configuración → Avisos). Solo lo que
+/// llega en el momento, de otra persona; nunca el historial, lo importado ni la primera descarga.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Avisos {
+    /// WhatsApp: «todos», «trabajo» (de trabajo y vigilados), «vigilados» o «ninguno».
+    pub whatsapp: String,
+    /// Correo: «personas» (lo que escribe una persona), «urgentes» (solo P1) o «ninguno». Los automáticos y los
+    /// boletines nunca avisan.
+    pub correo: String,
+}
+
+impl Default for Avisos {
+    fn default() -> Self {
+        Self {
+            whatsapp: "todos".into(),
+            correo: "personas".into(),
+        }
+    }
 }
 
 /// El visor de archivos (versión 2). Por defecto todo se ve dentro del Tablero (pedido del usuario: «por defecto se
@@ -221,7 +245,7 @@ impl Default for Microsoft {
 
 /// WhatsApp va por el motor propio del Tablero (paso 4.2, 08-decisiones). Una config vieja con `url_conector` se
 /// sigue leyendo (esa línea se ignora y desaparece la próxima vez que se guarde).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Whatsapp {
     /// shortcut: la carpeta `store` del conector viejo (whatsapp-mcp), solo para traer una vez lo que le faltaba al
@@ -230,6 +254,19 @@ pub struct Whatsapp {
     pub carpeta_conector: String,
     /// El motor propio del Tablero (vinculado con QR desde la app). Apagado: WhatsApp apagado.
     pub motor: bool,
+    /// Versión 3.7: «Bajar archivos solos» (viene prendido). Prendido: los archivos de los chats de trabajo se bajan
+    /// solos; apagado: ninguno, quedan con «Bajar». Cada chat puede decir «Siempre» o «Nunca» (`wa_chats.archivos`).
+    pub bajar_archivos: bool,
+}
+
+impl Default for Whatsapp {
+    fn default() -> Self {
+        Self {
+            carpeta_conector: String::new(),
+            motor: false,
+            bajar_archivos: true,
+        }
+    }
 }
 
 impl Whatsapp {
@@ -255,6 +292,7 @@ impl Config {
             envio: Envio::default(),
             propuestos: Propuestos::default(),
             visor: Visor::default(),
+            avisos: Avisos::default(),
         }
     }
 
@@ -356,6 +394,16 @@ impl Config {
                     .into(),
             ));
         }
+        if !["todos", "trabajo", "vigilados", "ninguno"].contains(&self.avisos.whatsapp.as_str()) {
+            return Err(Error::Config(
+                "avisos.whatsapp: todos, trabajo, vigilados o ninguno".into(),
+            ));
+        }
+        if !["personas", "urgentes", "ninguno"].contains(&self.avisos.correo.as_str()) {
+            return Err(Error::Config(
+                "avisos.correo: personas, urgentes o ninguno".into(),
+            ));
+        }
         Ok(())
     }
 
@@ -409,6 +457,9 @@ inquilino = {inquilino}
 [whatsapp]
 # true: el motor propio de BuildDesk, vinculado con un QR desde la app (Configuración). false: WhatsApp apagado.
 motor = {motor}
+# true (así viene): los archivos (fotos, audios, videos, documentos) de los chats de trabajo se bajan solos.
+# false: no se baja ninguno solo; cada mensaje muestra «Bajar». Cada chat puede tener su propia opción.
+bajar_archivos = {bajar_archivos}
 {conector_viejo}
 [claude]
 # true: Claude puede leer lo de trabajo (correos sin la etiqueta Personal y chats de trabajo) y dejar propuestas
@@ -431,6 +482,12 @@ palabras_obra = {palabras_obra}
 [visor]
 # true: los PDF se abren con el programa de Windows. false (así viene): se ven dentro de BuildDesk.
 pdf_con_windows = {pdf_con_windows}
+
+[avisos]
+# Avisos de Windows de lo que llega en el momento (nunca del historial). WhatsApp: "todos", "trabajo" (de trabajo y
+# vigilados), "vigilados" o "ninguno". Correo: "personas", "urgentes" (solo P1) o "ninguno".
+whatsapp = {avisos_wa}
+correo = {avisos_correo}
 "#,
             id = self.organizacion.id,
             nombre = toml::Value::String(self.organizacion.nombre.clone()),
@@ -454,6 +511,9 @@ pdf_con_windows = {pdf_con_windows}
             copia_externa = toml::Value::String(self.respaldo.copia_externa.clone()),
             palabras_obra = lista_toml(&self.propuestos.palabras_obra),
             pdf_con_windows = self.visor.pdf_con_windows,
+            bajar_archivos = self.whatsapp.bajar_archivos,
+            avisos_wa = toml::Value::String(self.avisos.whatsapp.clone()),
+            avisos_correo = toml::Value::String(self.avisos.correo.clone()),
         )
     }
 }
@@ -513,6 +573,9 @@ mod pruebas {
         config.envio.prendido = true;
         config.respaldo.copia_externa = r"E:\Copias".into();
         config.propuestos.palabras_obra = vec!["andén".into()];
+        config.whatsapp.bajar_archivos = false;
+        config.avisos.whatsapp = "vigilados".into();
+        config.avisos.correo = "urgentes".into();
         config.guardar(&ruta).unwrap();
         assert_eq!(Config::cargar(&ruta).unwrap(), config);
 
@@ -629,6 +692,15 @@ mod pruebas {
             "los PDF se ven dentro de BuildDesk si no se dice otra cosa"
         );
         assert!(!Config::de_fabrica().visor.pdf_con_windows);
+        // Versión 3.7: los archivos se bajan solos y todo avisa, si no se dice otra cosa.
+        assert!(config.whatsapp.bajar_archivos);
+        assert_eq!(
+            (
+                config.avisos.whatsapp.as_str(),
+                config.avisos.correo.as_str()
+            ),
+            ("todos", "personas")
+        );
         // Versión 3.4: ya no hay tope del día (n.º 397); un config.toml que todavía lo trae se lee sin error.
         fs::write(
             &ruta,
@@ -654,6 +726,9 @@ mod pruebas {
             format!("[organizacion]\nid = \"{id}\"\nnombre = \"P\"\n[respaldo]\nconservar = 0\n"),
             format!(
                 "[organizacion]\nid = \"{id}\"\nnombre = \"P\"\n[registro]\nnivel = \"mucho\"\n"
+            ),
+            format!(
+                "[organizacion]\nid = \"{id}\"\nnombre = \"P\"\n[avisos]\nwhatsapp = \"a veces\"\n"
             ),
             "esto no es toml".to_string(),
         ] {

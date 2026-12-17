@@ -22,6 +22,10 @@ use tablero::propuestas::{self, Propuesta};
 use whatsapp::chats::{self, FilaChat, FilaMensaje};
 use whatsapp::contactos;
 
+/// Versión 3.7: los archivos de WhatsApp (bajar solos, qué ocupa cada chat, borrar), los avisos de Windows y el
+/// correo con formato.
+pub mod archivos;
+pub mod avisos;
 pub mod borrar;
 pub mod cable;
 /// Versión 3.3: la foto de perfil de cada chat y «Claude puede leer este chat».
@@ -32,6 +36,7 @@ pub mod celular;
 pub mod claude;
 pub mod conector_viejo;
 pub mod copia;
+pub mod correo_html;
 pub mod documentos;
 pub mod ediciones;
 pub mod espacio;
@@ -1239,11 +1244,6 @@ pub async fn vigilar_chat(d: &Datos, id: &str, si: bool) -> R<()> {
         .map_err(texto)
 }
 
-/// Lo nuevo de los chats vigilados que todavía no se avisó (cada cosa se avisa una vez).
-pub async fn avisos(d: &Datos) -> R<Vec<chats::Aviso>> {
-    chats::avisos(&d.pool, d.org()).await.map_err(texto)
-}
-
 /// Por contrato: cuánto correo y WhatsApp tiene, y lo urgente de los últimos 30 días.
 #[derive(Debug, Serialize, FromRow)]
 pub struct Tema {
@@ -1518,8 +1518,9 @@ mod pruebas {
         );
     }
 
+    /// Versión 3.7: lo nuevo de un chat vigilado lo avisa `datos::avisos` (con los demás avisos); aquí solo la marca.
     #[tokio::test]
-    async fn un_chat_vigilado_avisa_lo_nuevo_una_sola_vez() {
+    async fn un_chat_se_vigila_y_se_deja_de_vigilar() {
         let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         sql(
@@ -1528,52 +1529,8 @@ mod pruebas {
                  VALUES ('g', ?, 'G1@g.us', 'Comité de obra', 1, '2026-12-01')",
         )
         .await;
-        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
-                     fecha, texto, tipo, creado)
-                 VALUES ('viejo', ?, 'g', 'V', '570000000001', 'Residente', 0, '2026-12-01T10:00:00Z', 'Viejo',
-                     'texto', '2026-12-01')").await;
-        assert!(avisos(&d).await.unwrap().is_empty(), "sin vigilar no avisa");
         vigilar_chat(&d, "g", true).await.unwrap();
-        assert!(
-            avisos(&d).await.unwrap().is_empty(),
-            "lo de antes de vigilar no avisa"
-        );
         assert!(chats(&d, None, None).await.unwrap()[0].vigilado);
-
-        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
-                     fecha, texto, tipo, creado) VALUES
-                 ('n1', ?1, 'g', 'N1', '570000000001', 'Residente', 0, '2999-01-01T10:00:00Z', 'Hubo un accidente',
-                     'texto', '2999-01-01'),
-                 ('n2', ?1, 'g', 'N2', '570000000002', NULL, 0, '2999-01-01T10:01:00Z', '', 'imagen', '2999-01-01'),
-                 ('mio', ?1, 'g', 'M1', '570000000009', NULL, 1, '2999-01-01T10:02:00Z', 'Voy para allá', 'texto', '2999-01-01'),
-                 ('tarde', ?1, 'g', 'T1', '570000000001', 'Residente', 0, '2026-11-01T10:00:00Z', 'Historial',
-                     'texto', '2026-11-01')").await;
-        let a = avisos(&d).await.unwrap();
-        assert_eq!(a.len(), 1);
-        assert_eq!(
-            (a[0].chat.as_str(), a[0].cuantos),
-            ("Comité de obra", 2),
-            "lo propio y lo viejo no cuentan"
-        );
-        assert_eq!(
-            (a[0].quien.as_str(), a[0].texto.as_str()),
-            ("+570000000002", "(foto o archivo)")
-        );
-        assert!(
-            avisos(&d).await.unwrap().is_empty(),
-            "cada cosa se avisa una vez"
-        );
-        // Llega después pero con hora anterior a lo ya avisado (se reconectó el celular): igual avisa.
-        sql(
-            &d,
-            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
-                 fecha, texto, tipo, creado)
-             VALUES ('atrasado', ?, 'g', 'A1', '570000000003', 'Inspector', 0,
-                 strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hour'), 'Voy en camino', 'texto', '2999-01-01')",
-        )
-        .await;
-        let a = avisos(&d).await.unwrap();
-        assert_eq!((a.len(), a[0].texto.as_str()), (1, "Voy en camino"));
         vigilar_chat(&d, "g", false).await.unwrap();
         assert!(!chats(&d, None, None).await.unwrap()[0].vigilado);
     }

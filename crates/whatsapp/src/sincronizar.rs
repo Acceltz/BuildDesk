@@ -1,8 +1,10 @@
 //! Una revisión: pone al día la lista de chats y guarda lo nuevo de todos. Funciona con cualquier [`Canal`].
 //!
 //! - Chats de trabajo: se releen siempre (el último día también) y sus archivos se bajan solos a
-//!   `whatsapp\medios\<chat>\<AAAA-MM>\`.
+//!   `whatsapp\medios\<chat>\<AAAA-MM>\` (si «Bajar archivos solos» está prendido; versión 3.7).
 //! - Los demás (personales y sin decidir): se leen solo si llegó algo, y sus archivos quedan «a pedido».
+//! - Versión 3.7: cada chat puede decir «Siempre» o «Nunca» (`wa_chats.archivos`), por encima de lo general. Un
+//!   archivo que el usuario borró para liberar espacio (`wa_adjuntos.borrado`) no se vuelve a bajar solo.
 //! - Un archivo que ya está guardado (el mismo, reenviado a varios grupos) no se baja ni se guarda otra vez.
 
 use std::collections::{HashMap, HashSet};
@@ -106,7 +108,30 @@ fn de_iso(t: &str) -> Option<DateTime<Utc>> {
         .map(|f| f.with_timezone(&Utc))
 }
 
+/// Versión 3.7: cómo se hace una revisión.
+#[derive(Debug, Clone, Copy)]
+pub struct Opciones {
+    /// «Bajar archivos solos» (Configuración → WhatsApp, `[whatsapp] bajar_archivos`): los de los chats de trabajo
+    /// se bajan solos. Cada chat puede decir otra cosa (`wa_chats.archivos`).
+    pub bajar_solos: bool,
+}
+
+impl Default for Opciones {
+    fn default() -> Self {
+        Self { bajar_solos: true }
+    }
+}
+
+/// Una revisión con lo de fábrica (los archivos de los chats de trabajo se bajan solos).
 pub async fn revisar<C: Canal>(d: &Destino<'_>, canal: &mut C) -> Resultado<Resumen> {
+    revisar_con(d, canal, Opciones::default()).await
+}
+
+pub async fn revisar_con<C: Canal>(
+    d: &Destino<'_>,
+    canal: &mut C,
+    opciones: Opciones,
+) -> Resultado<Resumen> {
     let mut resumen = Resumen::default();
     let mut cupo = CUPO;
 
@@ -180,22 +205,25 @@ pub async fn revisar<C: Canal>(d: &Destino<'_>, canal: &mut C) -> Resultado<Resu
     }
 
     // 2. Los archivos pendientes de antes, los más nuevos primero (lo de esta vuelta, en la próxima).
-    reintentar(d, canal, &mut cupo, &mut resumen).await?;
+    reintentar(d, canal, &mut cupo, &mut resumen, opciones).await?;
 
     // 3. Lo nuevo de cada chat: primero los de trabajo.
-    // id, canal_id, de trabajo, leído hasta, último mensaje.
-    type Fila = (String, String, bool, Option<String>, Option<String>);
+    // id, canal_id, de trabajo, leído hasta, último mensaje, sus archivos se bajan solos (versión 3.7).
+    type Fila = (String, String, bool, Option<String>, Option<String>, bool);
     let chats: Vec<Fila> = sqlx::query_as(
-        "SELECT id, canal_id, marca = 'trabajo', leido_hasta, ultimo_mensaje FROM wa_chats
+        "SELECT id, canal_id, marca = 'trabajo', leido_hasta, ultimo_mensaje,
+                IFNULL(archivos, '') = 'siempre' OR (archivos IS NULL AND marca = 'trabajo' AND ?)
+         FROM wa_chats
          WHERE organizacion_id = ? ORDER BY marca = 'trabajo' DESC, ultimo_mensaje DESC",
     )
+    .bind(opciones.bajar_solos)
     .bind(d.org)
     .fetch_all(d.pool)
     .await?;
     let mut otros = 0;
     // Versión 0.3.6 (n.º 421): quienes escribieron lo nuevo, para ponerles su nombre al final.
     let mut remitentes: HashSet<String> = HashSet::new();
-    for (chat_id, canal_id, trabajo, leido_hasta, ultimo) in chats {
+    for (chat_id, canal_id, trabajo, leido_hasta, ultimo, auto) in chats {
         let leido = leido_hasta.as_deref().and_then(de_iso);
         let ultimo = ultimo.as_deref().and_then(de_iso);
         // Los que no son de trabajo solo si llegó algo después de lo guardado.
@@ -234,7 +262,7 @@ pub async fn revisar<C: Canal>(d: &Destino<'_>, canal: &mut C) -> Resultado<Resu
                     canal,
                     &chat_id,
                     &canal_id,
-                    trabajo,
+                    auto,
                     m,
                     &mut cupo,
                     &mut resumen,
@@ -350,12 +378,17 @@ async fn bajar<C: Canal>(
 /// La cola de archivos por bajar. Versión 3.1 («se nota demasiado lag»; en el registro del usuario pasaba de 1 s cada
 /// 15 s): de cada mensaje solo se lee el índice `wa_mensajes_cola` (migración 0027), no la fila con su texto.
 #[doc(hidden)] // pública solo para la prueba de carga de la app (apps/escritorio/src/datos/carga.rs)
+///
+/// Versión 3.7: entra lo que el usuario pidió (`a_pedido = 0`) y lo de los chats que bajan sus archivos solos
+/// («Siempre», o de trabajo con «Bajar archivos solos», que va en `?5`); nunca lo que el usuario borró para liberar
+/// espacio.
 pub const SQL_COLA: &str = "SELECT a.id, w.canal_id, m.canal_id, a.ruta, a.huella_canal, a.intentos
      FROM wa_adjuntos a JOIN wa_mensajes m INDEXED BY wa_mensajes_cola ON m.id = a.mensaje_id
           JOIN wa_chats w ON w.id = m.chat_id
-     WHERE a.organizacion_id = ? AND a.huella IS NULL AND a.intentos < ?
-       AND (w.marca = 'trabajo' OR a.a_pedido = 0) AND (a.proximo IS NULL OR a.proximo <= ?)
-     ORDER BY m.fecha DESC LIMIT ?";
+     WHERE a.organizacion_id = ?1 AND a.huella IS NULL AND a.intentos < ?2 AND a.borrado IS NULL
+       AND (a.a_pedido = 0 OR w.archivos = 'siempre' OR (w.archivos IS NULL AND w.marca = 'trabajo' AND ?5))
+       AND (a.proximo IS NULL OR a.proximo <= ?3)
+     ORDER BY m.fecha DESC LIMIT ?4";
 
 /// Baja los archivos pendientes: los de chats de trabajo que no se pudieron bajar (el teléfono sin señal,
 /// el conector desconectado…) o que no cupieron, y los que el usuario pidió. Hasta [`INTENTOS`] veces cada uno.
@@ -364,6 +397,7 @@ async fn reintentar<C: Canal>(
     canal: &mut C,
     cupo: &mut usize,
     resumen: &mut Resumen,
+    opciones: Opciones,
 ) -> Resultado<()> {
     if *cupo == 0 {
         return Ok(());
@@ -374,6 +408,7 @@ async fn reintentar<C: Canal>(
         .bind(INTENTOS)
         .bind(iso(Utc::now()))
         .bind(*cupo as i64)
+        .bind(opciones.bajar_solos)
         .fetch_all(d.pool)
         .await?;
     *cupo -= pendientes.len();
@@ -419,14 +454,15 @@ async fn reintentar<C: Canal>(
     Ok(())
 }
 
-/// Guarda un mensaje nuevo. El archivo va primero: si algo falla después, se vuelve a bajar.
+/// Guarda un mensaje nuevo. El archivo va primero: si algo falla después, se vuelve a bajar. `auto`: los archivos
+/// de este chat se bajan solos (versión 3.7: un chat de trabajo con «Bajar archivos solos», o «Siempre»).
 #[allow(clippy::too_many_arguments)]
 async fn guardar<C: Canal>(
     d: &Destino<'_>,
     canal: &mut C,
     chat_id: &str,
     canal_id: &str,
-    trabajo: bool,
+    auto: bool,
     m: &Mensaje,
     cupo: &mut usize,
     resumen: &mut Resumen,
@@ -464,7 +500,7 @@ async fn guardar<C: Canal>(
         // Paso 4.6c: si ya se importó con su archivo, tampoco se baja (lo toma `adoptar`).
         let bajado = if let Some((h, r)) = igual {
             Some(Ok((h, x.tamano.unwrap_or(0), r)))
-        } else if !trabajo
+        } else if !auto
             || *cupo == 0
             || crate::juntar::importado_con_archivo(&mut *d.pool.acquire().await?, chat_id, m)
                 .await?
@@ -544,7 +580,7 @@ async fn guardar<C: Canal>(
         .bind(&huella)
         .bind(error)
         .bind(intentos)
-        .bind(!trabajo && huella.is_none())
+        .bind(!auto && huella.is_none())
         .bind(&x.huella)
         .bind(proximo)
         .execute(&mut *tx)
@@ -585,6 +621,7 @@ mod pruebas {
         .bind(5)
         .bind("2026-12-16T00:00:00Z")
         .bind(50)
+        .bind(true)
         .fetch_all(&pool)
         .await
         .unwrap();

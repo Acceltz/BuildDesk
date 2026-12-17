@@ -587,6 +587,7 @@ async fn carga_usuario() {
     .bind(5)
     .bind("2026-12-16T00:00:00Z")
     .bind(50)
+    .bind(true)
     .fetch_all(&d.pool)
     .await
     .unwrap();
@@ -601,6 +602,7 @@ async fn carga_usuario() {
                 .bind(5)
                 .bind("2026-12-16T00:00:00Z")
                 .bind(50)
+                .bind(true)
                 .fetch_all(&d.pool)
         })
         .await,
@@ -622,7 +624,6 @@ async fn carga_usuario() {
     t.push(medir("Buscar «obra»", || buscar(&d, "obra", None, Some(200))).await);
     t.push(medir("Personas", || personas(&d)).await);
     t.push(medir("Temas", || temas(&d)).await);
-    t.push(medir("Chats vigilados (con cada aviso)", || avisos(&d)).await);
     t.push(
         medir("Juntar personas (con cada aviso)", || {
             nucleo::personas::unir_solas(&d.pool, d.org())
