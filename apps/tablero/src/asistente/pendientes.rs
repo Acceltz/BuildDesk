@@ -12,6 +12,8 @@ use serde::Serialize;
 
 use super::vigilancia;
 
+pub mod esperando;
+
 /// Lo que se mira hacia atrás.
 const DIAS: i64 = 7;
 /// Cuántos chats y correos se nombran uno por uno.
@@ -99,22 +101,28 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
         ));
     }
 
-    // Chats de trabajo cuyo último mensaje es de otra persona (sin los que ya tienen un borrador: salen arriba).
-    let chats: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT w.id, COALESCE(w.nombre, w.canal_id), m.fecha FROM claude_chats w
-         JOIN wa_mensajes m ON m.id = (SELECT x.id FROM wa_mensajes x WHERE x.organizacion_id = w.organizacion_id
-                                         AND x.chat_id = w.id ORDER BY x.fecha DESC LIMIT 1)
-         WHERE w.organizacion_id = ? AND w.ultimo_mensaje >= ? AND m.mio = 0 AND m.fecha >= ?
+    // Chats de trabajo que esperan su respuesta, con la misma regla de «Hoy» y del resumen (versión 3.6:
+    // `esperando`; sin los terminados o archivados ni los que ya tienen un borrador: salen arriba).
+    let candidatos: Vec<(String, String, bool)> = sqlx::query_as(
+        "SELECT w.id, COALESCE(w.nombre, w.canal_id), w.es_grupo FROM claude_chats w
+         WHERE w.organizacion_id = ? AND w.ultimo_mensaje >= ?
            AND NOT EXISTS (SELECT 1 FROM propuestas p WHERE p.organizacion_id = w.organizacion_id
                              AND p.estado = 'pendiente' AND p.objeto_tipo = 'wa_chat' AND p.objeto_id = w.id
                              AND p.tipo = 'respuesta')
-         ORDER BY m.fecha DESC",
+         ORDER BY w.ultimo_mensaje DESC",
     )
     .bind(org)
     .bind(&desde)
-    .bind(&desde)
     .fetch_all(pool)
     .await?;
+    let propios = esperando::Propios::leer(pool, org).await?;
+    let mut chats = Vec::new();
+    for (id, nombre, es_grupo) in candidatos {
+        if let Some(e) = esperando::espera(pool, org, &id, es_grupo, &desde, &propios).await? {
+            chats.push((id, nombre, e.desde));
+        }
+    }
+    chats.sort_by(|a, b| b.2.cmp(&a.2));
     let total = chats.len() as i64;
     for (id, nombre, fecha) in chats.into_iter().take(MAXIMO as usize) {
         lista.push(Pendiente {
@@ -133,11 +141,13 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
         ));
     }
 
-    // Correos que piden algo (P1 o P2), sin hacer y sin respuesta en su hilo.
+    // Correos que piden algo (P1 o P2), sin hacer, sin archivar y sin respuesta en su hilo.
     let correos: Vec<(String, Option<String>, String, Option<String>)> = sqlx::query_as(
         "SELECT c.id, c.asunto, c.fecha, c.prioridad FROM claude_correos c
          WHERE c.organizacion_id = ? AND c.carpeta = 'recibidos' AND c.estado <> 'hecho'
            AND c.prioridad IN ('P1', 'P2') AND c.fecha >= ?
+           AND NOT EXISTS (SELECT 1 FROM claude_resumen_estados e WHERE e.organizacion_id = c.organizacion_id
+                             AND e.objeto_tipo = 'correo' AND e.objeto_id = c.id)
            AND NOT EXISTS (SELECT 1 FROM correos r WHERE r.organizacion_id = c.organizacion_id AND r.hilo = c.hilo
                              AND r.carpeta = 'enviados' AND r.fecha > c.fecha)
          ORDER BY c.prioridad, c.fecha DESC",
@@ -312,5 +322,150 @@ mod pruebas {
             .map(|p| p.texto.as_str())
             .collect();
         assert_eq!(resto, ["1 propuesta(s) más de Claude sin revisar"]);
+    }
+
+    /// Versión 3.6 (hallazgo 17): un chat espera solo si de verdad le piden algo; «Ya está» lo saca y algo nuevo
+    /// que pida respuesta lo devuelve. Lo mismo ve el Claude principal.
+    #[tokio::test]
+    async fn solo_esperan_los_chats_que_piden_respuesta() {
+        let tmp = ::pruebas::carpeta();
+        let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
+        let config = Config::de_fabrica();
+        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
+        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
+            .await
+            .unwrap();
+        let org = config.organizacion.id.as_str();
+        let hace =
+            |h: i64| (Utc::now() - Duration::hours(h)).to_rfc3339_opts(SecondsFormat::Secs, true);
+        // (chat, es grupo, [(mío, tipo, texto)]) del más viejo al más nuevo.
+        type Chat = (
+            &'static str,
+            bool,
+            &'static [(bool, &'static str, &'static str)],
+        );
+        let chats: [Chat; 7] = [
+            (
+                "foto",
+                true,
+                &[(true, "texto", "Manden el reporte"), (false, "image", "")],
+            ),
+            (
+                "sticker",
+                false,
+                &[
+                    (false, "texto", "¿Listo el acta?"),
+                    (true, "texto", "Sí"),
+                    (false, "sticker", ""),
+                ],
+            ),
+            (
+                "ok",
+                false,
+                &[
+                    (true, "texto", "Ya la mandé"),
+                    (false, "texto", "Ok, gracias"),
+                ],
+            ),
+            (
+                "pregunta",
+                false,
+                &[(false, "texto", "¿Me manda el plano?")],
+            ),
+            (
+                "mencion",
+                true,
+                &[(false, "texto", "@573000000001 revise el acta")],
+            ),
+            (
+                "charla",
+                true,
+                &[
+                    (false, "texto", "Fundida la placa"),
+                    (false, "document", "informe.pdf"),
+                ],
+            ),
+            (
+                "respondido",
+                false,
+                &[
+                    (false, "texto", "¿Viene mañana?"),
+                    (true, "texto", "Sí, a las 8"),
+                ],
+            ),
+        ];
+        sqlx::query(
+            "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
+             VALUES ('n1', ?, 'Obra', '573000000001', 'x')",
+        )
+        .bind(org)
+        .execute(&pool)
+        .await
+        .unwrap();
+        for (chat, grupo, mensajes) in chats {
+            sqlx::query(
+                "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, ultimo_mensaje, creado)
+                 VALUES (?1, ?2, ?1 || '@g.us', ?1, ?3, 'trabajo', ?4, 'x')",
+            )
+            .bind(chat)
+            .bind(org)
+            .bind(grupo)
+            .bind(hace(1))
+            .execute(&pool)
+            .await
+            .unwrap();
+            for (n, (mio, tipo, texto)) in mensajes.iter().enumerate() {
+                sqlx::query(
+                    "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto,
+                         tipo, creado) VALUES (?1 || ?2, ?3, ?1, ?1 || ?2, ?4, ?5, ?6, ?7, ?8, 'x')",
+                )
+                .bind(chat)
+                .bind(n as i64)
+                .bind(org)
+                .bind(if *mio { "573000000001" } else { "573000000099" })
+                .bind(mio)
+                .bind(hace(10 - n as i64))
+                .bind(texto)
+                .bind(tipo)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+        }
+        let esperan = || async {
+            let mut v: Vec<String> = armar(&pool, &config)
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|p| p.tipo == "chat")
+                .filter_map(|p| p.id)
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(esperan().await, ["mencion", "pregunta"]);
+        assert!(para_claude(&armar(&pool, &config).await.unwrap()).contains("pregunta"));
+
+        // «Ya está»: deja de esperar. Un sticker después no lo devuelve; una pregunta nueva, sí.
+        esperando::marcar(&pool, org, "wa_chat", "pregunta", Some("terminado"))
+            .await
+            .unwrap();
+        assert_eq!(esperan().await, ["mencion"]);
+        let nuevo = |id: &'static str, tipo: &'static str, texto: &'static str| {
+            sqlx::query(
+                "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
+                     creado) VALUES (?1, ?2, 'pregunta', ?1, '573000000099', 0, ?3, ?4, ?5, 'x')",
+            )
+            .bind(id)
+            .bind(org)
+            .bind((Utc::now() + Duration::seconds(5)).to_rfc3339_opts(SecondsFormat::Secs, true))
+            .bind(texto)
+            .bind(tipo)
+            .execute(&pool)
+        };
+        nuevo("n1", "sticker", "").await.unwrap();
+        assert_eq!(esperan().await, ["mencion"]);
+        nuevo("n2", "texto", "¿Y el plano?").await.unwrap();
+        assert_eq!(esperan().await, ["mencion", "pregunta"]);
     }
 }

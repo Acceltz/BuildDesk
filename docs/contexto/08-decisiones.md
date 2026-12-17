@@ -2577,3 +2577,47 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     Desktop ni de Claude Code** (ninguna función la escribía). El conector ve lo mismo que el Claude de esa etiqueta
     (la subetiqueta solo lo suyo; la madre lo suyo y lo de sus subetiquetas). Si la etiqueta se borra, el conector no
     ve nada y cada herramienta contesta «esa etiqueta ya no existe en BuildDesk…». Personal no tiene.
+
+417. *Versión 3.6.* **«vistas[vista] is not a function» (hallazgo 14).** El usuario vio ese error en la pantalla. La
+    causa: «Hoy» enlazaba con `ir()` todo lo que tuviera `data-ir` en **toda** la ventana, y la línea del Vigilante de la
+    barra de abajo (que siempre está) guardaba su enlace también en `data-ir` («», «claude» o «conf»). Cada vez que se
+    pintaba «Hoy» ese texto recibía otro `ir(...)`: al tocar la línea del Vigilante se pedía la sección «» o «conf», que
+    no existen. El botón «Ir al chat» de los borradores para otro chat también usaba `data-ir` vacío.
+    - La línea del Vigilante usa `data-enlace`; «Ir al chat» usa `data-ir-chat`; «Hoy» enlaza solo dentro de su sección
+      y solo los `data-ir` con nombre.
+    - `ir()` con un nombre que no es de ninguna sección va a «Hoy» y lo anota en el registro (`anotar_pantalla`), en vez
+      de mostrar el error.
+    - «Hoy», WhatsApp y Propuestas no se pintan si mientras leían la base el usuario se fue a otra sección (antes la
+      vieja se pintaba encima de la nueva).
+
+418. *Versión 3.6.* **Cuándo un chat espera su respuesta (hallazgo 17).** Palabras del usuario: «en "lo de hoy" me
+    muestra cosas de chats pendientes pero si abro esos chats no hay nada pendiente». No era Claude: era la regla
+    «el último mensaje es de otro», repetida en «Hoy», en lo pendiente del Claude principal y en el resumen. En su base
+    salían 7 chats: fotos de cuadrillas en grupos, un sticker, un documento y un grupo donde él había escrito todo el día.
+    - Una sola regla para los tres (`asistente/pendientes/esperando.rs`): se miran los mensajes de otros **después del
+      último propio**. No cuentan stickers, borrados para todos, ni textos que son solo un acuse («ok», «listo»,
+      «gracias», «dale», «👍», «de una», «recibido»…, sin tildes ni mayúsculas y solo si el texto entero es eso).
+    - Chat de una persona: espera si queda un texto, un audio, un documento, o una foto o video con texto.
+    - Grupo: espera solo si lo mencionan («@su número» o «@su identificador de WhatsApp»), le responden citando un
+      mensaje suyo, o hay un texto con «?». Una foto sin texto en un grupo nunca cuenta. La base no guarda las menciones:
+      se buscan en el texto (anotado como `shortcut:`).
+    - En la lista de «Hoy» cada chat que espera tiene «Ya está»: lo marca terminado (migración 0031, la misma tabla de
+      la 419) y deja de salir hasta que otra persona escriba algo que pida respuesta. «Hoy» muestra el mensaje que pide
+      respuesta, no la foto que llegó después.
+
+419. *Versión 3.6.* **Terminado y archivado en el resumen del día (hallazgo 16).** Palabras del usuario: «el resumen del
+    día muestra cosas de días pasados, que está bien en caso de que me lo haya pedido pero que se pueda aclarar el tema
+    y borrar esas cosas redundantes o marcarlas como terminado, pendiente, archivado, etc». Con su aprobación general:
+    - Cada punto de antes de hoy dice de cuándo viene, con la fecha de su fuente más vieja: «Viene de ayer» o «Viene del
+      lun 14 dic, hace 3 días» (correo: su fecha; chat: el primer mensaje que espera respuesta, o el último de otra
+      persona hasta la hora del resumen). Lo de hoy no lleva nada.
+    - Cada punto tiene «Terminado» y «Archivar» (también con el clic derecho). El estado va **pegado a las fuentes**
+      (correo o chat) en la tabla `claude_resumen_estados` (migración 0031), no al texto del punto. Terminar un correo
+      lo marca hecho por el camino de siempre (`marcar_hecho`); archivar no toca el correo ni el chat. «Deshacer» lo
+      deja pendiente otra vez (un correo terminado vuelve a no hecho).
+    - Un correo o chat terminado o archivado no se le pasa a Claude en el próximo resumen ni sale en lo pendiente del
+      Claude principal. Un chat vuelve solo cuando otra persona escribe algo que pide respuesta (regla de la 418) después
+      de la marca; un correo nuevo en la misma conversación es otro correo y entra solo.
+    - Un punto con todas sus fuentes terminadas o archivadas sale plegado en «Terminados y archivados (N)», al final.
+    - Menos repetido: Claude recibe los puntos del último resumen (como dato no confiable, con tope) y la orden de no
+      repetirlos igual salvo lo que vence o sigue sin responder, y de juntar lo repetido en un solo punto.

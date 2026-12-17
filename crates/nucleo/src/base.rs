@@ -295,9 +295,10 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 30,
+            ultima, 31,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
-             0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas"
+             0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
+             0031 terminado y archivado"
         );
         // Lo de antes sigue: lo juntado, la conversación del chat (ahora tipo «chat») y la respuesta de la regla.
         let juntado: String = sqlx::query_scalar("SELECT origen FROM wa_juntados")
@@ -786,6 +787,51 @@ mod pruebas {
         for malo in [
             "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id) VALUES ('x', 'o', 'X', 'x', 'no-existe')",
             "INSERT INTO claude_etiqueta_carpetas VALUES ('o', 'a', 'C:\\Cotizaciones\\A', 'y')",
+        ] {
+            assert!(sqlx::query(malo).execute(&pool).await.is_err(), "{malo}");
+        }
+    }
+
+    /// 0031 (versión 3.6): un correo o un chat se marca terminado o archivado una sola vez (marcar otra vez lo
+    /// cambia); nada de otros estados ni otros tipos.
+    #[tokio::test]
+    async fn la_0031_terminado_y_archivado() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(30, &pool).await.unwrap();
+        sqlx::query("INSERT INTO organizaciones VALUES ('o', 'x', '2026-01-01')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        MIGRACIONES.run(&pool).await.unwrap();
+        for sql in [
+            "INSERT INTO claude_resumen_estados VALUES ('o', 'wa_chat', 'w', 'terminado', '2026-12-16T10:00:00Z')",
+            "INSERT INTO claude_resumen_estados VALUES ('o', 'correo', 'c', 'archivado', '2026-12-16T10:00:00Z')",
+            "INSERT INTO claude_resumen_estados VALUES ('o', 'wa_chat', 'w', 'archivado', '2026-12-17T10:00:00Z')
+             ON CONFLICT (organizacion_id, objeto_tipo, objeto_id) DO UPDATE SET estado = excluded.estado,
+                 fecha = excluded.fecha",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        let w: (String, String) = sqlx::query_as(
+            "SELECT estado, fecha FROM claude_resumen_estados WHERE objeto_tipo = 'wa_chat' AND objeto_id = 'w'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(w, ("archivado".into(), "2026-12-17T10:00:00Z".into()));
+        for malo in [
+            "INSERT INTO claude_resumen_estados VALUES ('o', 'wa_chat', 'x', 'pendiente', 'x')",
+            "INSERT INTO claude_resumen_estados VALUES ('o', 'persona', 'x', 'terminado', 'x')",
+            "INSERT INTO claude_resumen_estados VALUES ('o', 'correo', 'c', 'terminado', 'x')",
+            "INSERT INTO claude_resumen_estados VALUES ('no-existe', 'correo', 'y', 'terminado', 'x')",
         ] {
             assert!(sqlx::query(malo).execute(&pool).await.is_err(), "{malo}");
         }

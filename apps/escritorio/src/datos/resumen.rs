@@ -45,6 +45,25 @@ pub async fn correo_del_resumen(d: &Datos, id: &str) -> R<FilaCorreo> {
         .ok_or_else(|| "Ese correo ya no está (o ya no es de trabajo).".to_string())
 }
 
+/// Versión 3.6 (n.º 418 y 419): marca un correo (`correo`) o un chat (`wa_chat`) como `terminado` o `archivado`, o lo
+/// deja pendiente otra vez (`None`). Un correo terminado queda hecho, como con el botón «Hecho».
+pub async fn estado_fuente(
+    d: &Datos,
+    objeto_tipo: &str,
+    objeto_id: &str,
+    estado: Option<&str>,
+) -> R<()> {
+    tablero::asistente::pendientes::esperando::marcar(
+        &d.pool,
+        d.org(),
+        objeto_tipo,
+        objeto_id,
+        estado.filter(|e| *e != "pendiente"),
+    )
+    .await
+    .map_err(|e| format!("{e:#}"))
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;

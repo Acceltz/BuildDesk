@@ -31,3 +31,14 @@ pub async fn actualizar_resumen(e: Pedido<'_>) -> R<tablero::asistente::resumen:
 pub async fn correo_del_resumen(e: Pedido<'_>, id: String) -> R<correo::consultas::FilaCorreo> {
     datos::resumen::correo_del_resumen(e.datos()?, &id).await
 }
+
+/// Versión 3.6: «Ya está» en «Hoy» y Terminado, Archivado o Pendiente (deshacer) en cada punto del resumen.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn estado_fuente(
+    e: Pedido<'_>,
+    objeto_tipo: String,
+    objeto_id: String,
+    estado: Option<String>,
+) -> R<()> {
+    datos::resumen::estado_fuente(e.datos()?, &objeto_tipo, &objeto_id, estado.as_deref()).await
+}

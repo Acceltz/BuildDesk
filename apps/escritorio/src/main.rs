@@ -413,6 +413,8 @@ fn main() {
             comandos_evidencia::resumen_dia,
             comandos_evidencia::actualizar_resumen,
             comandos_evidencia::correo_del_resumen,
+            comandos_evidencia::estado_fuente,
+            anotar_pantalla,
             comandos_ediciones::versiones_mensaje,
             comandos_historial::historial_anio,
             comandos_historial::traer_anio,
@@ -908,6 +910,12 @@ async fn responder_contrato(
 #[tauri::command(rename_all = "snake_case")]
 async fn contrato_correo(e: Pedido<'_>, id: String, contrato: Option<String>) -> R<()> {
     datos::contrato_correo(e.datos()?, &id, contrato.as_deref()).await
+}
+
+/// Versión 3.6 (hallazgo 14): algo raro que vio la pantalla (una sección que no existe) queda en el registro.
+#[tauri::command(rename_all = "snake_case")]
+fn anotar_pantalla(texto: String) {
+    tracing::warn!("Pantalla: {}", datos::para_el_registro(&texto));
 }
 
 #[tauri::command(rename_all = "snake_case")]

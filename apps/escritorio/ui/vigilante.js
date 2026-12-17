@@ -41,14 +41,15 @@ async function pintarVigilante() {
   caja.querySelector(".punto").className = `punto ${punto}`;
   // El nombre del chat lo puso otra persona: va como texto, nunca como HTML.
   texto.textContent = dice;
-  texto.dataset.ir = enlace;
+  // Versión 3.6 (hallazgo 14): «data-enlace», no «data-ir» (ese lo usa «Hoy» para ir a una sección).
+  texto.dataset.enlace = enlace;
   texto.classList.toggle("enlace", !!enlace);
   caja.title = enlace === "claude" ? `${dice}. Toque para prenderlo en las etiquetas que quiera (sección Claude).` : enlace === "conf" ? `${dice}. Se prende en Configuración → Claude.` : dice;
 }
 window.pintarVigilante = pintarVigilante;
 
 $("vigi-texto").addEventListener("click", () => {
-  const a = $("vigi-texto").dataset.ir;
+  const a = $("vigi-texto").dataset.enlace;
   if (a === "claude") ir("claude");
   else if (a === "conf") ((estado.conf = "claude"), ir("configuracion"));
 });
