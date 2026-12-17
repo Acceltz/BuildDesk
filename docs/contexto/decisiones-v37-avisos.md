@@ -36,8 +36,10 @@ envían».
   texto se queda (está en el mensaje). Si un archivo no se puede borrar (abierto en otro programa), sus filas vuelven
   a como estaban y se dice cuántos.
 - No se usa `tablero::borrar` (el de borrar un chat entero): ese considera «en uso» cualquier fila con la ruta, y aquí
-  las filas se quedan. La **copia semanal** a otro disco no se toca: es justamente el respaldo de lo que se borra aquí
-  para liberar espacio.
+  las filas se quedan. La **copia semanal** a otro disco no se toca ni se anota en `copia-por-quitar.txt` (n.º 427, que
+  es para lo que se borra del todo): aquí el mensaje se queda y la copia es justamente el respaldo de lo que se borró
+  para liberar espacio. Lo que se vuelve a bajar pasa por `Carpeta::escribir` y queda con la marca de internet como
+  todo lo que mandan otros (n.º 434); `marcar_lo_de_antes` recorre la carpeta, así que lo borrado no le estorba.
 - Las carpetas del mes y del chat que quedan vacías se quitan (nunca `whatsapp\medios`).
 
 ## 2. Avisos de Windows

@@ -28,6 +28,17 @@ pub struct Hallazgo {
 /// signo se toma como orden) y, si `prefijo`, también como comienzo de palabra. `quien` busca solo en
 /// remitente o número y nombre. `None` si no queda nada que buscar.
 pub fn consulta_fts(texto: &str, quien: Option<&str>, prefijo: bool) -> Option<String> {
+    consulta_fts_de(texto, quien, &[], prefijo)
+}
+
+/// Como [`consulta_fts`], y `quien` vale también por cualquiera de `otros` (versión 3.6, n.º 429: el número y el
+/// identificador interno de WhatsApp de la misma persona).
+pub fn consulta_fts_de(
+    texto: &str,
+    quien: Option<&str>,
+    otros: &[String],
+    prefijo: bool,
+) -> Option<String> {
     // FTS5 corta la consulta en un carácter nulo («unterminated string»): los de control cuentan como espacio.
     let sin_control = |t: &str| -> String {
         t.chars()
@@ -53,7 +64,19 @@ pub fn consulta_fts(texto: &str, quien: Option<&str>, prefijo: bool) -> Option<S
         partes = vec![frase(texto.trim())];
     }
     if let Some(q) = quien.map(str::trim).filter(|q| !q.is_empty()) {
-        partes.push(format!("quien : {}", frase(q)));
+        let otros: Vec<String> = otros
+            .iter()
+            .map(|o| sin_control(o).trim().to_string())
+            .filter(|o| !o.is_empty() && o != q)
+            .collect();
+        if otros.is_empty() {
+            partes.push(format!("quien : {}", frase(q)));
+        } else {
+            let todos: Vec<String> = std::iter::once(frase(q))
+                .chain(otros.iter().map(|o| frase(o)))
+                .collect();
+            partes.push(format!("quien : ({})", todos.join(" OR ")));
+        }
     }
     (!partes.is_empty()).then(|| partes.join(" "))
 }
@@ -73,7 +96,19 @@ pub async fn buscar(
     quien: Option<&str>,
     limite: i64,
 ) -> Resultado<Vec<Hallazgo>> {
-    let Some(consulta) = consulta_fts(texto, quien, true) else {
+    buscar_de(pool, org, texto, quien, &[], limite).await
+}
+
+/// Como [`buscar`], con `quien` o cualquiera de `otros` (ver [`consulta_fts_de`]).
+pub async fn buscar_de(
+    pool: &SqlitePool,
+    org: &str,
+    texto: &str,
+    quien: Option<&str>,
+    otros: &[String],
+    limite: i64,
+) -> Resultado<Vec<Hallazgo>> {
+    let Some(consulta) = consulta_fts_de(texto, quien, otros, true) else {
         return Ok(Vec::new());
     };
     let mut lista: Vec<Hallazgo> = Vec::new();

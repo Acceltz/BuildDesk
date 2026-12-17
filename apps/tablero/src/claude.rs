@@ -29,8 +29,8 @@ pub const CONECTOR_VIEJO: &str = "tablero";
 #[derive(Debug, Clone, serde::Serialize, PartialEq)]
 pub struct ConectorDeEtiqueta {
     pub etiqueta_id: String,
-    /// `builddesk-<etiqueta>` (con su madre si es subetiqueta), en minúsculas, sin tildes ni espacios; con un número
-    /// si dos quedan iguales.
+    /// `builddesk-<etiqueta>-<id>` (con su madre si es subetiqueta), en minúsculas, sin tildes ni espacios, y con
+    /// el comienzo del id de la etiqueta (n.º 435: así no cambia si se borra otra etiqueta que se llamaba igual).
     pub nombre: String,
     /// El bloque para `claude_desktop_config.json`, con su `mcpServers`.
     pub escritorio: String,
@@ -78,7 +78,20 @@ pub fn conectores_de_etiquetas(
     etiquetas
         .iter()
         .map(|(id, ruta)| {
-            let base = nombre_para_conector(ruta);
+            // Versión 3.6 (n.º 435): con los 4 primeros caracteres del id, siempre. Antes iba `-2`, `-3` solo si dos
+            // quedaban iguales, y el número dependía de las demás: al borrar una, la otra cambiaba de nombre y el
+            // conector registrado en Claude dejaba de coincidir.
+            let corto: String = id
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .take(4)
+                .collect::<String>()
+                .to_ascii_lowercase();
+            let base = if corto.is_empty() {
+                nombre_para_conector(ruta)
+            } else {
+                format!("{}-{corto}", nombre_para_conector(ruta))
+            };
             let mut nombre = base.clone();
             let mut n = 2;
             while !usados.insert(nombre.clone()) {

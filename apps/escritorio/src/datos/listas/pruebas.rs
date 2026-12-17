@@ -337,6 +337,13 @@ async fn cotizaciones_de_punta_a_punta() {
             .iter()
             .all(|r| r.starts_with(&format!("listas/{id}/")) && tmp.path().join(r).is_file())
     );
+    // n.º 434: con la marca de internet (son cotizaciones que mandaron otros).
+    #[cfg(windows)]
+    assert!(copias.iter().all(|r| {
+        let mut f = tmp.path().join(r).into_os_string();
+        f.push(":Zone.Identifier");
+        std::fs::metadata(f).is_ok()
+    }));
     drop(viejas); // La lista ya no depende de la carpeta original.
 
     // 2. Claude lee y arma la tabla (de mentira); el programa junta las repetidas.

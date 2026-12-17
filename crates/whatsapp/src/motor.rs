@@ -1991,7 +1991,7 @@ mod pruebas {
             chat_nombre: Some("Obra de prueba".into()),
             es_grupo: true,
             id: id.into(),
-            remitente: "570000000001".into(),
+            remitente: "573000000041".into(),
             remitente_nombre: Some("Residente".into()),
             mio: false,
             fecha: DateTime::parse_from_rfc3339(&format!("2026-12-01T10:{minuto:02}:00Z"))
@@ -2055,7 +2055,7 @@ mod pruebas {
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
              VALUES ('w1', ?1, ?2, 'Obra', 1, 'trabajo', '2026-01-01')",
             "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
-             VALUES ('m1', ?1, 'w1', 'DEL-CONECTOR', '570000000001', 1, '2026-11-02T08:00:00Z', 'hola', 'texto',
+             VALUES ('m1', ?1, 'w1', 'DEL-CONECTOR', '573000000041', 1, '2026-11-02T08:00:00Z', 'hola', 'texto',
                  '2026-11-02')",
         ] {
             sqlx::query(q).bind(&org).bind(chat).execute(&pool).await.unwrap();
@@ -2074,7 +2074,7 @@ mod pruebas {
             chat_nombre: None,
             es_grupo: true,
             id: "DEL-MOTOR".into(),
-            remitente: "570000000002".into(),
+            remitente: "573000000042".into(),
             remitente_nombre: None,
             mio: false,
             fecha: DateTime::parse_from_rfc3339("2026-10-01T08:00:00Z")
@@ -2139,20 +2139,20 @@ mod pruebas {
             .unwrap();
         sqlx::query(
             "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
-             VALUES ('n1', ?, 'Mío', '570000000099', '2026-01-01')",
+             VALUES ('n1', ?, 'Mío', '573000000089', '2026-01-01')",
         )
         .bind(&org)
         .execute(&pool)
         .await
         .unwrap();
-        let chat = "570000000001@s.whatsapp.net";
+        let chat = "573000000041@s.whatsapp.net";
         let fila = |id: &str, dia: u32, mio: bool| Fila {
             chat: chat.into(),
             chat_nombre: None,
             es_grupo: false,
             id: id.into(),
             // Así trae el historial lo propio en un chat de dos: con el número del otro.
-            remitente: "570000000001".into(),
+            remitente: "573000000041".into(),
             remitente_nombre: None,
             mio,
             fecha: DateTime::parse_from_rfc3339(&format!("2026-12-{dia:02}T10:00:00Z"))
@@ -2198,9 +2198,9 @@ mod pruebas {
         assert_eq!(
             mensajes,
             [
-                ("viejo".into(), "570000000001".into(), false),
-                ("mio".into(), "570000000099".into(), true),
-                ("nuevo".into(), "570000000001".into(), false),
+                ("viejo".into(), "573000000041".into(), false),
+                ("mio".into(), "573000000089".into(), true),
+                ("nuevo".into(), "573000000041".into(), false),
             ]
         );
         let leido: String = sqlx::query_scalar("SELECT leido_hasta FROM wa_chats")
@@ -2265,7 +2265,7 @@ mod pruebas {
             chat_nombre: None,
             es_grupo: chat.ends_with("@g.us"),
             id: id.into(),
-            remitente: "570000000001".into(),
+            remitente: "573000000041".into(),
             remitente_nombre: None,
             mio: false,
             fecha: DateTime::parse_from_rfc3339(fecha).unwrap().to_utc(),
@@ -2311,7 +2311,7 @@ mod pruebas {
     #[tokio::test]
     async fn el_historial_que_llega_en_plena_revision_no_se_pierde() {
         let (_tmp, carpeta, pool, org) = banco_motor().await;
-        let chat = "570000000001@s.whatsapp.net";
+        let chat = "573000000041@s.whatsapp.net";
         let destino = crate::sincronizar::Destino {
             pool: &pool,
             datos: &carpeta,
@@ -2344,7 +2344,7 @@ mod pruebas {
     #[tokio::test]
     async fn lo_que_llega_con_la_misma_fecha_que_lo_leido_tambien_se_pasa() {
         let (_tmp, carpeta, pool, org) = banco_motor().await;
-        let chat = "570000000001@s.whatsapp.net";
+        let chat = "573000000041@s.whatsapp.net";
         let destino = crate::sincronizar::Destino {
             pool: &pool,
             datos: &carpeta,
@@ -2564,7 +2564,7 @@ mod pruebas {
             en_grupo,
             [
                 ("G1".into(), obra.into(), true),
-                ("G2".into(), "570000000001".into(), false)
+                ("G2".into(), "573000000041".into(), false)
             ],
             "lo propio dice desde qué número salió"
         );

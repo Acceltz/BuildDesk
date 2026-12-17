@@ -503,7 +503,18 @@ fn de_claude_y_de_windows(
         ".claude/**",
         "Microsoft.PowerShell_profile.ps1",
         "profile.ps1",
+        "*_profile.ps1",
         "Start Menu/Programs/Startup/**",
+        // Versión 3.6 (n.º 423): lo que corre solo otro programa. Git corre `core.fsmonitor` y los hooks con cualquier
+        // `git status` (también los del repositorio); las terminales, sus perfiles; cargo, su `.cargo\config.toml`;
+        // VS Code, sus `tasks.json`.
+        ".git/**",
+        ".gitconfig",
+        ".bashrc",
+        ".bash_profile",
+        ".profile",
+        ".cargo/**",
+        ".vscode/**",
     ]
     .iter()
     .map(|x| format!("//**/{x}"))
@@ -525,6 +536,27 @@ fn de_claude_y_de_windows(
             let p = Path::new(&raiz).join(&inicio).join(carpeta);
             sin_escribir.push(format!("{}/**", patron(&p)));
         }
+    }
+    // Versión 3.6 (n.º 423): Claude Desktop (un `mcpServers` con `command: powershell` corre al abrirlo; su carpeta
+    // no lleva punto), la de Claude Desktop de la Tienda y los ajustes de Windows Terminal (un perfil es un programa).
+    if let Some(roaming) = entorno("APPDATA").filter(|c| !c.is_empty()) {
+        sin_escribir.push(format!(
+            "{}/**",
+            patron(&Path::new(&roaming).join("Claude"))
+        ));
+    }
+    if let Some(local) = entorno("LOCALAPPDATA").filter(|c| !c.is_empty()) {
+        let local = Path::new(&local);
+        let paquetes = patron(&local.join("Packages"));
+        sin_escribir.push(format!("{paquetes}/*Claude*/**"));
+        sin_escribir.push(format!("{paquetes}/Microsoft.WindowsTerminal*/**"));
+        sin_escribir.push(format!(
+            "{}/**",
+            patron(&local.join("Microsoft").join("Windows Terminal"))
+        ));
+    }
+    if let Some(c) = entorno("CARGO_HOME").filter(|c| !c.is_empty()) {
+        sin_escribir.push(format!("{}/**", patron(Path::new(&c))));
     }
     (privado, sin_escribir)
 }
@@ -1003,6 +1035,8 @@ mod pruebas {
                 "APPDATA" => Some(r"C:\Users\u\AppData\Roaming".into()),
                 "ProgramData" => Some(r"C:\ProgramData".into()),
                 "CLAUDE_CONFIG_DIR" => Some(r"D:\claude-config".into()),
+                "LOCALAPPDATA" => Some(r"C:\Users\u\AppData\Local".into()),
+                "CARGO_HOME" => Some(r"D:\rust\.cargo".into()),
                 _ => None,
             }
         };
@@ -1020,12 +1054,26 @@ mod pruebas {
             "//c/ProgramData/Microsoft/Windows/Start Menu/Programs/StartUp/**",
             "//**/CLAUDE.md",
             "//**/.claude/**",
+            // n.º 423: Claude Desktop, git, terminales, cargo y VS Code.
+            "//c/Users/u/AppData/Roaming/Claude/**",
+            "//c/Users/u/AppData/Local/Packages/*Claude*/**",
+            "//c/Users/u/AppData/Local/Packages/Microsoft.WindowsTerminal*/**",
+            "//c/Users/u/AppData/Local/Microsoft/Windows Terminal/**",
+            "//d/rust/.cargo/**",
+            "//**/.git/**",
+            "//**/.gitconfig",
+            "//**/.bashrc",
+            "//**/.bash_profile",
+            "//**/.profile",
+            "//**/.cargo/**",
+            "//**/.vscode/**",
+            "//**/*_profile.ps1",
         ] {
             assert!(sin_escribir.contains(&regla.to_string()), "falta {regla}");
         }
         let (privado, sin_escribir) = de_claude_y_de_windows(&|_| None);
         assert!(privado.is_empty());
-        assert_eq!(sin_escribir.len(), 7);
+        assert_eq!(sin_escribir.len(), 15);
         assert!(sin_escribir.iter().all(|x| x.starts_with("//**/")));
     }
 

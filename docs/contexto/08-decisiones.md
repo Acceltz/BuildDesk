@@ -2556,11 +2556,11 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     Claude contestó con el chat nuevo.
 
 414. *Versión 3.6.* **Si Claude deja de poder leer un chat, lo que dejó pendiente ahí se descarta.** Al apagar
-    «Claude puede leer este chat», al marcarlo personal, al quitarle la etiqueta de trabajo, al apagar la lectura en
-    general y (solo los borradores del Vigilante) al quitarle su última etiqueta con Vigilante: las propuestas
+    «Claude puede leer este chat», al marcarlo personal, al quitarle la etiqueta de trabajo (al apagar la lectura en
+    general ya no: n.º 431) y (solo los borradores del Vigilante) al quitarle su última etiqueta con Vigilante: las propuestas
     pendientes de Claude para ese chat pasan a descartadas (con auditoría) y sus sesiones de Claude Code se borran.
     El usuario ve «Claude ya no lee este chat; se descartó 1 borrador». Todo en una función
-    (`propuestas::descartar_no_legibles`), que corre al apagar desde el chat, al empezar el servicio y en cada vuelta
+    (`propuestas::descartar_no_legibles`), que corre al apagar desde el chat y en cada vuelta
     del Vigilante. La marca «Borrador» de la lista solo cuenta chats que Claude puede leer.
 
 415. *Versión 3.6.* **El último respaldo se puede borrar, con aviso.** Antes BuildDesk se negaba a borrar el único
@@ -2572,7 +2572,7 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
 
 416. *Versión 3.6.* **«Usar en Claude Desktop» en cada etiqueta y subetiqueta.** En la sección Claude y en
     Configuración → Etiquetas. Muestra el bloque para `claude_desktop_config.json` (`builddesk-<etiqueta>`, en
-    minúsculas, sin tildes ni espacios, con la madre si es subetiqueta y con un número si dos quedan iguales; el
+    minúsculas, sin tildes ni espacios, con la madre si es subetiqueta y —desde el n.º 435— con el comienzo del id de la etiqueta; el
     programa junto a la app, `args: ["mcp"]` y `TABLERO_ETIQUETA`), con «Copiar», los pasos en español sencillo, cómo
     quitarlo y el comando de Claude Code para agregarlo y quitarlo. **BuildDesk no escribe la configuración de Claude
     Desktop ni de Claude Code** (ninguna función la escribía). El conector ve lo mismo que el Claude de esa etiqueta
@@ -2693,3 +2693,87 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
       paso 4.4b), nunca cada 15 segundos.
     - El registro ya no anota un error por cada archivo vencido, y la línea del resumen dice aparte «N ya no están en
       WhatsApp»; si una vuelta solo tuvo las mismas fallas que la anterior, no se repite.
+
+423. *Versión 3.6 (revisión).* **«Sin consola» cierra también las puertas de atrás.** Claude no tiene consola, pero
+    podía escribir archivos que otro programa corre solo: la configuración de Claude Desktop (un `mcpServers` con
+    `command: powershell` corre al abrirlo), `.git/config` y `.git/hooks` (git los corre con cualquier `git status`),
+    `~/.gitconfig`, los perfiles de las terminales (`.bashrc`, `.bash_profile`, `.profile`, `*_profile.ps1`),
+    `.cargo` (su `config.toml`), `.vscode` (sus `tasks.json`) y los ajustes de Windows Terminal (un perfil es un
+    programa). Ahora todo eso va negado para escribir en las tres listas (panel, conversaciones fijas y Vigilante),
+    en cualquier carpeta (`//**/.git/**`, `//**/.vscode/**`…) y en las de este PC (`%APPDATA%\Claude`,
+    `%LOCALAPPDATA%\Packages\*Claude*`, `%LOCALAPPDATA%\Packages\Microsoft.WindowsTerminal*`,
+    `%LOCALAPPDATA%\Microsoft\Windows Terminal`, `CARGO_HOME`). Probado a mano con el CLI de verdad (Haiku, en una
+    carpeta falsa dentro de `local\`): `//**/.git/**`, una ruta de `%APPDATA%` (también escrita en mayúsculas) y
+    un `*…*` dentro de `Packages` sí bloquean; lo permitido se escribe.
+
+424. *Versión 3.6 (revisión).* **La terminal de un borrador sigue en una copia de su sesión.** «Abrir en terminal»
+    de un borrador del Vigilante abría `claude --resume <sesión>`: lo que el usuario hablaba allá quedaba en la sesión
+    del borrador, y esa sesión se borra cuando llega otro borrador o se descarta (n.º 407 y 414). Ahora lleva
+    `--fork-session`: la terminal sigue en una sesión nueva con lo del borrador, y borrar la del borrador no toca lo
+    que habló el usuario (esa copia queda en Claude Code, fuera de BuildDesk). Las conversaciones fijas no tienen el
+    problema: su sesión solo se borra cuando el usuario borra el chat de una conversación vieja.
+
+425. *Versión 3.6 (revisión).* **En la terminal no hay chat abierto salvo que el usuario lo diga.** El bloque
+    `<contexto_de_buildDesk>` (n.º 410) va en cada pregunta del panel y queda en la sesión: en «Abrir en terminal» y
+    en Claude Desktop se ve en las preguntas viejas (es lo mismo que se guardó; no se esconde). Lo que el usuario
+    escribe allá va sin bloque, así que las instrucciones fijas dicen ahora que un mensaje sin bloque no tiene chat
+    abierto salvo que él lo diga: Claude no sigue con el chat del último bloque.
+
+426. *Versión 3.6 (revisión).* **«Esperando respuesta» mira los 400 mensajes más nuevos.** La consulta tomaba los
+    400 más viejos desde el último propio: en un grupo largo, una mención o una pregunta al final nunca contaba. Ahora
+    toma los 400 más nuevos y los voltea (del más viejo al más nuevo). Es la misma función para «Hoy», el resumen y lo
+    pendiente del Claude principal.
+
+427. *Versión 3.6 (revisión).* **Lo borrado sale de la copia semanal aunque el disco no estuviera conectado.** Si al
+    borrar el disco de la copia no estaba (o un archivo allá estaba abierto), lo borrado se quedaba para siempre en la
+    copia. Ahora esas rutas se anotan en `respaldos\copia-por-quitar.txt` y la próxima copia las quita primero (antes
+    de copiar lo que falta; queda anotado solo lo que no se pudo). Solo rutas relativas sin `..`. No es un espejo: lo
+    que solo está en la copia se queda.
+
+428. *Versión 3.6 (revisión).* **El aviso de «Borrar de todos modos» dice lo que pasa en cada caso** (amplía el
+    n.º 415). Con el único completo: «no habrá de dónde recuperarla». Con el más reciente sano: «habría que recuperar
+    uno más viejo y se perderían los días desde ese». «Como es el de hoy, BuildDesk hace otro enseguida» solo sale si
+    es el de hoy (antes salía siempre entre paréntesis).
+
+429. *Versión 3.6 (revisión).* **«Ver todo» de una persona trae lo de su número y lo de su LID.** El buscador guarda
+    quién escribió tal como llegó (número o LID): «Ver todo» buscaba solo el número. Ahora, si «de quién» es un número
+    o un LID, también busca su otra forma (la de `wa_contactos.alterno`), con un OR en la búsqueda. Se hace en la
+    búsqueda, no en la pantalla: sirve igual si el usuario escribe el número a mano, y el LID nunca se muestra.
+
+430. *Versión 3.6 (revisión).* **Con dos números propios, el nombre de una persona no «baila».** Los contactos se
+    leían con lo más nuevo primero, y el motor toca `actualizado` con cada mensaje: con la misma persona guardada con
+    distinto nombre en los dos teléfonos, el nombre cambiaba según por cuál llegó lo último (y se reescribían todos sus
+    mensajes cada vez). Ahora el orden es fijo (número propio, contacto) y `actualizado` solo desempata. Igual en el
+    nombre de los chats.
+
+431. *Versión 3.6 (revisión).* **Apagar «Dejar que Claude lea» ya no descarta nada** (corrige el n.º 414). Antes
+    se descartaban para siempre todas las propuestas y borradores de los chats (con sus sesiones). Ahora, con
+    `[claude] leer` apagado, lo de los chats solo no se muestra (ni en Propuestas, ni en «Hoy», ni la marca
+    «Borrador» de la lista) y vuelve al prenderlo. El descarte del hallazgo 12 queda solo para cuando un CHAT deja de
+    poder leerse (marcado personal, «Claude puede leer este chat» apagado, sin etiqueta con Vigilante); si eso pasa
+    con la lectura general apagada, se descarta en la primera vuelta del Vigilante después de prenderla.
+
+432. *Versión 3.6 (revisión).* **Borrar un correo, un chat o todo WhatsApp borra también su «Ya está» y su
+    «Archivar»** (`claude_resumen_estados`, n.º 418-419). La prueba que recorre todas las tablas ahora siembra esa
+    tabla.
+
+433. *Versión 3.6 (revisión).* **Tampoco Google Drive ni iCloud** (amplía el n.º 406): una carpeta llamada «Google
+    Drive», «Mi unidad», «My Drive», «iCloudDrive» o «iCloud Drive» se niega para la carpeta de datos y para las
+    copias, como OneDrive y Dropbox.
+
+434. *Versión 3.6 (revisión).* **La marca de internet también en las listas y en lo de antes** (amplía el
+    hallazgo 5). `listas\` entra en las carpetas de lo que mandaron otros (lo copiado a una lista queda marcado al
+    copiarlo y otra vez al abrirlo). Lo que ya estaba guardado de antes de la 3.6, y lo que llega al cargar una copia
+    completa `.builddesk` (el zip no trae las marcas), se marca una sola vez por detrás al empezar el servicio; queda
+    anotado en `respaldos\marcas-de-internet.txt` y cargar una copia lo borra para que se marque otra vez. Los
+    archivos del conector viejo ya se marcaban (pasan por la misma importación).
+
+435. *Versión 3.6 (revisión).* **El conector de cada etiqueta lleva el comienzo de su id** (cambia el n.º 416):
+    `builddesk-<etiqueta>-<4 primeros caracteres del id>`, siempre. Con `-2`, `-3` solo cuando dos quedaban iguales,
+    al borrar una etiqueta la otra cambiaba de nombre y el conector registrado en Claude dejaba de coincidir. Siempre
+    con el id es lo más simple y no depende de las demás (solo cambia si el usuario le cambia el nombre a la
+    etiqueta).
+
+436. *Versión 3.6 (revisión).* **Los números de las pruebas se ven falsos.** Teléfonos: solo `5730000000xx` (los
+    `5700000000xx` pasaron a `5730000000` + otros dos dígitos, sin chocar con los que ya había); identificadores
+    internos (LID): `100000000000xx`. Nada de nombres de empresas: «OneDrive - Empresa».
