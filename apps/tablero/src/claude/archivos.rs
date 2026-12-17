@@ -447,7 +447,18 @@ async fn leer_archivo(ctx: &Contexto, args: &Value) -> Result<Vec<Value>> {
     if cortado {
         texto.push_str(&format!("\n(Se cortó en {tope} letras.)"));
     }
-    if ultima + 1 < p.total {
+    if !pidio && !p.hojas.is_empty() && p.total > p.hojas.len() {
+        // Excel: más filas de una hoja, desde la página donde empieza.
+        texto.push_str(&format!(
+            "\nLas hojas empiezan en las páginas {}: para más filas de una hoja, leer_archivo con desde_pagina (solo \
+             si el usuario lo pide).",
+            p.hojas
+                .iter()
+                .map(|h| (h + 1).to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    } else if ultima + 1 < p.total {
         texto.push_str(&format!(
             "\nHay más: para seguir, leer_archivo con desde_pagina {} (solo si el usuario lo pide).",
             if cortado { ultima + 1 } else { ultima + 2 }

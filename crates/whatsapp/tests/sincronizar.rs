@@ -634,3 +634,41 @@ async fn un_archivo_que_whatsapp_ya_borro_no_se_pide_otra_vez() {
     let r = revisar(&b.destino(), &mut c).await.unwrap();
     assert_eq!((r.adjuntos, r.adjuntos_vencidos), (1, 0));
 }
+
+/// Versión 3.8: un archivo que el usuario mandó desde su celular se guarda y se baja igual que uno que llega de otra
+/// persona (en un chat de trabajo, solo; en uno que no, «a pedido», como los demás).
+#[tokio::test]
+async fn un_archivo_que_manda_el_usuario_se_baja_igual_que_los_que_llegan() {
+    let b = banco().await;
+    let mut c = Falso::default();
+    let mut mio = con_medio("U1", 1, "document", Some("Acta propia.pdf"));
+    mio.mio = true;
+    mio.remitente_nombre = None;
+    c.chat(
+        GRUPO,
+        "Obra C001 · Comité",
+        vec![mio, con_medio("O1", 1, "document", Some("De otro.pdf"))],
+    );
+    c.archivos.insert("U1".into(), b"%PDF-propio".to_vec());
+    c.archivos.insert("O1".into(), b"%PDF-otro".to_vec());
+    revisar(&b.destino(), &mut c).await.unwrap();
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM wa_adjuntos WHERE a_pedido = 1 AND huella IS NULL")
+            .await,
+        2,
+        "sin decidir: los dos a pedido"
+    );
+    let grupo = chats::buscar(&b.pool, ORG, "comité").await.unwrap();
+    chats::marcar_trabajo(&b.pool, ORG, &grupo, None)
+        .await
+        .unwrap();
+    revisar(&b.destino(), &mut c).await.unwrap();
+    let m = chats::mensajes(&b.pool, &grupo.id, None, 10).await.unwrap();
+    let propio = m.iter().find(|x| x.mio).unwrap();
+    assert!(propio.bajado && !propio.a_pedido, "{propio:?}");
+    assert_eq!(
+        std::fs::read(b.datos.raiz().join(propio.ruta.as_deref().unwrap())).unwrap(),
+        b"%PDF-propio"
+    );
+    assert!(m.iter().filter(|x| !x.mio).all(|x| x.bajado));
+}

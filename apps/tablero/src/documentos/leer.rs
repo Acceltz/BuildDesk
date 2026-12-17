@@ -556,3 +556,52 @@ fn imagen_pdf(img: &lopdf::xobject::PdfImage<'_>) -> Option<Imagen> {
     };
     de_imagen(dyn_img)
 }
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::documentos::Hoja;
+
+    #[test]
+    fn un_texto_largo_va_en_paginas_de_unas_4000_letras() {
+        let linea = "a".repeat(99);
+        let texto = vec![linea.as_str(); 100].join("\n");
+        let partes = en_partes(&texto);
+        assert_eq!(partes.len(), 3, "10.000 letras: 3 páginas");
+        assert!(
+            partes
+                .iter()
+                .all(|p| p.chars().count() <= LETRAS_POR_PAGINA)
+        );
+        assert_eq!(partes.concat().replace('\n', "").len(), 9_900);
+        // Una línea sin saltos también se corta.
+        assert_eq!(en_partes(&"b".repeat(9_000)).len(), 3);
+    }
+
+    #[test]
+    fn un_excel_va_en_paginas_de_50_filas_y_sabe_donde_empieza_cada_hoja() {
+        let hoja = |nombre: &str, filas: usize| Hoja {
+            nombre: nombre.into(),
+            filas: (1..=filas)
+                .map(|i| vec![format!("item {i}"), "".into()])
+                .collect(),
+            combinadas: vec![],
+            recortado: false,
+        };
+        let p = paginado_de(Documento::Hojas {
+            hojas: vec![hoja("Presupuesto", 120), hoja("Resumen", 3)],
+            recortado: false,
+        })
+        .unwrap();
+        assert_eq!((p.total, p.hojas.clone()), (4, vec![0, 3]));
+        assert!(p.paginas[0].starts_with("Hoja «Presupuesto», filas con datos 1 a 50 de 120"));
+        assert!(p.paginas[2].contains("item 120") && !p.paginas[2].contains("item 100\n"));
+        assert!(p.paginas[3].contains("Hoja «Resumen»"));
+        assert!(!p.imagenes);
+    }
+
+    #[test]
+    fn lo_que_no_es_un_pdf_no_se_lee() {
+        assert!(pdf_paginado(b"no es un pdf").is_err());
+    }
+}
