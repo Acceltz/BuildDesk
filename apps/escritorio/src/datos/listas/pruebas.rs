@@ -814,7 +814,16 @@ async fn hojas_de_vida_y_quien_encaja() {
                     ('w-g', ?1, '120363000000000001@g.us', 'Bolsa de empleo obra', 1, 'trabajo', 'x')").await;
     sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha, texto, tipo, creado)
              VALUES ('g1', ?1, 'w-g', 'G1', '573000000022', 'Sofía', 0, '2026-01-01', 'Busco trabajo', 'texto', 'x'),
-                    ('g2', ?1, 'w-g', 'G2', '100000000000001@lid', 'Sin número', 0, '2026-01-01', 'Yo también', 'texto', 'x')").await;
+                    ('g2', ?1, 'w-g', 'G2', '100000000000001@lid', 'Mario', 0, '2026-01-01', 'Yo también', 'texto', 'x'),
+                    ('g3', ?1, 'w-g', 'G3', '100000000000002', NULL, 0, '2026-01-01', 'Y yo', 'texto', 'x'),
+                    ('g4', ?1, 'w-g', 'G4', '100000000000003', 'Lucía', 0, '2026-01-01', 'Aquí', 'texto', 'x')").await;
+    // Versión 3.6: del LID de Lucía se sabe el teléfono; de los otros dos, no.
+    sql(
+        &d,
+        "INSERT INTO wa_contactos (organizacion_id, propio, jid, alterno, actualizado)
+             VALUES (?1, '', '100000000000003@lid', '573000000023@s.whatsapp.net', 'x')",
+    )
+    .await;
     let bolsa = nucleo::etiquetas::crear(&d.pool, d.org(), "Bolsa de empleo")
         .await
         .unwrap();
@@ -823,7 +832,7 @@ async fn hojas_de_vida_y_quien_encaja() {
             .await
             .unwrap();
     }
-    assert_eq!(agregar_etiqueta(&d, &id, &bolsa).await.unwrap(), 2);
+    assert_eq!(agregar_etiqueta(&d, &id, &bolsa).await.unwrap(), 5);
     let l = ver_lista(&d, &id).await.unwrap();
     let pedro = l.filas.iter().find(|f| f.nombre == "Pedro Díaz").unwrap();
     assert_eq!(pedro.chat_id.as_deref(), Some("w-p"), "ya hay conversación");
@@ -834,6 +843,35 @@ async fn hojas_de_vida_y_quien_encaja() {
             .unwrap()
             .telefonos,
         ["573000000022"]
+    );
+    // Versión 3.6: los dígitos de un LID nunca se ofrecen como teléfono.
+    let lucia = l.filas.iter().find(|f| f.nombre == "Lucía").unwrap();
+    assert_eq!(
+        lucia.telefonos,
+        ["573000000023"],
+        "el número que le corresponde"
+    );
+    assert_eq!(lucia.dudoso, None);
+    let sin: Vec<_> = l
+        .filas
+        .iter()
+        .filter(|f| f.nombre == "Mario" || f.nombre.starts_with("Contacto de WhatsApp"))
+        .collect();
+    assert_eq!(sin.len(), 2, "{:?}", l.filas);
+    for f in sin {
+        assert!(f.telefonos.is_empty(), "{f:?}");
+        assert!(
+            f.dudoso
+                .as_deref()
+                .is_some_and(|x| x.starts_with("Sin número")),
+            "{f:?}"
+        );
+    }
+    assert!(
+        l.filas
+            .iter()
+            .all(|f| f.telefonos.iter().all(|t| !t.contains("10000000000000"))),
+        "ningún LID como teléfono"
     );
     assert!(l.revisada.is_none());
     assert!(borrar_lista(&d, &id).await.is_ok());

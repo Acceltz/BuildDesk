@@ -200,6 +200,9 @@ pub(super) fn al_conectar(b: &Buzon, cuenta: &str, cliente: &Arc<Client>) {
         if let Err(e) = numeros_de_lids(&b, &cuenta, &cliente).await {
             warn!("WhatsApp: no se pudieron buscar los números de los chats: {e}");
         }
+        if let Err(e) = numeros_de_remitentes(&b, &cuenta, &cliente).await {
+            warn!("WhatsApp: no se pudieron buscar los números de quienes escriben: {e}");
+        }
         match contactos::poner_todos(&b.pool, &b.org).await {
             Ok(n) if n > 0 => b.panel.llego.notify_one(),
             Ok(_) => {}
@@ -234,6 +237,105 @@ pub(super) async fn numeros_de_lids(b: &Buzon, cuenta: &str, cliente: &Client) -
             hallados.push(Contacto {
                 jid: format!("{}@s.whatsapp.net", e.phone_number),
                 alterno: Some(lid.to_string()),
+                ..Default::default()
+            });
+        }
+    }
+    if !hallados.is_empty() {
+        let mut tx = b.pool.begin_with("BEGIN IMMEDIATE").await?;
+        contactos::anotar(&mut tx, &b.org, &propio, &hallados).await?;
+        tx.commit().await?;
+    }
+    Ok(hallados.len())
+}
+
+/// Versión 0.3.6 (n.º 421): quienes escribieron con su identificador interno («@lid») y su número, para ponerles
+/// nombre. Primero lo que ya dicen los mensajes del buzón (el LID con que llegó, el número que la sesión le sabía
+/// entonces y el nombre que se puso, si no se sabía); después, a los que siguen sin número, se les busca en la sesión
+/// (solo se lee lo que la sesión ya sabe, por la librería: no se le pregunta nada a nadie). Devuelve cuántos anotó.
+pub(super) async fn numeros_de_remitentes(
+    b: &Buzon,
+    cuenta: &str,
+    cliente: &Client,
+) -> Resultado<usize> {
+    let propio = numero_propio(&b.pool, &b.org, cuenta)
+        .await
+        .unwrap_or_default();
+    let mut hallados = Vec::new();
+    // remitente (el número si se sabía), remitente_jid, el nombre que se puso (el más nuevo).
+    let del_buzon: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT remitente, remitente_jid, SUBSTR(ultimo, INSTR(ultimo, CHAR(31)) + 1) FROM (
+             SELECT remitente, remitente_jid,
+                    MAX(CASE WHEN TRIM(COALESCE(remitente_nombre, '')) <> ''
+                             THEN fecha || CHAR(31) || remitente_nombre END) AS ultimo
+             FROM wa_motor_mensajes
+             WHERE organizacion_id = ? AND cuenta_id = ? AND mio = 0 AND remitente_jid IS NOT NULL
+               AND remitente <> ''
+             GROUP BY remitente, remitente_jid)",
+    )
+    .bind(&b.org)
+    .bind(cuenta)
+    .fetch_all(&b.pool)
+    .await?;
+    let con_pushname: std::collections::HashSet<String> = sqlx::query_scalar(
+        "SELECT jid FROM wa_contactos WHERE organizacion_id = ? AND propio = ? AND pushname IS NOT NULL",
+    )
+    .bind(&b.org)
+    .bind(&propio)
+    .fetch_all(&b.pool)
+    .await?
+    .into_iter()
+    .collect();
+    for (remitente, jid, pushname) in del_buzon {
+        let Some(jid) = jid_limpio(&jid).filter(|j| es_persona(j)) else {
+            continue;
+        };
+        let numero = !jid.starts_with(&format!("{remitente}@"));
+        // El que se puso no tapa uno más nuevo que ya se sabía.
+        let pushname = limpio(pushname.as_deref()).filter(|_| !con_pushname.contains(&jid));
+        if numero || pushname.is_some() {
+            hallados.push(Contacto {
+                alterno: numero.then(|| format!("{remitente}@s.whatsapp.net")),
+                pushname,
+                jid,
+                ..Default::default()
+            });
+        }
+    }
+    // Los que siguen sin su otra forma: se busca su número en la sesión.
+    let con_par: std::collections::HashSet<String> = sqlx::query_as::<_, (String, String)>(
+        "SELECT jid, alterno FROM wa_contactos WHERE organizacion_id = ? AND alterno IS NOT NULL",
+    )
+    .bind(&b.org)
+    .fetch_all(&b.pool)
+    .await?
+    .into_iter()
+    .flat_map(|(a, b)| [a, b])
+    .chain(
+        hallados
+            .iter()
+            .filter(|c| c.alterno.is_some())
+            .map(|c| c.jid.clone()),
+    )
+    .collect();
+    let remitentes: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT remitente FROM wa_mensajes WHERE organizacion_id = ? AND mio = 0",
+    )
+    .bind(&b.org)
+    .fetch_all(&b.pool)
+    .await?;
+    for r in remitentes {
+        if r.is_empty() || !r.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let lid = format!("{r}@lid");
+        if con_par.contains(&lid) || con_par.contains(&format!("{r}@s.whatsapp.net")) {
+            continue;
+        }
+        if let Ok(Some(e)) = cliente.get_lid_pn_entry(&Jid::lid(&r)).await {
+            hallados.push(Contacto {
+                jid: format!("{}@s.whatsapp.net", e.phone_number),
+                alterno: Some(lid),
                 ..Default::default()
             });
         }

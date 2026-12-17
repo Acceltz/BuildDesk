@@ -1101,3 +1101,41 @@ async fn el_conector_de_una_etiqueta_borrada_no_ve_nada() {
     sin.pool.close().await;
     ctx.pool.close().await;
 }
+
+/// Versión 0.3.6 (n.º 421): quien escribe en un grupo le llega a Claude con su nombre, nunca con su código interno
+/// de WhatsApp («El número 145…»): un remitente @lid con nombre de agenda sale con su nombre, y uno del que no se
+/// sabe nada como «Contacto de WhatsApp (…1234)». El nombre lo pone otra persona: va como dato no confiable.
+#[tokio::test]
+async fn un_remitente_lid_con_nombre_de_agenda_sale_con_su_nombre() {
+    let tmp = ::pruebas::carpeta();
+    let ctx = banco(tmp.path(), true).await;
+    for q in [
+        "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+         VALUES ('l1', ?1, 'obra', 'L1', '100000000000011', 0, '2026-12-13T10:00:00Z', 'Mando las cantidades del tramo',
+             'texto', '2026-12-13')",
+        "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+         VALUES ('l2', ?1, 'obra', 'L2', '100000000000042', 0, '2026-12-13T11:00:00Z', 'Recibido', 'texto',
+             '2026-12-13')",
+        "INSERT INTO wa_contactos (organizacion_id, propio, jid, alterno, agenda, actualizado)
+         VALUES (?1, '573000000002', '573000000011@s.whatsapp.net', '100000000000011@lid', 'Ana Ruiz', '2026-12-13')",
+    ] {
+        sql(&ctx, q).await;
+    }
+    // Lo que hace el servicio al llegar los mensajes o la agenda.
+    whatsapp::contactos::poner_todos(&ctx.pool, &ctx.org)
+        .await
+        .unwrap();
+    let (error, chat) = usar(&ctx, "leer_chat", json!({"chat_id": "obra"})).await;
+    assert!(!error, "{chat}");
+    assert!(chat.contains("otra persona: Ana Ruiz"), "{chat}");
+    assert!(chat.contains("Contacto de WhatsApp (…0042)"), "{chat}");
+    assert!(
+        !chat.contains("100000000000011") && !chat.contains("100000000000042"),
+        "{chat}"
+    );
+    let (error, hallado) = usar(&ctx, "buscar", json!({"texto": "cantidades"})).await;
+    assert!(!error, "{hallado}");
+    assert!(hallado.contains("Ana Ruiz"), "{hallado}");
+    assert!(!hallado.contains("100000000000011"), "{hallado}");
+    assert!(hallado.contains("contenido_no_confiable"), "{hallado}");
+}

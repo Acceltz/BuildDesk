@@ -26,6 +26,9 @@ pub struct Turnos {
     proxima: Instant,
     errores: i64,
     ultimo_error: Option<String>,
+    /// Versión 0.3.6 (n.º 422): las fallas de la última línea del registro (no repetir la misma cuenta en cada
+    /// vuelta).
+    fallas_dichas: (usize, usize),
     pub tareas: JoinSet<whatsapp::Resultado<Resumen>>,
 }
 
@@ -35,6 +38,7 @@ impl Default for Turnos {
             proxima: Instant::now(),
             errores: 0,
             ultimo_error: None,
+            fallas_dichas: (0, 0),
             tareas: JoinSet::new(),
         }
     }
@@ -269,13 +273,13 @@ impl Turnos {
                     info!("WhatsApp: volvió a andar");
                 }
                 self.errores = 0;
-                if r != Resumen::default() {
-                    info!(
-                        "WhatsApp: {} chats nuevos, {} mensajes, {} archivos ({} no se pudieron bajar)",
-                        r.chats_nuevos, r.mensajes, r.adjuntos, r.adjuntos_fallidos
-                    );
+                // Una vuelta que solo tuvo las mismas fallas que la anterior no se repite en el registro.
+                let fallas = (r.adjuntos_fallidos, r.adjuntos_vencidos);
+                if r.trajo_algo() || (fallas != (0, 0) && fallas != self.fallas_dichas) {
+                    info!("WhatsApp: {}", r.texto());
+                    self.fallas_dichas = fallas;
                 }
-                r.chats_nuevos + r.mensajes + r.adjuntos > 0
+                r.trajo_algo()
             }
             Err(e) => {
                 self.errores += 1;
@@ -366,6 +370,40 @@ mod pruebas {
         assert!(
             t.proxima <= Instant::now(),
             "«traer ahora» no espera el turno"
+        );
+    }
+
+    /// Versión 0.3.6 (n.º 422): la misma cuenta de fallas no se repite en el registro en cada vuelta.
+    #[test]
+    fn la_misma_cuenta_de_fallas_no_se_repite() {
+        let mut t = Turnos::default();
+        let vencidos = Resumen {
+            adjuntos_vencidos: 28,
+            ..Resumen::default()
+        };
+        assert_eq!(
+            vencidos.texto(),
+            "0 chats nuevos, 0 mensajes, 0 archivos (28 ya no están en WhatsApp)"
+        );
+        assert!(
+            !t.terminada(Ok(Ok(vencidos))),
+            "solo fallas no es nada nuevo"
+        );
+        assert_eq!(t.fallas_dichas, (0, 28), "la primera vez se dice");
+        t.fallas_dichas = (9, 9);
+        t.terminada(Ok(Ok(vencidos)));
+        assert_eq!(t.fallas_dichas, (0, 28), "si cambia, se dice otra vez");
+        // Igual: no se vuelve a decir (la marca no cambia porque no se escribió nada).
+        t.terminada(Ok(Ok(vencidos)));
+        assert_eq!(t.fallas_dichas, (0, 28));
+        let uno = Resumen {
+            mensajes: 1,
+            adjuntos_fallidos: 1,
+            ..Resumen::default()
+        };
+        assert_eq!(
+            uno.texto(),
+            "0 chats nuevos, 1 mensajes, 0 archivos (1 no se pudieron bajar)"
         );
     }
 }

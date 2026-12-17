@@ -700,7 +700,7 @@ async fn conversacion(
         .unwrap_or_default()
         .max(utc(ahora - Duration::minutes(MINUTOS_RECIENTE)));
     let mut mensajes: Vec<Linea> = sqlx::query_as(
-        "SELECT mm.mio, mm.remitente_nombre, mm.fecha, COALESCE(x.texto, mm.texto), mm.medio_tipo, mm.medio_nombre,
+        "SELECT mm.mio, COALESCE(x.remitente_nombre, mm.remitente_nombre), mm.fecha, COALESCE(x.texto, mm.texto), mm.medio_tipo, mm.medio_nombre,
                 CASE WHEN x.eliminado IS NOT NULL THEN ' (eliminado para todos: ya no vale como dicho)'
                      WHEN x.editado = x.fecha THEN ' (editado)'
                      WHEN x.editado IS NOT NULL THEN ' (editado ' || x.editado || ')' ELSE '' END,

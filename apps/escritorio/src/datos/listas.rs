@@ -1362,6 +1362,14 @@ pub async fn agregar_etiqueta(d: &Datos, lista: &str, etiqueta_id: &str) -> R<us
     }
     let origen = vec![format!("Etiqueta «{nombre_et}»")];
     let mut nuevas = Vec::new();
+    // Versión 3.6: quien escribe con su identificador interno de WhatsApp («LID») sale con el teléfono que le
+    // corresponde si se sabe; si no, sin teléfono y marcado «Sin número» (sus dígitos nunca son un teléfono).
+    let quienes = {
+        let mut con = d.pool.acquire().await.map_err(texto)?;
+        whatsapp::contactos::Remitentes::cargar(&mut con, org)
+            .await
+            .map_err(texto)?
+    };
     let chats: Vec<(String, String, Option<String>, bool)> = sqlx::query_as(
         "SELECT w.id, w.canal_id, w.nombre, w.es_grupo FROM wa_chats w
          JOIN etiquetados x ON x.objeto_tipo = 'wa_chat' AND x.objeto_id = w.id
@@ -1385,21 +1393,39 @@ pub async fn agregar_etiqueta(d: &Datos, lista: &str, etiqueta_id: &str) -> R<us
             .fetch_all(&d.pool)
             .await
             .map_err(texto)?;
-            for (quien, nombre) in gente {
-                let Some(t) = numero_de(&quien) else { continue };
+            for (quien, visto) in gente {
+                let (tel, lid) = numero_de_remitente(&quienes, &quien);
+                if tel.is_none() && !lid {
+                    continue;
+                }
+                let nombre = quienes
+                    .nombre(&quien, visto.as_deref())
+                    .map(|(n, _)| n)
+                    .or(visto)
+                    .or(tel.clone())
+                    .unwrap_or_default();
                 nuevas.push(Nueva {
-                    nombre: nombre.unwrap_or_else(|| t.clone()),
-                    telefonos: vec![t],
+                    nombre,
+                    telefonos: tel.iter().cloned().collect(),
                     origen: origen.clone(),
+                    dudoso: tel
+                        .is_none()
+                        .then(|| SIN_NUMERO.to_string())
+                        .into_iter()
+                        .collect(),
                     ..Default::default()
                 });
             }
         } else {
-            let tel = numero_de(&canal);
+            let (tel, lid) = numero_de_remitente(&quienes, &canal);
             nuevas.push(Nueva {
                 nombre: nombre.or(tel.clone()).unwrap_or_default(),
-                telefonos: tel.into_iter().collect(),
+                telefonos: tel.iter().cloned().collect(),
                 origen: origen.clone(),
+                dudoso: (tel.is_none() && lid)
+                    .then(|| SIN_NUMERO.to_string())
+                    .into_iter()
+                    .collect(),
                 chat_id: Some(id),
                 ..Default::default()
             });
@@ -1427,6 +1453,32 @@ pub async fn agregar_etiqueta(d: &Datos, lista: &str, etiqueta_id: &str) -> R<us
         });
     }
     guardar_nuevas(d, &l.id, nuevas).await
+}
+
+/// Lo que dice una fila de alguien de WhatsApp del que solo se sabe su identificador interno.
+const SIN_NUMERO: &str = "Sin número: WhatsApp no da el teléfono de esta persona";
+
+/// El teléfono de quien escribe o de un chat de una persona, y si es un identificador interno («LID»): el suyo, el
+/// que le corresponde a su identificador (`wa_contactos`) o ninguno.
+fn numero_de_remitente(
+    quienes: &whatsapp::contactos::Remitentes,
+    jid: &str,
+) -> (Option<String>, bool) {
+    let jid = whatsapp::numeros::jid_de(jid);
+    if jid.ends_with("@g.us") {
+        return (None, false);
+    }
+    let digitos = jid.split('@').next().unwrap_or_default();
+    if digitos.is_empty() || !digitos.chars().all(|c| c.is_ascii_digit()) {
+        return (None, false);
+    }
+    let lid = jid.ends_with("@lid") || whatsapp::contactos::parece_lid(digitos);
+    let tel = if lid {
+        quienes.numero(digitos).and_then(|t| numero_de(&t))
+    } else {
+        numero_de(jid)
+    };
+    (tel, lid)
 }
 
 /// El teléfono de un chat o remitente de WhatsApp («573…@s.whatsapp.net», con o sin el número propio detrás); los

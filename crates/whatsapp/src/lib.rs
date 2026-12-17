@@ -96,6 +96,10 @@ pub enum Error {
     /// intento, y los mensajes se siguen guardando.
     #[error("{0}")]
     Despues(String),
+    /// Versión 0.3.6 (n.º 422): el archivo ya no está en WhatsApp (su servidor lo borró o lo rechaza: 401, 403, 404
+    /// o 410). No se vuelve a pedir solo; sí con «Intentar otra vez» o «Pedir a quien lo envió».
+    #[error("{0}")]
+    Vencido(String),
     #[error("{0}")]
     Datos(String),
     #[error(transparent)]

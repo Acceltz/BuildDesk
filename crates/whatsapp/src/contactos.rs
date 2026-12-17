@@ -302,6 +302,274 @@ pub async fn poner_nombres(
     Ok(cambiados)
 }
 
+// ------------------------------------------------------------------ quien escribe (versión 0.3.6, n.º 421)
+
+/// Un identificador interno de WhatsApp («LID», 14 o 15 dígitos), no un teléfono, cuando no se sabe más de él.
+pub fn parece_lid(digitos: &str) -> bool {
+    digitos.len() >= 14
+}
+
+/// Lo que se muestra de un número de WhatsApp sin nombre: el teléfono con formato, o «Contacto de WhatsApp
+/// (…1234)» si es un identificador interno. Lo que no es solo dígitos (un correo, un nombre) sale igual.
+pub fn legible(valor: &str) -> String {
+    if valor.is_empty() || !valor.chars().all(|c| c.is_ascii_digit()) {
+        return valor.to_string();
+    }
+    if parece_lid(valor) {
+        sin_numero(valor)
+    } else {
+        formato(valor)
+    }
+}
+
+fn sin_numero(digitos: &str) -> String {
+    let cola = &digitos[digitos.len().saturating_sub(4)..];
+    format!("{SIN_NUMERO} (…{cola})")
+}
+
+/// Versión 0.3.6 (08-decisiones, n.º 421): el nombre de quien escribe en WhatsApp, en UN solo lugar. Lo usa todo lo
+/// que muestra un remitente (Personas, las burbujas de los grupos, Hoy, el resumen, lo pendiente, el conector de
+/// Claude y lo que leen Haiku y Opus) a través de `wa_mensajes.remitente_nombre`, que [`poner_remitentes`] deja
+/// con este nombre. El orden:
+///
+/// 1. el de la ficha de la persona (Personas), si el usuario le puso un nombre;
+/// 2. el de la agenda del celular;
+/// 3. el que la persona se puso en WhatsApp;
+/// 4. el nombre del chat que trae WhatsApp;
+/// 5. el que ya traían sus mensajes (la copia del celular, el conector viejo);
+/// 6. su número con formato (+57 300 000 0000); si escribió con su identificador interno («@lid»), el número que
+///    le corresponde (`wa_contactos.alterno`, que llena el motor con lo que sabe su sesión);
+/// 7. si no se sabe el número: «Contacto de WhatsApp (…1234)». Nunca el identificador crudo.
+///
+/// El nombre lo pone otra persona: hacia Claude sigue yendo como dato no confiable.
+/// jid, alterno, agenda, nombre del chat y el que se puso la persona.
+type FilaRemitente = (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+#[derive(Debug, Default)]
+pub struct Remitentes {
+    /// Lo de `wa_contactos`, lo más nuevo primero.
+    filas: Vec<FilaRemitente>,
+    /// Cada forma (jid o alterno) y las filas donde sale.
+    por_forma: std::collections::HashMap<String, Vec<usize>>,
+    /// El nombre de la ficha de cada número (Personas).
+    fichas: std::collections::HashMap<String, String>,
+}
+
+impl Remitentes {
+    /// Carga de una vez lo que se sabe de los contactos (son cientos: cabe en memoria).
+    pub async fn cargar(con: &mut SqliteConnection, org: &str) -> Resultado<Self> {
+        let mut r = Remitentes {
+            filas: sqlx::query_as(
+                "SELECT jid, alterno, agenda, nombre_chat, pushname FROM wa_contactos
+                 WHERE organizacion_id = ? ORDER BY actualizado DESC, propio, jid",
+            )
+            .bind(org)
+            .fetch_all(&mut *con)
+            .await?,
+            ..Default::default()
+        };
+        for (i, f) in r.filas.iter().enumerate() {
+            for forma in std::iter::once(&f.0).chain(f.1.as_ref()) {
+                r.por_forma.entry(forma.clone()).or_default().push(i);
+            }
+        }
+        let fichas: Vec<(String, String)> = sqlx::query_as(
+            "SELECT c.valor, p.nombre FROM persona_contactos c JOIN personas p ON p.id = c.persona_id
+             WHERE c.organizacion_id = ? AND c.tipo = 'wa'",
+        )
+        .bind(org)
+        .fetch_all(&mut *con)
+        .await?;
+        r.fichas = fichas
+            .into_iter()
+            .filter(|(_, n)| !de_relleno(n))
+            .map(|(v, n)| (v, n.trim().to_string()))
+            .collect();
+        Ok(r)
+    }
+
+    /// Las filas de `wa_contactos` de un remitente (solo dígitos), por sus dos formas y las que se aprendieron (dos
+    /// vueltas, como en el nombre de los chats).
+    fn suyas(&self, digitos: &str) -> Vec<usize> {
+        let mut formas = vec![
+            format!("{digitos}@s.whatsapp.net"),
+            format!("{digitos}@lid"),
+        ];
+        let mut filas: Vec<usize> = Vec::new();
+        for _ in 0..2 {
+            let mut nuevas = Vec::new();
+            for f in &formas {
+                for &i in self.por_forma.get(f).into_iter().flatten() {
+                    if !filas.contains(&i) {
+                        filas.push(i);
+                    }
+                    let fila = &self.filas[i];
+                    for forma in std::iter::once(&fila.0).chain(fila.1.as_ref()) {
+                        if !formas.contains(forma) && !nuevas.contains(forma) {
+                            nuevas.push(forma.clone());
+                        }
+                    }
+                }
+            }
+            if nuevas.is_empty() {
+                break;
+            }
+            formas.extend(nuevas);
+        }
+        filas.sort_unstable();
+        filas
+    }
+
+    /// El teléfono (solo dígitos) de un remitente: el suyo, o el que le corresponde a su identificador interno.
+    /// `None` si es un identificador interno del que no se sabe el número.
+    pub fn numero(&self, digitos: &str) -> Option<String> {
+        let filas = self.suyas(digitos);
+        let conocido = filas.iter().find_map(|&i| {
+            let f = &self.filas[i];
+            std::iter::once(&f.0)
+                .chain(f.1.as_ref())
+                .find_map(|x| x.strip_suffix("@s.whatsapp.net"))
+        });
+        if let Some(t) = conocido {
+            return Some(t.to_string());
+        }
+        let lid = self.por_forma.contains_key(&format!("{digitos}@lid")) || parece_lid(digitos);
+        (!lid).then(|| digitos.to_string())
+    }
+
+    /// El nombre de quien escribió y si es de verdad (`false`: el número o «Contacto de WhatsApp (…1234)»).
+    /// `visto`: el nombre que ya traían sus mensajes. `None` si el remitente no es un número (un nombre que vino de
+    /// un chat exportado, por ejemplo): ese se deja como está.
+    pub fn nombre(&self, remitente: &str, visto: Option<&str>) -> Option<(String, bool)> {
+        let d = remitente.split('@').next().unwrap_or_default();
+        if d.is_empty() || !d.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let telefono = self.numero(d);
+        // 1. La ficha (por su número o, si la abrieron así, por su identificador interno).
+        let ficha = telefono
+            .as_deref()
+            .and_then(|t| self.fichas.get(t))
+            .or_else(|| self.fichas.get(d));
+        if let Some(n) = ficha {
+            return Some((n.clone(), true));
+        }
+        // 2-4. La agenda, el que se puso y el nombre del chat.
+        let filas = self.suyas(d);
+        type Campo = fn(&FilaRemitente) -> &Option<String>;
+        let campos: [Campo; 3] = [|f| &f.2, |f| &f.4, |f| &f.3];
+        for de in campos {
+            if let Some(n) = filas
+                .iter()
+                .find_map(|&i| limpio(de(&self.filas[i]).as_deref()).filter(|n| !de_relleno(n)))
+            {
+                return Some((n, true));
+            }
+        }
+        // 5. El que ya traían sus mensajes.
+        if let Some(n) = limpio(visto).filter(|n| !de_relleno(n)) {
+            return Some((n, true));
+        }
+        // 6-7. El número, o algo legible.
+        Some(match telefono {
+            Some(t) => (formato(&t), false),
+            None => (sin_numero(d), false),
+        })
+    }
+}
+
+/// El nombre de un remitente de WhatsApp (solo dígitos), con [`Remitentes`]. Para uno solo (una ficha que se
+/// abre); para muchos, cargar [`Remitentes`] una vez.
+pub async fn nombre_remitente(pool: &SqlitePool, org: &str, remitente: &str) -> Resultado<String> {
+    let mut con = pool.acquire().await?;
+    let r = Remitentes::cargar(&mut con, org).await?;
+    let visto: Option<String> = sqlx::query_scalar(
+        "SELECT MAX(remitente_nombre) FROM wa_mensajes WHERE organizacion_id = ? AND mio = 0 AND remitente = ?",
+    )
+    .bind(org)
+    .bind(remitente)
+    .fetch_one(&mut *con)
+    .await?;
+    Ok(r.nombre(remitente, visto.as_deref())
+        .map_or_else(|| remitente.to_string(), |(n, _)| n))
+}
+
+/// Deja `wa_mensajes.remitente_nombre` (lo que escribieron otros) con el nombre de [`Remitentes`]. `solo`: solo
+/// estos remitentes (los de lo que acaba de llegar); `None`: todos. Solo escribe donde el nombre cambia, un
+/// remitente a la vez (la base no queda tomada mientras calcula). Devuelve cuántos remitentes cambiaron.
+pub async fn poner_remitentes(
+    pool: &SqlitePool,
+    org: &str,
+    solo: Option<&[String]>,
+) -> Resultado<usize> {
+    let mut con = pool.acquire().await?;
+    let r = Remitentes::cargar(&mut con, org).await?;
+    // Los nombres que tiene hoy cada remitente (del índice de Personas, sin leer los mensajes).
+    let mut hoy: std::collections::BTreeMap<String, Vec<Option<String>>> = Default::default();
+    let filas: Vec<(String, Option<String>)> = match solo {
+        None => {
+            sqlx::query_as(
+                "SELECT remitente, remitente_nombre FROM wa_mensajes WHERE organizacion_id = ? AND mio = 0
+                 GROUP BY remitente, remitente_nombre",
+            )
+            .bind(org)
+            .fetch_all(&mut *con)
+            .await?
+        }
+        Some(lista) => {
+            let mut todas = Vec::new();
+            for rem in lista {
+                let suyas: Vec<(String, Option<String>)> = sqlx::query_as(
+                    "SELECT remitente, remitente_nombre FROM wa_mensajes
+                     WHERE organizacion_id = ? AND mio = 0 AND remitente = ? GROUP BY remitente_nombre",
+                )
+                .bind(org)
+                .bind(rem)
+                .fetch_all(&mut *con)
+                .await?;
+                todas.extend(suyas);
+            }
+            todas
+        }
+    };
+    for (rem, nombre) in filas {
+        hoy.entry(rem).or_default().push(nombre);
+    }
+    let mut cambiados = 0;
+    for (rem, nombres) in hoy {
+        // De varios nombres de verdad que traían sus mensajes, el mismo que antes mostraba Personas (el mayor).
+        let visto = nombres
+            .iter()
+            .flatten()
+            .filter(|n| !de_relleno(n))
+            .max()
+            .cloned();
+        let Some((nuevo, _)) = r.nombre(&rem, visto.as_deref()) else {
+            continue;
+        };
+        if nombres.len() == 1 && nombres[0].as_deref() == Some(nuevo.as_str()) {
+            continue;
+        }
+        sqlx::query(
+            "UPDATE wa_mensajes SET remitente_nombre = ?1
+             WHERE organizacion_id = ?2 AND mio = 0 AND remitente = ?3 AND remitente_nombre IS NOT ?1",
+        )
+        .bind(&nuevo)
+        .bind(org)
+        .bind(&rem)
+        .execute(&mut *con)
+        .await?;
+        cambiados += 1;
+    }
+    Ok(cambiados)
+}
+
 /// Los chats de una persona que hay (en el buzón del motor y en BuildDesk).
 pub async fn chats_de_personas(pool: &SqlitePool, org: &str) -> Resultado<Vec<String>> {
     let todos: Vec<String> = sqlx::query_scalar(
@@ -317,12 +585,15 @@ pub async fn chats_de_personas(pool: &SqlitePool, org: &str) -> Resultado<Vec<St
         .collect())
 }
 
-/// Pone el nombre a todos los chats de una persona (al conectar, al llegar la agenda, al cambiar una ficha).
-/// Cada cambio es corto: no tiene la base tomada mientras calcula.
+/// Pone el nombre a todos los chats de una persona (al conectar, al llegar la agenda, al cambiar una ficha) y, desde
+/// la versión 0.3.6, a quien escribió cada mensaje ([`poner_remitentes`]). Cada cambio es corto: no tiene la base
+/// tomada mientras calcula. Devuelve cuántos chats y remitentes cambiaron.
 pub async fn poner_todos(pool: &SqlitePool, org: &str) -> Resultado<usize> {
     let chats = chats_de_personas(pool, org).await?;
     let mut con = pool.acquire().await?;
-    poner_nombres(&mut con, org, &chats).await
+    let n = poner_nombres(&mut con, org, &chats).await?;
+    drop(con);
+    Ok(n + poner_remitentes(pool, org, None).await?)
 }
 
 #[cfg(test)]
@@ -628,5 +899,134 @@ mod pruebas {
             nombres(&pool, &de_casa).await.1.as_deref(),
             Some("Prima Ana")
         );
+    }
+
+    /// Versión 0.3.6 (n.º 421): quien escribe en un grupo sale con su nombre, nunca con el identificador crudo.
+    #[tokio::test]
+    async fn quien_escribe_sale_con_su_nombre_y_nunca_con_el_lid_crudo() {
+        let (_tmp, pool) = banco().await;
+        sqlx::query(
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+             VALUES ('g', ?, '120363000000000001@g.us', 'Obra · comité', 1, 'x')",
+        )
+        .bind(ORG)
+        .execute(&pool)
+        .await
+        .unwrap();
+        // remitente, nombre que traía el mensaje.
+        let mensajes = [
+            ("100000000000011", None), // Ana con su LID
+            ("573000000011", None),    // Ana con su número
+            ("100000000000042", None), // un LID del que no se sabe nada
+            ("573000000012", None),    // un número sin nombre
+            ("573000000013", None),    // Beto: el que se puso y el del chat
+            ("573000000014", Some("Carlos (de la copia)")),
+            ("Juan Pérez", None), // de un chat exportado: se deja igual
+        ];
+        for (i, (rem, nombre)) in mensajes.iter().enumerate() {
+            sqlx::query(
+                "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
+                     fecha, texto, tipo, creado)
+                 VALUES (?1, ?2, 'g', ?1, ?3, ?4, 0, '2026-12-16T10:00:00Z', 'hola', 'texto', 'x')",
+            )
+            .bind(format!("m{i}"))
+            .bind(ORG)
+            .bind(rem)
+            .bind(nombre)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        anotar_uno(
+            &pool,
+            OBRA,
+            Contacto {
+                jid: ANA.into(),
+                alterno: Some(ANA_LID.into()),
+                agenda: Some("Ana Ruiz".into()),
+                pushname: Some("Anita".into()),
+                ..Default::default()
+            },
+        )
+        .await;
+        anotar_uno(
+            &pool,
+            OBRA,
+            Contacto {
+                jid: "573000000013@s.whatsapp.net".into(),
+                nombre_chat: Some("Chat de Beto".into()),
+                pushname: Some("Beto Maestro".into()),
+                ..Default::default()
+            },
+        )
+        .await;
+        let nombre = |rem: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, Option<String>>(
+                    "SELECT remitente_nombre FROM wa_mensajes WHERE remitente = ?",
+                )
+                .bind(rem)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+            }
+        };
+        assert!(poner_todos(&pool, ORG).await.unwrap() >= 5);
+        assert_eq!(nombre("100000000000011").await.as_deref(), Some("Ana Ruiz"));
+        assert_eq!(nombre("573000000011").await.as_deref(), Some("Ana Ruiz"));
+        assert_eq!(
+            nombre("100000000000042").await.as_deref(),
+            Some("Contacto de WhatsApp (…0042)")
+        );
+        assert_eq!(
+            nombre("573000000012").await.as_deref(),
+            Some("+57 300 000 0012")
+        );
+        assert_eq!(
+            nombre("573000000013").await.as_deref(),
+            Some("Beto Maestro")
+        );
+        assert_eq!(
+            nombre("573000000014").await.as_deref(),
+            Some("Carlos (de la copia)")
+        );
+        assert_eq!(nombre("Juan Pérez").await, None);
+        // Otra vuelta no cambia nada (no reescribe la base cada vez).
+        assert_eq!(poner_remitentes(&pool, ORG, None).await.unwrap(), 0);
+
+        // La ficha manda: con el número o con el LID, el mismo nombre.
+        sqlx::query("INSERT INTO personas (id, organizacion_id, nombre, creada) VALUES ('p1', ?, 'Ing. Ana', 'x')")
+            .bind(ORG)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO persona_contactos (organizacion_id, persona_id, tipo, valor, origen, creado)
+             VALUES (?, 'p1', 'wa', '573000000011', 'manual', 'x')",
+        )
+        .bind(ORG)
+        .execute(&pool)
+        .await
+        .unwrap();
+        poner_todos(&pool, ORG).await.unwrap();
+        assert_eq!(nombre("100000000000011").await.as_deref(), Some("Ing. Ana"));
+        assert_eq!(nombre("573000000011").await.as_deref(), Some("Ing. Ana"));
+        // Lo que acaba de llegar de uno solo.
+        let r = {
+            let mut con = pool.acquire().await.unwrap();
+            Remitentes::cargar(&mut con, ORG).await.unwrap()
+        };
+        assert_eq!(r.numero("100000000000011").as_deref(), Some("573000000011"));
+        assert_eq!(r.numero("100000000000042"), None);
+        assert_eq!(
+            nombre_remitente(&pool, ORG, "100000000000042")
+                .await
+                .unwrap(),
+            "Contacto de WhatsApp (…0042)"
+        );
+        assert_eq!(legible("100000000000042"), "Contacto de WhatsApp (…0042)");
+        assert_eq!(legible("573000000012"), "+57 300 000 0012");
+        assert_eq!(legible("ana@obra.example"), "ana@obra.example");
     }
 }

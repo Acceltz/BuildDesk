@@ -74,10 +74,7 @@ pub async fn revisar() -> Result<()> {
     // La consola lee lo que ya está en el buzón del motor (el motor corre dentro del servicio).
     match una_revision(&s.pool, &s.carpeta, &s.config, None).await? {
         None => bail!("WhatsApp está apagado: falta whatsapp.motor = true en config.toml"),
-        Some(r) => println!(
-            "{} chats nuevos, {} mensajes, {} archivos ({} no se pudieron bajar)",
-            r.chats_nuevos, r.mensajes, r.adjuntos, r.adjuntos_fallidos
-        ),
+        Some(r) => println!("{}", r.texto()),
     }
     Ok(())
 }
