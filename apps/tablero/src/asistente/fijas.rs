@@ -1203,7 +1203,9 @@ async fn armar_terminal(
         bail!("Claude está contestando en el panel; ábrala en la terminal cuando termine.");
     }
     if en_fila(org, ambito) > 0 {
-        bail!("Hay preguntas esperando su turno en esta conversación; ábrala en la terminal cuando terminen.");
+        bail!(
+            "Hay preguntas esperando su turno en esta conversación; ábrala en la terminal cuando terminen."
+        );
     }
     let en_este_pc = sesion
         .as_deref()
@@ -2120,7 +2122,11 @@ mod pruebas {
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(300)).await;
                 a_la_vez.lock().unwrap().0 -= 1;
-                let pregunta = entrada.rsplit("\n\n").next().unwrap_or_default().to_string();
+                let pregunta = entrada
+                    .rsplit("\n\n")
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
                 pedidos.lock().unwrap().push((sesion, entrada));
                 Ok((
                     format!("Sobre: {pregunta}"),
@@ -2172,12 +2178,20 @@ mod pruebas {
         assert_eq!(en_fila(org, &obra), 0, "la fila queda vacía");
         // Cada pregunta llevó su contexto, armado cuando le tocó.
         let p = pedidos.lock().unwrap().clone();
-        assert!(p[0].1.contains("Chat abierto: Proveedor") && p[0].1.ends_with("¿Qué falta del proveedor?"));
-        assert!(p[1].1.contains("Chat abierto: Residente") && p[1].1.ends_with("¿Qué dijo el residente?"));
+        assert!(
+            p[0].1.contains("Chat abierto: Proveedor")
+                && p[0].1.ends_with("¿Qué falta del proveedor?")
+        );
+        assert!(
+            p[1].1.contains("Chat abierto: Residente")
+                && p[1].1.ends_with("¿Qué dijo el residente?")
+        );
         // Lo guardado: en orden y con el chat de cada pregunta.
         let m = mensajes_con(&pool, org, &obra, None, None).await.unwrap();
-        let visto: Vec<(&str, Option<&str>)> =
-            m.iter().map(|m| (m.rol.as_str(), m.chat_id.as_deref())).collect();
+        let visto: Vec<(&str, Option<&str>)> = m
+            .iter()
+            .map(|m| (m.rol.as_str(), m.chat_id.as_deref()))
+            .collect();
         assert_eq!(
             visto,
             [
