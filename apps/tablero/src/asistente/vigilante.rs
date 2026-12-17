@@ -775,7 +775,9 @@ impl Drop for SinUsar {
         if let Some(dir) = dir_de_claude_code() {
             let n = crate::borrar::quitar_sesiones(&dir, &self.0);
             if n > 0 {
-                info!("Vigilante de Claude: se borraron {n} sesiones de borradores que ya no están");
+                info!(
+                    "Vigilante de Claude: se borraron {n} sesiones de borradores que ya no están"
+                );
             }
         }
     }
@@ -1530,7 +1532,9 @@ mod pruebas {
     async fn la_sesion_del_borrador_reemplazado_no_queda_en_el_pc() {
         let (tmp, pool, config) = base().await;
         let claude = tmp.path().join("claude-code");
-        let proyecto = claude.join("projects").join("K--datos-claude-vigilante-etiqueta-obra");
+        let proyecto = claude
+            .join("projects")
+            .join("K--datos-claude-vigilante-etiqueta-obra");
         std::fs::create_dir_all(&proyecto).unwrap();
         CLAUDE_DE_PRUEBA.with(|c| *c.borrow_mut() = Some(claude.clone()));
         let org = config.organizacion.id.as_str().to_string();
@@ -1606,7 +1610,10 @@ mod pruebas {
         };
         prender_etiqueta(&pool, &org, "obra", false).await.unwrap();
         assert!(!otra_vuelta(&pool, &config, &pensar).await);
-        assert!(borradores(&pool).await.is_empty(), "el del Vigilante se descartó");
+        assert!(
+            borradores(&pool).await.is_empty(),
+            "el del Vigilante se descartó"
+        );
         assert_eq!(pendientes().await, ["pedida"]);
         // El chat deja de poder leerse (deja de ser de trabajo): lo demás también se descarta.
         sqlx::query("UPDATE wa_chats SET marca = 'sin_decidir', claude_lee = 0 WHERE id = 'resi'")

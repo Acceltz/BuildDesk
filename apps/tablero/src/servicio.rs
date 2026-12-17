@@ -131,7 +131,9 @@ pub async fn correr(
         .await
         {
             Ok(0) => {}
-            Ok(n) => info!("Claude no puede leer BuildDesk: se descartaron {n} borradores o propuestas de chats"),
+            Ok(n) => info!(
+                "Claude no puede leer BuildDesk: se descartaron {n} borradores o propuestas de chats"
+            ),
             Err(e) => error!("No se pudieron descartar los borradores de Claude: {e:#}"),
         }
     }

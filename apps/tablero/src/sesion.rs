@@ -96,11 +96,12 @@ pub async fn para_claude() -> Result<crate::claude::Contexto> {
     }
     let config = Config::cargar(&carpeta.config())?;
     // Paso 4.5i: el conector de la conversación de una etiqueta solo ve lo de esa etiqueta.
-    let pool = match std::env::var("TABLERO_ETIQUETA")
+    let etiqueta = std::env::var("TABLERO_ETIQUETA")
         .ok()
-        .filter(|e| !e.trim().is_empty())
-    {
-        Some(e) => crate::claude::abrir_para_etiqueta(&carpeta.base(), e.trim()).await,
+        .map(|e| e.trim().to_string())
+        .filter(|e| !e.is_empty());
+    let pool = match &etiqueta {
+        Some(e) => crate::claude::abrir_para_etiqueta(&carpeta.base(), e).await,
         None => base::abrir_sin_migrar(&carpeta.base())
             .await
             .map_err(Into::into),
@@ -126,6 +127,7 @@ pub async fn para_claude() -> Result<crate::claude::Contexto> {
             .ok()
             .map(|c| c.trim().to_string())
             .filter(|c| !c.is_empty()),
+        etiqueta,
     })
 }
 

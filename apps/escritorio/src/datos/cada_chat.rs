@@ -81,7 +81,13 @@ fn leer_dentro(raiz: &Path, dir: &Path, archivo: &str) -> Option<Vec<u8>> {
 /// «Claude puede leer este chat» (o ya no). Hallazgo 12: si ya no puede, lo que Claude dejó pendiente para ese chat
 /// se descarta (con sus sesiones); devuelve cuántas propuestas se descartaron.
 pub async fn claude_lee(d: &Datos, chat_id: &str, si: bool) -> R<u64> {
-    claude_lee_con(d, chat_id, si, tablero::borrar::dir_de_claude_code().as_deref()).await
+    claude_lee_con(
+        d,
+        chat_id,
+        si,
+        tablero::borrar::dir_de_claude_code().as_deref(),
+    )
+    .await
 }
 
 async fn claude_lee_con(
@@ -229,14 +235,23 @@ mod pruebas {
         .execute(&d.pool)
         .await
         .unwrap();
-        claude_lee_con(&d, "otro", true, Some(&claude)).await.unwrap();
-        claude_lee_con(&d, "casa", true, Some(&claude)).await.unwrap();
+        claude_lee_con(&d, "otro", true, Some(&claude))
+            .await
+            .unwrap();
+        claude_lee_con(&d, "casa", true, Some(&claude))
+            .await
+            .unwrap();
         let borrador = |id: &str, l: &[whatsapp::chats::FilaChat]| {
             l.iter().find(|c| c.id == id).unwrap().borrador
         };
         let l = super::super::chats(&d, None, None).await.unwrap();
         assert!(borrador("casa", &l) > 0, "con lectura, la marca sale");
-        assert_eq!(claude_lee_con(&d, "casa", false, Some(&claude)).await.unwrap(), 2);
+        assert_eq!(
+            claude_lee_con(&d, "casa", false, Some(&claude))
+                .await
+                .unwrap(),
+            2
+        );
         let estados: Vec<(String, String)> =
             sqlx::query_as("SELECT id, estado FROM propuestas ORDER BY id")
                 .fetch_all(&d.pool)
@@ -250,7 +265,10 @@ mod pruebas {
                 ("n1".into(), "descartada".into())
             ]
         );
-        assert!(!proyecto.join(format!("{sesion}.jsonl")).exists(), "su sesión se borró");
+        assert!(
+            !proyecto.join(format!("{sesion}.jsonl")).exists(),
+            "su sesión se borró"
+        );
         let auditadas: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM auditoria WHERE accion = 'propuesta_descartada_sin_lectura'",
         )

@@ -116,6 +116,7 @@ window.interruptoresEtiquetas = async (volver) => {
       "beforeend",
       `<div class="row small mt vg-casillas" style="gap:14px">
         ${casillasClaude(e, s, "data-vg-claude", "data-vg-vigilante")}
+        ${botonDesktop(e)}
         ${s.prendido ? "" : '<span class="faint">(Claude no puede leer: se prende en Configuración → Claude)</span>'}
       </div>
       <div class="small mt faint">Carpetas de referencia (lo de esta empresa o proyecto; Claude mira ahí primero):</div>${carpetasEtiqueta({ ...e, madre_id: null }, s)}`
@@ -136,6 +137,7 @@ window.interruptoresEtiquetas = async (volver) => {
       })
     );
   engancharCarpetas(volver);
+  engancharDesktop(s);
   cambiar("claude_etiqueta", "data-vg-claude");
   cambiar("vigilante_etiqueta", "data-vg-vigilante");
 };

@@ -474,6 +474,9 @@ mod pruebas {
         let nombre = nombre_de_adjunto("fac\u{890}tu\u{110BD}ra\u{13430}\u{202E}.pdf", "adjunto");
         assert_eq!(nombre, "factura.pdf");
         let largo = format!("{}{}fin.pdf", "b".repeat(110), "\u{13430}".repeat(20));
-        assert_eq!(nombre_de_adjunto(&largo, "adjunto"), format!("{}fin.pdf", "b".repeat(110)));
+        assert_eq!(
+            nombre_de_adjunto(&largo, "adjunto"),
+            format!("{}fin.pdf", "b".repeat(110))
+        );
     }
 }

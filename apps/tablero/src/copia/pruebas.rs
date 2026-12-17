@@ -444,7 +444,10 @@ async fn no_se_exporta_dentro_de_la_carpeta_ni_a_un_disco_que_no_esta() {
         let r = exportar(&origen, &destino, Arc::new(Avance::default()), || async {}).await;
         let e = format!("{:#}", r.unwrap_err());
         assert!(e.contains("memoria USB o un disco externo"), "{e}");
-        assert!(fs::read_dir(&carpeta).unwrap().next().is_none(), "no deja nada");
+        assert!(
+            fs::read_dir(&carpeta).unwrap().next().is_none(),
+            "no deja nada"
+        );
     }
 }
 

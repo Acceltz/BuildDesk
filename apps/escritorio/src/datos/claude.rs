@@ -39,15 +39,32 @@ pub struct SeccionClaude {
     pub sin_claude: Option<String>,
     /// Versión 3.5 (n.º 402): las carpetas de referencia de cada etiqueta y subetiqueta.
     pub carpetas: Vec<carpetas::Carpeta>,
+    /// Versión 3.6: «Usar en Claude Desktop» de cada etiqueta (lo que el usuario pega en Claude Desktop o corre en
+    /// una terminal para Claude Code; BuildDesk no lo escribe).
+    pub conectores: Vec<tablero::claude::ConectorDeEtiqueta>,
+}
+
+/// Los bloques de «Usar en Claude Desktop» de esas etiquetas, con el programa que corre junto a la app.
+fn conectores(etiquetas: &[EtiquetaClaude]) -> R<Vec<tablero::claude::ConectorDeEtiqueta>> {
+    let lista: Vec<(String, String)> = etiquetas
+        .iter()
+        .map(|e| (e.id.clone(), e.ruta.clone()))
+        .collect();
+    Ok(tablero::claude::conectores_de_etiquetas(
+        &lista,
+        &super::conector_claude()?,
+    ))
 }
 
 pub async fn seccion(d: &Datos) -> R<SeccionClaude> {
     let org = d.org();
     let hecho = async {
+        let etiquetas = fijas::etiquetas(&d.pool, org).await?;
         anyhow::Ok(SeccionClaude {
             prendido: d.config.claude.leer,
             conversaciones: fijas::lista(&d.pool, org).await?,
-            etiquetas: fijas::etiquetas(&d.pool, org).await?,
+            conectores: conectores(&etiquetas).map_err(anyhow::Error::msg)?,
+            etiquetas,
             cuenta: consultas::de_hoy(&d.pool, &d.config).await?,
             vigilante: vigilante::interruptor(&d.pool, org).await?,
             anteriores: fijas::anteriores(&d.pool, org).await?,
@@ -250,6 +267,59 @@ mod pruebas {
             carpeta,
             config,
             pool,
+        }
+    }
+
+    /// Versión 3.6: el bloque de «Usar en Claude Desktop» de cada etiqueta lleva su `TABLERO_ETIQUETA`, el programa
+    /// junto a la app y un nombre sin tildes ni espacios (con número si dos quedan iguales); Personal no tiene.
+    #[tokio::test]
+    async fn cada_etiqueta_tiene_su_bloque_para_claude_desktop() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp, true).await;
+        sqlx::query(
+            "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id) VALUES
+                 ('a', ?1, 'Empresa Á', 'x', 'cot'), ('otra', ?1, 'Cotizaciónes!', 'x', NULL)",
+        )
+        .bind(d.org())
+        .execute(&d.pool)
+        .await
+        .unwrap();
+        let s = seccion(&d).await.unwrap();
+        let exe = super::super::conector_claude().unwrap();
+        assert!(exe.ends_with(tablero::claude::PROGRAMA));
+        let mut nombres: Vec<(&str, &str)> = s
+            .conectores
+            .iter()
+            .map(|c| (c.etiqueta_id.as_str(), c.nombre.as_str()))
+            .collect();
+        nombres.sort();
+        assert_eq!(
+            nombres,
+            [
+                ("a", "builddesk-cotizaciones-empresa-a"),
+                ("cot", "builddesk-cotizaciones"),
+                ("otra", "builddesk-cotizaciones-2"),
+            ],
+            "sin Personal; el repetido con número"
+        );
+        for c in &s.conectores {
+            let json: serde_json::Value = serde_json::from_str(&c.escritorio).unwrap();
+            let entrada = &json["mcpServers"][&c.nombre];
+            assert_eq!(entrada["env"]["TABLERO_ETIQUETA"], c.etiqueta_id.as_str());
+            assert_eq!(entrada["command"], exe.as_str());
+            assert_eq!(entrada["args"], serde_json::json!(["mcp"]));
+            assert!(
+                c.agregar
+                    .contains(&format!("-e TABLERO_ETIQUETA={} ", c.etiqueta_id))
+            );
+            assert!(
+                c.agregar
+                    .starts_with(&format!("claude mcp add {} --scope user", c.nombre))
+            );
+            assert_eq!(
+                c.quitar,
+                format!("claude mcp remove {} --scope user", c.nombre)
+            );
         }
     }
 

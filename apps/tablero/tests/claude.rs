@@ -36,6 +36,7 @@ async fn banco(datos: &Path, leer: bool) -> Contexto {
         pool,
         org: config.organizacion.id,
         desde_chat: None,
+        etiqueta: None,
     };
     for q in [
         "INSERT INTO contratos (id, organizacion_id, codigo, nombre, lado, creado)
@@ -725,6 +726,7 @@ async fn un_chat_personal_con_permiso_lo_lee_claude() {
             .unwrap(),
         org: ctx.org.clone(),
         desde_chat: None,
+        etiqueta: Some("cot".into()),
     };
     let (_, chats) = usar(&sin, "chats", json!({})).await;
     assert!(!ve(&chats), "{chats}");
@@ -744,6 +746,7 @@ async fn un_chat_personal_con_permiso_lo_lee_claude() {
             .unwrap(),
         org: ctx.org.clone(),
         desde_chat: None,
+        etiqueta: Some("cot".into()),
     };
     let (_, chats) = usar(&con, "chats", json!({})).await;
     assert!(ve(&chats), "{chats}");
@@ -796,6 +799,7 @@ async fn el_conector_de_una_etiqueta_solo_ve_lo_de_esa_etiqueta() {
             .unwrap(),
         org: ctx.org.clone(),
         desde_chat: None,
+        etiqueta: Some("cot".into()),
     };
     let (_, chats) = usar(&etiqueta, "chats", json!({})).await;
     assert!(
@@ -913,6 +917,7 @@ async fn el_claude_de_la_madre_ve_sus_subetiquetas_y_el_de_la_sub_solo_lo_suyo()
                     .unwrap(),
                 org,
                 desde_chat: None,
+                etiqueta: Some(etiqueta.into()),
             }
         }
     };
@@ -1055,5 +1060,44 @@ async fn la_lista_de_chats_tiene_tope_y_se_busca_por_nombre() {
     assert_eq!(cuantos(&chats), 300, "nunca más de 300");
     let (_, chats) = usar(&ctx, "chats", json!({"nombre": "obra TRAMO"})).await;
     assert_eq!(cuantos(&chats), 1);
-    assert!(chats.contains("\"obra\""), "el viejo se encuentra por nombre: {chats}");
+    assert!(
+        chats.contains("\"obra\""),
+        "el viejo se encuentra por nombre: {chats}"
+    );
+}
+
+/// Versión 3.6: el conector de una etiqueta que ya no existe (se borró en BuildDesk, pero sigue en Claude Desktop) no
+/// ve nada y cada herramienta lo dice.
+#[tokio::test]
+async fn el_conector_de_una_etiqueta_borrada_no_ve_nada() {
+    let tmp = ::pruebas::carpeta();
+    let datos = tmp.path().join("TableroObras");
+    let ctx = banco(&datos, true).await;
+    let base = Carpeta::en(&datos).unwrap().base();
+    let sin = Contexto {
+        carpeta: Carpeta::en(&datos).unwrap(),
+        pool: tablero::claude::abrir_para_etiqueta(&base, "borrada")
+            .await
+            .unwrap(),
+        org: ctx.org.clone(),
+        desde_chat: None,
+        etiqueta: Some("borrada".into()),
+    };
+    for (herramienta, args) in [
+        ("chats", json!({})),
+        ("correos", json!({})),
+        ("contratos", json!({})),
+        ("leer_chat", json!({"chat_id": "obra"})),
+        ("buscar", json!({"texto": "acta"})),
+    ] {
+        let (error, texto) = usar(&sin, herramienta, args).await;
+        assert!(error, "{herramienta}: {texto}");
+        assert!(
+            texto.starts_with("esa etiqueta ya no existe en BuildDesk"),
+            "{herramienta}: {texto}"
+        );
+        assert!(!texto.contains("Obra tramo") && !texto.contains("vecindad"));
+    }
+    sin.pool.close().await;
+    ctx.pool.close().await;
 }

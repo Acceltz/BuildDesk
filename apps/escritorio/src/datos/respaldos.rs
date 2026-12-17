@@ -113,7 +113,12 @@ mod pruebas {
             borrar_respaldo(&d, "2026-12-13", false).await.unwrap(),
             cuidado("mas_reciente_sano")
         );
-        assert!(borrar_respaldo(&d, "2026-12-12", false).await.unwrap().borrado);
+        assert!(
+            borrar_respaldo(&d, "2026-12-12", false)
+                .await
+                .unwrap()
+                .borrado
+        );
         assert_eq!(
             respaldos(&d)
                 .unwrap()
@@ -126,9 +131,17 @@ mod pruebas {
             borrar_respaldo(&d, "2026-12-13", false).await.unwrap(),
             cuidado("ultimo_completo")
         );
-        assert!(respaldos(&d).unwrap().len() == 1, "sin «aun así» no se borra");
+        assert!(
+            respaldos(&d).unwrap().len() == 1,
+            "sin «aun así» no se borra"
+        );
         // Hallazgo 19: con «aun así» (el usuario confirmó el aviso) se borra.
-        assert!(borrar_respaldo(&d, "2026-12-13", true).await.unwrap().borrado);
+        assert!(
+            borrar_respaldo(&d, "2026-12-13", true)
+                .await
+                .unwrap()
+                .borrado
+        );
         assert!(respaldos(&d).unwrap().is_empty());
         assert!(borrar_respaldo(&d, "no-existe", true).await.is_err());
     }

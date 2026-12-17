@@ -234,6 +234,50 @@ function casillasClaude(e, s, claude, vigilante, corto) {
   return c + v;
 }
 
+// Versión 3.6: «Usar en Claude Desktop» de una etiqueta o subetiqueta. Muestra el bloque para pegar en la
+// configuración de Claude Desktop (y el comando de Claude Code); BuildDesk no escribe esa configuración.
+const botonDesktop = (e) => `<button class="btn sm fantasma" data-desktop="${esc(e.id)}" title="Un conector para Claude Desktop que solo ve lo de esta etiqueta">Usar en Claude Desktop</button>`;
+
+function usarEnDesktop(s, id) {
+  const e = s.etiquetas.find((x) => x.id === id);
+  const k = (s.conectores || []).find((x) => x.etiqueta_id === id);
+  if (!e || !k) return;
+  const mono = 'style="font-family:Consolas,monospace;font-size:12px;white-space:pre-wrap"';
+  const sub = s.etiquetas.some((x) => x.madre_id === e.id);
+  cajon(
+    `Claude Desktop solo con «${e.ruta || e.nombre}»`,
+    `<p class="small">Así Claude Desktop tiene un conector de BuildDesk que <b>solo ve lo que tiene la etiqueta «${esc(e.ruta || e.nombre)}»</b>${e.madre_id ? " (no ve lo de su etiqueta madre ni lo de sus hermanas)" : sub ? " y sus subetiquetas" : ""}. Nunca ve lo Personal y no puede enviar nada.</p>
+    ${s.prendido ? "" : '<div class="info mb">Ahora Claude no puede leer BuildDesk: mientras no lo prenda en Configuración → Claude, este conector no ve nada.</div>'}
+    <ol class="small">
+      <li>En Claude Desktop, abra <b>Configuración → Desarrollador → Editar configuración</b>. Se abre la carpeta con el archivo <b>claude_desktop_config.json</b>: ábralo con el Bloc de notas.</li>
+      <li>Si el archivo está vacío o solo tiene <code>{}</code>, cambie todo por el bloque de abajo. Si ya tiene <b>«mcpServers»</b>, copie solo la parte de <b>«${esc(k.nombre)}»</b> y péguela dentro de «mcpServers», separada de las demás con una coma.</li>
+      <li>Guarde el archivo, cierre Claude Desktop del todo (también el ícono junto al reloj) y vuelva a abrirlo.</li>
+      <li>En cada proyecto o conversación de Claude Desktop, prenda solo el conector de esa empresa (<b>${esc(k.nombre)}</b>) y apague los de las demás, para que no se mezclen.</li>
+    </ol>
+    <div class="body" ${mono}>${esc(k.escritorio)}</div>
+    <div class="row mb"><span class="grow"></span><button class="btn sm primary" id="cd-copiar">Copiar</button></div>
+    <p class="small"><b>Para quitarlo:</b> borre la parte de «${esc(k.nombre)}» del mismo archivo y reinicie Claude Desktop. Si borra la etiqueta en BuildDesk, el conector deja de ver todo y le dice a Claude que esa etiqueta ya no existe.</p>
+    <p class="small"><b>En Claude Code</b> (si lo usa), en una terminal, una vez:</p>
+    <div class="body" ${mono}>${esc(k.agregar)}</div>
+    <div class="row mb"><span class="grow"></span><button class="btn sm" id="cd-copiar2">Copiar</button></div>
+    <p class="small muted">Para quitarlo de Claude Code: <span style="font-family:Consolas,monospace">${esc(k.quitar)}</span></p>`
+  );
+  const copiar = (t) => {
+    try {
+      copiarTexto(t);
+      aviso("Copiado.");
+    } catch (x) {
+      fallo(x);
+    }
+  };
+  $("cd-copiar").addEventListener("click", () => copiar(k.escritorio));
+  $("cd-copiar2").addEventListener("click", () => copiar(k.agregar));
+}
+
+function engancharDesktop(s) {
+  document.querySelectorAll("[data-desktop]").forEach((b) => b.addEventListener("click", () => usarEnDesktop(s, b.dataset.desktop)));
+}
+
 // Versión 3.5 (n.º 402): las carpetas de referencia de una etiqueta o subetiqueta. Claude las tiene en cuenta
 // primero; el Vigilante solo puede leer estas. Una que ya no está en el PC se marca, sin error.
 function carpetasEtiqueta(e, s) {
@@ -294,7 +338,7 @@ async function verClaude() {
   // Versión 3.4: junto a «Claude para esta etiqueta», el Vigilante de esa etiqueta (lee lo nuevo y propone respuestas).
   // Versión 3.5: las subetiquetas con sangría; su Claude va con el de la madre; cada una con sus carpetas.
   const etiquetas = s.etiquetas.length
-    ? s.etiquetas.map((e) => `<div class="fopt small" style="${e.madre_id ? "padding-left:22px" : ""}"><span>${esc(enLista(e))}</span><span class="row" style="gap:10px">${casillasClaude(e, s, "data-etiqueta", "data-vigilante", true)}</span></div>${carpetasEtiqueta(e, s)}`).join("")
+    ? s.etiquetas.map((e) => `<div class="fopt small" style="${e.madre_id ? "padding-left:22px" : ""}"><span>${esc(enLista(e))}</span><span class="row" style="gap:10px">${casillasClaude(e, s, "data-etiqueta", "data-vigilante", true)}${botonDesktop(e)}</span></div>${carpetasEtiqueta(e, s)}`).join("")
     : `<p class="small faint" style="padding:0 8px">Todavía no hay etiquetas. Se crean en Configuración → Etiquetas.</p>`;
   const nombreAnterior = (a) => (a.tipo === "principal" ? "Claude principal" : a.tipo === "chat" ? `Chat «${esc(a.nombre || "?")}»` : `Etiqueta «${esc(a.nombre || "(borrada)")}»`);
   const anteriores = s.anteriores.length
@@ -339,6 +383,7 @@ async function verClaude() {
     })
   );
   engancharCarpetas(verClaude);
+  engancharDesktop(s);
   if (f.leyendo) return pintarAnterior(s, f.leyendo);
   const charla = (f.charlas[f.sel] ||= { mensajes: [], pensando: false });
   if (!charla.pensando) {

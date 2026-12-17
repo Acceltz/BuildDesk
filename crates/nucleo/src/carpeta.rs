@@ -398,8 +398,16 @@ mod pruebas {
             "correo/a@b.example/2026-12/1.eml",
         ] {
             c.escribir(r, b"x").unwrap();
-            assert_eq!(marca(r).as_deref(), Some("[ZoneTransfer]\r\nZoneId=3\r\n"), "{r}");
-            assert_eq!(fs::read(c.raiz().join(r)).unwrap(), b"x", "el archivo no cambia");
+            assert_eq!(
+                marca(r).as_deref(),
+                Some("[ZoneTransfer]\r\nZoneId=3\r\n"),
+                "{r}"
+            );
+            assert_eq!(
+                fs::read(c.raiz().join(r)).unwrap(),
+                b"x",
+                "el archivo no cambia"
+            );
         }
         c.escribir("exportes/x.csv", b"x").unwrap();
         assert_eq!(marca("exportes/x.csv"), None);
@@ -408,8 +416,10 @@ mod pruebas {
 
     #[test]
     fn una_copia_no_va_a_onedrive_ni_a_dropbox() {
-        let e = revisar_copia_no_sincronizada(Path::new(r"C:\Users\alguien\OneDrive\Copias\x.builddesk"))
-            .unwrap_err();
+        let e = revisar_copia_no_sincronizada(Path::new(
+            r"C:\Users\alguien\OneDrive\Copias\x.builddesk",
+        ))
+        .unwrap_err();
         assert!(e.contains("OneDrive") && e.contains("memoria USB"), "{e}");
         assert!(revisar_copia_no_sincronizada(Path::new(r"D:\Dropbox (Personal)")).is_err());
         assert!(revisar_copia_no_sincronizada(Path::new(r"E:\Copias")).is_ok());

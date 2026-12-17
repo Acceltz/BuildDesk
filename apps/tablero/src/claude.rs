@@ -23,6 +23,87 @@ pub const PROGRAMA: &str = "builddesk-consola.exe";
 /// El nombre con que se registraba antes de la versión 3.2 (lo que el usuario pueda tener todavía en Claude).
 pub const CONECTOR_VIEJO: &str = "tablero";
 
+/// Versión 3.6: «Usar en Claude Desktop» en cada etiqueta y subetiqueta. Lo que la pantalla muestra para registrar
+/// a mano un conector que solo ve esa etiqueta (`TABLERO_ETIQUETA`): BuildDesk no escribe la configuración de
+/// Claude Desktop ni de Claude Code; el usuario lo pega o lo corre.
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
+pub struct ConectorDeEtiqueta {
+    pub etiqueta_id: String,
+    /// `builddesk-<etiqueta>` (con su madre si es subetiqueta), en minúsculas, sin tildes ni espacios; con un número
+    /// si dos quedan iguales.
+    pub nombre: String,
+    /// El bloque para `claude_desktop_config.json`, con su `mcpServers`.
+    pub escritorio: String,
+    /// Para Claude Code: agregarlo y quitarlo.
+    pub agregar: String,
+    pub quitar: String,
+}
+
+/// El nombre del conector de una etiqueta: «Cotizaciones › Empresa Á» → `builddesk-cotizaciones-empresa-a`.
+fn nombre_para_conector(ruta: &str) -> String {
+    let mut nombre = String::new();
+    for c in ruta.to_lowercase().chars() {
+        let c = match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            c if c.is_ascii_alphanumeric() => c,
+            _ => '-',
+        };
+        if c != '-' || !nombre.is_empty() && !nombre.ends_with('-') {
+            nombre.push(c);
+        }
+    }
+    let nombre = nombre.trim_end_matches('-');
+    format!(
+        "{CONECTOR}-{}",
+        if nombre.is_empty() {
+            "etiqueta"
+        } else {
+            nombre
+        }
+    )
+}
+
+/// Los conectores de cada etiqueta (`(id, ruta)`, en el orden de la pantalla) con el programa `programa`.
+pub fn conectores_de_etiquetas(
+    etiquetas: &[(String, String)],
+    programa: &str,
+) -> Vec<ConectorDeEtiqueta> {
+    let mut usados = std::collections::HashSet::new();
+    etiquetas
+        .iter()
+        .map(|(id, ruta)| {
+            let base = nombre_para_conector(ruta);
+            let mut nombre = base.clone();
+            let mut n = 2;
+            while !usados.insert(nombre.clone()) {
+                nombre = format!("{base}-{n}");
+                n += 1;
+            }
+            let escritorio = serde_json::to_string_pretty(&json!({"mcpServers": {&nombre: {
+                "command": programa,
+                "args": ["mcp"],
+                "env": {"TABLERO_ETIQUETA": id},
+            }}}))
+            .unwrap_or_default();
+            ConectorDeEtiqueta {
+                etiqueta_id: id.clone(),
+                agregar: format!(
+                    "claude mcp add {nombre} --scope user -e TABLERO_ETIQUETA={id} -- \"{programa}\" mcp"
+                ),
+                quitar: format!("claude mcp remove {nombre} --scope user"),
+                nombre,
+                escritorio,
+            }
+        })
+        .collect()
+}
+
 const VERSIONES: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// Lo más que se entrega de un texto largo (un correo con todo su hilo).
@@ -89,6 +170,9 @@ pub struct Contexto {
     /// Versión 3.4: el chat desde cuyo panel se le preguntó a Claude (`TABLERO_DESDE_CHAT`), para anotarlo en lo que
     /// propone. `None` en la sección Claude, la terminal y Claude Desktop.
     pub desde_chat: Option<String>,
+    /// Versión 3.6: la etiqueta del conector (`TABLERO_ETIQUETA`). Si ya no existe, el conector no ve nada y cada
+    /// herramienta lo dice.
+    pub etiqueta: Option<String>,
 }
 
 /// Atiende mensajes hasta que se cierra la entrada.
@@ -350,6 +434,21 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
         );
     }
     let (pool, org) = (&ctx.pool, ctx.org.as_str());
+    if let Some(e) = &ctx.etiqueta {
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM etiquetas WHERE organizacion_id = ? AND id = ?)",
+        )
+        .bind(org)
+        .bind(e)
+        .fetch_one(pool)
+        .await?;
+        if !existe {
+            bail!(
+                "esa etiqueta ya no existe en BuildDesk: este conector no ve nada. Quítelo de Claude (en Claude Desktop, \
+                 su parte en «mcpServers»)."
+            );
+        }
+    }
     let lista = match nombre {
         "contratos" => {
             filas(

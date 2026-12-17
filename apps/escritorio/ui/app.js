@@ -2017,6 +2017,7 @@ async function confClaude() {
       <div class="body" style="font-family:Consolas,monospace;font-size:12px">${esc(code)}</div>
       <div class="row"><span class="grow"></span><button class="btn sm" id="cl-copiar2">Copiar</button></div>
       <p class="small muted">Si lo conectó antes de que el programa se llamara BuildDesk, quite el de antes: en Claude Desktop, la parte de «tablero» en «mcpServers»; en Claude Code, <span style="font-family:Consolas,monospace">claude mcp remove tablero --scope user</span>.</p>
+      <p class="small">Este conector ve todo lo de trabajo. Para uno que solo vea lo de una empresa o proyecto, toque <b>«Usar en Claude Desktop»</b> en esa etiqueta (en la sección Claude o en Configuración → Etiquetas).</p>
       <p class="small muted">Para instalar una versión nueva de BuildDesk, cierre antes Claude Desktop y Claude Code (tienen abierto builddesk-consola.exe).</p>
       <p class="small muted">Después pídale a Claude, por ejemplo: «Revisa los correos de trabajo de esta semana en BuildDesk y propón contrato y prioridad a los que no tengan».</p>
     </div>`;

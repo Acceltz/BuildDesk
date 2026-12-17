@@ -667,7 +667,9 @@ async fn borrar_un_chat_quita_las_sesiones_de_sus_borradores() {
     let mut c = canal();
     whatsapp_de_prueba(&b, &mut c).await;
     let claude = b.carpeta.raiz().parent().unwrap().join("claude-code");
-    let proyecto = claude.join("projects").join("K--datos-claude-vigilante-etiqueta-a");
+    let proyecto = claude
+        .join("projects")
+        .join("K--datos-claude-vigilante-etiqueta-a");
     std::fs::create_dir_all(&proyecto).unwrap();
     let sesion = |n: u8| format!("00000000-0000-4000-8000-00000000000{n}");
     for n in 1..=4 {
@@ -741,17 +743,21 @@ async fn lo_borrado_no_se_queda_en_la_copia_semanal() {
         std::fs::create_dir_all(f.parent().unwrap()).unwrap();
         std::fs::write(&f, b"foto").unwrap();
     }
-    let otro = usb.join("BuildDesk").join("whatsapp/medios/chat/2026-12/otra.jpg");
+    let otro = usb
+        .join("BuildDesk")
+        .join("whatsapp/medios/chat/2026-12/otra.jpg");
     std::fs::write(&otro, b"otra").unwrap();
     let apuntar = |r: &'static str| {
         let pool = b.pool.clone();
         async move {
-            sqlx::query("INSERT INTO archivos_por_borrar (organizacion_id, ruta, desde) VALUES (?, ?, 'x')")
-                .bind(ORG)
-                .bind(r)
-                .execute(&pool)
-                .await
-                .unwrap();
+            sqlx::query(
+                "INSERT INTO archivos_por_borrar (organizacion_id, ruta, desde) VALUES (?, ?, 'x')",
+            )
+            .bind(ORG)
+            .bind(r)
+            .execute(&pool)
+            .await
+            .unwrap();
         }
     };
     apuntar(ruta).await;
@@ -762,7 +768,10 @@ async fn lo_borrado_no_se_queda_en_la_copia_semanal() {
     assert!(!b.carpeta.raiz().join(ruta).exists());
     assert!(!usb.join("BuildDesk").join(ruta).exists());
     assert!(!usb.join("Tablero").join(ruta).exists());
-    assert!(otro.exists(), "no es un espejo: lo que solo está en la copia se queda");
+    assert!(
+        otro.exists(),
+        "no es un espejo: lo que solo está en la copia se queda"
+    );
     // Disco desconectado: aquí se borra igual.
     std::fs::remove_dir_all(&usb).unwrap();
     let ruta2 = "correo/a/2026-12/1.eml";

@@ -491,7 +491,9 @@ fn negado(
 /// Devuelve (lo que no se lee ni se escribe, lo que no se escribe), sin `Read(` ni `Edit(`. `entorno` lee las
 /// variables (en las pruebas, unas falsas). Claude Code compara estas rutas sin mirar mayúsculas y con `\` o `/`
 /// (probado a mano con el CLI, versión 3.6).
-fn de_claude_y_de_windows(entorno: &dyn Fn(&str) -> Option<OsString>) -> (Vec<String>, Vec<String>) {
+fn de_claude_y_de_windows(
+    entorno: &dyn Fn(&str) -> Option<OsString>,
+) -> (Vec<String>, Vec<String>) {
     let mut privado = Vec::new();
     // En cualquier carpeta de cualquier disco (`//**/` es desde la raíz).
     let mut sin_escribir: Vec<String> = [
@@ -937,7 +939,11 @@ mod pruebas {
         ] {
             assert!(niega.contains(&regla.to_string()), "falta {regla}");
         }
-        assert!(niega.iter().any(|r| r.starts_with("Read(") && r.ends_with("/.claude.json)")));
+        assert!(
+            niega
+                .iter()
+                .any(|r| r.starts_with("Read(") && r.ends_with("/.claude.json)"))
+        );
         // Su carpeta queda libre (ninguna regla la toca entera ni toca el camino hasta ella), y el código no se niega
         // (el usuario solo pidió cerrar la carpeta del programa).
         let c = patron(&codigo);
