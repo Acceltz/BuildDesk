@@ -338,7 +338,7 @@ async function verClaude() {
   // Versión 3.4: junto a «Claude para esta etiqueta», el Vigilante de esa etiqueta (lee lo nuevo y propone respuestas).
   // Versión 3.5: las subetiquetas con sangría; su Claude va con el de la madre; cada una con sus carpetas.
   const etiquetas = s.etiquetas.length
-    ? s.etiquetas.map((e) => `<div class="fopt small" style="${e.madre_id ? "padding-left:22px" : ""}"><span>${esc(enLista(e))}</span><span class="row" style="gap:10px">${casillasClaude(e, s, "data-etiqueta", "data-vigilante", true)}${botonDesktop(e)}</span></div>${carpetasEtiqueta(e, s)}`).join("")
+    ? s.etiquetas.map((e) => `<div class="fopt small" style="${e.madre_id ? "padding-left:22px" : ""}"><span>${esc(enLista(e))}</span><span class="row" style="gap:10px">${casillasClaude(e, s, "data-etiqueta", "data-vigilante", true)}</span></div>${carpetasEtiqueta(e, s)}<div style="padding-left:${e.madre_id ? 30 : 8}px">${botonDesktop(e)}</div>`).join("")
     : `<p class="small faint" style="padding:0 8px">Todavía no hay etiquetas. Se crean en Configuración → Etiquetas.</p>`;
   const nombreAnterior = (a) => (a.tipo === "principal" ? "Claude principal" : a.tipo === "chat" ? `Chat «${esc(a.nombre || "?")}»` : `Etiqueta «${esc(a.nombre || "(borrada)")}»`);
   const anteriores = s.anteriores.length

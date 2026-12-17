@@ -66,7 +66,7 @@ async function formularioLista() {
 }
 
 // Corre un comando con el botón apagado mientras trabaja; al final vuelve a pintar la lista.
-async function enLista(boton, comando, datos, hecho) {
+async function pedirParaLista(boton, comando, datos, hecho) {
   if (boton) boton.disabled = true;
   try {
     const r = await pedir(comando, datos);
@@ -137,31 +137,31 @@ async function verLista(id) {
       vol();
     }, fallo)
   );
-  $("l-carpetas").addEventListener("click", (e) => enLista(e.currentTarget, "agregar_a_lista", { id, carpetas: true }, (r) => `Se copiaron ${r.copiados} documentos${r.saltados ? ` (${r.saltados} no sirven o son muy grandes)` : ""}.`));
-  $("l-archivos").addEventListener("click", (e) => enLista(e.currentTarget, "agregar_a_lista", { id, carpetas: false }, (r) => `Se copiaron ${r.copiados} documentos${r.saltados ? ` (${r.saltados} no sirven o son muy grandes)` : ""}.`));
+  $("l-carpetas").addEventListener("click", (e) => pedirParaLista(e.currentTarget, "agregar_a_lista", { id, carpetas: true }, (r) => `Se copiaron ${r.copiados} documentos${r.saltados ? ` (${r.saltados} no sirven o son muy grandes)` : ""}.`));
+  $("l-archivos").addEventListener("click", (e) => pedirParaLista(e.currentTarget, "agregar_a_lista", { id, carpetas: false }, (r) => `Se copiaron ${r.copiados} documentos${r.saltados ? ` (${r.saltados} no sirven o son muy grandes)` : ""}.`));
   pedir("etiquetas").then((ets) => {
     $("l-etiqueta").insertAdjacentHTML("beforeend", sinPersonal(ets).map((e) => `<option value="${esc(e.id)}">${esc(e.nombre)}</option>`).join(""));
   }, fallo);
-  $("l-etiqueta").addEventListener("change", (e) => e.target.value && enLista(null, "agregar_etiqueta_lista", { id, etiqueta: e.target.value }, (n) => `${n} filas nuevas de esa etiqueta.`));
+  $("l-etiqueta").addEventListener("change", (e) => e.target.value && pedirParaLista(null, "agregar_etiqueta_lista", { id, etiqueta: e.target.value }, (n) => `${n} filas nuevas de esa etiqueta.`));
   $("l-adjuntos").addEventListener("click", (e) => {
     aviso("Claude está escogiendo adjuntos… puede tardar.");
-    enLista(e.currentTarget, "buscar_adjuntos_lista", { id, palabras: $("l-palabras").value }, (r) => `Claude escogió ${r.copiados} adjuntos.`);
+    pedirParaLista(e.currentTarget, "buscar_adjuntos_lista", { id, palabras: $("l-palabras").value }, (r) => `Claude escogió ${r.copiados} adjuntos.`);
   });
   $("l-leer").addEventListener("click", (e) => {
     aviso("Claude está leyendo los documentos… puede tardar unos minutos.");
-    enLista(e.currentTarget, "leer_lista", { id }, (r) => `Leídos ${r.archivos} documentos: ${r.filas_nuevas} filas nuevas${r.con_error ? `; ${r.con_error} no se pudieron leer` : ""}.`);
+    pedirParaLista(e.currentTarget, "leer_lista", { id }, (r) => `Leídos ${r.archivos} documentos: ${r.filas_nuevas} filas nuevas${r.con_error ? `; ${r.con_error} no se pudieron leer` : ""}.`);
   });
   eventosTabla(v);
   $("l-juntar").addEventListener("click", (e) => {
     const filas = [...document.querySelectorAll("[data-sel]:checked")].map((c) => c.dataset.sel);
-    enLista(e.currentTarget, "juntar_filas_lista", { id, filas }, () => "Filas juntas.");
+    pedirParaLista(e.currentTarget, "juntar_filas_lista", { id, filas }, () => "Filas juntas.");
   });
   $("l-agregar-fila").addEventListener("click", () => editarFila(v, null));
   if (revisada) {
-    $("l-desrevisar").addEventListener("click", (e) => enLista(e.currentTarget, "revisada_lista", { id, si: false }));
+    $("l-desrevisar").addEventListener("click", (e) => pedirParaLista(e.currentTarget, "revisada_lista", { id, si: false }));
     eventosRevisada(v);
   } else {
-    $("l-revisada").addEventListener("click", (e) => enLista(e.currentTarget, "revisada_lista", { id, si: true }, () => "Revisada: se buscó a cada uno en sus chats y correos y se propuso el camino."));
+    $("l-revisada").addEventListener("click", (e) => pedirParaLista(e.currentTarget, "revisada_lista", { id, si: true }, () => "Revisada: se buscó a cada uno en sus chats y correos y se propuso el camino."));
   }
 }
 
@@ -184,10 +184,10 @@ function tablaFilas(v) {
 }
 
 function eventosTabla(v) {
-  document.querySelectorAll("[data-escribir]").forEach((c) => c.addEventListener("change", () => enLista(null, "escoger_fila_lista", { fila: c.dataset.escribir, escribirle: c.checked })));
+  document.querySelectorAll("[data-escribir]").forEach((c) => c.addEventListener("change", () => pedirParaLista(null, "escoger_fila_lista", { fila: c.dataset.escribir, escribirle: c.checked })));
   document.querySelectorAll("[data-editar]").forEach((b) => b.addEventListener("click", () => editarFila(v, v.filas.find((f) => f.id === b.dataset.editar))));
-  document.querySelectorAll("[data-quitar]").forEach((b) => conConfirmacion(b, "¿Quitar?", () => enLista(b, "quitar_fila_lista", { fila: b.dataset.quitar })));
-  document.querySelectorAll("[data-camino]").forEach((s) => s.addEventListener("change", () => enLista(null, "camino_fila_lista", { fila: s.dataset.camino, camino: s.value })));
+  document.querySelectorAll("[data-quitar]").forEach((b) => conConfirmacion(b, "¿Quitar?", () => pedirParaLista(b, "quitar_fila_lista", { fila: b.dataset.quitar })));
+  document.querySelectorAll("[data-camino]").forEach((s) => s.addEventListener("change", () => pedirParaLista(null, "camino_fila_lista", { fila: s.dataset.camino, camino: s.value })));
 }
 
 function editarFila(v, f) {
@@ -256,18 +256,18 @@ function eventosRevisada(v) {
   const mover = (n, a) => {
     const orden = [...v.caminos];
     [orden[n], orden[a]] = [orden[a], orden[n]];
-    enLista(null, "caminos_lista", { id, orden });
+    pedirParaLista(null, "caminos_lista", { id, orden });
   };
   document.querySelectorAll("[data-subir]").forEach((b) => b.addEventListener("click", () => mover(+b.dataset.subir, +b.dataset.subir - 1)));
   document.querySelectorAll("[data-bajar]").forEach((b) => b.addEventListener("click", () => mover(+b.dataset.bajar, +b.dataset.bajar + 1)));
-  $("l-buscar").addEventListener("click", (e) => enLista(e.currentTarget, "buscar_otra_vez_lista", { id }, () => "Listo: se buscó otra vez."));
+  $("l-buscar").addEventListener("click", (e) => pedirParaLista(e.currentTarget, "buscar_otra_vez_lista", { id }, () => "Listo: se buscó otra vez."));
   const guardarBase = () => pedir("mensaje_base_lista", { id, quien: $("l-quien").value, base: $("l-base").value });
   $("l-guardar-base").addEventListener("click", () => guardarBase().then(() => aviso("Guardado."), fallo));
   $("l-base-claude").addEventListener("click", async (e) => {
     try {
       await guardarBase();
       aviso("Claude está escribiendo el mensaje base…");
-      await enLista(e.currentTarget, "base_claude_lista", { id }, () => "Listo: revise el mensaje base y cámbielo si quiere.");
+      await pedirParaLista(e.currentTarget, "base_claude_lista", { id }, () => "Listo: revise el mensaje base y cámbielo si quiere.");
     } catch (err) {
       fallo(err);
     }
@@ -276,14 +276,14 @@ function eventosRevisada(v) {
     try {
       await guardarBase();
       aviso("Claude está adaptando los mensajes… puede tardar.");
-      await enLista(e.currentTarget, "adaptar_lista", { id }, (n) => `${n} mensajes listos para revisar y aprobar.`);
+      await pedirParaLista(e.currentTarget, "adaptar_lista", { id }, (n) => `${n} mensajes listos para revisar y aprobar.`);
     } catch (err) {
       fallo(err);
     }
   });
-  $("l-aprobar-todos")?.addEventListener("click", (e) => enLista(e.currentTarget, "aprobar_lista", { id, fila: null }, (n) => `${n} mensajes aprobados.`));
-  document.querySelectorAll("[data-guardar-msj]").forEach((b) => b.addEventListener("click", () => enLista(b, "editar_mensaje_lista", { fila: b.dataset.guardarMsj, texto: document.querySelector(`[data-mensaje="${b.dataset.guardarMsj}"]`).value }, () => "Guardado.")));
-  document.querySelectorAll("[data-aprobar]").forEach((b) => b.addEventListener("click", () => enLista(b, "aprobar_lista", { id, fila: b.dataset.aprobar }, () => "Aprobado.")));
+  $("l-aprobar-todos")?.addEventListener("click", (e) => pedirParaLista(e.currentTarget, "aprobar_lista", { id, fila: null }, (n) => `${n} mensajes aprobados.`));
+  document.querySelectorAll("[data-guardar-msj]").forEach((b) => b.addEventListener("click", () => pedirParaLista(b, "editar_mensaje_lista", { fila: b.dataset.guardarMsj, texto: document.querySelector(`[data-mensaje="${b.dataset.guardarMsj}"]`).value }, () => "Guardado.")));
+  document.querySelectorAll("[data-aprobar]").forEach((b) => b.addEventListener("click", () => pedirParaLista(b, "aprobar_lista", { id, fila: b.dataset.aprobar }, () => "Aprobado.")));
   document.querySelectorAll("[data-copiar]").forEach((b) =>
     b.addEventListener("click", () => {
       try {
@@ -295,10 +295,10 @@ function eventosRevisada(v) {
     })
   );
   document.querySelectorAll("[data-enviar]").forEach((b) => b.addEventListener("click", () => pedir("enviar_fila_lista").catch(fallo)));
-  document.querySelectorAll("[data-enviado]").forEach((b) => b.addEventListener("click", () => enLista(b, "enviado_lista", { fila: b.dataset.enviado }, () => "Anotado: ahora se esperan sus respuestas.")));
+  document.querySelectorAll("[data-enviado]").forEach((b) => b.addEventListener("click", () => pedirParaLista(b, "enviado_lista", { fila: b.dataset.enviado }, () => "Anotado: ahora se esperan sus respuestas.")));
   $("l-respuestas").addEventListener("click", (e) => {
     aviso("Claude está leyendo las respuestas…");
-    enLista(e.currentTarget, "respuestas_lista", { id }, (n) => `${n} respuestas leídas.`);
+    pedirParaLista(e.currentTarget, "respuestas_lista", { id }, (n) => `${n} respuestas leídas.`);
   });
   $("l-cuadro").addEventListener("click", async () => {
     try {

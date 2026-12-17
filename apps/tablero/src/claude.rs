@@ -85,12 +85,15 @@ pub fn conectores_de_etiquetas(
                 nombre = format!("{base}-{n}");
                 n += 1;
             }
-            let escritorio = serde_json::to_string_pretty(&json!({"mcpServers": {&nombre: {
-                "command": programa,
-                "args": ["mcp"],
-                "env": {"TABLERO_ETIQUETA": id},
-            }}}))
-            .unwrap_or_default();
+            // A mano para que salga en el orden en que se lee (serde_json ordena las llaves).
+            let texto = |t: &str| Value::from(t).to_string();
+            let escritorio = format!(
+                "{{\n  \"mcpServers\": {{\n    {}: {{\n      \"command\": {},\n      \"args\": [\"mcp\"],\n      \
+                 \"env\": {{ \"TABLERO_ETIQUETA\": {} }}\n    }}\n  }}\n}}",
+                texto(&nombre),
+                texto(programa),
+                texto(id)
+            );
             ConectorDeEtiqueta {
                 etiqueta_id: id.clone(),
                 agregar: format!(

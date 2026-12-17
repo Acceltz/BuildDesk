@@ -2565,7 +2565,8 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
 
 415. *Versión 3.6.* **El último respaldo se puede borrar, con aviso.** Antes BuildDesk se negaba a borrar el único
     respaldo completo y el más reciente sano. Ahora explica qué pasa («Si lo borra y la base se daña, no habrá de
-    dónde recuperarla…») y deja borrarlo con un botón rojo «Borrar de todos modos» y la confirmación de siempre. La
+    dónde recuperarla…») y deja borrarlo con un botón rojo «Borrar de todos modos» y la confirmación de siempre. Si
+    se borra el de hoy, el respaldo diario lo vuelve a hacer enseguida (no cambia: el aviso lo dice). La
     pantalla reconoce el caso por un código (`ultimo_completo`, `mas_reciente_sano`), no por el texto. El respaldo de
     antes de borrar, la poda y el respaldo diario no cambian.
 
@@ -2589,6 +2590,10 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
       de mostrar el error.
     - «Hoy», WhatsApp y Propuestas no se pintan si mientras leían la base el usuario se fue a otra sección (antes la
       vieja se pintaba encima de la nueva).
+    - Al mirar la pantalla al juntar la versión salió otro error del mismo tipo, de la 3.5: `app.js` y `listas.js`
+      declaraban los dos `enLista`, así que el navegador no cargaba `listas.js` y la sección Listas no funcionaba. El de
+      `listas.js` se llama ahora `pedirParaLista`, y una prueba (`apps/escritorio/tests/pantalla.rs`) falla si un nombre
+      de primer nivel se repite entre dos archivos de `ui/`.
 
 418. *Versión 3.6.* **Cuándo un chat espera su respuesta (hallazgo 17).** Palabras del usuario: «en "lo de hoy" me
     muestra cosas de chats pendientes pero si abro esos chats no hay nada pendiente». No era Claude: era la regla

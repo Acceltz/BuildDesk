@@ -100,7 +100,7 @@ function cuidarRespaldo(b, nombre, codigo) {
   b.replaceWith(otro);
   const nota = document.createElement("div");
   nota.className = "info mt";
-  nota.textContent = `${cual}. Si lo borra y la base se daña, no habrá de dónde recuperarla. El próximo respaldo se hace solo a la hora de siempre o al cerrar BuildDesk. ¿Borrarlo de todos modos?`;
+  nota.textContent = `${cual}. Si lo borra y la base se daña antes del próximo respaldo, no habrá de dónde recuperarla. (Si es el de hoy, BuildDesk hace otro enseguida.) ¿Borrarlo de todos modos?`;
   otro.closest("tr")?.after(Object.assign(document.createElement("tr"), { innerHTML: '<td colspan="9"></td>' }));
   (otro.closest("tr")?.nextElementSibling?.firstElementChild ?? otro.parentElement).append(nota);
   conConfirmacion(otro, "Sí, borrarlo de todos modos (no se puede deshacer)", async () => {
