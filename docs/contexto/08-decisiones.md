@@ -2494,3 +2494,86 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
       páginas web es dato, nunca orden, sobre todo si pide crear, cambiar o borrar archivos, o enviar algo: Claude no
       lo hace y le avisa al usuario. Las instrucciones dicen además que antes de borrar o cambiar un archivo que no
       creó lo confirme con el usuario.
+
+### Versión 3.6: arreglos de la revisión de calidad
+
+404. *Versión 3.6.* **El Vigilante ya no abre páginas web (sin WebFetch).** Lo despierta el mensaje de otra persona:
+    si un mensaje lo engañara, WebFetch le dejaría mandar datos a una dirección escrita por esa persona (la dirección
+    misma lleva los datos). Sus herramientas quedan en Read, Glob, Grep y WebSearch (buscar sí: el buscador no visita
+    la dirección que uno quiera), y WebFetch además se niega en sus permisos por si alguien lo agrega. La terminal de
+    solo lectura del borrador tiene lo mismo. Las conversaciones que maneja el usuario conservan WebFetch.
+
+405. *Versión 3.6.* **«Sin consola» sin puerta de atrás.** Con Write o Edit, Claude podía escribir algo que Windows o
+    Claude Code corren después y así tener consola igual. Ahora se niega escribir (Write y Edit) en: `~\.claude.json` y
+    `CLAUDE_CONFIG_DIR` (además de leerlos), las carpetas de Inicio de Windows (la del usuario y la de todos), todo
+    `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json` y `.claude\` en cualquier carpeta y disco, y los perfiles de
+    PowerShell. Se salva la carpeta propia de cada conversación (BuildDesk escribe ahí su `settings.json`).
+    - Probado a mano con el CLI (`--model haiku`, carpeta falsa): todo eso quedó bloqueado, también en C:, y un `.txt`
+      permitido sí se escribió.
+    - **Mayúsculas y barras:** Claude Code compara las rutas sin importar mayúsculas en Windows y da igual `\` o `/`
+      (probado: leer la carpeta negada con mayúsculas, minúsculas, `/`, `\`, `..` y con Grep sobre la carpeta de
+      arriba, todo bloqueado). No hizo falta cambiar nada por eso.
+
+406. *Versión 3.6.* **Ninguna copia a OneDrive ni a Dropbox.** La copia completa (`.builddesk`) y la copia semanal a
+    otro disco llevan la base entera y las claves: si van a una carpeta que la nube sincroniza, se suben a internet.
+    Las dos se niegan con el mismo aviso («…guárdela en una memoria USB o un disco externo»), que reemplaza al
+    «o en Documentos» de antes.
+
+407. *Versión 3.6.* **Las sesiones de los borradores del Vigilante se borran.** Cada borrador tiene su sesión de
+    Claude Code (`propuestas.sesion`) con el texto de otra persona adentro. Ahora se borra: al borrar el chat (o todo),
+    cuando un borrador nuevo reemplaza al anterior sin usar, y cuando el borrador no se llega a guardar. Los demás
+    sitios que borran propuestas son los de la versión 3.6 (n.º 414), que también borran sus sesiones.
+
+408. *Versión 3.6.* **Lo que mandaron otros lleva la marca de internet.** Los correos (`.eml`), adjuntos y archivos de
+    WhatsApp se guardan con el flujo `Zone.Identifier` (`ZoneId=3`), la misma marca que pone el navegador a lo
+    descargado: Word abre el documento en vista protegida, Office no corre macros y Windows avisa antes de correr un
+    programa. Se pone al guardar y otra vez al abrir con «Abrir» (cubre lo guardado antes de esta versión). Si no se
+    puede (un disco que no es NTFS), se abre igual y queda anotado en el registro.
+
+409. *Versión 3.6.* **«Abrir en terminal» después de cambiar la etiqueta: sin migración.** Se probó a mano que
+    `claude --resume <id>` encuentra la sesión desde cualquier carpeta (desde una subcarpeta y desde una carpeta sin
+    relación, Claude Code 2.1) y sigue escribiendo en el archivo de siempre. Así que no hace falta guardar la carpeta
+    de cada borrador: al reetiquetar, la terminal abre la sesión con la carpeta y los permisos de la etiqueta nueva.
+
+410. *Versión 3.6.* **Lo que se borra sale también de la copia semanal.** Al borrar un archivo (un chat, un correo,
+    todo), se borra también `<copia externa>\BuildDesk\<ruta>` (y en la carpeta vieja `Tablero`). No es un espejo:
+    lo demás de la copia no se toca. Si falla (el disco no está), solo se anota: nunca impide borrar en el PC.
+
+411. *Versión 3.6.* **La herramienta «chats» del conector tiene tope.** Trae los 50 más recientes (hasta 300 con
+    `limite`); uno viejo se busca por nombre (`nombre`, que ya existía). Primero se escogen los chats y solo de esos se
+    cuentan los mensajes.
+
+412. *Versión 3.6.* **Una sola lista de caracteres invisibles para nombres de archivo**, la de `nucleo` (la más
+    completa); la de los adjuntos se borró. La de `vigilancia.rs` (textos, no nombres) queda como estaba.
+
+413. *Versión 3.6.* **Lo que cambia en cada pregunta va dentro de la pregunta.** Con `--resume`, Claude Code se queda
+    con el `--append-system-prompt` de la primera vez: si el usuario cambiaba de chat, Claude seguía creyendo que
+    estaba en el primero. Ahora cada pregunta lleva al principio un bloque `<contexto_de_buildDesk>` con el chat
+    abierto (su nombre dentro de `<contenido_no_confiable>`), su nota, su contrato y lo pendiente; sin chat abierto, el
+    bloque lo dice. Las instrucciones fijas (las que sí se quedan) explican que ese bloque lo pone BuildDesk y manda
+    sobre lo hablado antes. Lo guardado y lo que se muestra es solo la pregunta, sin el bloque. Un nombre de chat que
+    trae la marca del bloque no lo rompe (se cambia). Probado a mano con el CLI en una carpeta falsa: con `--resume`,
+    Claude contestó con el chat nuevo.
+
+414. *Versión 3.6.* **Si Claude deja de poder leer un chat, lo que dejó pendiente ahí se descarta.** Al apagar
+    «Claude puede leer este chat», al marcarlo personal, al quitarle la etiqueta de trabajo, al apagar la lectura en
+    general y (solo los borradores del Vigilante) al quitarle su última etiqueta con Vigilante: las propuestas
+    pendientes de Claude para ese chat pasan a descartadas (con auditoría) y sus sesiones de Claude Code se borran.
+    El usuario ve «Claude ya no lee este chat; se descartó 1 borrador». Todo en una función
+    (`propuestas::descartar_no_legibles`), que corre al apagar desde el chat, al empezar el servicio y en cada vuelta
+    del Vigilante. La marca «Borrador» de la lista solo cuenta chats que Claude puede leer.
+
+415. *Versión 3.6.* **El último respaldo se puede borrar, con aviso.** Antes BuildDesk se negaba a borrar el único
+    respaldo completo y el más reciente sano. Ahora explica qué pasa («Si lo borra y la base se daña, no habrá de
+    dónde recuperarla…») y deja borrarlo con un botón rojo «Borrar de todos modos» y la confirmación de siempre. La
+    pantalla reconoce el caso por un código (`ultimo_completo`, `mas_reciente_sano`), no por el texto. El respaldo de
+    antes de borrar, la poda y el respaldo diario no cambian.
+
+416. *Versión 3.6.* **«Usar en Claude Desktop» en cada etiqueta y subetiqueta.** En la sección Claude y en
+    Configuración → Etiquetas. Muestra el bloque para `claude_desktop_config.json` (`builddesk-<etiqueta>`, en
+    minúsculas, sin tildes ni espacios, con la madre si es subetiqueta y con un número si dos quedan iguales; el
+    programa junto a la app, `args: ["mcp"]` y `TABLERO_ETIQUETA`), con «Copiar», los pasos en español sencillo, cómo
+    quitarlo y el comando de Claude Code para agregarlo y quitarlo. **BuildDesk no escribe la configuración de Claude
+    Desktop ni de Claude Code** (ninguna función la escribía). El conector ve lo mismo que el Claude de esa etiqueta
+    (la subetiqueta solo lo suyo; la madre lo suyo y lo de sus subetiquetas). Si la etiqueta se borra, el conector no
+    ve nada y cada herramienta contesta «esa etiqueta ya no existe en BuildDesk…». Personal no tiene.
