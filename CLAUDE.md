@@ -100,6 +100,7 @@ apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras es
                   ui/avisos.js y ui/correo_html.js con src/datos/archivos.rs, avisos.rs, correo_html.rs y
                   src/comandos_avisos.rs (archivos por chat, avisos de Windows, correo con formato); el grupo y la
                   etiqueta de cada aviso, para quitarlo al borrar, en apps/tablero/src/avisos.rs
+                  versión 3.8: ui/cola.js (las preguntas a Claude en cola, en el panel, la sección Claude y la barra)
 ```
 
 ## La app (paso 4)
@@ -167,6 +168,9 @@ Desde la 3.7 (n.º 464) el bloque es corto (`fijas::contexto_del_turno` y `fijas
 pantalla y la hora, o «sin cambios» si es igual al turno anterior (`claude_conversaciones.ultimo_contexto`); lo fijo
 va solo en las instrucciones y, si cambian, una vez en el bloque (`claude_conversaciones.instrucciones`, la huella).
 Lo pendiente no va en el bloque: el orquestador lo pide con la herramienta `pendientes`.
+Desde la 3.8 las preguntas a una misma conversación esperan su turno, en orden de llegada (`fijas::esperar_turno`,
+una fila por conversación; las distintas van en paralelo), y la pantalla deja las que se escriben mientras Claude
+contesta «En cola» (`ui/cola.js`, solo en memoria).
 Sin memoria propia de Claude Code ni CLAUDE.md. **La única ventana que abre el Tablero** es «Abrir en terminal»
 (`asistente/terminal.rs`, marcada «VENTANA PEDIDA»; `tests/sin_ventanas.rs` solo acepta esa), y solo al tocar el
 botón; todo otro programa externo va con `CREATE_NO_WINDOW`.
