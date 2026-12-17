@@ -23,6 +23,7 @@ pub mod resumen;
 pub mod sesiones;
 pub mod terminal;
 mod vigilancia;
+pub mod vigilante;
 pub use nota::{Nota, nota, poner_nota};
 pub use programa::{
     Programa, buscar as buscar_programa, carpeta_para_escribir, desde_archivo, version,

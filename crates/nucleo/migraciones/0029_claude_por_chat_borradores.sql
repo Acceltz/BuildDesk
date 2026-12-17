@@ -19,13 +19,24 @@ ALTER TABLE propuestas ADD COLUMN pedido_en TEXT;
 ALTER TABLE propuestas ADD COLUMN automatica INTEGER NOT NULL DEFAULT 0 CHECK (automatica IN (0, 1));
 ALTER TABLE propuestas ADD COLUMN urgente INTEGER NOT NULL DEFAULT 0 CHECK (urgente IN (0, 1));
 
--- 3. El Vigilante de Claude (n.º 396): prendido o apagado (sin fila: prendido) y si deja un aviso de Windows con
---    cada borrador (sin fila: no). Va en la base y no en config.toml: se prende y se apaga sin reabrir BuildDesk.
+-- 3. El Vigilante de Claude (n.º 396). El interruptor general: prendido o apagado (sin fila: prendido) y si deja un
+--    aviso de Windows con cada borrador (sin fila: no). Va en la base y no en config.toml: se prende y se apaga sin
+--    reabrir BuildDesk. Apagarlo no olvida qué etiquetas tienen el Vigilante prendido (tabla de abajo).
 CREATE TABLE claude_vigilante (
     organizacion_id  TEXT PRIMARY KEY REFERENCES organizaciones(id),
     prendido         INTEGER NOT NULL DEFAULT 1 CHECK (prendido IN (0, 1)),
     avisar           INTEGER NOT NULL DEFAULT 0 CHECK (avisar IN (0, 1)),
     actualizado      TEXT NOT NULL
+);
+
+-- Las etiquetas con el Vigilante prendido (sin fila: apagado, así viene). Solo se vigilan los chats que Claude puede
+-- leer y que tienen al menos una de estas etiquetas; Personal nunca. Sin llave a etiquetas, como claude_etiquetas
+-- (0025): se cruza siempre con etiquetas.
+CREATE TABLE claude_vigilante_etiquetas (
+    organizacion_id  TEXT NOT NULL REFERENCES organizaciones(id),
+    etiqueta_id      TEXT NOT NULL,
+    prendida         TEXT NOT NULL,   -- desde cuándo
+    PRIMARY KEY (organizacion_id, etiqueta_id)
 );
 
 -- Hasta dónde leyó el Vigilante lo nuevo de cada chat (la fecha del último mensaje ya revisado): lo mismo no se le
@@ -37,8 +48,9 @@ CREATE TABLE claude_revisados (
     PRIMARY KEY (organizacion_id, chat_id)
 );
 
--- 4. Las consultas del Vigilante también se cuentan (uso 'vigilante' para leer y 'borrador' para escribir). Desde
---    la versión 3.4 no hay tope del día (n.º 397): la cuenta solo se muestra («hoy: N consultas»).
+-- 4. Las consultas del Vigilante también se cuentan (uso 'vigilante' para leer, con Haiku, y 'borrador' para
+--    escribir, con Opus). Desde la versión 3.4 no hay tope del día (n.º 397): la cuenta solo se muestra («hoy: N
+--    consultas»).
 CREATE TABLE claude_consultas_nueva (
     id               TEXT PRIMARY KEY,
     organizacion_id  TEXT NOT NULL REFERENCES organizaciones(id),

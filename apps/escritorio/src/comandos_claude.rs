@@ -84,3 +84,23 @@ pub async fn claude_pendientes(e: Pedido<'_>) -> R<Vec<Pendiente>> {
 pub async fn claude_terminal(e: Pedido<'_>, ambito: String) -> R<()> {
     datos::claude::abrir_terminal(e.datos()?, &ambito).await
 }
+
+/// Versión 3.4: el Vigilante de Claude (la barra de abajo, la sección Claude y Configuración → Claude).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn vigilante_barra(e: Pedido<'_>) -> R<tablero::asistente::vigilante::Barra> {
+    datos::claude::barra_vigilante(e.datos()?).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn vigilante_poner(
+    e: Pedido<'_>,
+    prendido: Option<bool>,
+    avisar: Option<bool>,
+) -> R<()> {
+    datos::claude::poner_vigilante(e.datos()?, prendido, avisar).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn vigilante_etiqueta(e: Pedido<'_>, etiqueta_id: String, prender: bool) -> R<()> {
+    datos::claude::vigilante_etiqueta(e.datos()?, &etiqueta_id, prender).await
+}

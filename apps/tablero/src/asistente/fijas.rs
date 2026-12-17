@@ -81,14 +81,19 @@ pub struct EtiquetaClaude {
     pub id: String,
     pub nombre: String,
     pub prendida: bool,
+    /// Versión 3.4 (n.º 396): el Vigilante de Claude lee lo nuevo de sus chats y propone respuestas (viene apagado).
+    #[sqlx(default)]
+    pub vigilante: bool,
 }
 
-/// Las etiquetas del usuario (menos Personal) y si tienen Claude.
+/// Las etiquetas del usuario (menos Personal), si tienen Claude y si tienen el Vigilante.
 pub async fn etiquetas(pool: &SqlitePool, org: &str) -> Result<Vec<EtiquetaClaude>> {
     Ok(sqlx::query_as(
         "SELECT e.id, e.nombre,
                 EXISTS (SELECT 1 FROM claude_etiquetas k
-                        WHERE k.organizacion_id = e.organizacion_id AND k.etiqueta_id = e.id) AS prendida
+                        WHERE k.organizacion_id = e.organizacion_id AND k.etiqueta_id = e.id) AS prendida,
+                EXISTS (SELECT 1 FROM claude_vigilante_etiquetas v
+                        WHERE v.organizacion_id = e.organizacion_id AND v.etiqueta_id = e.id) AS vigilante
          FROM etiquetas e WHERE e.organizacion_id = ? AND LOWER(e.nombre) <> 'personal'
          ORDER BY e.nombre COLLATE NOCASE",
     )
@@ -1084,6 +1089,7 @@ mod pruebas {
             &pool,
             &config,
             &Ambito::Principal,
+            None,
             "Hola",
             None,
             falso(&pedidos),

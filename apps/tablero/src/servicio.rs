@@ -118,6 +118,16 @@ pub async fn correr(
         }
     }
     info!("Servicio listo.");
+    // Versión 3.4: el Vigilante de Claude (lee lo nuevo de las etiquetas que el usuario prendió y deja borradores).
+    let borradores = Arc::new(Notify::new());
+    let vigilante = config.claude.leer.then(|| {
+        tokio::spawn(crate::asistente::vigilante::trabajar(
+            s.pool.clone(),
+            config.clone(),
+            s.carpeta.raiz().join("claude"),
+            borradores.clone(),
+        ))
+    });
     let senal = loop {
         let respaldo_a = respaldo::proximo(Local::now().naive_local(), config.respaldo.hora);
         let hasta_respaldo = (respaldo_a - Local::now().naive_local())
@@ -183,6 +193,7 @@ pub async fn correr(
                     avisar("whatsapp");
                 }
             }
+            _ = borradores.notified() => avisar("borrador"),
             Some(orden) = cuentas::recibir(&mut ordenes) => {
                 let que = cuentas::atender(orden, &s, &mut correos, &mut chats, &mut motores, &enlace.motor).await;
                 avisar(que);
@@ -194,6 +205,7 @@ pub async fn correr(
                 correos.tareas.abort_all();
                 chats.tareas.abort_all();
                 historial.iter().for_each(|h| h.abort());
+                vigilante.iter().for_each(|v| v.abort());
                 audios.cerrar(&s.pool).await;
                 motores.cerrar().await;
                 if senal != PAUSA {

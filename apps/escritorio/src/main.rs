@@ -187,6 +187,10 @@ fn lanzar(app: &AppHandle, e: &Estado, escritor: tablero::sesion::Escritor, dato
             if que == "whatsapp" {
                 tauri::async_runtime::spawn(avisar_vigilados(ventana.clone(), para_avisos.clone()));
             }
+            // Versión 3.4: un borrador nuevo del Vigilante de Claude (aviso de Windows solo si el usuario lo prendió).
+            if que == "borrador" {
+                avisar_borradores(&ventana);
+            }
         })),
         ordenes: Some(escuchar),
     };
@@ -233,6 +237,37 @@ async fn avisar_vigilados(app: AppHandle, d: Datos) {
         #[cfg(windows)]
         if let Err(e) = avisos::mostrar(&titulo, &format!("{}: {}", a.quien, a.texto), al_tocar) {
             tracing::error!("No se pudo mostrar el aviso de un chat vigilado: {e}");
+        }
+        #[cfg(not(windows))]
+        let _ = (titulo, al_tocar);
+    }
+}
+
+/// Versión 3.4: un aviso de Windows por cada borrador nuevo del Vigilante (si es urgente, lo dice); al tocarlo, se
+/// abre ese chat. Solo hay avisos si el usuario los prendió en Configuración → Claude.
+fn avisar_borradores(app: &AppHandle) {
+    for a in tablero::asistente::vigilante::tomar_avisos() {
+        let titulo = if a.urgente {
+            format!("URGENTE · {}", a.chat)
+        } else {
+            a.chat.clone()
+        };
+        let (app, chat_id) = (app.clone(), a.chat_id.clone());
+        let al_tocar = move || {
+            if let Some(v) = app.get_webview_window("main") {
+                let _ = v.unminimize();
+                let _ = v.show();
+                let _ = v.set_focus();
+            }
+            let _ = app.emit("abrir-chat", &chat_id);
+        };
+        #[cfg(windows)]
+        if let Err(e) = avisos::mostrar(
+            &titulo,
+            "Claude le dejó un borrador de respuesta (no se ha enviado nada).",
+            al_tocar,
+        ) {
+            tracing::error!("No se pudo mostrar el aviso de un borrador: {e}");
         }
         #[cfg(not(windows))]
         let _ = (titulo, al_tocar);
@@ -420,6 +455,9 @@ fn main() {
             comandos_claude::claude_anterior,
             comandos_claude::claude_pendientes,
             comandos_claude::claude_terminal,
+            comandos_claude::vigilante_barra,
+            comandos_claude::vigilante_poner,
+            comandos_claude::vigilante_etiqueta,
             comandos_listas::modelos_lista,
             comandos_listas::listas,
             comandos_listas::crear_lista,

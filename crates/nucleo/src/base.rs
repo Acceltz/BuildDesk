@@ -602,7 +602,8 @@ mod pruebas {
 
     /// 0029 (versión 3.4): cada mensaje de Claude sabe desde qué chat se preguntó (los de las conversaciones viejas de
     /// cada chat lo recuperan; los de la principal quedan sin chat), los borradores saben dónde se pidieron y si los
-    /// dejó Claude solo, y las consultas para proponer respuestas cuentan en el tope (lo contado antes se conserva).
+    /// dejó el Vigilante, el Vigilante tiene su interruptor general y uno por etiqueta, y sus consultas se cuentan (lo
+    /// contado antes se conserva).
     #[tokio::test]
     async fn la_0029_claude_por_chat_y_borradores() {
         let tmp = ::pruebas::carpeta();
@@ -646,6 +647,7 @@ mod pruebas {
         for sql in [
             "INSERT INTO claude_consultas VALUES ('q2', 'o', 'x', 'borrador')",
             "INSERT INTO claude_vigilante (organizacion_id, prendido, actualizado) VALUES ('o', 0, 'x')",
+            "INSERT INTO claude_vigilante_etiquetas VALUES ('o', 'e1', 'x')",
             "UPDATE propuestas SET urgente = 1",
             "INSERT INTO claude_revisados VALUES ('o', 'w1', '2026-12-16T10:00:00Z')",
             "UPDATE propuestas SET automatica = 1, pedido_en = 'w2'",
@@ -661,6 +663,7 @@ mod pruebas {
             "INSERT INTO claude_consultas VALUES ('q3', 'o', 'x', 'otra')",
             "UPDATE propuestas SET automatica = 2",
             "UPDATE claude_vigilante SET avisar = 3",
+            "INSERT INTO claude_vigilante_etiquetas VALUES ('o', 'e1', 'y')",
         ] {
             assert!(sqlx::query(malo).execute(&pool).await.is_err(), "{malo}");
         }

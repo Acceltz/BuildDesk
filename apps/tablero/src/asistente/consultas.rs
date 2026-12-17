@@ -17,7 +17,7 @@ pub enum Uso {
     Lista,
     /// Versión 3.4: el Vigilante lee lo nuevo de un chat (Haiku).
     Vigilante,
-    /// Versión 3.4: el Vigilante escribe un borrador (Sonnet).
+    /// Versión 3.4: el Vigilante escribe un borrador (Opus).
     Borrador,
 }
 

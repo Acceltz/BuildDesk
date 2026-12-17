@@ -6,6 +6,7 @@ use serde::Serialize;
 use tablero::asistente::consultas::{self, Cuenta};
 use tablero::asistente::fijas::{self, Ambito, Anterior, Conversacion, EtiquetaClaude};
 use tablero::asistente::pendientes::{self, Pendiente};
+use tablero::asistente::vigilante::{self, Barra, Interruptor};
 use tablero::asistente::{Charla, MensajeClaude, terminal};
 
 use super::{Datos, R};
@@ -27,8 +28,10 @@ pub struct SeccionClaude {
     pub conversaciones: Vec<Conversacion>,
     /// Todas las etiquetas (menos Personal), para prender o apagar «Claude para esta etiqueta».
     pub etiquetas: Vec<EtiquetaClaude>,
-    /// «Hoy: 23 de 150».
+    /// «Hoy: 23 consultas» (sin tope desde la versión 3.4).
     pub cuenta: Cuenta,
+    /// Versión 3.4: el interruptor general del Vigilante y su aviso de Windows.
+    pub vigilante: Interruptor,
     /// Las que ya no se siguen (cerradas y las de cada chat de antes): solo para leer.
     pub anteriores: Vec<Anterior>,
     /// Si no se encuentra Claude Code, por qué (el botón «Abrir en terminal» lo dice).
@@ -43,6 +46,7 @@ pub async fn seccion(d: &Datos) -> R<SeccionClaude> {
             conversaciones: fijas::lista(&d.pool, org).await?,
             etiquetas: fijas::etiquetas(&d.pool, org).await?,
             cuenta: consultas::de_hoy(&d.pool, &d.config).await?,
+            vigilante: vigilante::interruptor(&d.pool, org).await?,
             anteriores: fijas::anteriores(&d.pool, org).await?,
             sin_claude: tablero::asistente::buscar_programa(&d.config.claude.programa)
                 .err()
@@ -119,6 +123,25 @@ pub async fn al_abrir(d: &Datos) -> R<()> {
     fijas::preparar(&d.pool, &d.carpeta, &d.config, &tablero, &Ambito::Principal)
         .await
         .map(|_| ())
+        .map_err(texto)
+}
+
+/// Versión 3.4: lo que muestra la barra de abajo sobre el Vigilante de Claude.
+pub async fn barra_vigilante(d: &Datos) -> R<Barra> {
+    vigilante::barra(&d.pool, &d.config).await.map_err(texto)
+}
+
+/// El interruptor general del Vigilante o su aviso de Windows (`None`: como estaba).
+pub async fn poner_vigilante(d: &Datos, prendido: Option<bool>, avisar: Option<bool>) -> R<()> {
+    vigilante::poner(&d.pool, d.org(), prendido, avisar)
+        .await
+        .map_err(texto)
+}
+
+/// El Vigilante de una etiqueta (junto a «Claude para esta etiqueta» y donde se editan las etiquetas).
+pub async fn vigilante_etiqueta(d: &Datos, etiqueta_id: &str, prender: bool) -> R<()> {
+    vigilante::prender_etiqueta(&d.pool, d.org(), etiqueta_id, prender)
+        .await
         .map_err(texto)
 }
 
@@ -212,6 +235,33 @@ mod pruebas {
         assert!(mensajes(&d, "chat:prov", None).await.is_err());
         prender_etiqueta(&d, "cot", false).await.unwrap();
         assert_eq!(seccion(&d).await.unwrap().conversaciones.len(), 1);
+    }
+
+    /// Versión 3.4: el Vigilante viene prendido en general y apagado en cada etiqueta; se prende por etiqueta (nunca
+    /// Personal), el general lo apaga todo sin olvidarlas y la barra lo cuenta.
+    #[tokio::test]
+    async fn el_vigilante_y_sus_interruptores() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp, true).await;
+        let s = seccion(&d).await.unwrap();
+        assert!(s.vigilante.prendido && !s.vigilante.avisar);
+        assert!(s.etiquetas.iter().all(|e| !e.vigilante));
+        let b = barra_vigilante(&d).await.unwrap();
+        assert_eq!((b.puede, b.prendido, b.etiquetas), (true, true, 0));
+        assert!(vigilante_etiqueta(&d, "per", true).await.is_err());
+        vigilante_etiqueta(&d, "cot", true).await.unwrap();
+        assert!(seccion(&d).await.unwrap().etiquetas[0].vigilante);
+        poner_vigilante(&d, Some(false), None).await.unwrap();
+        poner_vigilante(&d, None, Some(true)).await.unwrap();
+        let b = barra_vigilante(&d).await.unwrap();
+        assert_eq!((b.prendido, b.etiquetas, b.haciendo), (false, 1, None));
+        let s = seccion(&d).await.unwrap();
+        assert!(!s.vigilante.prendido && s.vigilante.avisar);
+        vigilante_etiqueta(&d, "cot", false).await.unwrap();
+        assert_eq!(barra_vigilante(&d).await.unwrap().etiquetas, 0);
+        // Sin «Claude puede leer», la barra lo dice.
+        let tmp2 = ::pruebas::carpeta();
+        assert!(!barra_vigilante(&datos(&tmp2, false).await).await.unwrap().puede);
     }
 
     /// Versión 3.2: al abrir, los ajustes que ya estaban (de antes del nombre BuildDesk) se reescriben y niegan el
