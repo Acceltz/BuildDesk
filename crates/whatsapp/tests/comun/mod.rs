@@ -82,7 +82,7 @@ pub fn hace(dias: i64, horas: i64) -> DateTime<Utc> {
 pub fn texto(id: &str, dias: i64, horas: i64, texto: &str) -> Mensaje {
     Mensaje {
         id: id.into(),
-        remitente: "570000000001".into(),
+        remitente: "573000000041".into(),
         remitente_nombre: Some("Residente de prueba".into()),
         mio: false,
         fecha: hace(dias, horas),

@@ -311,7 +311,7 @@ async fn un_correo_borrado_suelto_no_vuelve_al_releer_la_cuenta() {
     }
     sqlx::query(
         "INSERT INTO persona_contactos (organizacion_id, persona_id, tipo, valor, origen, creado)
-         VALUES (?1, 'pa', 'correo', ?2, 'auto', 'x'), (?1, 'pa', 'wa', '570000000077', 'auto', 'x'),
+         VALUES (?1, 'pa', 'correo', ?2, 'auto', 'x'), (?1, 'pa', 'wa', '573000000087', 'auto', 'x'),
                 (?1, 'pe', 'correo', 'otro@equipo.example', 'manual', 'x')",
     )
     .bind(ORG)
@@ -321,13 +321,13 @@ async fn un_correo_borrado_suelto_no_vuelve_al_releer_la_cuenta() {
     .unwrap();
     b.sql(
         "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
-         VALUES ('w77', ?1, '570000000077@s.whatsapp.net', 'Ing. de obra', 0, 'x')",
+         VALUES ('w77', ?1, '573000000087@s.whatsapp.net', 'Ing. de obra', 0, 'x')",
     )
     .await;
     b.sql(
         "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha,
                                   texto, tipo, creado)
-         VALUES ('m77', ?1, 'w77', 'M77', '570000000077', 'Ing. por WhatsApp', 0, 'x', 'hola', 'texto', 'x')",
+         VALUES ('m77', ?1, 'w77', 'M77', '573000000087', 'Ing. por WhatsApp', 0, 'x', 'hola', 'texto', 'x')",
     )
     .await;
     let ids = [id];
@@ -399,7 +399,7 @@ fn canal() -> Falso {
         ],
     );
     c.chat(
-        "570000000011@s.whatsapp.net",
+        "573000000051@s.whatsapp.net",
         "Residente",
         vec![
             texto("R1", 2, 0, "Acta de vecindad"),
@@ -407,7 +407,7 @@ fn canal() -> Falso {
         ],
     );
     c.chat(
-        "570000000022@s.whatsapp.net",
+        "573000000062@s.whatsapp.net",
         "Proveedor",
         vec![
             texto("V1", 2, 0, "Cotización"),
@@ -434,24 +434,24 @@ async fn whatsapp_de_prueba(b: &Banco, c: &mut Falso) {
          ('n2', ?1, 'Personal', '573000000002', '2026-12-01')",
         "INSERT INTO wa_chat_numeros (organizacion_id, chat_jid, numero) VALUES
          (?1, '120000000000000001@g.us', '573000000001'), (?1, '120000000000000001@g.us', '573000000002'),
-         (?1, '570000000011@s.whatsapp.net', '573000000001'), (?1, '570000000022@s.whatsapp.net', '573000000002')",
+         (?1, '573000000051@s.whatsapp.net', '573000000001'), (?1, '573000000062@s.whatsapp.net', '573000000002')",
         // Lo que el motor del número 1 dejó en su buzón.
-        "INSERT INTO wa_motor_chats (organizacion_id, jid, nombre) VALUES (?1, '570000000011@s.whatsapp.net', 'Residente')",
+        "INSERT INTO wa_motor_chats (organizacion_id, jid, nombre) VALUES (?1, '573000000051@s.whatsapp.net', 'Residente')",
         "INSERT INTO wa_motor_mensajes (organizacion_id, chat_jid, id, remitente, mio, fecha, recibido, cuenta_id)
-         VALUES (?1, '570000000011@s.whatsapp.net', 'R1', '570000000011', 0, '2026-12-13T00:00:00Z', 'x', 'n1'),
-                (?1, '120000000000000001@g.us', 'G1', '570000000099', 0, '2026-12-13T00:00:00Z', 'x', 'n1')",
+         VALUES (?1, '573000000051@s.whatsapp.net', 'R1', '573000000051', 0, '2026-12-13T00:00:00Z', 'x', 'n1'),
+                (?1, '120000000000000001@g.us', 'G1', '573000000089', 0, '2026-12-13T00:00:00Z', 'x', 'n1')",
         // Lo de Claude del chat del residente.
         "INSERT INTO claude_conversaciones (id, organizacion_id, chat_id, creada)
-         SELECT 'v1', ?1, id, 'x' FROM wa_chats WHERE canal_id = '570000000011@s.whatsapp.net'",
+         SELECT 'v1', ?1, id, 'x' FROM wa_chats WHERE canal_id = '573000000051@s.whatsapp.net'",
         "INSERT INTO claude_mensajes (id, organizacion_id, conversacion_id, rol, texto, fecha) VALUES ('cm1', ?1, 'v1', 'usuario', 'hola', 'x')",
         "INSERT INTO claude_notas (organizacion_id, chat_id, como_hablo, actualizada)
-         SELECT ?1, id, 'De usted', 'x' FROM wa_chats WHERE canal_id = '570000000011@s.whatsapp.net'",
+         SELECT ?1, id, 'De usted', 'x' FROM wa_chats WHERE canal_id = '573000000051@s.whatsapp.net'",
         "INSERT INTO claude_alertas (id, organizacion_id, chat_jid, mensaje, fecha, motivo, creada)
-         VALUES ('al1', ?1, '570000000011@s.whatsapp.net', 'R1', 'x', 'parece una orden', 'x')",
+         VALUES ('al1', ?1, '573000000051@s.whatsapp.net', 'R1', 'x', 'parece una orden', 'x')",
         "INSERT INTO wa_reglas_claude (organizacion_id, chat_jid, instruccion, creada)
-         VALUES (?1, '570000000011@s.whatsapp.net', 'Responde que mañana', 'x')",
+         VALUES (?1, '573000000051@s.whatsapp.net', 'Responde que mañana', 'x')",
         "INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, creada)
-         SELECT 'pw', ?1, 'wa_chat', id, 'respuesta', 'Listo', 'x' FROM wa_chats WHERE canal_id = '570000000011@s.whatsapp.net'",
+         SELECT 'pw', ?1, 'wa_chat', id, 'respuesta', 'Listo', 'x' FROM wa_chats WHERE canal_id = '573000000051@s.whatsapp.net'",
     ] {
         b.sql(sql).await;
     }
@@ -494,7 +494,7 @@ async fn borrar_un_numero_quita_sus_chats_y_lo_de_claude_y_deja_el_grupo_compart
     .await;
     b.sql(
         "INSERT INTO persona_contactos (organizacion_id, persona_id, tipo, valor, origen, creado) VALUES
-         (?1, 'p11', 'wa', '570000000011', 'auto', 'x'), (?1, 'p01', 'wa', '570000000001', 'auto', 'x')",
+         (?1, 'p11', 'wa', '573000000051', 'auto', 'x'), (?1, 'p01', 'wa', '573000000041', 'auto', 'x')",
     )
     .await;
     // De las otras ramas de la versión 2: lo que WhatsApp avisó (una edición en cada chat), un mensaje que también
@@ -502,9 +502,9 @@ async fn borrar_un_numero_quita_sus_chats_y_lo_de_claude_y_deja_el_grupo_compart
     for sql in [
         "INSERT INTO wa_cambios (organizacion_id, chat_canal_id, id, mensaje, tipo, texto, autor, mio, fecha, recibido,
                                  estado)
-         VALUES (?1, '570000000011@s.whatsapp.net', 'E1', 'R1', 'editado', 'Acta lista', '570000000011', 0, 'x', 'x',
+         VALUES (?1, '573000000051@s.whatsapp.net', 'E1', 'R1', 'editado', 'Acta lista', '573000000051', 0, 'x', 'x',
                  'aplicado'),
-                (?1, '120000000000000001@g.us', 'E2', 'G1', 'editado', 'Reunión el sábado', '570000000099', 0, 'x',
+                (?1, '120000000000000001@g.us', 'E2', 'G1', 'editado', 'Reunión el sábado', '573000000089', 0, 'x',
                  'x', 'aplicado')",
         "INSERT INTO wa_juntados (organizacion_id, chat_id, origen, clave, mensaje_id, creado)
          SELECT ?1, chat_id, 'exportacion', 'k1', id, 'x' FROM wa_mensajes WHERE canal_id = 'R1'",
@@ -515,7 +515,7 @@ async fn borrar_un_numero_quita_sus_chats_y_lo_de_claude_y_deja_el_grupo_compart
                            json_object('tipo', 'nuevo', 'texto', 'La cotización', 'quien', '',
                                        'correos', json_array(), 'chats', json_array(p.id)))
          FROM wa_chats r, wa_chats p
-         WHERE r.canal_id = '570000000011@s.whatsapp.net' AND p.canal_id = '570000000022@s.whatsapp.net'",
+         WHERE r.canal_id = '573000000051@s.whatsapp.net' AND p.canal_id = '573000000062@s.whatsapp.net'",
     ] {
         b.sql(sql).await;
     }
@@ -564,7 +564,7 @@ async fn borrar_un_numero_quita_sus_chats_y_lo_de_claude_y_deja_el_grupo_compart
             .unwrap();
     assert_eq!(
         canales,
-        ["120000000000000001@g.us", "570000000022@s.whatsapp.net"]
+        ["120000000000000001@g.us", "573000000062@s.whatsapp.net"]
     );
     for sql in [
         "SELECT COUNT(*) FROM wa_cuentas WHERE id = 'n1'",
@@ -576,12 +576,12 @@ async fn borrar_un_numero_quita_sus_chats_y_lo_de_claude_y_deja_el_grupo_compart
         "SELECT COUNT(*) FROM wa_reglas_claude",
         "SELECT COUNT(*) FROM propuestas",
         "SELECT COUNT(*) FROM wa_motor_chats",
-        "SELECT COUNT(*) FROM wa_motor_mensajes WHERE chat_jid = '570000000011@s.whatsapp.net'",
+        "SELECT COUNT(*) FROM wa_motor_mensajes WHERE chat_jid = '573000000051@s.whatsapp.net'",
         "SELECT COUNT(*) FROM wa_motor_mensajes WHERE cuenta_id = 'n1'",
         "SELECT COUNT(*) FROM wa_chat_numeros WHERE numero = '573000000001'",
         "SELECT COUNT(*) FROM busqueda WHERE tipo = 'wa' AND objeto_id NOT IN (SELECT id FROM wa_mensajes)",
         "SELECT COUNT(*) FROM busqueda_chats WHERE chat_id NOT IN (SELECT id FROM wa_chats)",
-        "SELECT COUNT(*) FROM wa_cambios WHERE chat_canal_id = '570000000011@s.whatsapp.net'",
+        "SELECT COUNT(*) FROM wa_cambios WHERE chat_canal_id = '573000000051@s.whatsapp.net'",
         "SELECT COUNT(*) FROM wa_juntados", // en cascada, con su mensaje
     ] {
         assert_eq!(b.contar(sql).await, 0, "{sql}");
@@ -685,15 +685,15 @@ async fn borrar_un_chat_quita_las_sesiones_de_sus_borradores() {
                                  automatica, sesion)
          SELECT 'b1', ?1, 'wa_chat', id, 'respuesta', 'Ya voy', 'x', 'pendiente', 1,
                 '00000000-0000-4000-8000-000000000002'
-         FROM wa_chats WHERE canal_id = '570000000011@s.whatsapp.net'
+         FROM wa_chats WHERE canal_id = '573000000051@s.whatsapp.net'
          UNION ALL
          SELECT 'b2', ?1, 'wa_chat', id, 'respuesta', 'Mañana', 'x', 'descartada', 1,
                 '00000000-0000-4000-8000-000000000003'
-         FROM wa_chats WHERE canal_id = '570000000011@s.whatsapp.net'
+         FROM wa_chats WHERE canal_id = '573000000051@s.whatsapp.net'
          UNION ALL
          SELECT 'b3', ?1, 'wa_chat', id, 'respuesta', 'Listo', 'x', 'pendiente', 1,
                 '00000000-0000-4000-8000-000000000004'
-         FROM wa_chats WHERE canal_id = '570000000022@s.whatsapp.net'",
+         FROM wa_chats WHERE canal_id = '573000000062@s.whatsapp.net'",
     )
     .await;
     let esta = |n: u8| proyecto.join(format!("{}.jsonl", sesion(n))).exists();
@@ -785,6 +785,17 @@ async fn lo_borrado_no_se_queda_en_la_copia_semanal() {
     );
     assert!(!b.carpeta.raiz().join(ruta2).exists());
     assert!(!usb.exists(), "no crea la copia");
+    // n.º 427: queda anotado y sale de la copia en cuanto el disco vuelve y se copia (antes se quedaba para siempre).
+    assert_eq!(nucleo::respaldo::por_quitar(&b.carpeta), [ruta2]);
+    let vieja = usb.join("BuildDesk").join(ruta2);
+    std::fs::create_dir_all(vieja.parent().unwrap()).unwrap();
+    std::fs::write(&vieja, b"uno").unwrap();
+    nucleo::respaldo::copiar_fuera(&b.pool, &b.carpeta, &usb)
+        .await
+        .unwrap();
+    assert!(!vieja.exists(), "lo borrado sale de la copia");
+    assert!(!vieja.parent().unwrap().exists(), "sin carpetas vacías");
+    assert!(nucleo::respaldo::por_quitar(&b.carpeta).is_empty());
 }
 
 /// Versión 3.1: borrar una cuenta mientras el servicio la está leyendo, **sin detenerlo**: el servicio corta la
@@ -1091,6 +1102,9 @@ async fn borrar_una_cuenta_de_correo_no_deja_nada_y_la_otra_queda_igual() {
                 json_group_array(json_object('tipo', 'pedido', 'texto', 'Punto de ' || id, 'quien', '',
                                              'correos', json_array(id), 'chats', json_array()))
          FROM correos",
+        // n.º 432: «Ya está» de cada correo.
+        "INSERT INTO claude_resumen_estados (organizacion_id, objeto_tipo, objeto_id, estado, fecha)
+         SELECT ?1, 'correo', id, 'terminado', 'x' FROM correos",
     ] {
         b.sql(sql).await;
     }
@@ -1168,7 +1182,7 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
     let mut c = canal();
     // Un PDF propio del chat del residente (la foto es la misma en los dos chats).
     c.mensajes
-        .get_mut("570000000011@s.whatsapp.net")
+        .get_mut("573000000051@s.whatsapp.net")
         .unwrap()
         .push(con_medio("R3", 1, "document", Some("acta.pdf")));
     c.archivos.insert("R3".into(), b"%PDF-1.4 acta".to_vec());
@@ -1181,7 +1195,7 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
     ] {
         b.sql(sql).await;
     }
-    for jid in ["570000000011@s.whatsapp.net", "570000000022@s.whatsapp.net"] {
+    for jid in ["573000000051@s.whatsapp.net", "573000000062@s.whatsapp.net"] {
         let n = &jid[..12];
         for sql in [
             "INSERT INTO wa_cambios (organizacion_id, chat_canal_id, id, mensaje, tipo, texto, autor, mio, fecha,
@@ -1216,6 +1230,9 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
             "INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, chat_id, camino, creada)
              SELECT 'lf-' || hex(?3), ?1, 'li', 'Persona', id, 'chat', 'x' FROM wa_chats WHERE canal_id = ?2",
             "INSERT OR IGNORE INTO wa_motor_chats (organizacion_id, jid, nombre) VALUES (?1, ?2, 'x')",
+            // n.º 432: «Ya está» del chat.
+            "INSERT INTO claude_resumen_estados (organizacion_id, objeto_tipo, objeto_id, estado, fecha)
+             SELECT ?1, 'wa_chat', id, 'archivado', 'x' FROM wa_chats WHERE canal_id = ?2",
         ] {
             sqlx::query(sql)
                 .bind(ORG)
@@ -1229,20 +1246,20 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
     // Lo que solo está en el buzón del número 1 (todavía no pasó a los chats).
     b.sql(
         "INSERT INTO wa_motor_mensajes (organizacion_id, chat_jid, id, remitente, mio, fecha, recibido, cuenta_id)
-         VALUES (?1, '570000000033@s.whatsapp.net', 'S1', '570000000033', 0, '2026-12-13T00:00:00Z', 'x', 'n1')",
+         VALUES (?1, '573000000073@s.whatsapp.net', 'S1', '573000000073', 0, '2026-12-13T00:00:00Z', 'x', 'n1')",
     )
     .await;
     // Versión 3.3: la foto de perfil de cada chat (en la carpeta de su número) y el nombre de la agenda de cada número.
     b.sql(
         "INSERT INTO wa_fotos (organizacion_id, cuenta_id, jid, archivo, revisada) VALUES
-             (?1, 'n1', '570000000011@s.whatsapp.net', 'r.jpg', 'x'),
-             (?1, 'n2', '570000000022@s.whatsapp.net', 'p.jpg', 'x')",
+             (?1, 'n1', '573000000051@s.whatsapp.net', 'r.jpg', 'x'),
+             (?1, 'n2', '573000000062@s.whatsapp.net', 'p.jpg', 'x')",
     )
     .await;
     b.sql(
         "INSERT INTO wa_contactos (organizacion_id, propio, jid, agenda, actualizado) VALUES
-             (?1, '573000000001', '570000000011@s.whatsapp.net', 'Residente', 'x'),
-             (?1, '573000000002', '570000000022@s.whatsapp.net', 'Proveedor', 'x')",
+             (?1, '573000000001', '573000000051@s.whatsapp.net', 'Residente', 'x'),
+             (?1, '573000000002', '573000000062@s.whatsapp.net', 'Proveedor', 'x')",
     )
     .await;
     for (cuenta, archivo) in [("n1", "r.jpg"), ("n2", "p.jpg")] {
@@ -1258,13 +1275,13 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
     let mut marcas_1 = mensajes_1.clone();
     marcas_1.extend([
         residente.id.clone(),
-        "570000000011".into(),
-        "570000000033".into(),
+        "573000000051".into(),
+        "573000000073".into(),
         "'n1'".into(),
         "573000000001".into(),
     ]);
     let mut marcas_2 = columna(&b, de_chat, &proveedor.id).await;
-    marcas_2.extend([proveedor.id.clone(), "570000000022".into(), "'n2'".into()]);
+    marcas_2.extend([proveedor.id.clone(), "573000000062".into(), "'n2'".into()]);
     let antes = volcado(&b.pool).await;
     let archivos_antes = archivos_con_contenido(&b);
     let pdf: String = sqlx::query_scalar(
@@ -1349,7 +1366,7 @@ async fn los_chats_sin_numero_se_borran_con_el_ultimo_o_si_se_pide() {
     // Dos chats del conector viejo, sin número.
     let mut viejo = Falso::default();
     viejo.chat(
-        "570000000044@s.whatsapp.net",
+        "573000000084@s.whatsapp.net",
         "Topógrafo",
         vec![
             texto("T1", 3, 0, "Levantamiento"),
@@ -1357,7 +1374,7 @@ async fn los_chats_sin_numero_se_borran_con_el_ultimo_o_si_se_pide() {
         ],
     );
     viejo.chat(
-        "570000000055@s.whatsapp.net",
+        "573000000085@s.whatsapp.net",
         "Laboratorio",
         vec![texto("L1", 3, 0, "Cilindros")],
     );
@@ -1382,7 +1399,7 @@ async fn los_chats_sin_numero_se_borran_con_el_ultimo_o_si_se_pide() {
     assert_eq!(
         b.contar(
             "SELECT COUNT(*) FROM wa_chat_numeros WHERE chat_jid IN
-             ('570000000044@s.whatsapp.net', '570000000055@s.whatsapp.net')"
+             ('573000000084@s.whatsapp.net', '573000000085@s.whatsapp.net')"
         )
         .await,
         0
@@ -1461,6 +1478,10 @@ async fn borrar_todo_whatsapp() {
         "INSERT INTO wa_cambios (organizacion_id, chat_canal_id, id, mensaje, tipo, texto, autor, mio, fecha, recibido)
          VALUES (?1, 'suelto@s.whatsapp.net', 'E9', 'X', 'editado', 'x', 'x', 0, 'x', 'x')",
         "INSERT INTO wa_cuentas (id, organizacion_id, nombre, creada) VALUES ('n3', ?1, 'Sin vincular', 'x')",
+        // n.º 432: «Ya está» de los chats y uno que quedó suelto.
+        "INSERT INTO claude_resumen_estados (organizacion_id, objeto_tipo, objeto_id, estado, fecha)
+         SELECT ?1, 'wa_chat', id, 'terminado', 'x' FROM wa_chats
+         UNION ALL SELECT ?1, 'wa_chat', 'chat-que-ya-no-esta', 'archivado', 'x'",
     ] {
         b.sql(sql).await;
     }
@@ -1547,7 +1568,7 @@ async fn medir_borrar_numeros() {
          FROM wa_chats WHERE CAST(substr(id, 2) AS INTEGER) % 5 <> 1",
         "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 599999)
          INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
-         SELECT 'm' || i, ?1, 'c' || (i % 2000), 'M' || i, '570000000001', 0, '2026-12-01T00:00:00Z',
+         SELECT 'm' || i, ?1, 'c' || (i % 2000), 'M' || i, '573000000041', 0, '2026-12-01T00:00:00Z',
                 'mensaje de obra número ' || i || ' sobre el acta y la cotización', 'texto', 'x' FROM n",
         "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, ruta, intentos, a_pedido)
          SELECT 'a' || substr(id, 2), ?1, id, 'foto.jpg', 'image',

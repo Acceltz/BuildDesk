@@ -42,10 +42,10 @@ mod pruebas {
         };
         sqlx::query(
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
-             VALUES ('c', ?1, '570000000001@s.whatsapp.net', 'Residente', 0, 'trabajo', '2026-12-14');
+             VALUES ('c', ?1, '573000000041@s.whatsapp.net', 'Residente', 0, 'trabajo', '2026-12-14');
              INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
-             VALUES ('m1', ?1, 'c', 'A1', '570000000001', 0, '2026-12-14T10:00:00Z', 'Fundimos el lunes', 'texto', 'x'),
-                    ('m2', ?1, 'c', 'A2', '570000000001', 0, '2026-12-14T10:01:00Z', 'Mándeme el acta', 'texto', 'x')",
+             VALUES ('m1', ?1, 'c', 'A1', '573000000041', 0, '2026-12-14T10:00:00Z', 'Fundimos el lunes', 'texto', 'x'),
+                    ('m2', ?1, 'c', 'A2', '573000000041', 0, '2026-12-14T10:01:00Z', 'Mándeme el acta', 'texto', 'x')",
         )
         .bind(d.org())
         .execute(&d.pool)
@@ -53,7 +53,7 @@ mod pruebas {
         .unwrap();
         let cambio =
             |id: &str, mensaje: &str, tipo, texto: &str, autor: &str, fecha: &str| Cambio {
-                chat: "570000000001@s.whatsapp.net".into(),
+                chat: "573000000041@s.whatsapp.net".into(),
                 id: id.into(),
                 mensaje: mensaje.into(),
                 tipo,
@@ -69,7 +69,7 @@ mod pruebas {
                 "A1",
                 Tipo::Editado,
                 "Fundimos el martes",
-                "570000000001",
+                "573000000041",
                 "2026-12-14T10:05:00Z",
             ),
             cambio(
@@ -77,7 +77,7 @@ mod pruebas {
                 "A2",
                 Tipo::Eliminado,
                 "",
-                "570000000001",
+                "573000000041",
                 "2026-12-14T10:06:00Z",
             ),
             cambio(
@@ -85,7 +85,7 @@ mod pruebas {
                 "A1",
                 Tipo::Reaccion,
                 "👍",
-                "570000000001",
+                "573000000041",
                 "2026-12-14T10:07:00Z",
             ),
         ];

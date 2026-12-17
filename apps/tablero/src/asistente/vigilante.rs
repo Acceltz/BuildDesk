@@ -354,7 +354,11 @@ pub(crate) fn argumentos_borrador(
     a.extend(nucleo::config::con_modelo(
         &config.claude.modelos.vigilante_borrador,
     ));
-    if !seguir {
+    if seguir {
+        // Versión 3.6 (n.º 424): la terminal sigue en una COPIA de la sesión del borrador. La del borrador se borra
+        // cuando llega otro o se descarta (n.º 407 y 414); sin la copia se borraría también lo que el usuario habló.
+        a.push("--fork-session".into());
+    } else {
         a.extend(["--json-schema".into(), ESQUEMA_BORRADOR.into()]);
     }
     a
@@ -1359,6 +1363,9 @@ mod pruebas {
         assert!(valor(&a, "--append-system-prompt").contains("Nadie más"));
         let t = argumentos_borrador(&tablero, &datos, &config, &b, true);
         assert_eq!(valor(&t, "--resume"), b.sesion);
+        // n.º 424: en una copia, para que borrar la sesión del borrador no borre lo que habló el usuario.
+        assert!(t.iter().any(|x| x == "--fork-session"), "{t:?}");
+        assert!(!a.iter().any(|x| x == "--fork-session"));
         assert!(
             !t.iter()
                 .any(|x| x == "--json-schema" || x == "--session-id")

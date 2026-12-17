@@ -118,24 +118,15 @@ pub async fn correr(
         }
     }
     info!("Servicio listo.");
-    // Versión 3.6 (hallazgo 12): con `[claude] leer` apagado, lo que Claude dejó pendiente en los chats se descarta
-    // (con el Vigilante andando, lo hace él en cada vuelta para los chats que dejan de poder leerse).
-    if !config.claude.leer {
-        match crate::propuestas::descartar_no_legibles(
-            &s.pool,
-            &org,
-            None,
-            false,
-            crate::borrar::dir_de_claude_code().as_deref(),
-        )
-        .await
-        {
-            Ok(0) => {}
-            Ok(n) => info!(
-                "Claude no puede leer BuildDesk: se descartaron {n} borradores o propuestas de chats"
-            ),
-            Err(e) => error!("No se pudieron descartar los borradores de Claude: {e:#}"),
-        }
+    // Versión 3.6 (n.º 434): una sola vez, la marca de internet a lo que mandaron otros y ya estaba guardado.
+    {
+        let carpeta = s.carpeta.clone();
+        tokio::task::spawn_blocking(move || {
+            let n = nucleo::carpeta::marcar_lo_de_antes(&carpeta);
+            if n > 0 {
+                info!("Se puso la marca de internet a {n} archivos que mandaron otros");
+            }
+        });
     }
     // Versión 3.7: la fila de los agentes del orquestador (como mucho dos a la vez; nunca envían).
     let agentes = config.claude.leer.then(|| {

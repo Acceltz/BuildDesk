@@ -687,6 +687,8 @@ async fn copiar(
         std::fs::create_dir_all(p).map_err(texto)?;
     }
     std::fs::copy(origen, &destino).map_err(|e| format!("No se pudo copiar «{nombre}»: {e}"))?;
+    // n.º 434: viene de un correo o de un chat (lo mandó otra persona).
+    nucleo::carpeta::marcar_de_internet(&destino);
     let r = sqlx::query(
         "INSERT INTO lista_archivos (id, organizacion_id, lista_id, nombre, ruta, de_donde, fecha, creado)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

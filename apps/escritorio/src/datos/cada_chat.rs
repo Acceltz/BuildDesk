@@ -291,4 +291,56 @@ mod pruebas {
         let l = super::super::chats(&d, None, None).await.unwrap();
         assert_eq!(borrador("casa", &l), 0);
     }
+
+    /// Versión 3.6 (n.º 431): apagar `[claude] leer` no descarta nada (antes se perdían para siempre todos los
+    /// borradores de los chats): solo no se ven, y vuelven al prenderlo.
+    #[tokio::test]
+    async fn apagar_la_lectura_general_solo_esconde_los_borradores() {
+        let tmp = ::pruebas::carpeta();
+        let mut d = datos(&tmp).await;
+        let claude = tmp.path().join("claude-code");
+        sqlx::query(
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, claude_lee, creado)
+                 VALUES ('obra', ?1, '573000000004@s.whatsapp.net', 'Obra', 0, 'trabajo', 1, 'x');
+             INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, creada, estado,
+                                     automatica, sesion)
+                 VALUES ('b1', ?1, 'wa_chat', 'obra', 'respuesta', 'Ya voy', 'x', 'pendiente', 0, NULL)",
+        )
+        .bind(d.org())
+        .execute(&d.pool)
+        .await
+        .unwrap();
+        async fn ver(d: &Datos) -> (usize, i64) {
+            let l = super::super::chats(d, None, None).await.unwrap();
+            (
+                super::super::propuestas(d).await.unwrap().len(),
+                l.iter().find(|c| c.id == "obra").unwrap().borrador,
+            )
+        }
+        d.config.claude.leer = true;
+        assert_eq!(ver(&d).await, (1, 1));
+        d.config.claude.leer = false;
+        // Lo que corre al empezar el servicio, en la vuelta del Vigilante y al tocar un chat.
+        assert_eq!(
+            tablero::propuestas::descartar_no_legibles(
+                &d.pool,
+                d.org(),
+                None,
+                false,
+                Some(&claude)
+            )
+            .await
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            claude_lee_con(&d, "obra", true, Some(&claude))
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(ver(&d).await, (0, 0), "apagado: no se ve");
+        d.config.claude.leer = true;
+        assert_eq!(ver(&d).await, (1, 1), "al prender vuelve");
+    }
 }

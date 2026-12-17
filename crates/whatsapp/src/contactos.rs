@@ -164,7 +164,7 @@ pub async fn nombre(
         for f in &formas {
             let halladas: Vec<FilaContacto> = sqlx::query_as(
                 "SELECT propio, jid, alterno, agenda, nombre_chat, pushname FROM wa_contactos
-                 WHERE organizacion_id = ?1 AND (jid = ?2 OR alterno = ?2) ORDER BY actualizado DESC",
+                 WHERE organizacion_id = ?1 AND (jid = ?2 OR alterno = ?2) ORDER BY propio, jid, actualizado DESC",
             )
             .bind(org)
             .bind(f)
@@ -353,7 +353,9 @@ type FilaRemitente = (
 
 #[derive(Debug, Default)]
 pub struct Remitentes {
-    /// Lo de `wa_contactos`, lo más nuevo primero.
+    /// Lo de `wa_contactos`, en un orden fijo (número propio y contacto). Versión 3.6 (n.º 430): antes iba lo más
+    /// nuevo primero, y con dos números propios el nombre cambiaba con cada mensaje que llegaba por el otro (y se
+    /// reescribían todos sus mensajes cada vez).
     filas: Vec<FilaRemitente>,
     /// Cada forma (jid o alterno) y las filas donde sale.
     por_forma: std::collections::HashMap<String, Vec<usize>>,
@@ -367,7 +369,7 @@ impl Remitentes {
         let mut r = Remitentes {
             filas: sqlx::query_as(
                 "SELECT jid, alterno, agenda, nombre_chat, pushname FROM wa_contactos
-                 WHERE organizacion_id = ? ORDER BY actualizado DESC, propio, jid",
+                 WHERE organizacion_id = ? ORDER BY propio, jid, actualizado DESC",
             )
             .bind(org)
             .fetch_all(&mut *con)
@@ -672,6 +674,59 @@ mod pruebas {
         }
         assert!(!de_relleno("Ana Ruiz"));
         assert!(!de_relleno("Ing. 2"));
+    }
+
+    /// Versión 3.6 (n.º 430): con dos números propios que tienen a la misma persona con distinto nombre, el nombre
+    /// no cambia cuando llega algo por el otro número (antes ganaba el último que se tocó).
+    #[tokio::test]
+    async fn con_dos_numeros_propios_el_nombre_no_baila() {
+        let (_tmp, pool) = banco().await;
+        chat(&pool, ANA, OBRA).await;
+        sqlx::query(
+            "INSERT INTO wa_chat_numeros (organizacion_id, chat_jid, numero) VALUES (?, ?, ?)",
+        )
+        .bind(ORG)
+        .bind(ANA)
+        .bind(CASA)
+        .execute(&pool)
+        .await
+        .unwrap();
+        for (propio, agenda) in [(OBRA, "Ana Ruiz (obra)"), (CASA, "Ana")] {
+            anotar_uno(
+                &pool,
+                propio,
+                Contacto {
+                    jid: ANA.into(),
+                    agenda: Some(agenda.into()),
+                    ..Default::default()
+                },
+            )
+            .await;
+        }
+        let remitente = || async {
+            let mut con = pool.acquire().await.unwrap();
+            Remitentes::cargar(&mut con, ORG)
+                .await
+                .unwrap()
+                .nombre("573000000011", None)
+                .unwrap()
+                .0
+        };
+        let mut vistos = Vec::new();
+        // Llega algo por un número y luego por el otro: cada vez se toca `actualizado` de esa fila.
+        for propio in [OBRA, CASA, OBRA] {
+            sqlx::query(
+                "UPDATE wa_contactos SET actualizado = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+' || ?1 || ' seconds')
+                 WHERE propio = ?2",
+            )
+            .bind(vistos.len() as i64 + 1)
+            .bind(propio)
+            .execute(&pool)
+            .await
+            .unwrap();
+            vistos.push((remitente().await, nombres(&pool, ANA).await.0.unwrap()));
+        }
+        assert!(vistos.iter().all(|v| *v == vistos[0]), "{vistos:?}");
     }
 
     #[tokio::test]

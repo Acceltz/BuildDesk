@@ -44,3 +44,29 @@ fn ningun_nombre_de_primer_nivel_se_repite_entre_archivos() {
         repetidos.join("\n")
     );
 }
+
+/// Versión 3.6 (n.º 428): el aviso de «Borrar de todos modos» dice lo que pasa en cada caso: con el más reciente
+/// sano, que habría que recuperar uno más viejo; «BuildDesk hace otro enseguida», solo si es el de hoy.
+#[test]
+fn el_aviso_del_respaldo_dice_lo_que_pasa_en_cada_caso() {
+    let js = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("ui")
+            .join("respaldos.js"),
+    )
+    .unwrap();
+    let inicio = js
+        .find("function avisoRespaldo(")
+        .expect("falta avisoRespaldo");
+    let funcion = &js[inicio..inicio + js[inicio..].find("\n}\n").unwrap()];
+    assert!(funcion.contains("\"ultimo_completo\""));
+    assert!(funcion.contains("no habrá de dónde recuperarla"));
+    assert!(funcion.contains("recuperar uno más viejo y se perderían los días"));
+    assert!(funcion.contains(
+        "nombre === hoy ? \" Como es el de hoy, BuildDesk hace otro enseguida.\" : \"\""
+    ));
+    assert!(
+        !js.contains("(Si es el de hoy"),
+        "el aviso de antes lo decía siempre"
+    );
+}

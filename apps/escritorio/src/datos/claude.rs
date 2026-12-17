@@ -287,7 +287,7 @@ mod pruebas {
     }
 
     /// Versión 3.6: el bloque de «Usar en Claude Desktop» de cada etiqueta lleva su `TABLERO_ETIQUETA`, el programa
-    /// junto a la app y un nombre sin tildes ni espacios (con número si dos quedan iguales); Personal no tiene.
+    /// junto a la app y un nombre sin tildes ni espacios (con el comienzo del id: n.º 435); Personal no tiene.
     #[tokio::test]
     async fn cada_etiqueta_tiene_su_bloque_para_claude_desktop() {
         let tmp = ::pruebas::carpeta();
@@ -312,12 +312,23 @@ mod pruebas {
         assert_eq!(
             nombres,
             [
-                ("a", "builddesk-cotizaciones-empresa-a"),
-                ("cot", "builddesk-cotizaciones"),
-                ("otra", "builddesk-cotizaciones-2"),
+                ("a", "builddesk-cotizaciones-empresa-a-a"),
+                ("cot", "builddesk-cotizaciones-cot"),
+                ("otra", "builddesk-cotizaciones-otra"),
             ],
-            "sin Personal; el repetido con número"
+            "sin Personal; cada uno con el comienzo de su id"
         );
+        // n.º 435: si se borra una etiqueta, las demás no cambian de nombre (antes «otra» pasaba de `-2` a sin número).
+        let sin_cot = tablero::claude::conectores_de_etiquetas(
+            &[("otra".into(), "Cotizaciónes!".into())],
+            "x.exe",
+        );
+        assert_eq!(sin_cot[0].nombre, "builddesk-cotizaciones-otra");
+        let uuid = tablero::claude::conectores_de_etiquetas(
+            &[("3F2A9c1e-0000-4000-8000-000000000001".into(), "Obra".into())],
+            "x.exe",
+        );
+        assert_eq!(uuid[0].nombre, "builddesk-obra-3f2a");
         for c in &s.conectores {
             let json: serde_json::Value = serde_json::from_str(&c.escritorio).unwrap();
             let entrada = &json["mcpServers"][&c.nombre];

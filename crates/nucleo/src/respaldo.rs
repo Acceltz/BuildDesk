@@ -27,6 +27,9 @@ const ANTES_DE_BORRAR: &str = "antes-de-borrar-";
 const ANTES_DE_BORRAR_CUENTA: &str = "antes-de-borrar-cuenta-";
 /// Lo que la copia a otro disco anota de su última vez (en `respaldos\`).
 const ESTADO_COPIA: &str = "copia-externa.txt";
+/// Versión 3.6 (n.º 427): lo borrado en BuildDesk que falta quitar de la copia en otro disco (el disco no estaba
+/// conectado al borrar). Una ruta relativa por línea; se vacía al empezar la próxima copia.
+const POR_QUITAR: &str = "copia-por-quitar.txt";
 
 fn archivo_del_dia(carpeta: &Carpeta, dia: NaiveDate) -> PathBuf {
     carpeta
@@ -585,6 +588,85 @@ fn anotar_copia(carpeta: &Carpeta, e: &EstadoCopia) {
     let _ = fs::write(carpeta.respaldos().join(ESTADO_COPIA), texto);
 }
 
+/// Anota archivos borrados que no se pudieron quitar de la copia en otro disco: se quitan al empezar la próxima.
+pub fn anotar_por_quitar(carpeta: &Carpeta, rutas: &[String]) {
+    use std::io::Write;
+    if rutas.is_empty() {
+        return;
+    }
+    let _ = fs::create_dir_all(carpeta.respaldos());
+    let r = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(carpeta.respaldos().join(POR_QUITAR))
+        .and_then(|mut f| {
+            f.write_all(
+                rutas
+                    .iter()
+                    .map(|r| format!("{r}\n"))
+                    .collect::<String>()
+                    .as_bytes(),
+            )
+        });
+    if let Err(e) = r {
+        tracing::warn!("No se pudo anotar lo que falta quitar de la copia en otro disco: {e}");
+    }
+}
+
+/// Lo anotado por [`anotar_por_quitar`].
+pub fn por_quitar(carpeta: &Carpeta) -> Vec<String> {
+    fs::read_to_string(carpeta.respaldos().join(POR_QUITAR))
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Quita de la copia (`raiz`, la carpeta `BuildDesk` del otro disco) lo anotado; deja anotado solo lo que no se pudo
+/// (un archivo abierto). Solo rutas relativas sin `..` (la lista la escribe BuildDesk, pero igual se revisa).
+fn quitar_lo_anotado(carpeta: &Carpeta, raiz: &Path) {
+    let lista = por_quitar(carpeta);
+    if lista.is_empty() {
+        return;
+    }
+    let mut quedan = Vec::new();
+    for ruta in lista {
+        let relativa = Path::new(&ruta);
+        if !relativa
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            continue;
+        }
+        let archivo = raiz.join(relativa);
+        match fs::remove_file(&archivo) {
+            Ok(()) => {
+                // Las carpetas que quedan vacías (la del chat, la del mes), sin pasar de la copia.
+                let mut dir = archivo.parent();
+                while let Some(d) = dir {
+                    if d == raiz || !d.starts_with(raiz) || fs::remove_dir(d).is_err() {
+                        break;
+                    }
+                    dir = d.parent();
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => quedan.push(ruta),
+        }
+    }
+    let ruta = carpeta.respaldos().join(POR_QUITAR);
+    let _ = if quedan.is_empty() {
+        fs::remove_file(ruta)
+    } else {
+        fs::write(
+            ruta,
+            quedan.iter().map(|r| format!("{r}\n")).collect::<String>(),
+        )
+    };
+}
+
 /// ¿Toca la copia semanal? (nunca se hizo, o la última buena fue hace 7 días o más)
 pub fn toca_copia(carpeta: &Carpeta, ahora: NaiveDateTime) -> bool {
     estado_copia(carpeta)
@@ -673,6 +755,11 @@ async fn copiar_fuera_sin_anotar(
         }
     }
     let raiz = carpeta_externa(destino);
+    // n.º 427: primero se quita lo que se borró aquí mientras el disco no estaba (después se copia lo que falta: si
+    // volvió un archivo con la misma ruta, se copia el de ahora).
+    if raiz.is_dir() {
+        quitar_lo_anotado(carpeta, &raiz);
+    }
     copiar_base(pool, carpeta, &raiz, false).await?;
     let (origen, raiz) = (carpeta.raiz().to_path_buf(), raiz.clone());
     tokio::task::spawn_blocking(move || {

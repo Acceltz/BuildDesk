@@ -69,18 +69,18 @@ async fn banco(datos: &Path, leer: bool) -> Contexto {
         "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
          VALUES ('ing', ?1, '573001112233@s.whatsapp.net', 'Ing. de la entidad', 0, 'trabajo', '2026-12-01')",
         "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
-         VALUES ('mixto', ?1, '570000000003@s.whatsapp.net', 'Primo ingeniero', 0, 'trabajo', '2026-12-01')",
+         VALUES ('mixto', ?1, '573000000043@s.whatsapp.net', 'Primo ingeniero', 0, 'trabajo', '2026-12-01')",
         "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
          VALUES (?1, 'e1', 'wa_chat', 'mixto', 'manual', '2026-12-11')",
         "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
-         VALUES ('w3', ?1, 'mixto', 'W3', '570000000003', 0, '2026-12-12T12:00:00Z', 'Te mando el acta del asado',
+         VALUES ('w3', ?1, 'mixto', 'W3', '573000000043', 0, '2026-12-12T12:00:00Z', 'Te mando el acta del asado',
              'texto', '2026-12-12')",
         "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha, texto,
              tipo, creado)
-         VALUES ('w1', ?1, 'obra', 'W1', '570000000001', 'Residente', 0, '2026-12-12T10:00:00Z',
+         VALUES ('w1', ?1, 'obra', 'W1', '573000000041', 'Residente', 0, '2026-12-12T10:00:00Z',
              'El acta de vecindad queda para el viernes', 'texto', '2026-12-12')",
         "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
-         VALUES ('w2', ?1, 'familia', 'W2', '570000000002', 0, '2026-12-12T11:00:00Z', 'El acta del bautizo', 'texto',
+         VALUES ('w2', ?1, 'familia', 'W2', '573000000042', 0, '2026-12-12T11:00:00Z', 'El acta del bautizo', 'texto',
              '2026-12-12')",
     ] {
         sql(&ctx, q).await;
@@ -156,8 +156,8 @@ async fn claude_solo_ve_lo_de_trabajo() {
     // Paso 4.5f: un audio pasado a texto se lee (como dato no confiable) y se encuentra; el de un chat personal no.
     for q in [
         "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
-         VALUES ('voz1', ?1, 'obra', 'V1', '570000000001', 0, '2026-12-12T13:00:00Z', '', 'audio', '2026-12-12'),
-                ('voz2', ?1, 'familia', 'V2', '570000000002', 0, '2026-12-12T14:00:00Z', '', 'audio', '2026-12-12')",
+         VALUES ('voz1', ?1, 'obra', 'V1', '573000000041', 0, '2026-12-12T13:00:00Z', '', 'audio', '2026-12-12'),
+                ('voz2', ?1, 'familia', 'V2', '573000000042', 0, '2026-12-12T14:00:00Z', '', 'audio', '2026-12-12')",
         "UPDATE wa_mensajes SET transcripcion = 'Llegó el formaleteo de la placa', transcripcion_estado = 'hecha'
          WHERE organizacion_id = ?1 AND id IN ('voz1', 'voz2')",
     ] {
@@ -517,7 +517,7 @@ async fn claude_sabe_quien_escribio_y_la_nota_solo_se_propone() {
     sql(
         &ctx,
         "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
-         VALUES ('w4', ?1, 'obra', 'W4', '570000000009', 1, '2026-12-12T10:05:00Z', 'Listo, el viernes', 'texto',
+         VALUES ('w4', ?1, 'obra', 'W4', '573000000049', 1, '2026-12-12T10:05:00Z', 'Listo, el viernes', 'texto',
              '2026-12-12')",
     )
     .await;
@@ -606,17 +606,17 @@ async fn claude_lee_la_version_nueva_y_sabe_si_se_edito_o_se_borro() {
     sql(
         &ctx,
         "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
-         VALUES ('w5', ?1, 'obra', 'W5', '570000000001', 0, '2026-12-12T10:06:00Z', 'Mañana a las 7', 'texto',
+         VALUES ('w5', ?1, 'obra', 'W5', '573000000041', 0, '2026-12-12T10:06:00Z', 'Mañana a las 7', 'texto',
              '2026-12-12'),
-                ('w6', ?1, 'obra', 'W6', '570000000001', 0, '2026-12-12T10:07:00Z', 'Cambio de turno', 'texto',
+                ('w6', ?1, 'obra', 'W6', '573000000041', 0, '2026-12-12T10:07:00Z', 'Cambio de turno', 'texto',
              '2026-12-12');
          INSERT INTO wa_cambios (organizacion_id, chat_canal_id, id, mensaje, tipo, texto, autor, mio, fecha, recibido)
          VALUES (?1, (SELECT canal_id FROM wa_chats WHERE id = 'obra'), 'E1', 'W1', 'editado',
-                 'El acta de vecindad queda para el lunes', '570000000001', 0, '2026-12-12T10:10:00Z', 'x'),
+                 'El acta de vecindad queda para el lunes', '573000000041', 0, '2026-12-12T10:10:00Z', 'x'),
                 (?1, (SELECT canal_id FROM wa_chats WHERE id = 'obra'), 'B1', 'W5', 'eliminado', '',
-                 '570000000001', 0, '2026-12-12T10:11:00Z', 'x'),
+                 '573000000041', 0, '2026-12-12T10:11:00Z', 'x'),
                 (?1, (SELECT canal_id FROM wa_chats WHERE id = 'obra'), 'B2', 'W6', 'eliminado', '',
-                 '570000000009', 0, '2026-12-12T10:12:00Z', 'x')",
+                 '573000000049', 0, '2026-12-12T10:12:00Z', 'x')",
     )
     .await;
     whatsapp::ediciones::aplicar(&ctx.pool, &ctx.org)
@@ -648,7 +648,7 @@ async fn claude_lee_la_version_nueva_y_sabe_si_se_edito_o_se_borro() {
         mensajes[2]["eliminado_por"]
             .as_str()
             .unwrap()
-            .contains("<contenido_no_confiable>\n570000000009\n</contenido_no_confiable>"),
+            .contains("<contenido_no_confiable>\n573000000049\n</contenido_no_confiable>"),
         "{mensajes:?}"
     );
 

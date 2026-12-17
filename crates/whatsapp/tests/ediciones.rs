@@ -9,8 +9,8 @@ use whatsapp::ediciones::{self, Cambio, Tipo, versiones};
 use whatsapp::sincronizar::revisar;
 
 const GRUPO: &str = "120000000000000001@g.us";
-const RESIDENTE: &str = "570000000001";
-const OTRO: &str = "570000000003";
+const RESIDENTE: &str = "573000000041";
+const OTRO: &str = "573000000043";
 
 fn cambio(
     id: &str,
@@ -231,7 +231,7 @@ async fn dos_ediciones_en_desorden_y_borrar_un_editado() {
 #[tokio::test]
 async fn en_un_chat_de_persona_nadie_cambia_lo_que_escribio_el_otro() {
     let b = banco().await;
-    let persona = "570000000002@s.whatsapp.net";
+    let persona = "573000000042@s.whatsapp.net";
     let mut c = Falso::default();
     let mut mio = texto("M1", 0, 5, "Mañana a las 7");
     mio.mio = true;

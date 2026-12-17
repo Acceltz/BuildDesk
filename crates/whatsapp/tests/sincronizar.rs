@@ -9,8 +9,8 @@ use whatsapp::chats::{self, huella};
 use whatsapp::sincronizar::{Resumen, revisar};
 
 const GRUPO: &str = "120000000000000001@g.us";
-const MAMA: &str = "570000000009@s.whatsapp.net";
-const PROVEEDOR: &str = "570000000002@s.whatsapp.net";
+const MAMA: &str = "573000000049@s.whatsapp.net";
+const PROVEEDOR: &str = "573000000042@s.whatsapp.net";
 const OTRO_GRUPO: &str = "120000000000000002@g.us";
 
 fn canal() -> Falso {

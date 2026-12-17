@@ -324,6 +324,49 @@ mod pruebas {
         assert_eq!(resto, ["1 propuesta(s) más de Claude sin revisar"]);
     }
 
+    /// Versión 3.6 (n.º 426): en un grupo con más de 400 mensajes de otros, la mención al final cuenta (antes se
+    /// miraban los 400 más viejos y nunca se llegaba a ella).
+    #[tokio::test]
+    async fn una_mencion_al_final_de_un_chat_largo_espera() {
+        let tmp = ::pruebas::carpeta();
+        let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
+        let config = Config::de_fabrica();
+        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
+        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
+            .await
+            .unwrap();
+        let org = config.organizacion.id.as_str();
+        let hace =
+            |s: i64| (Utc::now() - Duration::seconds(s)).to_rfc3339_opts(SecondsFormat::Secs, true);
+        sqlx::query(
+            "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
+                 VALUES ('n1', ?1, 'Obra', '573000000001', 'x');
+             INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, ultimo_mensaje, creado)
+                 VALUES ('largo', ?1, 'largo@g.us', 'Cuadrillas', 1, 'trabajo', ?2, 'x');
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 450)
+             INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+                 SELECT 'f' || i, ?1, 'largo', 'F' || i, '573000000009', 0,
+                        strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-' || (3000 - i) || ' seconds'), '', 'image', 'x'
+                 FROM n;
+             INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+                 VALUES ('ultimo', ?1, 'largo', 'U', '573000000009', 0, ?2, '@573000000001 revise el acta', 'texto',
+                         'x')",
+        )
+        .bind(org)
+        .bind(hace(60))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let esperan: Vec<String> = armar(&pool, &config)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|p| p.tipo == "chat")
+            .filter_map(|p| p.id)
+            .collect();
+        assert_eq!(esperan, ["largo"]);
+    }
+
     /// Versión 3.6 (hallazgo 17): un chat espera solo si de verdad le piden algo; «Ya está» lo saca y algo nuevo
     /// que pida respuesta lo devuelve. Lo mismo ve el Claude principal.
     #[tokio::test]
