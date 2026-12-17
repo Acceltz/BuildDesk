@@ -48,7 +48,7 @@ async fn llena(raiz: &Path) -> Carpeta {
         ("claude-terminal/principal.mcp.json", "{}"),
         ("exportes/correo-2026/correos.csv", "a;b"),
         ("registro/tablero.2026-12-16.log", "registro"),
-        ("temporal/visor/x.tmp.docx", "temporal del Tablero"),
+        ("temporal/visor/x.tmp.docx", "temporal de BuildDesk"),
         ("respaldos/2026-12-15/tablero.db", "respaldo"),
         (
             "correo/obra_ejemplo.example/2026-12/c2.eml.nuevo",
@@ -160,10 +160,10 @@ async fn exportar_y_cargar_en_otra_carpeta_deja_todo_igual_y_enlazado() {
     let usb = tmp.path().join("usb");
     fs::create_dir(&usb).unwrap();
     // Sin la extensión: se la pone.
-    let hecha = exportar_a(&origen, &usb.join("Tablero 2026-12-16")).await;
-    let paquete = usb.join("Tablero 2026-12-16.tablero");
+    let hecha = exportar_a(&origen, &usb.join("BuildDesk 2026-12-16")).await;
+    let paquete = usb.join("BuildDesk 2026-12-16.builddesk");
     assert_eq!(Path::new(&hecha.archivo), paquete);
-    assert!(paquete.is_file() && !usb.join("Tablero 2026-12-16.tablero.parcial").exists());
+    assert!(paquete.is_file() && !usb.join("BuildDesk 2026-12-16.builddesk.parcial").exists());
     assert_eq!((hecha.manifiesto.sesiones, hecha.manifiesto.claves), (1, 1));
     assert_eq!(hecha.manifiesto.numeros_whatsapp, 1);
     assert!(!origen.raiz().join(TEMPORAL).exists(), "no deja temporales");
@@ -223,7 +223,7 @@ async fn exportar_y_cargar_en_otra_carpeta_deja_todo_igual_y_enlazado() {
     assert!(otra.join(MARCA).exists());
     let aviso = terminar_pendiente(&destino).unwrap().expect("se cargó");
     assert!(
-        aviso.contains("no abra el Tablero viejo con este mismo WhatsApp"),
+        aviso.contains("no abra el BuildDesk viejo con este mismo WhatsApp"),
         "{aviso}"
     );
     assert!(
@@ -302,8 +302,11 @@ async fn una_copia_vieja_se_pone_al_dia_y_una_mas_nueva_no_se_carga() {
     .unwrap();
     base::MIGRACIONES.run_to(20, &pool).await.unwrap();
     pool.close().await;
+    // Versión 3.2: las copias de antes del nombre BuildDesk terminan en .tablero y se siguen cargando.
+    let hecha = exportar_a(&origen, &tmp.path().join("vieja")).await;
     let paquete = tmp.path().join("vieja.tablero");
-    exportar_a(&origen, &paquete).await;
+    fs::rename(&hecha.archivo, &paquete).unwrap();
+    assert!(revisar(&paquete).unwrap().problema.is_none());
     let destino = Carpeta::en(tmp.path().join("nuevo")).unwrap();
     preparar_carga(&destino, &paquete, Arc::new(Avance::default()))
         .await
@@ -329,7 +332,7 @@ async fn una_copia_vieja_se_pone_al_dia_y_una_mas_nueva_no_se_carga() {
     .await
     .unwrap();
     pool.close().await;
-    let nueva = tmp.path().join("nueva.tablero");
+    let nueva = tmp.path().join("nueva.builddesk");
     exportar_a(&origen, &nueva).await;
     let problema = revisar(&nueva).unwrap().problema.unwrap();
     assert!(problema.contains("más nueva"), "{problema}");
@@ -344,15 +347,15 @@ async fn una_copia_vieja_se_pone_al_dia_y_una_mas_nueva_no_se_carga() {
     assert_eq!(huellas(destino.raiz()), antes);
     assert_eq!(volcado(&destino.base()).await, base_antes);
     // Un archivo que no es una copia tampoco.
-    fs::write(tmp.path().join("otra.tablero"), b"no es un zip").unwrap();
-    assert!(revisar(&tmp.path().join("otra.tablero")).is_err());
+    fs::write(tmp.path().join("otra.builddesk"), b"no es un zip").unwrap();
+    assert!(revisar(&tmp.path().join("otra.builddesk")).is_err());
 }
 
 #[tokio::test]
 async fn un_corte_a_mitad_no_dana_la_carpeta() {
     let tmp = ::pruebas::carpeta();
     let origen = llena(&tmp.path().join("pc1")).await;
-    let paquete = tmp.path().join("copia.tablero");
+    let paquete = tmp.path().join("copia.builddesk");
     exportar_a(&origen, &paquete).await;
 
     // Corte mientras se arma la copia (sin marca): al abrir se borra lo armado y todo sigue como estaba.
@@ -391,7 +394,7 @@ async fn un_corte_a_mitad_no_dana_la_carpeta() {
 async fn la_sesion_de_whatsapp_mas_nueva_de_este_pc_se_queda() {
     let tmp = ::pruebas::carpeta();
     let origen = llena(&tmp.path().join("pc1")).await;
-    let paquete = tmp.path().join("copia.tablero");
+    let paquete = tmp.path().join("copia.builddesk");
     exportar_a(&origen, &paquete).await;
     // En este PC ya estaba ese número y se siguió usando después de hacer la copia.
     let destino = Carpeta::en(tmp.path().join("pc2")).unwrap();
@@ -419,7 +422,7 @@ async fn no_se_exporta_dentro_de_la_carpeta_ni_a_un_disco_que_no_esta() {
     let a = Arc::new(Avance::default());
     let dentro = exportar(
         &origen,
-        &origen.raiz().join("x.tablero"),
+        &origen.raiz().join("x.builddesk"),
         a.clone(),
         || async {},
     )
@@ -427,7 +430,7 @@ async fn no_se_exporta_dentro_de_la_carpeta_ni_a_un_disco_que_no_esta() {
     assert!(format!("{:#}", dentro.unwrap_err()).contains("fuera de la carpeta de datos"));
     let falta = exportar(
         &origen,
-        &tmp.path().join("no-esta").join("x.tablero"),
+        &tmp.path().join("no-esta").join("x.builddesk"),
         a,
         || async {},
     )
@@ -443,7 +446,7 @@ async fn con_la_base_abierta_por_otro_programa_no_se_mueve_nada() {
     use std::os::windows::fs::OpenOptionsExt;
     let tmp = ::pruebas::carpeta();
     let origen = llena(&tmp.path().join("pc1")).await;
-    let paquete = tmp.path().join("copia.tablero");
+    let paquete = tmp.path().join("copia.builddesk");
     exportar_a(&origen, &paquete).await;
     let destino = Carpeta::en(tmp.path().join("pc2")).unwrap();
     let s = crate::sesion::abrir(destino.clone(), "prueba")

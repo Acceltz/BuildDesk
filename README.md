@@ -1,6 +1,6 @@
-# Tablero de obras
+# BuildDesk
 
-App de escritorio para Windows que junta en un solo lugar el **correo** y el **WhatsApp** de una obra o una
+BuildDesk (antes «Tablero de obras») es una app de escritorio para Windows que junta en un solo lugar el **correo** y el **WhatsApp** de una obra o una
 interventoría. Ordena los correos por contrato y prioridad, calcula plazos en días hábiles, marca los chats de
 trabajo y deja que Claude (Claude Code del mismo PC) lea solo lo de trabajo y proponga respuestas.
 
@@ -11,8 +11,8 @@ interruptor de envío esté apagado (así viene).
 
 ```
 apps/
-  escritorio/   la app (Tauri 2): ventana, pantallas en ui/ (HTML, CSS y JS sin npm), comandos en src/
-  tablero/      ejecutable de consola y librería compartida: servicio, envío, Claude (asistente y conector MCP)
+  escritorio/   la app BuildDesk.exe (Tauri 2): ventana, pantallas en ui/ (HTML, CSS y JS sin npm), comandos en src/
+  tablero/      builddesk.exe (consola y conector MCP) y librería compartida: servicio, envío, Claude (asistente)
 crates/
   nucleo/       carpeta de datos, config.toml, claves (DPAPI), base y migraciones, respaldos, días hábiles,
                 etiquetas, búsqueda, personas, chats propuestos
@@ -28,8 +28,8 @@ tools/          publicar.py: publica una versión (zip con los dos programas, si
 Requisitos: Windows 10/11, Rust (edición 2024), Visual Studio Build Tools con C++ y WebView2.
 
 ```powershell
-.\instalar.cmd                 # con la app cerrada; deja programa\tablero-app.exe y programa\tablero.exe
-programa\tablero-app.exe       # la app; la primera vez crea programa\datos
+.\instalar.cmd                 # con la app cerrada; deja programa\BuildDesk.exe y programa\builddesk.exe
+programa\BuildDesk.exe         # la app; la primera vez crea programa\datos
 ```
 
 Pruebas (todas usan una carpeta temporal, nunca datos reales):

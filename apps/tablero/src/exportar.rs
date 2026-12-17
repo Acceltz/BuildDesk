@@ -302,13 +302,13 @@ fn leeme(que: Que, tablas: &[(String, usize)], archivos: usize, faltan: usize) -
         .map(|(t, n)| format!("  {t}.csv: {n} filas\r\n"))
         .collect();
     format!(
-        "Exportado del Tablero de obras el {}: {} (solo lo de trabajo; lo personal no sale).\r\n\r\n\
+        "Exportado de BuildDesk el {}: {} (solo lo de trabajo; lo personal no sale).\r\n\r\n\
          Tablas (abren en Excel; separadas por punto y coma, UTF-8):\r\n{lista}\r\n\
          Archivos: {archivos} en la carpeta «archivos», con la misma ruta que dicen las tablas.{}\r\n\r\n\
          Para mirarlas en Excel es mejor abrirlas con Datos → Desde texto/CSV (así un texto que empiece con «=»\r\n\
          no se vuelve fórmula).\r\n\
          Para PostgreSQL: COPY tabla FROM 'tabla.csv' WITH (FORMAT csv, HEADER, DELIMITER ';');\r\n\
-         Esta carpeta se puede borrar cuando ya no se necesite: no afecta al Tablero.\r\n",
+         Esta carpeta se puede borrar cuando ya no se necesite: no afecta a BuildDesk.\r\n",
         chrono::Local::now().format("%Y-%m-%d %H:%M"),
         match que {
             Que::Correo => "el correo",
@@ -325,11 +325,11 @@ fn leeme(que: Que, tablas: &[(String, usize)], archivos: usize, faltan: usize) -
 
 fn leeme_junto(archivos: usize, faltan: usize) -> String {
     format!(
-        "Exportado del Tablero de obras el {}: el correo y WhatsApp juntos (solo lo de trabajo; lo personal no\r\n\
+        "Exportado de BuildDesk el {}: el correo y WhatsApp juntos (solo lo de trabajo; lo personal no\r\n\
          sale).\r\n\r\n\
          «correo» y «whatsapp» son lo mismo que sale al exportar cada uno por separado, con su LEEME.txt.\r\n\
          contenido.csv dice qué hay: cada tabla con sus filas y cuántos archivos tiene cada parte ({archivos} en total{}).\r\n\
-         Esta carpeta se puede borrar cuando ya no se necesite: no afecta al Tablero.\r\n",
+         Esta carpeta se puede borrar cuando ya no se necesite: no afecta a BuildDesk.\r\n",
         chrono::Local::now().format("%Y-%m-%d %H:%M"),
         if faltan > 0 {
             format!("; faltan {faltan}")

@@ -9,7 +9,7 @@ function cajaPropuesto(c) {
   cab.insertAdjacentHTML(
     "afterend",
     `<div class="info" id="w-propuesto" style="margin:8px 12px">
-      <p><b>¿Es de trabajo?</b> El Tablero lo cree por esto:</p>
+      <p><b>¿Es de trabajo?</b> BuildDesk lo cree por esto:</p>
       <ul class="small">${c.razones.split("\n").filter(Boolean).map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
       ${c.contrato_propuesto ? `<p class="small">Parece del contrato <b>${esc(c.contrato_propuesto)}</b>.</p>` : ""}
       <div class="row"><button class="btn sm primary" id="p-si">Sí, de trabajo</button><button class="btn sm" id="p-no">No, personal</button><button class="btn sm fantasma" id="p-luego">Más tarde</button></div>

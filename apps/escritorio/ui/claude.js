@@ -163,16 +163,16 @@ async function cardProgramaClaude(c) {
     </div>
     <div class="card mt" style="max-width:820px">
       <h2>Carpetas donde Claude puede escribir</h2>
-      <p class="small">Claude escribe solo en su carpeta de trabajo (datos\\claude) y en las carpetas que usted ponga aquí, por ejemplo una de informes. Ninguna del Tablero (programa, código o datos).</p>
+      <p class="small">Claude escribe solo en su carpeta de trabajo (datos\\claude) y en las carpetas que usted ponga aquí, por ejemplo una de informes. Ninguna de BuildDesk (programa, código o datos).</p>
       ${(c.claude.escribir || []).map((r, i) => `<div class="row small"><span class="grow">${esc(r)}</span><button class="btn sm" data-quitar-carpeta="${i}">Quitar</button></div>`).join("") || '<p class="small faint">Ninguna por ahora.</p>'}
       <div class="row mt"><input id="cl-carpeta" class="grow" placeholder="Pegue la ruta de la carpeta (en el Explorador: clic en la barra de arriba y Copiar)"><button class="btn" id="cl-agregar-carpeta">Agregar</button></div>
-      <p class="small muted">Al cambiarlo, el Tablero se cierra y se abre solo.</p>
+      <p class="small muted">Al cambiarlo, BuildDesk se cierra y se abre solo.</p>
     </div>
     <div class="card mt" style="max-width:820px">
       <h2>Consultas a Claude por día</h2>
-      <p class="small">Un solo tope para todo lo que el Tablero le pregunta a Claude: la sección Claude, el panel de los chats, las reglas que responden solas, el resumen del día y las listas. Al llegar, Claude espera hasta el otro día (y lo avisa).</p>
+      <p class="small">Un solo tope para todo lo que BuildDesk le pregunta a Claude: la sección Claude, el panel de los chats, las reglas que responden solas, el resumen del día y las listas. Al llegar, Claude espera hasta el otro día (y lo avisa).</p>
       <div class="row"><label for="cl-tope" class="small">Máximo por día</label><input id="cl-tope" type="number" min="1" max="2000" style="width:100px" value="${esc(c.claude.tope_dia ?? 150)}"><span class="grow small faint" id="cl-tope-hoy"></span><button class="btn" id="cl-tope-guardar">Guardar</button></div>
-      <p class="small muted">Al cambiarlo, el Tablero se cierra y se abre solo.</p>
+      <p class="small muted">Al cambiarlo, BuildDesk se cierra y se abre solo.</p>
     </div>`
   );
   pedir("claude_seccion")
@@ -213,7 +213,7 @@ async function cardProgramaClaude(c) {
       if (!r) return;
       const [archivo, version] = r;
       c.claude.programa = archivo;
-      aviso(`Claude Code ${version}: guardado. El Tablero se reabre.`);
+      aviso(`Claude Code ${version}: guardado. BuildDesk se reabre.`);
       await pedir("guardar_config", { config: c });
     } catch (e) {
       fallo(e);
@@ -263,7 +263,7 @@ async function verClaude() {
     ${c.lleno ? `<div class="error mb">Claude ya hizo las ${c.tope} consultas de hoy (todas: esta sección, los chats, las reglas y el resumen). Sigue mañana; si lo necesita hoy, suba el tope en Configuración → Claude.</div>` : ""}
     <div class="mail dos" style="min-height:0;flex:1">
       <div class="mlist">
-        <div class="small faint" style="padding:10px 12px"><b>Hoy: ${c.hoy} de ${c.tope}</b> consultas a Claude (todo el Tablero)</div>
+        <div class="small faint" style="padding:10px 12px"><b>Hoy: ${c.hoy} de ${c.tope}</b> consultas a Claude (todo BuildDesk)</div>
         ${s.conversaciones.map(item).join("")}
         <h3 class="small" style="margin:14px 12px 4px">Etiquetas con Claude</h3>
         <p class="small faint" style="margin:0 12px 6px">Cada etiqueta marcada tiene su propia conversación, que solo ve los chats y correos con esa etiqueta (nunca lo Personal).</p>
@@ -321,7 +321,7 @@ function pintarFija() {
   const s = f.seccion;
   const principal = ambito === "principal";
   const titulo = principal ? "Claude principal" : `Claude de «${esc(nombreDe(s, ambito) || "")}»`;
-  const sesion = principal ? "Tablero · principal" : `Tablero · ${nombreDe(s, ambito) || ""}`;
+  const sesion = principal ? "BuildDesk · principal" : `BuildDesk · ${nombreDe(s, ambito) || ""}`;
   p.innerHTML = `<div class="cl-cab">${ico("claude")}<b>${titulo}</b><span class="grow"></span>
       <button class="btn sm" id="cf-terminal" ${s.sin_claude ? `title="${esc(s.sin_claude)}"` : ""}>Abrir en terminal</button></div>
     <div class="cl-cuerpo" id="cf-conv">
@@ -330,7 +330,7 @@ function pintarFija() {
       ${charla.mensajes.map(burbuja).join("")}
       ${charla.pensando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span class="cl-paso">${esc(charla.paso || "Claude está leyendo…")}</span></div>` : ""}
       <details class="small faint"><summary>Seguirla en la terminal o en Claude Desktop</summary>
-        <p>«Abrir en terminal» abre esta misma conversación en una ventana de Claude Code, con los mismos permisos que aquí. En Claude Desktop: pestaña <b>Code</b>, escriba <b>/resume</b> y busque <b>${esc(sesion)}</b> (aparece después de la primera pregunta). Allí Claude no consulta el Tablero; para eso, este panel o la terminal. Lo que hable allá se ve aquí al volver a abrir la conversación.</p>
+        <p>«Abrir en terminal» abre esta misma conversación en una ventana de Claude Code, con los mismos permisos que aquí. En Claude Desktop: pestaña <b>Code</b>, escriba <b>/resume</b> y busque <b>${esc(sesion)}</b> (aparece después de la primera pregunta). Allí Claude no consulta BuildDesk; para eso, este panel o la terminal. Lo que hable allá se ve aquí al volver a abrir la conversación.</p>
       </details>
     </div>
     <div class="cl-escribir">
@@ -398,7 +398,7 @@ tauri.event.listen("claude-paso", ({ payload }) => {
   if (b && estado.claudeFija.sel === payload.chat_id) b.textContent = payload.texto;
 });
 
-// Lo pendiente que mira el Claude principal (lo arma el Tablero, sin gastar consultas): en su conversación y en «Hoy».
+// Lo pendiente que mira el Claude principal (lo arma BuildDesk, sin gastar consultas): en su conversación y en «Hoy».
 async function pintarPendientes(caja, volver) {
   if (!caja) return;
   let lista = [];
@@ -419,7 +419,7 @@ async function pintarPendientes(caja, volver) {
   };
   caja.innerHTML = `<div class="card mb"><h2 style="margin-top:0">Lo pendiente según el Claude principal</h2>
     ${lista.map((p) => `<div class="plazo" style="gap:8px"><span class="grow small">${p.titulo ? `<b>${esc(p.titulo)}</b> · ` : ""}${esc(p.texto)}${p.fecha ? ` <span class="faint">· ${esc(hace(p.fecha))}</span>` : ""}</span>${boton(p)}</div>`).join("")}
-    <p class="small faint" style="margin-bottom:0">Lo arma el Tablero con lo que Claude puede leer (nunca lo Personal). Para que Claude le ayude con algo, pregúntele en la sección Claude.</p></div>`;
+    <p class="small faint" style="margin-bottom:0">Lo arma BuildDesk con lo que Claude puede leer (nunca lo Personal). Para que Claude le ayude con algo, pregúntele en la sección Claude.</p></div>`;
   caja.querySelectorAll("[data-pend]").forEach((b) =>
     b.addEventListener("click", async () => {
       const { pend, id } = b.dataset;

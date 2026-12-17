@@ -597,7 +597,7 @@ pub struct Copiado {
 }
 
 /// Copia a otro disco o a una memoria USB (`destino`, la carpeta que escogió el usuario), dentro de
-/// `destino\Tablero`: la base (copia al momento), config.toml y las claves cifradas (sin la clave
+/// `destino\BuildDesk` ([`carpeta_externa`]): la base (copia al momento), config.toml y las claves cifradas (sin la clave
 /// de Windows no sirven), más los archivos de los correos y de los chats que falten (los que ya están no se vuelven
 /// a copiar). Si el disco no está conectado, no crea nada y lo dice. Anota cómo le fue (lo muestra «Hoy»).
 pub async fn copiar_fuera(
@@ -656,12 +656,17 @@ async fn copiar_fuera_sin_anotar(
             destino.display()
         )));
     }
-    let raiz = destino.join("Tablero");
-    if raiz.starts_with(carpeta.raiz()) || carpeta.raiz().starts_with(&raiz) {
-        return Err(Error::Datos(
-            "la copia debe ir a otro disco, no dentro de la carpeta de datos".into(),
-        ));
+    // Antes de cambiarle el nombre a la carpeta de antes: ni la nueva ni la vieja pueden tener o estar dentro de
+    // la carpeta de datos.
+    for c in [CARPETA_EXTERNA, CARPETA_EXTERNA_VIEJA] {
+        let raiz = destino.join(c);
+        if raiz.starts_with(carpeta.raiz()) || carpeta.raiz().starts_with(&raiz) {
+            return Err(Error::Datos(
+                "la copia debe ir a otro disco, no dentro de la carpeta de datos".into(),
+            ));
+        }
     }
+    let raiz = carpeta_externa(destino);
     copiar_base(pool, carpeta, &raiz, false).await?;
     let (origen, raiz) = (carpeta.raiz().to_path_buf(), raiz.clone());
     tokio::task::spawn_blocking(move || {
@@ -676,6 +681,22 @@ async fn copiar_fuera_sin_anotar(
     .await
     .map_err(|e| Error::Datos(format!("la copia se cortó: {e}")))?
 }
+
+/// La carpeta de la copia externa dentro de `destino` (versión 3.2): `BuildDesk`. Si solo está la de antes del
+/// cambio de nombre (`Tablero`), se le cambia el nombre y se sigue llenando (lo que ya tiene no se copia otra vez); si
+/// no se puede (algo la tiene abierta), se sigue usando esa y se intenta la próxima vez.
+pub fn carpeta_externa(destino: &Path) -> PathBuf {
+    let nueva = destino.join(CARPETA_EXTERNA);
+    let vieja = destino.join(CARPETA_EXTERNA_VIEJA);
+    if !nueva.exists() && vieja.is_dir() && fs::rename(&vieja, &nueva).is_err() {
+        return vieja;
+    }
+    nueva
+}
+
+/// El nombre de la carpeta de la copia externa, y el de antes de la versión 3.2.
+pub const CARPETA_EXTERNA: &str = "BuildDesk";
+pub const CARPETA_EXTERNA_VIEJA: &str = "Tablero";
 
 /// Copia los archivos de `de` a `a` (con sus carpetas). Un archivo que ya está con el mismo tamaño no se copia
 /// otra vez, salvo con `siempre`. Cada uno se escribe aparte y se cambia de nombre: nunca queda uno a medias.
@@ -1147,7 +1168,7 @@ mod pruebas {
         fs::create_dir(&usb).unwrap();
         let c = copiar_fuera(&pool, &carpeta, &usb).await.unwrap();
         assert_eq!(c.nuevos, 3);
-        let raiz = usb.join("Tablero");
+        let raiz = usb.join("BuildDesk");
         assert!(sana(&raiz.join("tablero.db")).await);
         assert_eq!(fs::read(raiz.join("config.toml")).unwrap(), b"config");
         assert_eq!(
@@ -1188,6 +1209,36 @@ mod pruebas {
 
         // Nunca dentro de la carpeta de datos.
         assert!(copiar_fuera(&pool, &carpeta, carpeta.raiz()).await.is_err());
+        pool.close().await;
+    }
+
+    /// Versión 3.2: la copia que ya estaba en `Tablero` (antes del nombre BuildDesk) pasa a `BuildDesk` y se sigue
+    /// llenando sin copiar otra vez lo que ya tenía; nunca se mueve una carpeta `Tablero` que tiene adentro los datos.
+    #[tokio::test]
+    async fn la_copia_externa_de_antes_pasa_a_builddesk() {
+        let tmp = ::pruebas::carpeta();
+        let usb = tmp.path().join("usb");
+        let carpeta = Carpeta::en(tmp.path().join("pc").join("Tablero").join("datos")).unwrap();
+        let pool = base::abrir(&carpeta.base()).await.unwrap();
+        fs::write(carpeta.config(), "config").unwrap();
+        carpeta.escribir("correo/a/2026-12/1.eml", b"uno").unwrap();
+        let vieja = usb.join("Tablero");
+        fs::create_dir_all(vieja.join("correo/a/2026-12")).unwrap();
+        fs::write(vieja.join("correo/a/2026-12/1.eml"), b"uno").unwrap();
+
+        let c = copiar_fuera(&pool, &carpeta, &usb).await.unwrap();
+        assert_eq!(c.ya_estaban, 1, "lo de antes no se copia otra vez");
+        assert!(!vieja.exists());
+        assert_eq!(
+            fs::read(usb.join("BuildDesk/correo/a/2026-12/1.eml")).unwrap(),
+            b"uno"
+        );
+        assert_eq!(carpeta_externa(&usb), usb.join("BuildDesk"));
+
+        // La carpeta de los datos se llama «Tablero» y la copia apunta a la de arriba: no se toca.
+        let arriba = tmp.path().join("pc");
+        assert!(copiar_fuera(&pool, &carpeta, &arriba).await.is_err());
+        assert!(carpeta.base().exists() && !arriba.join("BuildDesk").exists());
         pool.close().await;
     }
 }

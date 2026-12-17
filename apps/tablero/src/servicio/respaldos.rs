@@ -81,7 +81,7 @@ mod pruebas {
         turno.al_pulso(&pool, &carpeta, &config).await;
         assert!(respaldo::existe(&carpeta, Local::now().date_naive()));
         turno.copiando.take().unwrap().await.unwrap();
-        assert!(usb.join("Tablero").join("tablero.db").exists());
+        assert!(usb.join("BuildDesk").join("tablero.db").exists());
         // El pulso siguiente no repite nada.
         turno.al_pulso(&pool, &carpeta, &config).await;
         assert!(turno.copiando.is_none());

@@ -1,4 +1,4 @@
-// Pantalla del Tablero. Todo lo pide a la app (Rust) con `pedir`; aquí no se guarda nada.
+// Pantalla de BuildDesk. Todo lo pide a la app (Rust) con `pedir`; aquí no se guarda nada.
 "use strict";
 
 const tauri = window.__TAURI__;
@@ -189,7 +189,7 @@ const iconoVista = { resumen: "personas", listas: "reglas" };
 const atajoVista = menu.filter(Array.isArray).map(([v]) => v);
 
 $("nav").innerHTML = `
-  <div class="brand"><i>T</i><span>Tablero de obras<small>Correo y WhatsApp de obra</small></span></div>
+  <div class="brand"><i>B</i><span>BuildDesk<small>Correo y WhatsApp de obra</small></span></div>
   ${menu
     .map((m) =>
       typeof m === "string"
@@ -267,7 +267,7 @@ async function pintarEstado() {
     const [punto, texto] = numeros.length ? fasesCortas[peor] || ["", peor || "—"] : ["medio", "Sin número"];
     linea("est-wa", punto, texto, numeros.map((m) => `${m.nombre}: ${(fasesMotor[m.fase] || ["", m.fase])[1]}`).join("\n") || "Agregue un número en Configuración → WhatsApp");
   }
-  linea("est-envio", i.envio ? "azul" : "", i.envio ? "Prendido" : "Apagado", i.envio ? "El Tablero puede enviar en su nombre" : "No sale nada del Tablero (Configuración → Envío)");
+  linea("est-envio", i.envio ? "azul" : "", i.envio ? "Prendido" : "Apagado", i.envio ? "BuildDesk puede enviar en su nombre" : "No sale nada de BuildDesk (Configuración → Envío)");
   window.pintarSalud?.(); // vida.js: si el servicio se cayó, nada dice «Conectado»
 }
 const alDia = () => pintarEstado().catch(() => {});
@@ -595,9 +595,9 @@ async function confCuentas() {
     <div class="card sinpad mb">
       <div class="card-cab"><h2>Cuentas de correo</h2><span class="faint small">${i.cuentas.length} cuenta(s) · ${total.toLocaleString("es-CO")} correos guardados</span><span class="grow"></span><button class="btn primary" id="nueva-cuenta">${ico("correo")}Agregar cuenta</button></div>
       ${i.cuentas.length ? `<table><thead><tr><th>Cuenta</th><th>Tipo</th><th>Estado</th><th>Correos</th><th>Última lectura</th><th>Último error</th><th></th></tr></thead><tbody>${filas}</tbody></table>`
-        : vacio("correo", "Todavía no hay cuentas", "Agregue la primera: el Tablero baja su historial y después revisa cada pocos minutos.")}
+        : vacio("correo", "Todavía no hay cuentas", "Agregue la primera: BuildDesk baja su historial y después revisa cada pocos minutos.")}
     </div>
-    <p class="small faint">El Tablero lee el correo y WhatsApp solo mientras su ventana está abierta; al cerrarla hace un respaldo. Sus datos están en <b>${esc(i.carpeta)}</b> y no salen de este PC.</p>`;
+    <p class="small faint">BuildDesk lee el correo y WhatsApp solo mientras su ventana está abierta; al cerrarla hace un respaldo. Sus datos están en <b>${esc(i.carpeta)}</b> y no salen de este PC.</p>`;
   $("nueva-cuenta").addEventListener("click", formularioCuenta);
   activarReentrar(i.cuentas);
 }
@@ -724,12 +724,12 @@ async function abrirCorreo(x, op = {}) {
   const recibido = x.carpeta === "recibidos";
   lector.innerHTML = `
     <div class="lector-barra">
-      ${recibido ? `<button class="btn ${x.estado === "hecho" ? "" : "primary"}" id="l-hecho" title="Solo en el Tablero: en su correo no cambia nada (atajo: E)">${ico("hecho")}${pila(["Hecho", "Volver a pendientes"], x.estado === "hecho" ? 1 : 0)}</button>` : ""}
+      ${recibido ? `<button class="btn ${x.estado === "hecho" ? "" : "primary"}" id="l-hecho" title="Solo en BuildDesk: en su correo no cambia nada (atajo: E)">${ico("hecho")}${pila(["Hecho", "Volver a pendientes"], x.estado === "hecho" ? 1 : 0)}</button>` : ""}
       ${estado.envio ? `<button class="btn" id="l-responder" title="Atajo: R">${ico("responder")}Responder</button>` : ""}
       <span class="grow"></span>
       ${x.enlace_web ? `<button class="btn fantasma" data-enlace="${esc(x.enlace_web)}">${ico("afuera")}Correo web</button>` : ""}
       <button class="btn fantasma" data-relativa="${esc(x.ruta_eml)}" title="Ver el correo original (.eml) aquí mismo; arriba en el visor está «Abrir con Windows»">${ico("archivo")}Original</button>
-      <button class="btn fantasma" data-borrar-que="correo" data-borrar-id="${esc(x.id)}" title="Lo borra del Tablero, con sus adjuntos (en su correo no cambia nada)">Borrar</button>
+      <button class="btn fantasma" data-borrar-que="correo" data-borrar-id="${esc(x.id)}" title="Lo borra de BuildDesk, con sus adjuntos (en su correo no cambia nada)">Borrar</button>
     </div>
     <div class="lector-cuerpo">
       <div class="row wrap">
@@ -1099,8 +1099,8 @@ async function abrirChat(c) {
         ${c.marca === "personal" ? "" : `<button class="btn sm" id="w-personal">Es personal</button>`}
         ${estado.whatsapp.motor && !c.es_grupo ? `<button class="btn sm" id="w-auto" title="Un texto que sale solo cuando esta persona le escribe (como mucho una vez cada 12 horas)">Respuesta automática</button>` : ""}
         <button class="btn sm ${estado.whatsapp.claude ? "tonal" : ""}" id="w-claude-ver" title="Hablar con Claude sobre este chat (Ctrl+J)">${ico("propuestas")}Claude</button>
-        <button class="btn sm ${c.vigilado ? "tonal" : ""}" id="w-vigilar" title="Cada mensaje nuevo de otro sale como aviso de Windows, mientras el Tablero esté abierto">${ico("campana")}${pila(["Vigilado · dejar de vigilar", "Vigilar"], c.vigilado ? 0 : 1)}</button>
-        <button class="btn sm" data-borrar-que="chat" data-borrar-id="${esc(c.id)}" title="Lo borra del Tablero, con sus mensajes, archivos y lo de Claude (en el celular no cambia nada)">Borrar</button>
+        <button class="btn sm ${c.vigilado ? "tonal" : ""}" id="w-vigilar" title="Cada mensaje nuevo de otro sale como aviso de Windows, mientras BuildDesk esté abierto">${ico("campana")}${pila(["Vigilado · dejar de vigilar", "Vigilar"], c.vigilado ? 0 : 1)}</button>
+        <button class="btn sm" data-borrar-que="chat" data-borrar-id="${esc(c.id)}" title="Lo borra de BuildDesk, con sus mensajes, archivos y lo de Claude (en el celular no cambia nada)">Borrar</button>
       </div>
       <div class="row wrap" style="margin-top:6px" id="w-etiquetas"></div>
     </div>
@@ -1291,7 +1291,7 @@ async function preguntarAClaude(c, charla, texto) {
   charla.paso = "";
   pintarClaude(c);
   try {
-    // La conversación queda guardada en la base: Claude la sigue aunque se cierre el Tablero.
+    // La conversación queda guardada en la base: Claude la sigue aunque se cierre BuildDesk.
     // Paso 4.5i: va a la conversación de la etiqueta del chat (o a la principal); claude.js la escoge.
     const r = await pedir("claude_preguntar", { ambito: charla.ambito || "principal", chat_id: c.id, pregunta: texto });
     charla.mensajes.push({ texto: r.texto || "(Claude no dijo nada)" });
@@ -1615,12 +1615,12 @@ async function verResumen() {
       </div>
     </div>
     <div class="card mb"><h2>Mi equipo</h2>
-      <p class="small muted">A quienes les pone correos a cargo (en cada correo, «A cargo de»). No se les avisa nada: el Tablero no envía.</p>
+      <p class="small muted">A quienes les pone correos a cargo (en cada correo, «A cargo de»). No se les avisa nada: BuildDesk no envía.</p>
       <div class="row wrap mb">${equipo.length ? equipo.map((p) => `<button class="btn" data-ficha-id="${esc(p.id)}" style="padding-left:4px">${avatar(p.nombre, true)}${esc(p.nombre)}</button>`).join("") : `<span class="small faint">Todavía nadie. Agregue a alguien aquí, o abra la ficha de quien le escribe y marque «Es de mi equipo».</span>`}</div>
       <div class="row wrap"><input id="r-nuevo" placeholder="Nombre: Residente de obra, Ing. Pérez…" style="flex:1;min-width:240px"><button class="btn primary" id="r-agregar">Agregar a mi equipo</button></div>
     </div>
     <div class="card"><h2>Quién le escribe más</h2>
-      <p class="small muted">Personas (no notificaciones ni boletines). Cuando alguien pone su celular en la firma de sus correos y también le escribe por WhatsApp, el Tablero lo junta solo en una ficha; lo demás lo junta usted en la ficha (o Claude lo propone).</p>
+      <p class="small muted">Personas (no notificaciones ni boletines). Cuando alguien pone su celular en la firma de sus correos y también le escribe por WhatsApp, BuildDesk lo junta solo en una ficha; lo demás lo junta usted en la ficha (o Claude lo propone).</p>
       ${gente.length ? `<table><thead><tr><th>Nombre</th><th>Dónde</th><th>Mensajes</th><th></th><th>Último</th><th></th></tr></thead><tbody>
         ${gente.map((p, n) => `<tr><td><div class="row" style="align-items:flex-start">${avatar(p.nombre || p.quien, true)}<div><b>${esc(p.nombre || p.quien)}</b>${p.equipo ? ` <span class="pill OK">Equipo</span>` : ""}<div class="small faint">${esc(p.contactos)}</div></div></div></td><td>${donde(p.canales)}</td><td>${p.cuantos}</td><td style="width:26%"><div class="barra" style="width:${Math.round((100 * p.cuantos) / mayor)}%"></div></td><td class="small">${esc(fechaCorta(p.ultimo))}</td><td style="white-space:nowrap"><button class="btn sm" data-ficha="${n}">Ficha</button> <button class="btn sm" data-persona="${n}">Ver todo</button></td></tr>`).join("")}
       </tbody></table>` : `<div class="empty">Todavía no hay correos ni mensajes de personas.</div>`}
@@ -1676,7 +1676,7 @@ async function abrirFicha(quien, gente) {
   // Una ficha que solo se miró no está guardada (id vacío): se guarda al tocar Guardar o Juntar.
   const de = f.id ? null : [f.contactos[0].tipo, f.contactos[0].valor];
   let quitarConfirmado = false;
-  const origen = { auto: "lo juntó el Tablero (firma del correo)", manual: "", claude: "propuesta de Claude" };
+  const origen = { auto: "lo juntó BuildDesk (firma del correo)", manual: "", claude: "propuesta de Claude" };
   const otros = gente.filter((p) => p.id !== f.id && !f.contactos.some((c) => c.valor === p.quien));
   $("cajon-cuerpo").innerHTML = `
     <div class="form">
@@ -1865,7 +1865,7 @@ async function verPropuestas() {
     </div>`;
   $("vista").innerHTML = `
     <p class="sub">Lo que Claude sugiere después de leer el correo y los chats de trabajo. Nada cambia hasta que usted lo acepta, y Claude nunca envía nada: un borrador de respuesta se copia${envio ? ", o se pone en la caja de escribir para que usted lo revise y lo envíe" : ""}.</p>
-    ${lista.length ? lista.map(tarjeta).join("") : `<div class="empty">No hay propuestas por revisar. Claude las deja aquí cuando usted le pide, desde Claude, que revise el Tablero (se prende en Configuración → Claude).</div>`}`;
+    ${lista.length ? lista.map(tarjeta).join("") : `<div class="empty">No hay propuestas por revisar. Claude las deja aquí cuando usted le pide, desde Claude, que revise BuildDesk (se prende en Configuración → Claude).</div>`}`;
   lista.forEach((p) => {
     const caja = document.querySelector(`[data-id="${CSS.escape(p.id)}"]`);
     const resolver = async (aceptar) => {
@@ -1902,11 +1902,11 @@ async function verPropuestas() {
 
 async function confClaude() {
   const [c, exe] = await Promise.all([pedir("config"), pedir("conector_claude")]);
-  const escritorio = JSON.stringify({ mcpServers: { tablero: { command: exe, args: ["mcp"] } } }, null, 2);
-  const code = `claude mcp add tablero --scope user -- "${exe}" mcp`;
+  const escritorio = JSON.stringify({ mcpServers: { builddesk: { command: exe, args: ["mcp"] } } }, null, 2);
+  const code = `claude mcp add builddesk --scope user -- "${exe}" mcp`;
   $("conf").innerHTML = `
     <div class="card mb" style="max-width:820px">
-      <h2>Que Claude lea el Tablero</h2>
+      <h2>Que Claude lea BuildDesk</h2>
       <p>Claude (en Claude Desktop o en Claude Code) puede leer el correo y los chats <b>de trabajo</b> y dejarle propuestas: de qué contrato es un correo, qué prioridad tiene, qué etiqueta ponerle o un borrador de respuesta. Usted las acepta o las descarta en <b>Propuestas de Claude</b>.</p>
       <ul class="small">
         <li>Solo ve lo de trabajo: los correos sin la etiqueta <b>Personal</b> y los chats marcados de trabajo. Lo personal y lo sin decidir no lo ve.</li>
@@ -1918,18 +1918,19 @@ async function confClaude() {
         <span class="grow"></span>
         <button class="btn ${c.claude.leer ? "" : "primary"}" id="cl-cambiar">${c.claude.leer ? "Apagar" : "Dejar que Claude lea"}</button>
       </div>
-      <p class="small muted">Al cambiarlo, el Tablero se cierra y se abre solo.</p>
+      <p class="small muted">Al cambiarlo, BuildDesk se cierra y se abre solo.</p>
     </div>
     <div class="card" style="max-width:820px">
       <h2>Conectarlo en Claude (una sola vez)</h2>
-      <p class="small"><b>Claude Desktop:</b> Configuración → Desarrollador → Editar configuración, y agregue esto (si ya hay otros en «mcpServers», ponga solo la parte de «tablero»). Luego cierre y abra Claude Desktop.</p>
+      <p class="small"><b>Claude Desktop:</b> Configuración → Desarrollador → Editar configuración, y agregue esto (si ya hay otros en «mcpServers», ponga solo la parte de «builddesk»). Luego cierre y abra Claude Desktop.</p>
       <div class="body" style="font-family:Consolas,monospace;font-size:12px">${esc(escritorio)}</div>
       <div class="row mb"><span class="grow"></span><button class="btn sm" id="cl-copiar1">Copiar</button></div>
       <p class="small"><b>Claude Code:</b> en una terminal, una vez:</p>
       <div class="body" style="font-family:Consolas,monospace;font-size:12px">${esc(code)}</div>
       <div class="row"><span class="grow"></span><button class="btn sm" id="cl-copiar2">Copiar</button></div>
-      <p class="small muted">Para instalar una versión nueva del Tablero, cierre antes Claude Desktop y Claude Code (tienen abierto tablero.exe).</p>
-      <p class="small muted">Después pídale a Claude, por ejemplo: «Revisa los correos de trabajo de esta semana en el Tablero y propón contrato y prioridad a los que no tengan».</p>
+      <p class="small muted">Si lo conectó antes de que el programa se llamara BuildDesk, quite el de antes: en Claude Desktop, la parte de «tablero» en «mcpServers»; en Claude Code, <span style="font-family:Consolas,monospace">claude mcp remove tablero --scope user</span>.</p>
+      <p class="small muted">Para instalar una versión nueva de BuildDesk, cierre antes Claude Desktop y Claude Code (tienen abierto builddesk.exe).</p>
+      <p class="small muted">Después pídale a Claude, por ejemplo: «Revisa los correos de trabajo de esta semana en BuildDesk y propón contrato y prioridad a los que no tengan».</p>
     </div>`;
   const copiar = (t) => {
     try {
@@ -1950,7 +1951,7 @@ async function confClaude() {
     }
   };
   if (c.claude.leer) $("cl-cambiar").addEventListener("click", cambiar);
-  else conConfirmacion($("cl-cambiar"), "Sí, dejar que lea lo de trabajo (el Tablero se reabre)", cambiar);
+  else conConfirmacion($("cl-cambiar"), "Sí, dejar que lea lo de trabajo (BuildDesk se reabre)", cambiar);
   await cardProgramaClaude(c); // claude.js
 }
 
@@ -1996,21 +1997,21 @@ async function confWhatsapp() {
     $("conf").innerHTML = `
       <div class="card" style="max-width:760px">
         <h2>Motor propio de WhatsApp</h2>
-        <p>WhatsApp está apagado. El Tablero puede vincularse él mismo como un dispositivo más de su celular, igual que WhatsApp Web: los mensajes llegan al momento y no depende de otro programa.</p>
+        <p>WhatsApp está apagado. BuildDesk puede vincularse él mismo como un dispositivo más de su celular, igual que WhatsApp Web: los mensajes llegan al momento y no depende de otro programa.</p>
         <ul class="small">
           <li>En el celular aparece en <b>Dispositivos vinculados</b>; se puede quitar desde allí cuando quiera.</li>
-          <li>El Tablero no marca leído, no reacciona y no aparece «en línea» (el celular sigue avisando los mensajes). Solo escribe si usted prende el envío (Configuración → Envío).</li>
+          <li>BuildDesk no marca leído, no reacciona y no aparece «en línea» (el celular sigue avisando los mensajes). Solo escribe si usted prende el envío (Configuración → Envío).</li>
           <li>No es un programa oficial de WhatsApp: Meta podría suspender la cuenta por usarlo.</li>
           <li>Lo ya guardado se queda; lo nuevo llega por el motor y no se repite.</li>
         </ul>
         <div class="row mt"><span class="grow"></span><button class="btn primary" id="m-usar">Usar el motor propio</button></div>
-        <p class="small muted">Al aceptar, el Tablero se cierra y se abre solo, y aquí aparece el código para leer con el celular.</p>
+        <p class="small muted">Al aceptar, BuildDesk se cierra y se abre solo, y aquí aparece el código para leer con el celular.</p>
       </div>`;
-    conConfirmacion($("m-usar"), "Sí, usar el motor (el Tablero se reabre)", () => cambiar(true));
+    conConfirmacion($("m-usar"), "Sí, usar el motor (BuildDesk se reabre)", () => cambiar(true));
     return;
   }
   $("conf").innerHTML = `
-    <p class="sub">Como con el correo, puede tener varios números: cada uno se vincula con su propio código y tiene sus propios chats: lo de una persona que le escribe a dos de sus números queda en dos chats, y cada respuesta sale por el número de su chat (un grupo en el que están dos de sus números aparece una vez y, al escribir, pregunta desde cuál). El Tablero no marca leído, no reacciona y no aparece «en línea»; solo escribe si usted prende el envío (Configuración → Envío).</p>
+    <p class="sub">Como con el correo, puede tener varios números: cada uno se vincula con su propio código y tiene sus propios chats: lo de una persona que le escribe a dos de sus números queda en dos chats, y cada respuesta sale por el número de su chat (un grupo en el que están dos de sus números aparece una vez y, al escribir, pregunta desde cuál). BuildDesk no marca leído, no reacciona y no aparece «en línea»; solo escribe si usted prende el envío (Configuración → Envío).</p>
     <div id="m-numeros"><div class="empty">Mirando…</div></div>
     <div class="card mt" style="max-width:760px">
       <h2 id="m-titulo">Agregar número</h2>
@@ -2079,8 +2080,8 @@ async function confEnvio() {
   const ms = i.cuentas.filter((x) => x.proveedor === "microsoft");
   $("conf").innerHTML = `
     <div class="card" style="max-width:760px">
-      <div class="row"><h2 style="margin:0">Enviar desde el Tablero</h2><span class="grow"></span><span class="pill ${prendido ? "OK" : "GRIS"}">${prendido ? "Prendido" : "Apagado"}</span></div>
-      <p>${prendido ? "El Tablero puede enviar en su nombre:" : "Hoy no sale nada del Tablero. Si lo prende, podrá:"}</p>
+      <div class="row"><h2 style="margin:0">Enviar desde BuildDesk</h2><span class="grow"></span><span class="pill ${prendido ? "OK" : "GRIS"}">${prendido ? "Prendido" : "Apagado"}</span></div>
+      <p>${prendido ? "BuildDesk puede enviar en su nombre:" : "Hoy no sale nada de BuildDesk. Si lo prende, podrá:"}</p>
       <ul class="small">
         <li><b>WhatsApp</b>: escribir en un chat y tocar <b>Enviar</b> (por el motor propio, con el número que recibe ese chat).</li>
         <li><b>Correo</b>: <b>Responder</b> un correo o <b>Escribir correo</b>, desde la cuenta que usted escoja. Queda en Enviados de esa cuenta.</li>
@@ -2092,7 +2093,7 @@ async function confEnvio() {
         ? `<div class="row mt"><span class="grow"></span><button class="btn" id="v-apagar">Apagar el envío</button></div>`
         : `<label class="row mt small"><input type="checkbox" id="v-entiendo"> Entiendo que, prendido, lo que yo escriba y las respuestas automáticas que ponga salen de verdad en mi nombre.</label>
            <div class="row mt"><span class="grow"></span><button class="btn primary" id="v-prender" disabled>Prender el envío</button></div>`}
-      <p class="small muted">Al cambiarlo, el Tablero se cierra y se abre solo.</p>
+      <p class="small muted">Al cambiarlo, BuildDesk se cierra y se abre solo.</p>
     </div>
     ${ms.length ? `<div class="card mt" style="max-width:760px">
       <h2>Cuentas de Microsoft</h2>
@@ -2113,7 +2114,7 @@ async function confEnvio() {
     }
   };
   $("v-entiendo")?.addEventListener("change", (e) => ($("v-prender").disabled = !e.target.checked));
-  if ($("v-prender")) conConfirmacion($("v-prender"), "Sí, prender el envío (el Tablero se reabre)", () => cambiar(true));
+  if ($("v-prender")) conConfirmacion($("v-prender"), "Sí, prender el envío (BuildDesk se reabre)", () => cambiar(true));
   $("v-apagar")?.addEventListener("click", () => cambiar(false));
   document.querySelectorAll("[data-autorizar]").forEach((b) =>
     b.addEventListener("click", async () => {
@@ -2248,7 +2249,7 @@ async function confExportar() {
     <div id="copia-completa"></div>
     <div class="card">
       <h2>Sacar a Excel lo de trabajo</h2>
-      <p class="sub">Saca el correo o WhatsApp, cada uno por separado o los dos juntos, en tablas para Excel o para pasarlo a la app completa. No sirve para cargarlo en otro Tablero (para eso, la copia completa de arriba). Solo lo de trabajo: los correos con la etiqueta Personal y los chats que no son de trabajo no salen.</p>
+      <p class="sub">Saca el correo o WhatsApp, cada uno por separado o los dos juntos, en tablas para Excel o para pasarlo a la app completa. No sirve para cargarlo en otro BuildDesk (para eso, la copia completa de arriba). Solo lo de trabajo: los correos con la etiqueta Personal y los chats que no son de trabajo no salen.</p>
       <p class="small muted">Queda en una carpeta nueva dentro de la carpeta de datos («exportes»): cada tabla en un archivo que abre Excel (.csv) y, al lado, los archivos (los correos originales, los adjuntos, las fotos y documentos de WhatsApp). Nada sale de su PC.</p>
       <div class="row"><button class="btn primary" data-exportar="correo">Exportar el correo</button><button class="btn primary" data-exportar="whatsapp">Exportar WhatsApp</button><button class="btn primary" data-exportar="todo" title="El correo y WhatsApp en una sola carpeta, con una tabla (contenido.csv) que dice qué hay">Exportar todo junto</button></div>
       <div id="x-res" class="mt"></div>
@@ -2283,7 +2284,7 @@ async function confGeneral() {
   const c = await pedir("config");
   const m = c.correo.meses_primera_descarga;
   $("conf").innerHTML = `
-    <p class="sub">Al guardar, el Tablero se cierra y se vuelve a abrir solo para usar lo nuevo (hace su respaldo antes).</p>
+    <p class="sub">Al guardar, BuildDesk se cierra y se vuelve a abrir solo para usar lo nuevo (hace su respaldo antes).</p>
     <div class="grid g2">
       <div class="card">
         <h2>Correo</h2>

@@ -11,7 +11,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 fn tablero(datos: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_tablero"))
+    Command::new(env!("CARGO_BIN_EXE_builddesk"))
         .env("TABLERO_DATOS", datos)
         .args(args)
         .stdin(Stdio::null())
@@ -35,7 +35,7 @@ fn bien(o: Output) -> String {
 
 /// Arranca `tablero servicio`, espera «Servicio listo» (lo del conector viejo se trae antes) y lo cierra.
 fn arrancar_y_cerrar_el_servicio(datos: &Path) {
-    let mut hijo = Command::new(env!("CARGO_BIN_EXE_tablero"))
+    let mut hijo = Command::new(env!("CARGO_BIN_EXE_builddesk"))
         .env("TABLERO_DATOS", datos)
         .arg("servicio")
         .stdin(Stdio::null())

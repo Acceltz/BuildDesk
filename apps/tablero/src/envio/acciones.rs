@@ -129,7 +129,7 @@ fn listo_para_salir(config: &Config) -> Result<()> {
     permitido(config)?;
     if !config.whatsapp.motor {
         bail!(
-            "Para enviar, WhatsApp debe ir por el motor propio del Tablero (Configuración → WhatsApp)."
+            "Para enviar, WhatsApp debe ir por el motor propio de BuildDesk (Configuración → WhatsApp)."
         );
     }
     Ok(())

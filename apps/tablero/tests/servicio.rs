@@ -7,7 +7,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 fn tablero(datos: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_tablero"));
+    let mut c = Command::new(env!("CARGO_BIN_EXE_builddesk"));
     c.env("TABLERO_DATOS", datos);
     c
 }
@@ -101,7 +101,7 @@ fn el_servicio_arranca_y_crea_la_carpeta_completa() {
     let segundo = tablero(&datos).arg("servicio").output().unwrap();
     assert!(!segundo.status.success());
     assert!(
-        texto(&segundo).contains("Ya está abierta la app del Tablero o corriendo el servicio"),
+        texto(&segundo).contains("Ya está abierta la app de BuildDesk o corriendo el servicio"),
         "{}",
         texto(&segundo)
     );

@@ -96,7 +96,7 @@ async function verLista(id) {
       <span class="pill AZUL" title="Etiqueta de la lista">${esc(v.etiqueta ?? "(etiqueta borrada)")}</span>
       <button class="btn" id="l-claude" ${v.etiqueta ? "" : "disabled"} title="El Claude de la etiqueta de la lista">${ico("propuestas")}Claude de esta lista</button>
       <button class="btn peligro" id="l-borrar" ${ocupado}>Borrar lista</button></div>
-    ${v.trabajando ? `<div class="info mb">Claude está trabajando en esta lista. Puede seguir usando el Tablero; vuelva en un momento.</div>` : ""}
+    ${v.trabajando ? `<div class="info mb">Claude está trabajando en esta lista. Puede seguir usando BuildDesk; vuelva en un momento.</div>` : ""}
 
     <div class="card mb"><h2>1. Documentos</h2>
       <div class="row wrap">
@@ -106,7 +106,7 @@ async function verLista(id) {
         <input id="l-palabras" placeholder="Palabras (opcional): cotización concreto" style="min-width:220px">
         <button class="btn" id="l-adjuntos" ${ocupado} title="Claude escoge, entre los adjuntos de sus correos y chats de trabajo, los que sirven para esta lista">Que Claude busque en adjuntos</button>
       </div>
-      <p class="small faint">Se copian al Tablero (la lista no depende de la carpeta original). PDF, Word, Excel, PowerPoint y texto los lee el programa; fotos y PDF escaneados, Claude como imagen.</p>
+      <p class="small faint">Se copian a BuildDesk (la lista no depende de la carpeta original). PDF, Word, Excel, PowerPoint y texto los lee el programa; fotos y PDF escaneados, Claude como imagen.</p>
       ${v.archivos.length ? `<table><thead><tr><th>Archivo</th><th>De dónde</th><th>Fecha</th><th>Leído</th></tr></thead><tbody>
         ${v.archivos.map((a) => `<tr><td>${esc(a.nombre)}</td><td class="small">${esc(a.de_donde)}</td><td class="small">${esc(a.fecha || "")}</td><td>${a.error ? `<span class="pill MAL" title="${esc(a.error)}">No se pudo</span> <span class="small">${esc(a.error)}</span>` : a.leido ? `<span class="pill OK">Sí</span>` : `<span class="pill GRIS">Falta</span>`}</td></tr>`).join("")}
       </tbody></table>` : ""}

@@ -21,7 +21,7 @@ pub async fn estado() -> Result<()> {
     let carpeta = nucleo::carpeta::Carpeta::ubicar()?;
     println!("Carpeta de datos: {}", carpeta.raiz().display());
     if !carpeta.base().is_file() {
-        println!("Todavía no hay base de datos: corra «tablero servicio» una vez para crearla.");
+        println!("Todavía no hay base de datos: corra «builddesk servicio» una vez para crearla.");
         return Ok(());
     }
     let corriendo = carpeta.servicio_corriendo();
@@ -89,7 +89,7 @@ pub async fn contrato_lista() -> Result<()> {
     let lista = contratos::lista(&l.pool, l.org()).await?;
     if lista.is_empty() {
         println!(
-            "No hay contratos. Agregue uno con: tablero contrato agregar --codigo C001 --nombre \"…\" --lado obra"
+            "No hay contratos. Agregue uno con: builddesk contrato agregar --codigo C001 --nombre \"…\" --lado obra"
         );
     }
     for c in lista {
@@ -153,7 +153,7 @@ pub async fn correo_agregar(a: AgregarCuenta) -> Result<()> {
         Some(c) => Some(
             contratos::por_codigo(&s.pool, s.org(), &c)
                 .await?
-                .with_context(|| format!("no existe el contrato {c}: agréguelo primero con «tablero contrato agregar»"))?
+                .with_context(|| format!("no existe el contrato {c}: agréguelo primero con «builddesk contrato agregar»"))?
                 .id,
         ),
         None => None,
@@ -201,7 +201,7 @@ pub async fn correo_agregar(a: AgregarCuenta) -> Result<()> {
     }
     println!(
         "Cuenta {direccion} agregada. La primera lectura baja {} cuando corra el servicio \
-         (o ahora con «tablero correo revisar»).",
+         (o ahora con «builddesk correo revisar»).",
         match s.config.correo.meses_primera_descarga {
             0 => "todo el historial".to_string(),
             m => format!("los últimos {m} meses"),
@@ -220,7 +220,7 @@ pub async fn correo_cuentas() -> Result<()> {
     let l = lector().await?;
     let lista = cuentas::lista(&l.pool, l.org()).await?;
     if lista.is_empty() {
-        println!("No hay cuentas. Agregue una con: tablero correo agregar");
+        println!("No hay cuentas. Agregue una con: builddesk correo agregar");
     }
     let contratos = contratos::lista(&l.pool, l.org()).await?;
     for c in lista {
@@ -249,7 +249,7 @@ pub async fn correo_revisar() -> Result<()> {
     let e = Entorno::cargar(&s.pool, &s.carpeta, s.org(), &s.config.correo).await?;
     let lista = cuentas::lista(&s.pool, s.org()).await?;
     if lista.is_empty() {
-        println!("No hay cuentas. Agregue una con: tablero correo agregar");
+        println!("No hay cuentas. Agregue una con: builddesk correo agregar");
     }
     let hoy = Local::now().date_naive();
     let mut fallas = 0;

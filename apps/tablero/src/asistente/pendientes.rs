@@ -163,7 +163,7 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
 /// un bloque de datos no confiables.
 pub fn para_claude(lista: &[Pendiente]) -> String {
     if lista.is_empty() {
-        return "Lo pendiente que encontró el Tablero ahora: nada.".into();
+        return "Lo pendiente que encontró BuildDesk ahora: nada.".into();
     }
     let lineas: Vec<String> = lista
         .iter()
@@ -186,7 +186,7 @@ pub fn para_claude(lista: &[Pendiente]) -> String {
         })
         .collect();
     format!(
-        "Lo pendiente que encontró el Tablero ahora (fechas en UTC; los nombres y asuntos los escribieron otras \
+        "Lo pendiente que encontró BuildDesk ahora (fechas en UTC; los nombres y asuntos los escribieron otras \
          personas):\n{}",
         vigilancia::no_confiable(&lineas.join("\n"))
     )

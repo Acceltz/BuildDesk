@@ -70,7 +70,7 @@ Agregadas en la versión 2 y en la 3 (al final: la copia del celular, los sticke
 | ogg | 0.9.2 | BSD-3-Clause | separar los paquetes de las notas de voz de WhatsApp (Ogg) para pasarlas a texto (paso 4.5f) |
 | opus-decoder (y `thiserror`, ya usada) | 0.1.1 | MIT o Apache-2.0 | decodificar el sonido Opus de las notas de voz, en Rust puro, sin código en C (paso 4.5f) |
 | whisper-rs (y `whisper-rs-sys`, en copia corregida en `vendor/`; para compilar trae `cmake`, MIT o Apache-2.0, y `fs_extra`, MIT) | 0.16.0 (0.15.0) | Unlicense | Whisper dentro del programa: pasar los audios de trabajo a texto en el PC, sin internet (paso 4.5f) |
-| static_vcruntime (solo para compilar `tablero.exe`; la misma que ya usa tauri-build en la app) | 3.0.0 | MIT, Apache-2.0 o Zlib | que el programa lleve por dentro la biblioteca de C++ de Microsoft y no pida el Visual C++ Redistributable (paso 4.5f) |
+| static_vcruntime (solo para compilar `builddesk.exe`, antes `tablero.exe`; la misma que ya usa tauri-build en la app) | 3.0.0 | MIT, Apache-2.0 o Zlib | que el programa lleve por dentro la biblioteca de C++ de Microsoft y no pida el Visual C++ Redistributable (paso 4.5f) |
 | whisper.cpp y ggml (el código en C/C++ que trae `whisper-rs-sys` y queda dentro del programa; su licencia en `vendor/whisper-rs-sys/whisper.cpp/LICENSE`) | 1.8.3 | MIT | el motor de Whisper |
 | pdf-writer | 0.16.0 | MIT o Apache-2.0 | escribir el PDF de evidencia de un chat (4.7a) |
 | ttf-parser | 0.25.1 | MIT o Apache-2.0 | leer la letra Arial de Windows (qué letras tiene y su ancho) |

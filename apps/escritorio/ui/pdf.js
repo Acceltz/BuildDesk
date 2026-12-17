@@ -65,12 +65,12 @@ function pdfListo(e, res) {
     e.fotos_en_lista ? `${e.fotos_en_lista} foto(s) más van solo en la lista con su huella, porque pasan de 300; para verlas dentro, sáquelo por partes con las fechas` : "",
   ].filter(Boolean);
   const html = `<div class="info">Listo: ${e.paginas} página(s) con ${e.mensajes} mensaje(s), ${e.fotos} foto(s) y ${e.archivos} archivo(s) en lista${notas.length ? ` (${esc(notas.join("; "))})` : ""}. Quedó en «${esc(e.ruta)}».
-    <div class="row" style="margin-top:8px"><button class="btn sm primary" id="pdf-abrir" title="Se ve dentro del Tablero; arriba en el visor está «Abrir con Windows»">Ver el PDF</button></div></div>`;
+    <div class="row" style="margin-top:8px"><button class="btn sm primary" id="pdf-abrir" title="Se ve dentro de BuildDesk; arriba en el visor está «Abrir con Windows»">Ver el PDF</button></div></div>`;
   const abierto = $("cajon").classList.contains("on");
   if (res.isConnected && abierto) res.innerHTML = html;
   else if (!abierto) cajon("PDF listo", html);
   else return aviso(`PDF listo: quedó en «${e.ruta}».`);
-  // En el visor del Tablero (visor.js), que también ofrece «Abrir con Windows»; o con Windows, si así se escogió en
+  // En el visor de BuildDesk (visor.js), que también ofrece «Abrir con Windows»; o con Windows, si así se escogió en
   // Configuración.
   $("pdf-abrir").addEventListener("click", () => verArchivo([e.ruta], 0));
 }

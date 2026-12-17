@@ -219,7 +219,7 @@ fn armar(
 }
 
 fn programa() -> String {
-    format!("Tablero de obras {}", env!("CARGO_PKG_VERSION"))
+    format!("BuildDesk {}", env!("CARGO_PKG_VERSION"))
 }
 
 /// La huella del archivo leyéndolo por partes (un video grande no se sube entero a memoria).
@@ -431,7 +431,7 @@ fn documento(
     let ahora = Utc::now().with_timezone(&colombia());
     doc.parrafo(
         &format!(
-            "Fin de la conversación. Sacado el {} con {programa}, desde lo guardado en el Tablero de este \
+            "Fin de la conversación. Sacado el {} con {programa}, desde lo guardado en BuildDesk de este \
              computador: {}, {} y {} en lista{}.",
             fecha_hora(&ahora),
             cuantos(n_mensajes, "mensaje", "mensajes"),

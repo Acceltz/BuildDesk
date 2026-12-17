@@ -101,6 +101,20 @@ pub async fn prender_etiqueta(d: &Datos, etiqueta_id: &str, prender: bool) -> R<
         .map_err(texto)
 }
 
+/// Versión 3.2: al abrir la app, deja al día los ajustes de las carpetas de las conversaciones (los que leen Claude
+/// Desktop y la terminal), que niegan el conector con su nombre de ahora y el de antes. Solo si ya se usó Claude (si
+/// no, no crea nada).
+pub async fn al_abrir(d: &Datos) -> R<()> {
+    if !d.carpeta.raiz().join("claude-fijas").is_dir() {
+        return Ok(());
+    }
+    let tablero = std::path::PathBuf::from(super::conector_claude()?);
+    fijas::preparar(&d.pool, &d.carpeta, &d.config, &tablero, &Ambito::Principal)
+        .await
+        .map(|_| ())
+        .map_err(texto)
+}
+
 /// Las etiquetas con Claude de un chat (para el botón de Claude del chat: una, varias o ninguna).
 pub async fn de_chat(d: &Datos, chat_id: &str) -> R<Vec<EtiquetaClaude>> {
     fijas::de_chat(&d.pool, d.org(), chat_id)
@@ -191,6 +205,29 @@ mod pruebas {
         assert!(mensajes(&d, "chat:prov").await.is_err());
         prender_etiqueta(&d, "cot", false).await.unwrap();
         assert_eq!(seccion(&d).await.unwrap().conversaciones.len(), 1);
+    }
+
+    /// Versión 3.2: al abrir, los ajustes que ya estaban (de antes del nombre BuildDesk) se reescriben y niegan el
+    /// conector con los dos nombres; si nunca se usó Claude, no se crea nada.
+    #[tokio::test]
+    async fn al_abrir_se_ponen_al_dia_los_ajustes_de_las_conversaciones() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp, true).await;
+        al_abrir(&d).await.unwrap();
+        assert!(!d.carpeta.raiz().join("claude-fijas").exists());
+        let ajustes = d
+            .carpeta
+            .raiz()
+            .join("claude-fijas/principal/.claude/settings.json");
+        std::fs::create_dir_all(ajustes.parent().unwrap()).unwrap();
+        std::fs::write(&ajustes, r#"{"permissions":{"deny":["mcp__tablero"]}}"#).unwrap();
+        al_abrir(&d).await.unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&ajustes).unwrap()).unwrap();
+        let niega = v["permissions"]["deny"].as_array().unwrap();
+        for c in ["mcp__builddesk", "mcp__tablero"] {
+            assert!(niega.iter().any(|x| x == c), "{c}");
+        }
     }
 
     #[tokio::test]

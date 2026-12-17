@@ -413,7 +413,7 @@ async fn el_ejecutable_habla_mcp_por_la_entrada_y_la_salida() {
     let datos = tmp.path().join("TableroObras");
     drop(banco(&datos, true).await);
     tokio::task::spawn_blocking(move || {
-        let mut hijo = Command::new(env!("CARGO_BIN_EXE_tablero"))
+        let mut hijo = Command::new(env!("CARGO_BIN_EXE_builddesk"))
             .env("TABLERO_DATOS", &datos)
             .arg("mcp")
             .stdin(Stdio::piped())
@@ -438,7 +438,7 @@ async fn el_ejecutable_habla_mcp_por_la_entrada_y_la_salida() {
             .collect();
         assert!(hijo.wait().unwrap().success());
         assert_eq!(lineas.len(), 2, "{lineas:?}");
-        assert_eq!(lineas[0]["result"]["serverInfo"]["name"], "tablero");
+        assert_eq!(lineas[0]["result"]["serverInfo"]["name"], "builddesk");
         assert!(
             lineas[1]["result"]["content"][0]["text"]
                 .as_str()
@@ -755,7 +755,7 @@ async fn el_conector_de_una_etiqueta_solo_ve_lo_de_esa_etiqueta() {
 
     // El ejecutable, como lo lanza la conversación de la etiqueta.
     tokio::task::spawn_blocking(move || {
-        let mut hijo = Command::new(env!("CARGO_BIN_EXE_tablero"))
+        let mut hijo = Command::new(env!("CARGO_BIN_EXE_builddesk"))
             .env("TABLERO_DATOS", &datos)
             .env("TABLERO_ETIQUETA", "cot")
             .arg("mcp")

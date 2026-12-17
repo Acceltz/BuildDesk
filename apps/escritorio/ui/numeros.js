@@ -89,7 +89,7 @@ function pasosVinculo(m) {
 // Los dos botones de cada número en Configuración (versión 3.1): «Volver a vincular» (sesión nueva con un código
 // nuevo; los chats se quedan) y «Borrar» (borrar.js).
 function botonesNumero(m) {
-  return `<button class="btn sm ${m.fase === "desvinculado" || m.fase === "reemplazado" ? "primary" : ""}" data-revincular="${esc(m.id)}" title="Cierra la sesión de este número en el Tablero y muestra un código nuevo para leer con el celular. Los chats y mensajes se quedan.">Volver a vincular</button>${botonBorrar("numero", m.id)}`;
+  return `<button class="btn sm ${m.fase === "desvinculado" || m.fase === "reemplazado" ? "primary" : ""}" data-revincular="${esc(m.id)}" title="Cierra la sesión de este número en BuildDesk y muestra un código nuevo para leer con el celular. Los chats y mensajes se quedan.">Volver a vincular</button>${botonBorrar("numero", m.id)}`;
 }
 function codigoNumero(m) {
   if (m.fase !== "qr") return "";
@@ -102,7 +102,7 @@ function engancharNumeros(raiz, repintar) {
     conConfirmacion(b, "Sí, mostrar un código nuevo (los chats se quedan)", async () => {
       try {
         await pedir("reiniciar_numero", { id: b.dataset.revincular, borrar: true });
-        aviso("En unos segundos aparece el código nuevo. Si el Tablero sigue en «Dispositivos vinculados» del celular, quítelo allí primero.");
+        aviso("En unos segundos aparece el código nuevo. Si BuildDesk sigue en «Dispositivos vinculados» del celular, quítelo allí primero.");
         repintar();
       } catch (e) {
         fallo(e);

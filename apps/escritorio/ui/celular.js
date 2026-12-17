@@ -82,7 +82,7 @@ function celularLista(v) {
     <p class="small muted">${esc(v.archivo)} · ${chats.length} chat(s)${v.numero ? ` · quedan en ${esc(nombreNumero(v.numero))}` : ""}</p>
     <div class="row mb"><input id="c-filtro" placeholder="Buscar un chat" style="flex:1">
       <button class="btn sm" id="c-ninguno">Quitar todos</button></div>
-    <div class="card" style="padding:0;max-height:52vh;overflow:auto"><table><thead><tr><th></th><th>Chat</th><th>Mensajes</th><th>Desde – hasta</th><th>En el Tablero</th></tr></thead><tbody>
+    <div class="card" style="padding:0;max-height:52vh;overflow:auto"><table><thead><tr><th></th><th>Chat</th><th>Mensajes</th><th>Desde – hasta</th><th>En BuildDesk</th></tr></thead><tbody>
     ${chats
       .map(
         (c) => `<tr data-id="${c.id}" data-nombre="${esc(c.nombre.toLowerCase())}">
@@ -151,7 +151,7 @@ function celularVerAvance() {
     const t = a.totales;
     const partes = [
       `${t.nuevos} mensaje(s) nuevo(s)`,
-      t.juntados ? `${t.juntados} ya estaban en el Tablero (no se repiten)` : "",
+      t.juntados ? `${t.juntados} ya estaban en BuildDesk (no se repiten)` : "",
       t.ya_estaban ? `${t.ya_estaban} ya se habían traído antes` : "",
       t.archivos ? `${t.archivos} foto(s) o archivo(s) (${t.traidos} traídos del celular)` : "",
       t.archivos_faltan ? `${t.archivos_faltan} archivo(s) que no están en la copia` : "",

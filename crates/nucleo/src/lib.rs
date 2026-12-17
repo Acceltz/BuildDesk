@@ -40,7 +40,7 @@ pub enum Error {
     CarpetaSincronizada { ruta: PathBuf, servicio: String },
 
     #[error(
-        "TABLERO_DATOS debe ser una ruta completa (por ejemplo D:\\Tablero\\datos); se recibió «{0}»"
+        "TABLERO_DATOS debe ser una ruta completa (por ejemplo D:\\BuildDesk\\datos); se recibió «{0}»"
     )]
     RutaNoAbsoluta(PathBuf),
 
@@ -48,7 +48,7 @@ pub enum Error {
     SinCarpetaDelPrograma,
 
     #[error(
-        "Ya está abierta la app del Tablero o corriendo el servicio con la carpeta {0}. Solo uno puede escribir en la base."
+        "Ya está abierta la app de BuildDesk o corriendo el servicio con la carpeta {0}. Solo uno puede escribir en la base."
     )]
     ServicioYaCorriendo(PathBuf),
 
@@ -71,7 +71,7 @@ pub enum Error {
     Dpapi(String),
 
     #[error(
-        "La clave «{0}» se guardó desde otra cuenta de Windows (o en otro PC) y aquí no se puede abrir: use el Tablero desde esa cuenta, o toque «Volver a iniciar sesión» en Configuración → Cuentas de correo"
+        "La clave «{0}» se guardó desde otra cuenta de Windows (o en otro PC) y aquí no se puede abrir: use BuildDesk desde esa cuenta, o toque «Volver a iniciar sesión» en Configuración → Cuentas de correo"
     )]
     ClaveAjena(String),
 

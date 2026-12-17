@@ -1,5 +1,5 @@
 //! Versión 3.1: la copia completa del Tablero, para pasarlo a otro PC (o a otra cuenta de Windows) y que quede igual,
-//! ya enlazado: un solo archivo `.tablero` (un zip) con la base (copia al momento con `sqlite3_backup`), config.toml,
+//! ya enlazado: un solo archivo `.builddesk` (un zip) con la base (copia al momento con `sqlite3_backup`), config.toml,
 //! los archivos del usuario (correos .eml, adjuntos, medios de WhatsApp, listas, carpetas de Claude), las sesiones
 //! del motor de WhatsApp tal cual y las claves de los correos descifradas en `claves.json` (decisión del usuario:
 //! sin contraseña propia; el archivo se guarda como se guardan las claves). No van los registros, los respaldos,
@@ -28,8 +28,10 @@ use serde::{Deserialize, Serialize};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-/// La extensión del archivo de la copia.
-pub const EXTENSION: &str = "tablero";
+/// La extensión del archivo de la copia (versión 3.2: `.builddesk`).
+pub const EXTENSION: &str = "builddesk";
+/// La de las copias hechas antes de la versión 3.2: se siguen pudiendo cargar (el contenido es el mismo).
+pub const EXTENSION_VIEJA: &str = "tablero";
 /// Lo que dice qué trae la copia (de qué versión es, cuántos correos y chats…).
 const MANIFIESTO: &str = "tablero-copia.json";
 /// Las claves de los correos (y la del cable), descifradas: `{ "correo-…": "…" }`.
@@ -48,8 +50,8 @@ const FORMATO: u32 = 1;
 /// mueva nada.
 const BASE: [&str; 3] = ["tablero.db", "tablero.db-wal", "tablero.db-shm"];
 /// Lo que se dice si otro programa tiene abierto un archivo del Tablero al poner la copia.
-pub const ABIERTO: &str = "No se pudo poner la copia porque otro programa tiene abierto un archivo del Tablero. \
-     Cierre Claude (y la terminal de Claude) y los archivos del Tablero que tenga abiertos, y vuelva a abrir el Tablero.";
+pub const ABIERTO: &str = "No se pudo poner la copia porque otro programa tiene abierto un archivo de BuildDesk. \
+     Cierre Claude (y la terminal de Claude) y los archivos de BuildDesk que tenga abiertos, y vuelva a abrir BuildDesk.";
 
 /// Lo de la carpeta de datos que se queda donde está: ni sale en la copia ni se cambia al cargar una. Todo lo que la
 /// copia arma de paso va dentro de la carpeta de datos ([`TEMPORAL`]), nunca en la carpeta temporal de Windows.
@@ -268,7 +270,7 @@ fn copiar_contando(
     loop {
         if avance.cancelada.load(Ordering::SeqCst) {
             return Err(std::io::Error::other(
-                "se cerró el Tablero: la copia se dejó sin terminar",
+                "se cerró BuildDesk: la copia se dejó sin terminar",
             ));
         }
         let n = de.read(&mut buf)?;
@@ -307,7 +309,7 @@ fn largo(ruta: &Path) -> u64 {
     fs::metadata(ruta).map(|m| m.len()).unwrap_or(0)
 }
 
-/// Exporta todo a `destino` (un archivo `.tablero`). Primero copia los archivos con el servicio andando; después
+/// Exporta todo a `destino` (un archivo `.builddesk`). Primero copia los archivos con el servicio andando; después
 /// llama a `quieto` (la app pone el servicio en pausa: el motor de WhatsApp guarda su sesión; al terminar lo vuelve a
 /// arrancar sin cerrar el Tablero) y copia la base al momento, config.toml, las claves, las sesiones y los archivos
 /// que llegaron mientras tanto. Si falla, no queda ningún archivo a medias en `destino`.
@@ -326,7 +328,7 @@ where
     let parcial = destino.with_extension(format!("{EXTENSION}.parcial"));
     if carpeta.raiz().join(MARCA).exists() {
         bail!(
-            "hay una copia lista para cargarse: cierre el Tablero y vuelva a abrirlo antes de exportar"
+            "hay una copia lista para cargarse: cierre BuildDesk y vuelva a abrirlo antes de exportar"
         );
     }
     let temporal = carpeta.raiz().join(TEMPORAL);
@@ -379,7 +381,7 @@ where
     };
 
     // 2. Con el servicio quieto: la base, las sesiones, las claves y config.toml, al mismo momento.
-    avance.fase("Terminando la copia: el Tablero deja de traer correo y WhatsApp un momento…");
+    avance.fase("Terminando la copia: BuildDesk deja de traer correo y WhatsApp un momento…");
     quieto().await;
     let r = terminar_exportar(carpeta, zip, puestos, &destino, &parcial, avance).await;
     let _ = fs::remove_dir_all(&temporal);
@@ -389,7 +391,7 @@ where
     r
 }
 
-/// El destino: completo, fuera de la carpeta de datos, en una carpeta que existe, y con la extensión `.tablero`.
+/// El destino: completo, fuera de la carpeta de datos, en una carpeta que existe, y con la extensión `.builddesk`.
 fn revisar_destino(carpeta: &Carpeta, destino: &Path) -> Result<PathBuf> {
     if !destino.is_absolute() {
         bail!("escoja dónde guardar la copia (una carpeta completa, por ejemplo E:\\Copias)");
@@ -406,7 +408,7 @@ fn revisar_destino(carpeta: &Carpeta, destino: &Path) -> Result<PathBuf> {
     };
     if destino.starts_with(carpeta.raiz()) {
         bail!(
-            "guarde la copia fuera de la carpeta de datos del Tablero (por ejemplo en una memoria USB o en Documentos)"
+            "guarde la copia fuera de la carpeta de datos de BuildDesk (por ejemplo en una memoria USB o en Documentos)"
         );
     }
     if !destino.parent().is_some_and(Path::is_dir) {
@@ -624,12 +626,12 @@ fn compatible(aplicadas: &[(i64, String)], programa: &str) -> Result<()> {
     for (version, huella) in aplicadas {
         match base::MIGRACIONES.iter().find(|m| m.version == *version) {
             None => bail!(
-                "esta copia es de una versión más nueva del Tablero ({programa}) que la de este PC ({}): instale aquí \
+                "esta copia es de una versión más nueva de BuildDesk ({programa}) que la de este PC ({}): instale aquí \
                  esa versión o una más nueva y vuelva a cargarla. No se cambió nada.",
                 env!("CARGO_PKG_VERSION")
             ),
             Some(m) if hex::encode(&m.checksum) != *huella => bail!(
-                "esta copia es de otra versión del Tablero ({programa}) que no coincide con la de este PC ({}): no se \
+                "esta copia es de otra versión de BuildDesk ({programa}) que no coincide con la de este PC ({}): no se \
                  puede cargar. No se cambió nada.",
                 env!("CARGO_PKG_VERSION")
             ),
@@ -654,19 +656,19 @@ fn abrir_zip(paquete: &Path) -> Result<ZipArchive<BufReader<File>>> {
     let f =
         File::open(paquete).with_context(|| format!("no se pudo abrir {}", paquete.display()))?;
     ZipArchive::new(BufReader::new(f))
-        .context("este archivo no es una copia completa del Tablero (o está dañado)")
+        .context("este archivo no es una copia completa de BuildDesk (o está dañado)")
 }
 
 fn leer_manifiesto(z: &mut ZipArchive<BufReader<File>>) -> Result<Manifiesto> {
     let mut texto = String::new();
     z.by_name(MANIFIESTO)
-        .context("este archivo no es una copia completa del Tablero (no trae tablero-copia.json)")?
+        .context("este archivo no es una copia completa de BuildDesk (no trae tablero-copia.json)")?
         .read_to_string(&mut texto)?;
     let m: Manifiesto =
         serde_json::from_str(&texto).context("la copia está dañada (tablero-copia.json)")?;
     if m.formato > FORMATO {
         bail!(
-            "esta copia es de una versión más nueva del Tablero ({}): instale aquí esa versión o una más nueva",
+            "esta copia es de una versión más nueva de BuildDesk ({}): instale aquí esa versión o una más nueva",
             m.programa
         );
     }
@@ -730,7 +732,7 @@ pub async fn preparar_carga(
 ) -> Result<Vista> {
     avance.cancelada.store(false, Ordering::SeqCst);
     if carpeta.raiz().join(MARCA).exists() {
-        bail!("ya hay una copia lista para cargarse: cierre el Tablero y vuelva a abrirlo");
+        bail!("ya hay una copia lista para cargarse: cierre BuildDesk y vuelva a abrirlo");
     }
     let temporal = carpeta.raiz().join(TEMPORAL);
     let _ = fs::remove_dir_all(&temporal);
@@ -846,7 +848,7 @@ async fn preparar(carpeta: &Carpeta, paquete: &Path, avance: Arc<Avance>) -> Res
     fs::write(&nueva, serde_json::to_string_pretty(&marca)?)?;
     File::options().write(true).open(&nueva)?.sync_all()?;
     fs::rename(&nueva, &ruta)?;
-    avance.fase("Listo: el Tablero se cierra y se vuelve a abrir con la copia.");
+    avance.fase("Listo: BuildDesk se cierra y se vuelve a abrir con la copia.");
     Ok(vista)
 }
 
@@ -891,7 +893,7 @@ fn rutas_que_faltan(config: &Config) -> Vec<String> {
     let claude = config.claude.programa.trim();
     if !claude.is_empty() && !Path::new(claude).is_file() {
         avisos.push(
-            "Claude Code no está donde estaba en el otro PC: el Tablero lo busca solo; si no lo encuentra, toque \
+            "Claude Code no está donde estaba en el otro PC: BuildDesk lo busca solo; si no lo encuentra, toque \
              «Buscar Claude Code…» en Configuración → Claude."
                 .into(),
         );
@@ -1049,8 +1051,8 @@ fn cambiar(carpeta: &Carpeta, cortar_en: Option<usize>) -> Result<Option<String>
     );
     if marca.sesiones > 0 {
         aviso.push_str(
-            " WhatsApp sigue vinculado, sin QR: no abra el Tablero viejo con este mismo WhatsApp (WhatsApp cerraría \
-             uno de los dos). Lo que le llegó al Tablero viejo después de hacer la copia no está aquí. Si un número \
+            " WhatsApp sigue vinculado, sin QR: no abra el BuildDesk viejo con este mismo WhatsApp (WhatsApp cerraría \
+             uno de los dos). Lo que le llegó al BuildDesk viejo después de hacer la copia no está aquí. Si un número \
              queda en «Volver a vincular», vincúlelo con el QR: lo guardado se queda.",
         );
         if de_aqui > 0 {

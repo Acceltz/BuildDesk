@@ -20,19 +20,19 @@ async function confRespaldos() {
     .join("");
   $("conf").innerHTML = `
     <div class="card sinpad mb">
-      <div class="card-cab"><h2>Respaldos</h2><span class="faint small">uno cada día a las ${c.respaldo.hora}:00 (o al abrir el Tablero si esa hora pasó con el PC apagado), y al cerrarlo; se guardan los últimos ${c.respaldo.conservar}</span></div>
-      ${lista.length ? `<table><thead><tr><th>Respaldo</th><th>Hecho</th><th>Tamaño</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table>` : vacio("disco", "Todavía no hay respaldos", "El primero se hace esta noche, o al cerrar el Tablero.")}
+      <div class="card-cab"><h2>Respaldos</h2><span class="faint small">uno cada día a las ${c.respaldo.hora}:00 (o al abrir BuildDesk si esa hora pasó con el PC apagado), y al cerrarlo; se guardan los últimos ${c.respaldo.conservar}</span></div>
+      ${lista.length ? `<table><thead><tr><th>Respaldo</th><th>Hecho</th><th>Tamaño</th><th>Estado</th><th></th></tr></thead><tbody>${filas}</tbody></table>` : vacio("disco", "Todavía no hay respaldos", "El primero se hace esta noche, o al cerrar BuildDesk.")}
     </div>
-    <div class="info mb">Para liberar espacio en el disco puede borrar respaldos viejos con «Borrar»: el más reciente que está sano y el único no se pueden borrar. «Recuperar este» cierra y vuelve a abrir el Tablero con la base de ese día. <b>Lo que llegó después de ese día no vuelve</b>: los correos se bajan otra vez del servidor, pero los mensajes de WhatsApp de esos días no (el celular no los manda de nuevo). Nada se borra: la base de hoy, con esos mensajes, queda aparte en la carpeta de respaldos («antes-de-recuperar-…»), por si se arrepiente. config.toml no se cambia (cada respaldo trae su copia, por si la necesita).</div>
+    <div class="info mb">Para liberar espacio en el disco puede borrar respaldos viejos con «Borrar»: el más reciente que está sano y el único no se pueden borrar. «Recuperar este» cierra y vuelve a abrir BuildDesk con la base de ese día. <b>Lo que llegó después de ese día no vuelve</b>: los correos se bajan otra vez del servidor, pero los mensajes de WhatsApp de esos días no (el celular no los manda de nuevo). Nada se borra: la base de hoy, con esos mensajes, queda aparte en la carpeta de respaldos («antes-de-recuperar-…»), por si se arrepiente. config.toml no se cambia (cada respaldo trae su copia, por si la necesita).</div>
     <div class="card" style="max-width:760px">
       <h2>Copia a otro disco o memoria USB</h2>
-      <p class="small muted">Una vez por semana el Tablero copia, dentro de esa carpeta, la base, config.toml y las claves (cifradas: solo sirven en este usuario de Windows), más los correos, adjuntos y fotos que falten. Si el disco no está conectado, lo vuelve a intentar cada hora y se lo avisa en «Hoy».</p>
+      <p class="small muted">Una vez por semana BuildDesk copia, dentro de esa carpeta, la base, config.toml y las claves (cifradas: solo sirven en este usuario de Windows), más los correos, adjuntos y fotos que falten. Si el disco no está conectado, lo vuelve a intentar cada hora y se lo avisa en «Hoy».</p>
       <div class="row"><input id="r-carpeta" style="flex:1" placeholder="Por ejemplo E:\\Copias (vacío: sin copia)" value="${esc(c.respaldo.copia_externa)}">
         <button class="btn" id="r-guardar">Guardar</button><button class="btn primary" id="r-copiar">Copiar ahora</button></div>
       <p class="small faint mt">${copia.ultima ? `Última copia: ${esc(copia.ultima)}.` : "Todavía no se ha hecho ninguna copia."} ${copia.error ? `<span style="color:var(--p1)">La última vez no se pudo: ${esc(copia.error)}.</span>` : ""}</p>
       <div id="r-res"></div>
     </div>`;
-  // «Borrar» un respaldo para liberar espacio: el Tablero no deja borrar el único ni el más reciente que está sano.
+  // «Borrar» un respaldo para liberar espacio: BuildDesk no deja borrar el único ni el más reciente que está sano.
   document.querySelectorAll("[data-borrar-respaldo]").forEach((b) =>
     conConfirmacion(b, "Sí, borrar este respaldo (no se puede deshacer)", async () => {
       b.disabled = true;
@@ -48,7 +48,7 @@ async function confRespaldos() {
     })
   );
   document.querySelectorAll("[data-recuperar]").forEach((b) =>
-    conConfirmacion(b, "Sí, recuperar: los WhatsApp de después de ese día quedan solo en la base apartada (el Tablero se reabre)", async () => {
+    conConfirmacion(b, "Sí, recuperar: los WhatsApp de después de ese día quedan solo en la base apartada (BuildDesk se reabre)", async () => {
       b.disabled = true;
       try {
         await pedir("recuperar_respaldo", { nombre: b.dataset.recuperar });

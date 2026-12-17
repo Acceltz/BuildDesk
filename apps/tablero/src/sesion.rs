@@ -55,7 +55,7 @@ pub async fn abrir(carpeta: Carpeta, quien: &str) -> Result<Escritor> {
         Ok(c) => c,
         Err(e @ nucleo::Error::ServicioYaCorriendo(_)) if quien != "servicio" => {
             return Err(anyhow::Error::new(e).context(
-                "cierre la app del Tablero (o el servicio, con Ctrl+C en su ventana) y vuelva a intentar",
+                "cierre la app de BuildDesk (o el servicio, con Ctrl+C en su ventana) y vuelva a intentar",
             ));
         }
         Err(e) => return Err(e.into()),
@@ -92,7 +92,7 @@ pub async fn abrir(carpeta: Carpeta, quien: &str) -> Result<Escritor> {
 pub async fn para_claude() -> Result<crate::claude::Contexto> {
     let carpeta = Carpeta::ubicar()?;
     if !carpeta.base().is_file() {
-        bail!("todavía no hay base de datos: abra el Tablero una vez");
+        bail!("todavía no hay base de datos: abra BuildDesk una vez");
     }
     let config = Config::cargar(&carpeta.config())?;
     // Paso 4.5i: el conector de la conversación de una etiqueta solo ve lo de esa etiqueta.
@@ -110,11 +110,11 @@ pub async fn para_claude() -> Result<crate::claude::Contexto> {
     let tiene = base::migraciones_aplicadas(&pool).await?;
     let conoce = base::MIGRACIONES.iter().count() as i64;
     if tiene < conoce {
-        bail!("la base es de una versión anterior: abra el Tablero una vez para ponerla al día");
+        bail!("la base es de una versión anterior: abra BuildDesk una vez para ponerla al día");
     }
     if tiene > conoce {
         bail!(
-            "este tablero.exe es más viejo que la app: cierre Claude y vuelva a instalar el Tablero"
+            "este builddesk.exe es más viejo que la app: cierre Claude y vuelva a instalar BuildDesk"
         );
     }
     Ok(crate::claude::Contexto {
@@ -140,7 +140,7 @@ impl Lector {
 pub async fn lector() -> Result<Lector> {
     let carpeta = Carpeta::ubicar()?;
     if !carpeta.base().is_file() {
-        bail!("todavía no hay base de datos: corra «tablero servicio» una vez para crearla");
+        bail!("todavía no hay base de datos: corra «builddesk servicio» una vez para crearla");
     }
     let config = Config::cargar(&carpeta.config())?;
     let pool = base::abrir_solo_lectura(&carpeta.base()).await?;

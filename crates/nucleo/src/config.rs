@@ -389,7 +389,7 @@ impl Config {
     /// El archivo con comentarios para quien lo abra (el de fábrica y el que guarda la app).
     fn a_texto(&self) -> String {
         format!(
-            r#"# Configuración del Tablero de obras.
+            r#"# Configuración de BuildDesk.
 # Aquí NO van contraseñas ni tokens: esas se guardan cifradas en la carpeta «claves».
 
 [organizacion]
@@ -425,14 +425,14 @@ client_id = {client_id}
 inquilino = {inquilino}
 
 [whatsapp]
-# true: el motor propio del Tablero, vinculado con un QR desde la app (Configuración). false: WhatsApp apagado.
+# true: el motor propio de BuildDesk, vinculado con un QR desde la app (Configuración). false: WhatsApp apagado.
 motor = {motor}
 {conector_viejo}
 [claude]
 # true: Claude puede leer lo de trabajo (correos sin la etiqueta Personal y chats de trabajo) y dejar propuestas
 # que usted acepta en la app. Nada se envía.
 leer = {claude_leer}
-# Dónde está Claude Code (claude.exe o claude.cmd). Vacío: el Tablero lo busca en los lugares de siempre.
+# Dónde está Claude Code (claude.exe o claude.cmd). Vacío: BuildDesk lo busca en los lugares de siempre.
 programa = {claude_programa}
 # Carpetas donde Claude puede escribir (además de datos\claude), por ejemplo una de informes.
 escribir = {claude_escribir}
@@ -440,7 +440,7 @@ escribir = {claude_escribir}
 tope_dia = {claude_tope}
 
 [envio]
-# true: el Tablero puede enviar WhatsApp y correo (lo que usted escribe y las respuestas automáticas que usted
+# true: BuildDesk puede enviar WhatsApp y correo (lo que usted escribe y las respuestas automáticas que usted
 # escoja). false: no sale nada.
 prendido = {envio}
 
@@ -449,7 +449,7 @@ prendido = {envio}
 palabras_obra = {palabras_obra}
 
 [visor]
-# true: los PDF se abren con el programa de Windows. false (así viene): se ven dentro del Tablero.
+# true: los PDF se abren con el programa de Windows. false (así viene): se ven dentro de BuildDesk.
 pdf_con_windows = {pdf_con_windows}
 "#,
             id = self.organizacion.id,
@@ -485,7 +485,7 @@ fn conector_viejo(carpeta: &str) -> String {
         return String::new();
     }
     format!(
-        "# El conector viejo de WhatsApp: al abrir el Tablero se trae una vez lo que falte y esta línea se quita \
+        "# El conector viejo de WhatsApp: al abrir BuildDesk se trae una vez lo que falte y esta línea se quita \
          sola.\ncarpeta_conector = {}\n",
         toml::Value::String(carpeta.to_string())
     )
@@ -647,7 +647,7 @@ mod pruebas {
         assert!(!config.envio.prendido, "el envío viene apagado");
         assert!(
             !config.visor.pdf_con_windows,
-            "los PDF se ven dentro del Tablero si no se dice otra cosa"
+            "los PDF se ven dentro de BuildDesk si no se dice otra cosa"
         );
         assert!(!Config::de_fabrica().visor.pdf_con_windows);
         // Paso 4.5i: un config.toml viejo, sin tope, queda con el de fábrica (150 consultas al día).

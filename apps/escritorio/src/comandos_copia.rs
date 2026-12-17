@@ -60,7 +60,7 @@ pub async fn dejar_exportar(e: &Estado) {
         return;
     }
     crate::vida::anotar(
-        "Se cierra el Tablero mientras exporta la copia completa: se deja sin terminar.",
+        "Se cierra BuildDesk mientras exporta la copia completa: se deja sin terminar.",
     );
     while exportando(e) {
         datos::copia::cancelar();
@@ -299,7 +299,7 @@ mod pruebas {
                     .unwrap();
             assert!(hecho.error.is_none(), "{hecho:?}");
             assert!(hecho.servicio.is_none(), "{hecho:?}");
-            assert!(tmp.path().join("usb").join("copia.tablero").is_file());
+            assert!(tmp.path().join("usb").join("copia.builddesk").is_file());
 
             // El servicio sigue: arrancó otra vez (dos «inicio», una sola pausa) y no se ha caído.
             assert!(e.caido.lock().unwrap().is_none());

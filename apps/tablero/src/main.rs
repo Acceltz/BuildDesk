@@ -16,9 +16,9 @@ use clap::{Args, Parser, Subcommand};
 
 #[derive(Parser)]
 #[command(
-    name = "tablero",
+    name = "builddesk",
     version,
-    about = "Tablero de obras: correo y WhatsApp guardados en una carpeta del PC"
+    about = "BuildDesk: correo y WhatsApp guardados en una carpeta del PC"
 )]
 struct Cli {
     #[command(subcommand)]

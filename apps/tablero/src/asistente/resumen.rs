@@ -419,7 +419,7 @@ async fn material(pool: &SqlitePool, org: &str, desde_nuevo: &str) -> Result<Mat
          En «resumen», dos o tres frases con lo más importante del día.\n\
          En «puntos», uno por asunto (como mucho 25, primero lo urgente), de estos tipos:\n\
          - pedido: qué le pidieron y quién;\n\
-         - vence: qué vence o está por vencer (usa lo que dice el Tablero del plazo; no calcules fechas ni días);\n\
+         - vence: qué vence o está por vencer (usa lo que dice BuildDesk del plazo; no calcules fechas ni días);\n\
          - sin_responder: correos o chats que esperan respuesta suya («respondido: no», «espera respuesta: sí»);\n\
          - nuevo: lo nuevo desde el último resumen (marcado «nuevo: sí») que no quepa en los otros tipos.\n\
          Cada punto lleva en «correos» y «chats» los id exactos (tal como aparecen después de «id:») de donde \

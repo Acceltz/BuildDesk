@@ -60,7 +60,7 @@ pub fn marcar_abierta(registro: &Path) -> Option<String> {
     );
     let antes = antes?;
     let aviso = format!(
-        "La vez anterior el Tablero no se cerró bien (abierto desde {}): se apagó el PC, Windows lo cerró a la \
+        "La vez anterior BuildDesk no se cerró bien (abierto desde {}): se apagó el PC, Windows lo cerró a la \
          fuerza o falló. Lo que pasó quedó en registro\\app.log.",
         antes.split(" pid").next().unwrap_or("").trim()
     );
@@ -181,7 +181,7 @@ mod windows_vida {
             let _ = unsafe {
                 ShutdownBlockReasonCreate(
                     hwnd_de(n),
-                    w!("El Tablero está guardando el respaldo final. Espere unos segundos."),
+                    w!("BuildDesk está guardando el respaldo final. Espere unos segundos."),
                 )
             };
         }

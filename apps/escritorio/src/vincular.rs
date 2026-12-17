@@ -12,7 +12,7 @@ pub async fn reiniciar_numero(d: &Datos, panel: &Panel, id: &str, borrar: bool) 
         .await
         .map_err(|e| e.to_string())?;
     if !numeros.iter().any(|n| n.id == id) {
-        return Err("ese número ya no está en el Tablero".into());
+        return Err("ese número ya no está en BuildDesk".into());
     }
     panel.pedir_reinicio(id, borrar);
     Ok(())

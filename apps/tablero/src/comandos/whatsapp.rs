@@ -139,8 +139,8 @@ pub async fn borrar_todo(si: bool) -> Result<()> {
     }
     let hecho = todo_whatsapp(&s.pool, &s.carpeta, s.org(), CONFIRMAR_TODO).await?;
     println!(
-        "Listo: se borraron {} chats, {} mensajes y {} archivos ({:.1} MB). Al abrir el Tablero, WhatsApp queda vacío: \
-         agregue un número en Configuración → WhatsApp. Quite también el Tablero de «Dispositivos vinculados» en el \
+        "Listo: se borraron {} chats, {} mensajes y {} archivos ({:.1} MB). Al abrir BuildDesk, WhatsApp queda vacío: \
+         agregue un número en Configuración → WhatsApp. Quite también BuildDesk de «Dispositivos vinculados» en el \
          celular.",
         hecho.chats,
         hecho.mensajes,

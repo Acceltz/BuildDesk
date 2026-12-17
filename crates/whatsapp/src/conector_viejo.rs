@@ -208,7 +208,7 @@ pub async fn al_arrancar(d: &Destino<'_>) -> Resultado<Option<Hecho>> {
         .await?;
         tracing::info!(
             "WhatsApp: del conector viejo se trajeron {} mensajes y {} archivos que faltaban ({} chats que ya no \
-             están en el Tablero no se trajeron)",
+             están en BuildDesk no se trajeron)",
             h.mensajes,
             h.archivos,
             h.chats_saltados
@@ -278,7 +278,7 @@ async fn leer(datos: &Carpeta, store: &Path) -> Resultado<Leido> {
     let original = store.join("messages.db");
     if !original.is_file() {
         return Err(mal(format!(
-            "no se encontró {}; se intenta otra vez la próxima vez que abra el Tablero",
+            "no se encontró {}; se intenta otra vez la próxima vez que abra BuildDesk",
             original.display()
         )));
     }

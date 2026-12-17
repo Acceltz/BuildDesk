@@ -376,7 +376,7 @@ impl Motor {
             .full(p, muestras)
             .map_err(|e| anyhow::anyhow!("Whisper no pudo: {e}"))?;
         if self.parar.load(Ordering::Relaxed) {
-            bail!("se cerró el Tablero a mitad del audio");
+            bail!("se cerró BuildDesk a mitad del audio");
         }
         let mut partes = Vec::new();
         for i in 0..estado.full_n_segments() {

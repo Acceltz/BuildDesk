@@ -1,5 +1,5 @@
 // Visor de documentos (versión 2): Word, Excel, PowerPoint, .zip, .doc/.ppt viejos, .rtf, .eml y fotos HEIC se ven
-// dentro del Tablero, sin abrir otro programa. Lo lee la app por dentro (datos/documentos.rs) y aquí solo se pinta.
+// dentro de BuildDesk, sin abrir otro programa. Lo lee la app por dentro (datos/documentos.rs) y aquí solo se pinta.
 // El HTML de Word y de las diapositivas ya viene armado y escapado desde la app (nada del documento entra como HTML);
 // lo demás se escapa aquí. El visor general (visor.js) pregunta `visorDocumentos.sabe(extension)` y pone en su cuerpo
 // lo que devuelve `visorDocumentos.mostrar(relativa, nombre)`.

@@ -123,12 +123,17 @@ fn argumentos_charla(
     if let Some(e) = etiqueta {
         entorno["TABLERO_ETIQUETA"] = e.into();
     }
-    let mcp = json!({"mcpServers": {"tablero": {
-        "type": "stdio",
-        "command": tablero.display().to_string(),
-        "args": ["mcp"],
-        "env": entorno,
-    }}});
+    let mut servidores = serde_json::Map::new();
+    servidores.insert(
+        crate::claude::CONECTOR.into(),
+        json!({
+            "type": "stdio",
+            "command": tablero.display().to_string(),
+            "args": ["mcp"],
+            "env": entorno,
+        }),
+    );
+    let mcp = json!({ "mcpServers": servidores });
     let programa = tablero.parent().unwrap_or(Path::new(""));
     let mut a: Vec<String> = [
         "-p",
@@ -235,7 +240,7 @@ fn con_historial(antes: &[MensajeClaude], pregunta: &str) -> String {
     }
     lineas.reverse();
     format!(
-        "Esta es la conversación que tuvimos antes sobre este chat (guardada en el Tablero):\n\
+        "Esta es la conversación que tuvimos antes sobre este chat (guardada en BuildDesk):\n\
          <conversacion_anterior>\n{}\n</conversacion_anterior>\n\nSigue desde ahí. Lo que te pido ahora:\n{pregunta}",
         lineas.join("\n\n")
     )
@@ -1290,12 +1295,12 @@ mod pruebas {
         for f in [
             "Cargo.toml",
             "CLAUDE.md",
-            "programa/tablero.exe",
-            "programa/tablero-app.exe",
+            "programa/builddesk.exe",
+            "programa/BuildDesk.exe",
         ] {
             std::fs::write(codigo.join(f), "").unwrap();
         }
-        let tablero = codigo.join("programa").join("tablero.exe");
+        let tablero = codigo.join("programa").join("builddesk.exe");
         let datos = codigo.join("programa").join("datos");
         let fuera = ::pruebas::carpeta();
         let informes = fuera.path().join("Informes");
@@ -1347,17 +1352,19 @@ mod pruebas {
             std::fs::canonicalize(&informes).unwrap()
         );
         let mcp: Value = serde_json::from_str(valor(&a, "--mcp-config")).unwrap();
-        assert_eq!(mcp["mcpServers"]["tablero"]["args"][0], "mcp");
+        // Versión 3.2: el conector se llama «builddesk» (ya no «tablero») y corre builddesk.exe.
+        assert_eq!(mcp["mcpServers"].as_object().unwrap().len(), 1);
+        assert_eq!(mcp["mcpServers"]["builddesk"]["args"][0], "mcp");
         assert_eq!(
-            mcp["mcpServers"]["tablero"]["command"],
+            mcp["mcpServers"]["builddesk"]["command"],
             tablero.display().to_string()
         );
         assert_eq!(
-            mcp["mcpServers"]["tablero"]["env"]["TABLERO_DATOS"],
+            mcp["mcpServers"]["builddesk"]["env"]["TABLERO_DATOS"],
             datos.display().to_string()
         );
         assert!(
-            mcp["mcpServers"]["tablero"]["env"]
+            mcp["mcpServers"]["builddesk"]["env"]
                 .get("TABLERO_CHAT")
                 .is_none()
         );

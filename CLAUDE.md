@@ -1,10 +1,16 @@
-# Tablero de obras (Rust)
+# BuildDesk (Rust)
 
-App de control de obras, etapa temporal y local: por ahora solo **correo** y **WhatsApp**, con todo
+**BuildDesk** (antes «Tablero de obras»; nombre nuevo desde la versión 3.2, decisión 388): app de control de obras, etapa temporal y local: por ahora solo **correo** y **WhatsApp**, con todo
 guardado en `datos\` junto al programa (`programa\datos`, ver `instalar.cmd`). Antes de trabajar, leer `docs/contexto/00-LEEME-PRIMERO.md`
 (objetivo, carpeta de datos, orden de los pasos y estado) y `docs/contexto/08-decisiones.md`.
 
 El plan completo y las notas de este PC están fuera del repositorio (ver `CLAUDE.local.md`, que no se sube).
+
+Nombre: todo lo que ve el usuario dice **BuildDesk** (ventana, textos, avisos, `BuildDesk.exe` la app y
+`builddesk.exe` la consola y el conector, la copia `.builddesk`); una prueba (`apps/escritorio/tests/nombre.rs`) falla
+si vuelve «Tablero» a `ui/`. Por dentro siguen los nombres de siempre: paquetes `tablero` y `escritorio`, módulos,
+`TABLERO_DATOS`, `tablero.db`, la carpeta `datos`, el `identifier` de Tauri (`local.tablero.obras`) y la carpeta del
+repositorio («Tablero»). En los documentos, «el Tablero» de antes es el mismo programa.
 
 ## Reglas para Claude Code (del plan; no se negocian)
 
@@ -65,7 +71,7 @@ crates/whatsapp   paso 3: trait Canal; chats.rs (marcas); sincronizar.rs
                   distintos); conector_viejo.rs (4.5h: trae una vez lo que faltaba del conector viejo); paso 4.6d:
                   celular.rs (trait Celular: la carpeta copiada a mano), cable.rs (el celular por cable, ADB con
                   rsadb dentro del programa), cifrado.rs y copia.rs (abrir la copia crypt15 y traer sus chats)
-apps/tablero      ejecutable de consola (servicio, estado, contrato, correo, whatsapp, regla, preguntas, mcp, exportar) y
+apps/tablero      ejecutable de consola builddesk.exe (servicio, estado, contrato, correo, whatsapp, regla, preguntas, mcp, exportar) y
                   librería compartida con la app: servicio (correo + WhatsApp + respaldos), sesion (abrir la carpeta),
                   claude (paso 4.3a: el conector MCP para Claude), propuestas (lo que Claude propone), exportar
                   (paso 4.3c: lo de trabajo a CSV con sus archivos, en datos\exportes), envio (paso 4.3d: el
@@ -73,9 +79,9 @@ apps/tablero      ejecutable de consola (servicio, estado, contrato, correo, wha
                   editar, borrar y reaccionar), stickers (4.6e) y asistente (paso 4.4: las reglas con que Claude
                   responde solo; 4.5i: fijas.rs el Claude principal y uno por etiqueta, consultas.rs el tope común
                   del día, pendientes.rs, terminal.rs «Abrir en terminal»; listas.rs el Claude de las listas, 4.7d);
-                  versión 3.1: copia.rs (la copia completa: exportar todo a un .tablero y cargarlo) y
+                  versión 3.1: copia.rs (la copia completa: exportar todo a un .builddesk y cargarlo; antes .tablero) y
                   servicio/cuentas.rs (borrar una cuenta o un número con el servicio andando, sin reiniciar)
-apps/escritorio   la app (Tauri 2, tablero-app.exe): corre el servicio mientras está abierta; ui/ es la pantalla
+apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras está abierta; ui/ es la pantalla
                   (HTML/CSS/JS sin npm); src/datos.rs lo que pide la pantalla (probado), con un archivo por tema en
                   src/datos/ (cable, celular, claude, listas, stickers, historial, conector_viejo…) y sus comandos en
                   src/comandos_<tema>.rs; src/main.rs la ventana; src/avisos.rs los avisos de Windows de los chats
@@ -87,7 +93,7 @@ apps/escritorio   la app (Tauri 2, tablero-app.exe): corre el servicio mientras 
 
 Instalar: `instalar.cmd` (compila y copia los dos ejecutables a `programa\`; la app debe estar cerrada).
 Compilar solo: `cargo build -p escritorio --release`. Para probarla sin tocar la carpeta real: poner `TABLERO_DATOS`
-en una carpeta temporal con datos inventados y abrir `target\debug\tablero-app.exe`; con
+en una carpeta temporal con datos inventados y abrir `target\debug\BuildDesk.exe`; con
 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` se puede manejar la ventana por CDP
 (capturas y JavaScript). Si la app del usuario está abierta, poner también `WEBVIEW2_USER_DATA_FOLDER` en una
 carpeta temporal y cerrar la de prueba por número de proceso, nunca por nombre. Cada comando de la pantalla es
@@ -106,7 +112,7 @@ repositorio. Para probar la ventana con el motor, solo mirar el QR; nunca vincul
 
 ## Claude (paso 4.3a)
 
-`tablero.exe mcp` es el conector MCP (JSON-RPC por entrada y salida estándar; en la salida solo va JSON, nunca
+`builddesk.exe mcp` es el conector MCP (en Claude se llama «builddesk») (JSON-RPC por entrada y salida estándar; en la salida solo va JSON, nunca
 registros ni `println!`). Solo lee por las vistas `claude_correos` y `claude_chats` (lo de trabajo) y solo escribe
 en `propuestas`; todo apagado si `[claude] leer = false`. Una herramienta nueva debe pasar por esas vistas y su
 prueba va en `apps/tablero/tests/claude.rs`.

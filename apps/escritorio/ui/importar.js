@@ -99,7 +99,7 @@ async function importarRevisar(ruta, orden) {
       const h = await pedir("importar_chat", { pedido });
       const partes = [
         `${h.nuevos} mensaje(s) nuevo(s)`,
-        h.juntados ? `${h.juntados} ya estaban en el Tablero (no se repiten)` : "",
+        h.juntados ? `${h.juntados} ya estaban en BuildDesk (no se repiten)` : "",
         h.ya_estaban ? `${h.ya_estaban} ya se habían importado antes` : "",
         h.archivos ? `${h.archivos} foto(s) o archivo(s) guardados` : "",
         h.archivos_faltan ? `${h.archivos_faltan} archivo(s) no venían` : "",

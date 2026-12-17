@@ -332,7 +332,7 @@ pub fn ver_bytes(bytes: &[u8], nombre: &str, en_zip: bool) -> Documento {
             _ => disfrazado(),
         },
         _ => Err(format!(
-            "Los archivos .{} no se pueden ver dentro del Tablero.",
+            "Los archivos .{} no se pueden ver dentro de BuildDesk.",
             if ext.is_empty() {
                 "sin extensión"
             } else {

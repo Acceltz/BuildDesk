@@ -1,4 +1,4 @@
-// Visor (paso 4.5e): los adjuntos del correo y los archivos de WhatsApp se ven sin salir del Tablero, solo para ver.
+// Visor (paso 4.5e): los adjuntos del correo y los archivos de WhatsApp se ven sin salir de BuildDesk, solo para ver.
 // PDF con el visor de PDF que trae WebView2 (Edge: zoom, páginas, buscar, imprimir); fotos con zoom, girar,
 // pantalla completa y anterior/siguiente del mismo chat o correo; videos y audios con su reproductor; .txt y .csv tal
 // cual; Word, Excel, PowerPoint, .zip, .eml y fotos HEIC con el visor de documentos (documentos.js). Lo demás con
@@ -27,7 +27,7 @@ window.addEventListener(
 );
 
 // Configuración → Visor y audios: «Abrir los PDF con otro programa de Windows» (apagado, así viene: dentro del
-// Tablero). Guardar la configuración reabre la app, así que basta leerlo una vez.
+// BuildDesk). Guardar la configuración reabre la app, así que basta leerlo una vez.
 let pdfAfuera = null;
 async function pdfConWindows() {
   if (pdfAfuera === null) pdfAfuera = !!(await pedir("config").catch(() => null))?.visor?.pdf_con_windows;
@@ -226,7 +226,7 @@ async function mostrar() {
     // Word, Excel, PowerPoint, .zip, .eml, fotos HEIC… (documentos.js), de WhatsApp y del correo.
     el = await window.visorDocumentos.mostrar(relativa, nombre);
   } else {
-    el = avisoVisor(`Los archivos .${extension(nombre) || "sin extensión"} no se pueden ver dentro del Tablero.`, true);
+    el = avisoVisor(`Los archivos .${extension(nombre) || "sin extensión"} no se pueden ver dentro de BuildDesk.`, true);
   }
   if (turno === visor.turno) cuerpo.replaceChildren(el);
 }
@@ -274,9 +274,9 @@ async function confAudios() {
   $("conf").innerHTML = `
     <div class="card mb" style="max-width:760px">
       <h2>Ver archivos</h2>
-      <p class="small muted">Las fotos, los PDF, los videos, los audios y los documentos de los correos y de WhatsApp se ven dentro del Tablero, sin abrir otro programa. Arriba en el visor siempre está «Abrir con Windows».</p>
+      <p class="small muted">Las fotos, los PDF, los videos, los audios y los documentos de los correos y de WhatsApp se ven dentro de BuildDesk, sin abrir otro programa. Arriba en el visor siempre está «Abrir con Windows».</p>
       <label class="row"><input type="checkbox" id="vi-pdf" ${fuera ? "checked" : ""}> Abrir los PDF con otro programa de Windows</label>
-      <p class="small faint">Así viene: apagado (los PDF se ven dentro). Al cambiarlo, el Tablero se reabre.</p>
+      <p class="small faint">Así viene: apagado (los PDF se ven dentro). Al cambiarlo, BuildDesk se reabre.</p>
     </div>
     <div class="card" style="max-width:760px">
       <h2>Audios a texto</h2>
@@ -285,9 +285,9 @@ async function confAudios() {
         !a.procesador
           ? `<div class="nota mb">El procesador de este PC no tiene las instrucciones que necesita Whisper (AVX2), así que los audios no se pasan a texto.</div>`
           : !a.instalado
-            ? `<div class="nota mb">Falta el modelo de Whisper (el archivo ggml-….bin, en la carpeta «whisper» al lado de tablero-app.exe), así que los audios no se pasan a texto. Lo copia instalar.cmd.</div>`
+            ? `<div class="nota mb">Falta el modelo de Whisper (el archivo ggml-….bin, en la carpeta «whisper» al lado de BuildDesk.exe), así que los audios no se pasan a texto. Lo copia instalar.cmd.</div>`
             : a.danado
-              ? `<div class="nota mb">El modelo de Whisper está dañado o incompleto y no se pudo cargar: cópielo otra vez con instalar.cmd y vuelva a abrir el Tablero.</div>`
+              ? `<div class="nota mb">El modelo de Whisper está dañado o incompleto y no se pudo cargar: cópielo otra vez con instalar.cmd y vuelva a abrir BuildDesk.</div>`
               : `<div class="info mb"><span class="pill OK">Listo</span> El modelo de Whisper está junto al programa.</div>`
       }
       <table><tbody>

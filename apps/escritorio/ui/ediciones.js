@@ -40,7 +40,7 @@ function marcasEdicion(m) {
   return {
     clase: m.eliminado ? " borrado" : "",
     arriba: m.eliminado
-      ? `<div class="ed-borrado" title="${quien} El Tablero conserva lo que decía (y su archivo) para el registro de la obra.">🚫 Eliminado para todos${por} (${esc(horaEdicion(m.eliminado))}). Esto decía:</div>`
+      ? `<div class="ed-borrado" title="${quien} BuildDesk conserva lo que decía (y su archivo) para el registro de la obra.">🚫 Eliminado para todos${por} (${esc(horaEdicion(m.eliminado))}). Esto decía:</div>`
       : "",
     hora: m.editado ? `<button class="ed-editado" data-versiones="${esc(m.id)}" title="Lo cambiaron después de mandarlo. Toque para ver lo que decía antes.">editado</button> · ` : "",
     abajo: m.reacciones ? `<div class="ed-reac" title="Reacciones">${contarReacciones(m.reacciones)}</div>` : "",

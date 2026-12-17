@@ -26,7 +26,7 @@ function pintarCable(e) {
     const c = e.copia.cifrada;
     copia = c
       ? `<div class="info mt">Está la copia cifrada de WhatsApp (${esc(tamanoGrande(c.tamano))}, del ${esc(fechaCable(c.fecha))}). Si quiere lo más reciente, haga una copia ahora en WhatsApp (paso 2) y toque «Revisar otra vez».</div>`
-      : `<div class="nota mt">${e.copia.otras ? "WhatsApp tiene copias en el celular, pero no la <b>cifrada de extremo a extremo</b>: el Tablero no las puede abrir." : "No hay ninguna copia de WhatsApp en el celular."} Haga el paso 2 y toque «Revisar otra vez».</div>`;
+      : `<div class="nota mt">${e.copia.otras ? "WhatsApp tiene copias en el celular, pero no la <b>cifrada de extremo a extremo</b>: BuildDesk no las puede abrir." : "No hay ninguna copia de WhatsApp en el celular."} Haga el paso 2 y toque «Revisar otra vez».</div>`;
     copia += `<div class="row mt"><button class="btn sm" id="cb-revisar">Revisar otra vez</button><span class="grow"></span>${
       c ? `<button class="btn primary" id="cb-seguir">Seguir: escoger los chats</button>` : ""
     }</div>`;
@@ -58,7 +58,7 @@ function abrirCable() {
   cajon(
     "Traer historial del celular por cable",
     `
-    <p class="small muted">Solo celulares Android. El Tablero lee del celular la copia de WhatsApp y sus fotos, sin cambiar nada en él. Todo queda en este PC.</p>
+    <p class="small muted">Solo celulares Android. BuildDesk lee del celular la copia de WhatsApp y sus fotos, sin cambiar nada en él. Todo queda en este PC.</p>
     <h3>1. Prender la depuración USB (una sola vez)</h3>
     <ol class="small">
       <li>En el celular abra <b>Ajustes → Acerca del teléfono</b> (en algunos: <b>Información del software</b>).</li>
@@ -70,7 +70,7 @@ function abrirCable() {
     <ol class="small">
       <li>En WhatsApp: <b>⋮ → Ajustes → Chats → Copia de seguridad</b>.</li>
       <li><b>Copia de seguridad cifrada de extremo a extremo → Activar</b>, y escoja <b>usar una clave de cifrado de 64 dígitos</b> (no una contraseña).</li>
-      <li>Anote la clave en un lugar seguro: el Tablero se la pedirá y no la guarda. Sin ella la copia no se puede abrir.</li>
+      <li>Anote la clave en un lugar seguro: BuildDesk se la pedirá y no la guarda. Sin ella la copia no se puede abrir.</li>
       <li>Toque <b>Guardar</b> para hacer una copia ahora.</li>
     </ol>
     <h3>3. Conectar</h3>

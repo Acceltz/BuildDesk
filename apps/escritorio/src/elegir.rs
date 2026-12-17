@@ -111,11 +111,21 @@ pub fn para_lista(carpetas: bool) -> Vec<PathBuf> {
     }
 }
 
-/// Versión 3.1: la copia completa que se quiere cargar (`.tablero`).
+/// Versión 3.1: la copia completa que se quiere cargar: `.builddesk`, o `.tablero` si es de antes de la versión 3.2.
 pub fn copia_completa() -> Option<PathBuf> {
+    let filtro: Vec<u16> = filtro_copia().encode_utf16().collect();
     escoger(
-        w!("Copia completa del Tablero (.tablero)\0*.tablero\0\0"),
-        w!("Escoger la copia completa del Tablero"),
+        PCWSTR(filtro.as_ptr()),
+        w!("Escoger la copia completa de BuildDesk"),
+    )
+}
+
+/// El filtro de la ventana para cargar una copia: la de ahora y la de antes del nombre BuildDesk.
+fn filtro_copia() -> String {
+    format!(
+        "Copia completa de BuildDesk (.{n}, .{v})\0*.{n};*.{v}\0\0",
+        n = tablero::copia::EXTENSION,
+        v = tablero::copia::EXTENSION_VIEJA
     )
 }
 
@@ -126,11 +136,11 @@ pub fn guardar_copia(nombre: &str) -> Option<PathBuf> {
     buf.resize(1024, 0);
     let mut ofn = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
-        lpstrFilter: w!("Copia completa del Tablero (.tablero)\0*.tablero\0\0"),
+        lpstrFilter: w!("Copia completa de BuildDesk (.builddesk)\0*.builddesk\0\0"),
         lpstrFile: PWSTR(buf.as_mut_ptr()),
         nMaxFile: buf.len() as u32,
-        lpstrTitle: w!("Guardar la copia completa del Tablero (por ejemplo en una memoria USB)"),
-        lpstrDefExt: w!("tablero"),
+        lpstrTitle: w!("Guardar la copia completa de BuildDesk (por ejemplo en una memoria USB)"),
+        lpstrDefExt: w!("builddesk"),
         Flags: OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
         ..Default::default()
     };
@@ -140,4 +150,15 @@ pub fn guardar_copia(nombre: &str) -> Option<PathBuf> {
     }
     let largo = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
     Some(PathBuf::from(String::from_utf16_lossy(&buf[..largo])))
+}
+
+#[cfg(test)]
+mod pruebas {
+    /// Versión 3.2: «Cargar una copia» deja escoger la de ahora (.builddesk) y las de antes (.tablero).
+    #[test]
+    fn la_ventana_de_cargar_acepta_builddesk_y_tablero() {
+        let f = super::filtro_copia();
+        assert!(f.contains("\0*.builddesk;*.tablero\0"), "{f:?}");
+        assert!(f.ends_with("\0\0") && !f.contains("Tablero"));
+    }
 }

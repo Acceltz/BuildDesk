@@ -426,7 +426,7 @@ pub fn en_espanol(e: &rsadb::Error) -> String {
                 .into()
         }
         E::Usb(t) if t.contains("WinUSB") || t.to_lowercase().contains("driver") => {
-            "Windows tiene otro controlador para la depuración USB de este celular (el del fabricante), y el Tablero \
+            "Windows tiene otro controlador para la depuración USB de este celular (el del fabricante), y BuildDesk \
              necesita el de Windows (WinUSB). Vea «Si no lo encuentra» en esta misma pantalla."
                 .into()
         }
@@ -440,7 +440,7 @@ pub fn en_espanol(e: &rsadb::Error) -> String {
             "El celular no dejó leer sus archivos. Desconecte y vuelva a conectar el cable.".into()
         }
         E::Timeout(_) => "El celular no respondió a tiempo. Desconecte y vuelva a conectar el cable.".into(),
-        E::Unsupported(_) => "Este celular pide una forma de conectarse que el Tablero todavía no conoce.".into(),
+        E::Unsupported(_) => "Este celular pide una forma de conectarse que BuildDesk todavía no conoce.".into(),
         E::Io(e) => format!("Falla al leer o escribir: {e}"),
         E::Key(t) => format!("Falla con la llave de este PC: {t}"),
         otra => format!("Falla al hablar con el celular: {otra}"),

@@ -2218,3 +2218,42 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     bytes del archivo después de borrar (sin el arreglo falla). En la base real se hizo una vez a mano, con la app
     cerrada: `optimize` y `VACUUM` (99 MB → 0,8 MB, `integrity_check` ok). Los respaldos anteriores sí conservan lo
     borrado (el usuario los puede borrar en Configuración → Respaldos).
+388. *Versión 3.2 (0.3.2).* **El programa se llama BuildDesk.** Pedido del usuario: «Actualiza repositorio y todo en
+    la app para que ahora se llame BuildDesk»; de tres opciones escogió «Todo lo visible». Cambió todo lo que ve el
+    usuario: el título de la ventana y `productName` («BuildDesk»), los textos de la pantalla (ui/), los mensajes que
+    llegan a la pantalla, a la consola, a los avisos de Windows y a Claude (sus instrucciones), los programas
+    (`tablero-app.exe` → **`BuildDesk.exe`**, `tablero.exe` → **`builddesk.exe`**), el zip de descarga
+    (`builddesk-<versión>-windows.zip`, release «BuildDesk <versión>», LEAME.txt), los documentos y el nombre del
+    repositorio en ellos. Lo que cambia de lugar lo arregla el programa solo, sin pedir nada:
+    - `instalar.cmd` copia los dos nuevos y borra de `programa\` solo `tablero-app.exe` y `tablero.exe` (si alguno
+      está abierto, lo avisa y sigue).
+    - El conector de Claude se llama **«builddesk»** (`mcpServers.builddesk`, herramientas `mcp__builddesk__…`) y
+      corre `builddesk.exe` junto a la app. El panel, las conversaciones fijas y «Abrir en terminal» lo reciben en
+      cada consulta (no hay un .mcp.json guardado que quede viejo). Los ajustes de las carpetas de las conversaciones
+      (`claude-fijas\…\.claude\settings.json`, los que leen Claude Desktop y la terminal) se reescriben al abrir la
+      app (si ya se usó Claude) y niegan el conector con los dos nombres, `builddesk` y `tablero`, por si el usuario
+      sigue teniendo registrado el de antes. El programa **no** escribe la configuración de Claude Desktop ni la de
+      Claude Code: ahí el usuario debe quitar el «tablero» de antes y poner el «builddesk» nuevo (Configuración →
+      Claude lo explica y trae lo que hay que copiar).
+    - Los avisos de Windows salen a nombre de «BuildDesk» (AUMID `BuildDesk`); al abrir se borra la clave de antes
+      (`HKCU\Software\Classes\AppUserModelId\TableroDeObras.Tablero`). Si el usuario había apagado los avisos del
+      Tablero en Windows, tendrá que apagarlos otra vez para BuildDesk (Windows los guarda por ese nombre). La
+      prueba usa un registro de mentira en un archivo (`RegLoadAppKeyW`): el registro del usuario no se toca.
+    - La copia completa se guarda como «BuildDesk <fecha>.builddesk»; «Cargar una copia» acepta también las
+      `.tablero` de antes (mismo contenido; el archivo `tablero-copia.json` de adentro no cambia, para que las dos
+      sirvan).
+    - La copia semanal a otro disco va a `<disco>\BuildDesk`: si solo está la `<disco>\Tablero` de antes, se le
+      cambia el nombre la primera vez y se sigue llenando sin copiar otra vez lo que tiene (si no se puede porque
+      algo la tiene abierta, se sigue usando esa). Nunca se mueve una carpeta que tenga adentro los datos. Claude no
+      lee ninguna de las dos.
+    - Los nombres de sesión de Claude Code (lo que se ve en Claude Desktop y `/resume`) son «BuildDesk · …»; las
+      sesiones se siguen encontrando por su número, así que las de antes no se pierden.
+    **Lo que NO cambió, y por qué:** el código por dentro (paquetes `tablero` y `escritorio`, módulos, funciones):
+    cambiarlo no le sirve al usuario y arriesga errores; la variable `TABLERO_DATOS`, las claves de `config.toml`,
+    la base `tablero.db`, el registro `tablero.*.log`, la carpeta `datos` y sus subcarpetas: son los datos del
+    usuario y se quedan donde están; el `identifier` de Tauri (`local.tablero.obras`): de él sale la carpeta de
+    WebView2 y cambiarlo perdería lo guardado de la ventana; la entropía de las claves DPAPI (`TableroObras/…`):
+    cambiarla dejaría sin abrir las claves guardadas; el nombre de la llave del cable (`tablero@obras`): cambiarlo
+    haría que el celular pida autorizar otra vez; lo que la app anota en la auditoría (`tablero`), y las decisiones
+    viejas de este archivo, que son historia (donde dicen «el Tablero» es este mismo programa). Una prueba
+    (`apps/escritorio/tests/nombre.rs`) falla si vuelve «Tablero» a `ui/` o a la ventana.

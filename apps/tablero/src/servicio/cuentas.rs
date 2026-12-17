@@ -50,7 +50,7 @@ impl Ordenes {
             .ok()?;
         Some(respuesta.await.unwrap_or_else(|_| {
             Err(
-                "el Tablero se cerró mientras borraba; ábralo otra vez y mire si quedó borrado"
+                "BuildDesk se cerró mientras borraba; ábralo otra vez y mire si quedó borrado"
                     .into(),
             )
         }))

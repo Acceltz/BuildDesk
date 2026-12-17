@@ -6,7 +6,7 @@ async function avisoConectorViejo() {
   const h = await pedir("aviso_conector_viejo").catch(() => null);
   if (!h) return "";
   if (h.estado === "fallo") {
-    const texto = "No se pudo traer lo que faltaba del conector viejo de WhatsApp; se intenta otra vez al abrir el Tablero. No borre sus carpetas todavía.";
+    const texto = "No se pudo traer lo que faltaba del conector viejo de WhatsApp; se intenta otra vez al abrir BuildDesk. No borre sus carpetas todavía.";
     return `<div class="error mb row" style="white-space:normal">${ico("whatsapp")}<span class="grow">${esc(texto)}</span></div>`;
   }
   const cuantos = (n, uno, varios) => `${n.toLocaleString("es-CO")} ${n === 1 ? uno : varios}`;
@@ -22,7 +22,7 @@ async function avisoConectorViejo() {
   }
   if (h.chats_saltados) {
     const uno = h.chats_saltados === 1;
-    texto += ` ${cuantos(h.chats_saltados, "chat que ya no está", "chats que ya no están")} en el Tablero (usted ha borrado chats o números) no se ${uno ? "volvió" : "volvieron"} a traer.`;
+    texto += ` ${cuantos(h.chats_saltados, "chat que ya no está", "chats que ya no están")} en BuildDesk (usted ha borrado chats o números) no se ${uno ? "volvió" : "volvieron"} a traer.`;
   }
   return `<div class="info mb row" style="white-space:normal">${ico("whatsapp")}<span class="grow">${esc(texto)}</span><button class="btn sm" id="cv-visto">Entendido</button></div>`;
 }

@@ -168,7 +168,7 @@ pub async fn archivo(pool: &SqlitePool, carpeta: &Carpeta, org: &str, h: &str) -
         }
         return Ok(Archivo { bytes, gif });
     }
-    bail!("Ese sticker ya no está en la carpeta del Tablero.")
+    bail!("Ese sticker ya no está en la carpeta de BuildDesk.")
 }
 
 /// Los mensajes de un chat (ids del Tablero) que son «GIF» de WhatsApp: la pantalla los muestra en movimiento.

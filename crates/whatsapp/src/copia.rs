@@ -248,7 +248,7 @@ async fn leer_esquema(
         || !tiene(&jid, &["_id", "user", "server"])
     {
         return Err(mal(
-            "Esta copia es de una versión de WhatsApp que el Tablero todavía no sabe leer",
+            "Esta copia es de una versión de WhatsApp que BuildDesk todavía no sabe leer",
         ));
     }
     let media = columnas(pool, "message_media").await?;

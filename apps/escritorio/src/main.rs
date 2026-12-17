@@ -91,7 +91,7 @@ impl Estado {
     fn datos(&self) -> R<&Datos> {
         match self.datos.get() {
             Some(d) => d.as_ref().map_err(Clone::clone),
-            None => Err("Abriendo el Tablero… Si la vez anterior todavía se está cerrando (guarda el respaldo \
+            None => Err("Abriendo BuildDesk… Si la vez anterior todavía se está cerrando (guarda el respaldo \
                  final) o el programa se acaba de actualizar, puede tardar unos minutos: no lo cierre, se abre solo."
                 .into()),
         }
@@ -155,6 +155,12 @@ fn arrancar_con(
     };
     #[cfg(windows)]
     avisos::preparar();
+    let para_claude = datos.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = datos::claude::al_abrir(&para_claude).await {
+            tracing::warn!("Claude: no se pudieron poner al día los ajustes de sus carpetas: {e}");
+        }
+    });
     lanzar(app, e, escritor, &datos);
     Ok(datos)
 }
@@ -438,7 +444,7 @@ fn main() {
             comandos_listas::borrar_lista,
         ])
         .build(tauri::generate_context!())
-        .expect("no se pudo abrir la ventana del Tablero");
+        .expect("no se pudo abrir la ventana de BuildDesk");
 
     app.run(|app, evento| {
         // Cerraron la ventana: antes de salir, el servicio hace el respaldo final.

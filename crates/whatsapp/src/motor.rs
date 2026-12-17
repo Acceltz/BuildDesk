@@ -145,7 +145,7 @@ impl Panel {
         self.tablilla(cuenta_id).poner(
             "desvinculado",
             None,
-            Some("no se pudo borrar la sesión vieja: cierre y abra el Tablero".into()),
+            Some("no se pudo borrar la sesión vieja: cierre y abra BuildDesk".into()),
         );
     }
 
@@ -925,7 +925,7 @@ async fn atender(
                 "reemplazado",
                 None,
                 Some(
-                    "otro programa abrió esta misma sesión (¿el Tablero abierto en otra cuenta de Windows?): \
+                    "otro programa abrió esta misma sesión (¿BuildDesk abierto en otra cuenta de Windows?): \
                      ciérrelo y toque «Volver a conectar»"
                         .into(),
                 ),

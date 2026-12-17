@@ -29,9 +29,9 @@ function pintarSalud() {
     franja.style.cssText = "margin:8px 16px 0;display:flex;gap:10px;align-items:center";
     document.querySelector("main").insertBefore(franja, $("vista"));
   }
-  franja.innerHTML = `<b>El servicio del Tablero se detuvo.</b><span class="grow">No se está trayendo correo ni WhatsApp. Cierre el Tablero y vuelva a abrirlo. (${esc(salud.caido)})</span>`;
-  linea("est-correo", "mal", "Detenido", "El servicio se detuvo: cierre y abra el Tablero");
-  linea("est-wa", "mal", "Detenido", "El servicio se detuvo: cierre y abra el Tablero");
+  franja.innerHTML = `<b>El servicio de BuildDesk se detuvo.</b><span class="grow">No se está trayendo correo ni WhatsApp. Cierre BuildDesk y vuelva a abrirlo. (${esc(salud.caido)})</span>`;
+  linea("est-correo", "mal", "Detenido", "El servicio se detuvo: cierre y abra BuildDesk");
+  linea("est-wa", "mal", "Detenido", "El servicio se detuvo: cierre y abra BuildDesk");
 }
 
 async function revisarSalud() {
@@ -57,7 +57,7 @@ async function alAbrir() {
   });
   await tauri.event.listen("listo", alAbrir);
   await revisarSalud();
-  if (salud.abriendo) aviso("Abriendo el Tablero… Si la vez anterior todavía se está cerrando o el programa se acaba de actualizar, puede tardar unos minutos: no lo cierre, se abre solo.");
+  if (salud.abriendo) aviso("Abriendo BuildDesk… Si la vez anterior todavía se está cerrando o el programa se acaba de actualizar, puede tardar unos minutos: no lo cierre, se abre solo.");
   // Se abrió justo antes de escuchar «listo»: lo primero que se pidió decía «Abriendo…»; se pide otra vez.
-  else if ($("vista").textContent.includes("Abriendo el Tablero")) alAbrir();
+  else if ($("vista").textContent.includes("Abriendo BuildDesk")) alAbrir();
 })();

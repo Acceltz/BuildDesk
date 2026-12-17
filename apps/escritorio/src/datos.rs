@@ -188,10 +188,13 @@ pub async fn resolver_propuesta(d: &Datos, id: &str, aceptar: bool) -> R<()> {
     hecho.map_err(|e| format!("{e:#}"))
 }
 
-/// Dónde está `tablero.exe` (junto a la app), para registrarlo en Claude como conector.
+/// Dónde está `builddesk.exe` (junto a la app), para registrarlo en Claude como conector.
 pub fn conector_claude() -> R<String> {
     let app = std::env::current_exe().map_err(texto)?;
-    Ok(app.with_file_name("tablero.exe").display().to_string())
+    Ok(app
+        .with_file_name(tablero::claude::PROGRAMA)
+        .display()
+        .to_string())
 }
 
 /// Lo que se ve en el panel de Claude de un chat: la conversación guardada, la nota del usuario sobre esa persona o

@@ -34,7 +34,7 @@ async function pedirBorrar(tipo, id, despues) {
   const explica = entera
     ? tipo === "numero"
       ? c.ultimo
-        ? "Es su único número: se borra con todo lo de WhatsApp que hay en el Tablero, también los chats que no son de ningún número. Deja de estar vinculado aquí; quítelo también en el celular (Dispositivos vinculados)."
+        ? "Es su único número: se borra con todo lo de WhatsApp que hay en BuildDesk, también los chats que no son de ningún número. Deja de estar vinculado aquí; quítelo también en el celular (Dispositivos vinculados)."
         : "Se borra el número (deja de estar vinculado aquí; quítelo también en el celular) con sus chats y todo esto:"
       : "Se borra la cuenta (y su contraseña o inicio de sesión guardado) con todo esto:"
     : "Se borra con todo esto:";
@@ -44,7 +44,7 @@ async function pedirBorrar(tipo, id, despues) {
       : "";
   const nuevo =
     (tipo === "chat" ? `<p class="small muted">Si después llegan mensajes nuevos de este chat, vuelve a aparecer solo con esos.</p>` : "") +
-    (!entera ? `<p class="small muted">El espacio de sus archivos se libera la próxima vez que se abra el Tablero.</p>` : "");
+    (!entera ? `<p class="small muted">El espacio de sus archivos se libera la próxima vez que se abra BuildDesk.</p>` : "");
   cajon(
     `Borrar ${que}`,
     `<p>${esc(explica)}</p>
@@ -71,7 +71,7 @@ async function pedirBorrar(tipo, id, despues) {
   si.addEventListener("click", async () => {
     si.disabled = true;
     $("b-no").disabled = true;
-    $("b-res").innerHTML = `<div class="empty">Borrando… no cierre el Tablero.</div>`;
+    $("b-res").innerHTML = `<div class="empty">Borrando… no cierre BuildDesk.</div>`;
     try {
       const hecho = entera
         ? await pedir("borrar_cuenta", { tipo, id, sin_numero: sinNumero, confirmacion: $("b-nombre").value })

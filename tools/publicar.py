@@ -1,4 +1,4 @@
-"""Publica una versión del Tablero en las versiones (Releases) del repositorio de GitHub.
+"""Publica una versión de BuildDesk en las versiones (Releases) del repositorio de GitHub (BuildDesk).
 
 Uso, desde la carpeta del repositorio y con el árbol limpio (todo guardado en git):
 
@@ -26,7 +26,7 @@ import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-PROGRAMAS = ["tablero-app.exe", "tablero.exe"]
+PROGRAMAS = ["BuildDesk.exe", "builddesk.exe"]
 
 
 def correr(args, **kw):
@@ -119,7 +119,7 @@ def main():
                    CARGO_HOME=str(obra / "cargo"))
     entorno.pop("RUSTFLAGS", None)
     # whisper.cpp para procesadores con AVX2, FMA, F16C y BMI2 (casi todos los Intel Core y AMD Ryzen de los últimos
-    # años, no todos los Pentium y Celeron baratos), no solo para el de este PC. La misma variable le dice al Tablero
+    # años, no todos los Pentium y Celeron baratos), no solo para el de este PC. La misma variable le dice a BuildDesk
     # que revise el procesador al arrancar (whisper::procesador_sirve) y apague Whisper con aviso si no sirve.
     entorno["GGML_NATIVE"] = "OFF"
     entorno = con_cmake(entorno)
@@ -137,16 +137,18 @@ def main():
     print("Revisado: los programas no llevan rutas, usuarios ni el nombre de este PC.")
 
     # 4. El zip: los dos programas y la nota para instalar; nunca la carpeta de datos.
-    zip_ruta = obra / f"tablero-de-obras-{version}-windows.zip"
+    zip_ruta = obra / f"builddesk-{version}-windows.zip"
     nota = (
-        f"Tablero de obras {version}\r\n\r\n"
-        "1. Descomprima en una carpeta propia, fuera de OneDrive o Dropbox (por ejemplo C:\\Tablero).\r\n"
-        "2. Abra tablero-app.exe. La primera vez crea la carpeta datos al lado, con la base y las claves.\r\n"
-        "3. Para actualizar: cierre la app y cambie solo los dos .exe; la carpeta datos se queda.\r\n\r\n"
+        f"BuildDesk {version}\r\n\r\n"
+        "1. Descomprima en una carpeta propia, fuera de OneDrive o Dropbox (por ejemplo C:\\BuildDesk).\r\n"
+        "2. Abra BuildDesk.exe. La primera vez crea la carpeta datos al lado, con la base y las claves.\r\n"
+        "3. Para actualizar: cierre la app y cambie solo los dos .exe; la carpeta datos se queda.\r\n"
+        "   Si viene de una versión de antes de la 0.3.2 (cuando se llamaba Tablero de obras), copie los dos .exe\r\n"
+        "   nuevos en la misma carpeta y borre tablero-app.exe y tablero.exe; la carpeta datos se queda igual.\r\n\r\n"
         "Hace falta WebView2 (ya viene en Windows 10 y 11). El envío de WhatsApp y correo viene apagado.\r\n\r\n"
         "Audios a texto: el programa trae Whisper por dentro, pero no su modelo (574 MB). Para que los audios de los\r\n"
         "chats de trabajo se pasen a texto, ponga ggml-large-v3-turbo-q5_0.bin en una carpeta whisper al lado de\r\n"
-        "tablero-app.exe.\r\n"
+        "BuildDesk.exe.\r\n"
     )
     with zipfile.ZipFile(zip_ruta, "w", zipfile.ZIP_DEFLATED) as z:
         for p in PROGRAMAS:
@@ -159,8 +161,8 @@ def main():
 
     # 5. Subir: primero el código, luego la versión con su zip.
     correr(["git", "push", "origin", "HEAD:main"], cwd=REPO)
-    notas = f"Tablero de obras {version}. Descargue el zip, descomprima y abra tablero-app.exe (ver LEAME.txt)."
-    correr(["gh", "release", "create", etiqueta, str(zip_ruta), "--title", f"Tablero de obras {version}",
+    notas = f"BuildDesk {version}. Descargue el zip, descomprima y abra BuildDesk.exe (ver LEAME.txt)."
+    correr(["gh", "release", "create", etiqueta, str(zip_ruta), "--title", f"BuildDesk {version}",
             "--notes", notas, "--target", salida(["git", "rev-parse", "HEAD"], cwd=REPO)], cwd=REPO)
     print(f"Publicada {etiqueta}.")
 

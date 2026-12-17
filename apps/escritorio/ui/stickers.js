@@ -98,7 +98,7 @@ async function activarStickers(conv, chat, mensajes) {
       `<div class="st-acc">
         <button data-acc="reaccionar" title="Reaccionar con un emoji">😊</button>
         ${editable ? `<button data-acc="editar" title="WhatsApp deja editar hasta ${ST_MIN_EDITAR} minutos después de mandarlo">Editar</button>` : ""}
-        ${borrable ? `<button data-acc="borrar" title="Lo borra para todos en WhatsApp (hasta ${ST_DIAS_BORRAR} días después). En el Tablero se conserva marcado.">Borrar para todos</button>` : ""}
+        ${borrable ? `<button data-acc="borrar" title="Lo borra para todos en WhatsApp (hasta ${ST_DIAS_BORRAR} días después). En BuildDesk se conserva marcado.">Borrar para todos</button>` : ""}
       </div>`
     );
     const acc = g.firstElementChild;
@@ -109,7 +109,7 @@ async function activarStickers(conv, chat, mensajes) {
       conConfirmacion(b, "Sí, borrarlo para todos", async () => {
         try {
           await pedir("borrar_mensaje", { mensaje_id: m.id });
-          aviso("Borrado para todos. En el Tablero queda marcado, con lo que decía.");
+          aviso("Borrado para todos. En BuildDesk queda marcado, con lo que decía.");
         } catch (e) {
           fallo(e);
         } finally {
@@ -228,7 +228,7 @@ async function st_propio(c) {
       }
     };
     if (p.clase !== "video") return mandar("sticker");
-    $("st-propio").innerHTML = `<div class="nota mb">Un video no se puede volver sticker dentro del Tablero.${p.sonido ? " Además, los stickers de WhatsApp <b>no llevan sonido</b>." : ""} Puede mandarlo como GIF: se ve en bucle${p.sonido ? ", con su sonido" : ""}.</div>
+    $("st-propio").innerHTML = `<div class="nota mb">Un video no se puede volver sticker dentro de BuildDesk.${p.sonido ? " Además, los stickers de WhatsApp <b>no llevan sonido</b>." : ""} Puede mandarlo como GIF: se ve en bucle${p.sonido ? ", con su sonido" : ""}.</div>
       <button class="btn primary" id="st-gif">Mandarlo como GIF</button> <button class="btn" id="st-otro">Escoger otro</button>`;
     $("st-gif").addEventListener("click", () => mandar("gif"));
     $("st-otro").addEventListener("click", () => st_propio(c));

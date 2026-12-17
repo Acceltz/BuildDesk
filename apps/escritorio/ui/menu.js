@@ -137,7 +137,7 @@ function textoElegido() {
 const itemsSeleccion = (t) => [
   { t: "Copiar", f: () => (copiarTexto(t), aviso("Copiado.")) },
   {
-    t: "Buscar en el Tablero",
+    t: "Buscar en BuildDesk",
     f: () => {
       estado.buscar = { texto: t.slice(0, 200), quien: "", limite: 200 };
       cerrarCajon();
@@ -238,7 +238,7 @@ function itemsMensaje(g) {
       confirmar: "Sí, borrarlo para todos",
       f: async () => {
         await pedir("borrar_mensaje", { mensaje_id: m.id });
-        aviso("Borrado para todos. En el Tablero queda marcado, con lo que decía.");
+        aviso("Borrado para todos. En BuildDesk queda marcado, con lo que decía.");
       },
     },
   ];
@@ -317,7 +317,7 @@ document.addEventListener(
 // ------------------------------------------------------------------ «Buscar en este chat»
 
 // Busca entre los mensajes que se ven del chat abierto (los últimos 500 o los que se trajeron con «Ver los
-// anteriores»); para todo el historial, «En todo el Tablero» lleva a Buscar.
+// anteriores»); para todo el historial, «En todo BuildDesk» lleva a Buscar.
 const sinTildes = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 function hallarEnChat() {
@@ -329,7 +329,7 @@ function hallarEnChat() {
       "beforeend",
       `<div class="w-hallar"><input id="w-hallar" placeholder="Buscar en este chat (Enter: el siguiente; Mayús+Enter: el anterior)" autocomplete="off">
         <span class="cuantos small faint" id="w-hallar-n"></span>
-        <button class="btn sm" id="w-hallar-todo" title="Buscar en todos los correos y chats, también lo más viejo">En todo el Tablero</button>
+        <button class="btn sm" id="w-hallar-todo" title="Buscar en todos los correos y chats, también lo más viejo">En todo BuildDesk</button>
         <button class="btn sm fantasma" id="w-hallar-x" title="Cerrar (Esc)">×</button></div>`
     );
     bar = cab.querySelector(".w-hallar");

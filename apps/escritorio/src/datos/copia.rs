@@ -24,10 +24,10 @@ pub fn cancelar() {
 #[cfg(test)]
 pub static UNA_COPIA: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// El nombre que se propone al guardar: «Tablero AAAA-MM-DD.tablero».
+/// El nombre que se propone al guardar: «BuildDesk AAAA-MM-DD.builddesk».
 pub fn nombre_sugerido() -> String {
     format!(
-        "Tablero {}.{}",
+        "BuildDesk {}.{}",
         chrono::Local::now().format("%Y-%m-%d"),
         copia::EXTENSION
     )
@@ -88,10 +88,11 @@ mod pruebas {
         let _una = UNA_COPIA.lock().await;
         let tmp = ::pruebas::carpeta();
         let d = datos(&tmp.path().join("pc1")).await;
-        assert!(nombre_sugerido().ends_with(".tablero"));
+        assert!(nombre_sugerido().starts_with("BuildDesk "));
+        assert!(nombre_sugerido().ends_with(".builddesk"));
         // Sin escoger dónde: no se hace nada.
         assert!(exportar(&d, "", || async {}).await.is_err());
-        let destino = tmp.path().join("Tablero prueba.tablero");
+        let destino = tmp.path().join("BuildDesk prueba.builddesk");
         let pool = d.pool.clone();
         let hecha = exportar(&d, destino.to_str().unwrap(), || async move {
             pool.close().await
@@ -101,7 +102,7 @@ mod pruebas {
         assert!(hecha.tamano > 0 && avance().hecho > 0);
         let v = revisar(&hecha.archivo).unwrap();
         assert!(v.problema.is_none() && v.manifiesto.sesiones == 0);
-        assert!(revisar(tmp.path().join("no-hay.tablero").to_str().unwrap()).is_err());
+        assert!(revisar(tmp.path().join("no-hay.builddesk").to_str().unwrap()).is_err());
 
         let otra = datos(&tmp.path().join("pc2")).await;
         preparar(&otra, &hecha.archivo).await.unwrap();

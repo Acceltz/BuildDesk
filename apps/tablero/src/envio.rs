@@ -28,7 +28,7 @@ const LARGO_MAXIMO: usize = 10_000;
 /// Error si el usuario no ha prendido el envío.
 pub fn permitido(config: &Config) -> Result<()> {
     if !config.envio.prendido {
-        bail!("El envío está apagado: nada sale del Tablero. Se prende en Configuración → Envío.");
+        bail!("El envío está apagado: nada sale de BuildDesk. Se prende en Configuración → Envío.");
     }
     Ok(())
 }
@@ -60,7 +60,7 @@ pub async fn whatsapp(
     permitido(config)?;
     if !config.whatsapp.motor {
         bail!(
-            "Para enviar, WhatsApp debe ir por el motor propio del Tablero (Configuración → WhatsApp)."
+            "Para enviar, WhatsApp debe ir por el motor propio de BuildDesk (Configuración → WhatsApp)."
         );
     }
     if texto.chars().count() > LARGO_MAXIMO {
@@ -117,7 +117,7 @@ pub async fn correo(
         .await?
         .into_iter()
         .find(|c| c.id == cuenta_id)
-        .context("esa cuenta de correo no está en el Tablero")?;
+        .context("esa cuenta de correo no está en BuildDesk")?;
     let responde = match responde_a {
         Some(id) => {
             let (message_id, hilo): (String, Option<String>) = sqlx::query_as(

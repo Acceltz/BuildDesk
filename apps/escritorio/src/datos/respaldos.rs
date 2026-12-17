@@ -125,7 +125,7 @@ mod pruebas {
         let usb = tmp.path().join("usb");
         std::fs::create_dir(&usb).unwrap();
         copiar_ahora(&d, usb.to_str().unwrap()).await.unwrap();
-        assert!(usb.join("Tablero").join("tablero.db").exists());
+        assert!(usb.join("BuildDesk").join("tablero.db").exists());
         assert!(copia_externa(&d).estado.ultima.is_some());
         // Un disco que no está: no falla en silencio, queda anotado para «Hoy».
         let falta = tmp.path().join("no-esta").join("Copias");

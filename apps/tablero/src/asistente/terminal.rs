@@ -357,7 +357,7 @@ mod pruebas {
             "--add-dir",
             r"D:\Informes de obra",
             "--mcp-config",
-            r#"{"mcpServers":{"tablero":{"env":{"TABLERO_ETIQUETA":"e1"}}}}"#,
+            r#"{"mcpServers":{"builddesk":{"env":{"TABLERO_ETIQUETA":"e1"}}}}"#,
             "--settings",
             r#"{"permissions":{"deny":["Bash"]}}"#,
             "--append-system-prompt",
@@ -365,7 +365,7 @@ mod pruebas {
             "--resume",
             "0b1f6a3e-0000-4000-8000-000000000001",
             "--name",
-            "Tablero · Cotización 'A'",
+            "BuildDesk · Cotización 'A'",
         ]
         .map(String::from)
         .into();
@@ -402,7 +402,7 @@ mod pruebas {
             "'--strict-mcp-config' '--setting-sources=' '--permission-mode' 'dontAsk'",
             r"'--add-dir' 'D:\Informes de obra'",
             "'--resume' '0b1f6a3e-0000-4000-8000-000000000001'",
-            "'--name' 'Tablero · Cotización ''A'''",
+            "'--name' 'BuildDesk · Cotización ''A'''",
         ] {
             assert!(g.contains(x), "falta {x} en {g}");
         }

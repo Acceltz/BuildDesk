@@ -271,8 +271,12 @@ pub fn describir(evento: &Value) -> Vec<String> {
                 "Grep" => format!("Buscando «{}» en archivos", s("pattern")),
                 "WebSearch" => format!("Buscando en internet: {}", s("query")),
                 "WebFetch" => format!("Leyendo la página {}", s("url")),
-                otra => match otra.strip_prefix("mcp__tablero__") {
-                    Some(h) => format!("Consultando el Tablero ({h})"),
+                otra => match otra
+                    .strip_prefix("mcp__")
+                    .and_then(|x| x.strip_prefix(crate::claude::CONECTOR))
+                    .and_then(|x| x.strip_prefix("__"))
+                {
+                    Some(h) => format!("Consultando BuildDesk ({h})"),
                     None => format!("Usando {otra}"),
                 },
             }
@@ -397,10 +401,13 @@ pub fn permisos(programa: &Path, datos: &Path, config: &Config) -> Value {
     .collect();
     let externa = config.respaldo.copia_externa.trim();
     if !externa.is_empty() {
-        privados.push(format!(
-            "{}/**",
-            patron(&Path::new(externa).join("Tablero"))
-        ));
+        // Versión 3.2: la carpeta de ahora y la de antes del nombre BuildDesk (si todavía no se le cambió).
+        for c in [
+            nucleo::respaldo::CARPETA_EXTERNA,
+            nucleo::respaldo::CARPETA_EXTERNA_VIEJA,
+        ] {
+            privados.push(format!("{}/**", patron(&Path::new(externa).join(c))));
+        }
     }
     // shortcut (paso 4.5h): la carpeta del conector viejo, por traer (en la config) o ya traída (su marca), mientras
     // siga en el PC; se quita junto con `whatsapp::conector_viejo`.
@@ -423,7 +430,7 @@ pub fn permisos(programa: &Path, datos: &Path, config: &Config) -> Value {
     json!({
         "autoMemoryEnabled": false,
         "permissions": {
-            "allow": ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "Write", "Edit", "mcp__tablero__*"],
+            "allow": ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "Write", "Edit", format!("mcp__{}__*", crate::claude::CONECTOR)],
             "deny": niega,
             "blockWritesOutsideWorkingDirectories": true,
         },
@@ -481,11 +488,15 @@ pub fn permisos_fija(programa: &Path, datos: &Path, config: &Config, fija: &Fija
 /// «Abrir en terminal»).
 pub fn ajustes_de_carpeta(programa: &Path, datos: &Path, config: &Config, fija: &Fija) -> Value {
     let mut v = permisos_fija(programa, datos, config, fija);
+    // Versión 3.2: también el nombre de antes, por si el usuario todavía lo tiene registrado en Claude.
     if let Some(niega) = v["permissions"]["deny"].as_array_mut() {
-        niega.push("mcp__tablero".into());
+        for c in [crate::claude::CONECTOR, crate::claude::CONECTOR_VIEJO] {
+            niega.push(format!("mcp__{c}").into());
+        }
     }
+    let suyo = format!("mcp__{}__*", crate::claude::CONECTOR);
     if let Some(deja) = v["permissions"]["allow"].as_array_mut() {
-        deja.retain(|x| x != "mcp__tablero__*");
+        deja.retain(|x| x != suyo.as_str());
     }
     let carpetas: Vec<String> = config
         .claude
@@ -548,7 +559,7 @@ pub fn carpeta_para_escribir(programa: &Path, datos: &Path, carpeta: &str) -> Re
         };
         if ruta.starts_with(&prohibida) || prohibida.starts_with(&ruta) {
             bail!(
-                "Claude no puede escribir en «{}»: es o tiene adentro el programa, el código o los datos del Tablero.",
+                "Claude no puede escribir en «{}»: es o tiene adentro el programa, el código o los datos de BuildDesk.",
                 carpeta.trim()
             );
         }
@@ -640,6 +651,7 @@ mod pruebas {
             {"type": "text", "text": "Voy a mirar"},
             {"type": "tool_use", "name": "Read", "input": {"file_path": r"C:\x\acta.pdf"}},
             {"type": "tool_use", "name": "WebSearch", "input": {"query": "norma INVIAS"}},
+            {"type": "tool_use", "name": "mcp__builddesk__leer_chat", "input": {}},
             {"type": "tool_use", "name": "mcp__tablero__leer_chat", "input": {}},
         ]}});
         assert_eq!(
@@ -647,7 +659,8 @@ mod pruebas {
             [
                 "Leyendo acta.pdf",
                 "Buscando en internet: norma INVIAS",
-                "Consultando el Tablero (leer_chat)"
+                "Consultando BuildDesk (leer_chat)",
+                "Usando mcp__tablero__leer_chat"
             ]
         );
         assert!(describir(&json!({"type": "result"})).is_empty());
@@ -661,7 +674,7 @@ mod pruebas {
         for d in ["apps", "crates", "docs", ".git", "programa/datos/claude"] {
             std::fs::create_dir_all(codigo.join(d)).unwrap();
         }
-        for f in ["Cargo.toml", "CLAUDE.md", "programa/tablero.exe"] {
+        for f in ["Cargo.toml", "CLAUDE.md", "programa/builddesk.exe"] {
             std::fs::write(codigo.join(f), "").unwrap();
         }
         let datos = codigo.join("programa").join("datos");
@@ -703,6 +716,7 @@ mod pruebas {
             format!("Read({d}/listas/**)"),
             format!("Read({d}/temporal/**)"),
             format!("Read({d}/copia-temporal/**)"),
+            "Read(//e/USB/BuildDesk/**)".to_string(),
             "Read(//e/USB/Tablero/**)".to_string(),
             "Read(//c/conector/store/**)".to_string(),
         ] {
@@ -734,7 +748,7 @@ mod pruebas {
                 "WebFetch",
                 "Write",
                 "Edit",
-                "mcp__tablero__*"
+                "mcp__builddesk__*"
             ])
         );
         // Instalado en otra parte (sin Cargo.toml arriba): sin reglas del código.
@@ -800,11 +814,13 @@ mod pruebas {
         for regla in lista(&panel, "deny") {
             assert!(niega.contains(&regla), "falta {regla}");
         }
+        // Versión 3.2: el conector con el nombre nuevo y con el de antes (si sigue registrado en Claude).
+        assert!(niega.contains(&"mcp__builddesk".to_string()));
         assert!(niega.contains(&"mcp__tablero".to_string()));
         assert!(
             !lista(&carpeta, "allow")
                 .iter()
-                .any(|x| x.starts_with("mcp__tablero"))
+                .any(|x| x.starts_with("mcp__builddesk") || x.starts_with("mcp__tablero"))
         );
         let suya = patron(&carpeta_fija(&datos, "etiqueta-cot"));
         for regla in [

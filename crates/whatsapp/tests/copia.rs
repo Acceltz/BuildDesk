@@ -365,7 +365,7 @@ async fn lo_que_ya_llego_por_el_motor_o_por_exportar_chat_no_se_repite() {
     assert_eq!(persona.en_tablero.as_deref(), Some("w1"));
     assert_eq!(
         persona.nombre, "Residente",
-        "el nombre que ya tenía en el Tablero"
+        "el nombre que ya tenía en BuildDesk"
     );
     let (t, _) = p.traer(&c, &[persona.id]).await;
     assert_eq!((t.nuevos, t.juntados, t.chats_nuevos), (6, 2, 0));
