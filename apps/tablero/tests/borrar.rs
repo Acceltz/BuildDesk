@@ -1197,6 +1197,12 @@ async fn borrar_una_cuenta_de_correo_no_deja_nada_y_la_otra_queda_igual() {
          SELECT DISTINCT 'lf-' || hex(LOWER(remitente)), ?1, 'li', 'Proveedor', LOWER(remitente), 'correo_existente',
                 'x'
          FROM correos",
+        // Versión 3.8: un correo de cada fila en la cola de envío, por la cuenta que le escribió.
+        "INSERT INTO envio_cola (id, organizacion_id, lista_id, fila_id, canal, destino, cuenta_id, nombre, asunto,
+                                 texto, creado)
+         SELECT DISTINCT 'ec-' || hex(LOWER(remitente)) || cuenta_id, ?1, 'li', 'lf-' || hex(LOWER(remitente)),
+                'correo', LOWER(remitente), cuenta_id, 'Proveedor', 'Cotizaciones', 'Hola', 'x'
+         FROM correos",
         "INSERT INTO claude_resumenes (id, organizacion_id, dia, creado, como, estado, resumen, puntos)
          SELECT 'rs', ?1, '2026-12-15', 'x', 'solo', 'hecho', 'Hoy',
                 json_group_array(json_object('tipo', 'pedido', 'texto', 'Punto de ' || id, 'quien', '',
@@ -1332,6 +1338,14 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
              FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id WHERE w.canal_id = ?2",
             "INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, chat_id, camino, creada)
              SELECT 'lf-' || hex(?3), ?1, 'li', 'Persona', id, 'chat', 'x' FROM wa_chats WHERE canal_id = ?2",
+            // Versión 3.8: su mensaje en la cola de envío (al chat) y otro que ya salió a su número (sin el chat).
+            "INSERT INTO envio_cola (id, organizacion_id, lista_id, fila_id, canal, destino, chat_id, nombre, texto,
+                                     creado)
+             SELECT 'ec-' || hex(?3), ?1, 'li', 'lf-' || hex(?3), 'whatsapp', ?2, id, 'Persona', 'Hola', 'x'
+             FROM wa_chats WHERE canal_id = ?2",
+            "INSERT INTO envio_cola (id, organizacion_id, lista_id, fila_id, canal, destino, nombre, texto, estado,
+                                     creado)
+             VALUES ('en-' || hex(?3), ?1, 'li', 'lf-' || hex(?3), 'whatsapp', ?2, 'Persona', 'Hola', 'enviado', 'x')",
             "INSERT OR IGNORE INTO wa_motor_chats (organizacion_id, jid, nombre) VALUES (?1, ?2, 'x')",
             // n.º 432: «Ya está» del chat.
             "INSERT INTO claude_resumen_estados (organizacion_id, objeto_tipo, objeto_id, estado, fecha)

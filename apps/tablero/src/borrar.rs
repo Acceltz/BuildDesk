@@ -924,6 +924,9 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
                 camino = CASE WHEN camino = 'chat' THEN NULL ELSE camino END,
                 camino_propio = CASE WHEN camino = 'chat' THEN 0 ELSE camino_propio END
          WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats)",
+        // Versión 3.8: lo que esperaba (o ya salió) en la cola de envío hacia esos chats.
+        "DELETE FROM envio_cola WHERE organizacion_id = ?1 AND canal = 'whatsapp'
+           AND (chat_id IN (SELECT id FROM temp.b_chats) OR destino IN (SELECT jid FROM temp.b_jids))",
         "DELETE FROM wa_chats WHERE id IN (SELECT id FROM temp.b_chats)",
     ] {
         sqlx::query(sql).bind(org).execute(&mut *c).await?;
@@ -968,6 +971,8 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
                         camino = CASE WHEN camino = 'correo_existente' THEN NULL ELSE camino END,
                         camino_propio = CASE WHEN camino = 'correo_existente' THEN 0 ELSE camino_propio END
                  WHERE organizacion_id = ?1 AND LOWER(correo_existente) IN (SELECT valor FROM temp.b_remitentes)",
+                // Versión 3.8: lo de la cola de envío que salía por esa cuenta.
+                "DELETE FROM envio_cola WHERE organizacion_id = ?1 AND cuenta_id = ?2",
                 "DELETE FROM cuentas_correo WHERE organizacion_id = ?1 AND id = ?2",
             ] {
                 sqlx::query(sql).bind(org).bind(id).execute(&mut *c).await?;
@@ -1059,6 +1064,7 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
                         camino = CASE WHEN camino = 'chat' THEN NULL ELSE camino END,
                         camino_propio = CASE WHEN camino = 'chat' THEN 0 ELSE camino_propio END
                  WHERE organizacion_id = ?1 AND chat_id IS NOT NULL",
+                "DELETE FROM envio_cola WHERE organizacion_id = ?1 AND canal = 'whatsapp'",
                 "DELETE FROM wa_cuentas WHERE organizacion_id = ?1",
             ] {
                 sqlx::query(sql).bind(org).execute(&mut *c).await?;

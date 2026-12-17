@@ -1,0 +1,571 @@
+//! Pruebas de la cola de envío. NINGUNA envía de verdad: WhatsApp sale por la salida de mentira
+//! (`motor::salida::Mentira`) a través de `envio::por_cola`, y el correo queda anotado en una lista.
+
+use std::sync::Mutex;
+
+use chrono::{NaiveDate, NaiveTime, Weekday};
+use whatsapp::motor::salida::{Forma, Hecho, Mentira, Salida, Salio};
+
+use super::*;
+
+const CHAT: &str = "573000000001@s.whatsapp.net";
+
+/// La salida de mentira, que además puede fallar con los textos que se le den (uno por mensaje).
+#[derive(Default)]
+struct ConFallas {
+    mentira: Mentira,
+    fallas: Mutex<Vec<String>>,
+}
+
+impl ConFallas {
+    fn fallar(&self, e: &str) {
+        self.fallas.lock().unwrap().push(e.to_string());
+    }
+}
+
+impl Salida for ConFallas {
+    async fn texto(&self, chat: &str, texto: &str, desde: Option<&str>) -> whatsapp::Resultado<Salio> {
+        let falla = {
+            let mut f = self.fallas.lock().unwrap();
+            (!f.is_empty()).then(|| f.remove(0))
+        };
+        match falla {
+            Some(e) => Err(whatsapp::Error::Canal(e)),
+            None => self.mentira.texto(chat, texto, desde).await,
+        }
+    }
+    async fn sticker(&self, c: &str, w: &[u8], d: Option<&str>) -> whatsapp::Resultado<Salio> {
+        self.mentira.sticker(c, w, d).await
+    }
+    async fn gif(&self, c: &str, m: &[u8], f: Forma, d: Option<&str>) -> whatsapp::Resultado<Salio> {
+        self.mentira.gif(c, m, f, d).await
+    }
+    async fn editar(&self, c: &str, m: &str, t: &str, d: &str) -> whatsapp::Resultado<Salio> {
+        self.mentira.editar(c, m, t, d).await
+    }
+    async fn borrar(&self, c: &str, m: &str, d: &str) -> whatsapp::Resultado<Salio> {
+        self.mentira.borrar(c, m, d).await
+    }
+    async fn reaccionar(
+        &self,
+        c: &str,
+        m: &str,
+        mio: bool,
+        e: &str,
+        d: Option<&str>,
+    ) -> whatsapp::Resultado<Salio> {
+        self.mentira.reaccionar(c, m, mio, e, d).await
+    }
+}
+
+/// Los canales de las pruebas: WhatsApp por `envio::por_cola` con la salida de mentira; el correo se anota (y mira
+/// el interruptor, como `envio::correo`).
+struct Prueba {
+    pool: SqlitePool,
+    salida: ConFallas,
+    correos: Mutex<Vec<(String, Borrador)>>,
+    aviso: Mutex<Option<String>>,
+}
+
+impl Canales for Prueba {
+    async fn aviso_whatsapp(&self, _: &str) -> Option<String> {
+        self.aviso.lock().unwrap().clone()
+    }
+    async fn whatsapp(&self, config: &Config, jid: &str, texto: &str) -> Result<()> {
+        super::super::por_cola(&self.pool, config, &self.salida, jid, texto).await?;
+        Ok(())
+    }
+    async fn correo(&self, config: &Config, cuenta_id: &str, b: &Borrador) -> Result<()> {
+        super::super::permitido(config)?;
+        self.correos
+            .lock()
+            .unwrap()
+            .push((cuenta_id.to_string(), b.clone()));
+        Ok(())
+    }
+}
+
+impl Prueba {
+    fn whatsapps(&self) -> Vec<(String, String)> {
+        self.salida
+            .mentira
+            .hechos()
+            .into_iter()
+            .filter_map(|h| match h {
+                Hecho::Texto { chat, texto } => Some((chat, texto)),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// Una lista inventada: una fila por cada camino (chat, número nuevo, correo, correo con el que ya se habló,
+/// llamar), una sin aprobar y una ya enviada. El envío prendido solo en esta copia de la configuración.
+async fn base() -> (::pruebas::Temporal, SqlitePool, Config, Prueba) {
+    let tmp = ::pruebas::carpeta();
+    let carpeta = Carpeta::en(tmp.path()).unwrap();
+    let mut config = Config::de_fabrica();
+    config.envio.prendido = true;
+    config.whatsapp.motor = true;
+    let pool = base::abrir(&carpeta.base()).await.unwrap();
+    base::asegurar_organizacion(&pool, &config.organizacion)
+        .await
+        .unwrap();
+    let org = config.organizacion.id.clone();
+    for sql in [
+        "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+         VALUES ('c1', ?1, '573000000001@s.whatsapp.net', 'Concretos del Norte', 0, 'x')",
+        "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+         VALUES ('cu1', ?1, 'obra@empresa.example', 'imap', 'correo-x', '2026-01-01'),
+                ('cu2', ?1, 'otra@empresa.example', 'imap', 'correo-y', '2026-01-02')",
+        "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, para, asunto, fecha,
+                              ruta_eml, creado)
+         VALUES ('m1', ?1, 'cu2', 'id1', 'recibidos', 'Ventas <ventas@concretos.example>', 'otra@empresa.example',
+                 'Cotización', '2026-03-01T00:00:00Z', 'x', 'x')",
+        "INSERT INTO listas (id, organizacion_id, nombre, etiqueta_id, modelo, columnas, caminos, creada)
+         VALUES ('l1', ?1, 'Cotizaciones de concreto', 'e', 'cotizacion', '[]', '[]', 'x'),
+                ('l2', ?1, 'Otra lista', 'e', 'cotizacion', '[]', '[]', 'x')",
+        "INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, estado, camino, mensaje, chat_id, whatsapp,
+                                  telefonos, correos, correo_existente, creada) VALUES
+           ('f1', ?1, 'l1', 'Concretos del Norte', 'listo', 'chat', ' Hola, ¿nos actualiza el precio? ', 'c1', NULL,
+            '', '', NULL, '2026-01-01T00:00:01Z'),
+           ('f2', ?1, 'l1', 'Ferretería Sur', 'listo', 'whatsapp', 'Buenos días', NULL, '573000000002', '', '', NULL,
+            '2026-01-01T00:00:02Z'),
+           ('f3', ?1, 'l1', 'Agregados', 'listo', 'correo', 'Cordial saludo', NULL, NULL, '',
+            'compras@agregados.example, otro@agregados.example', NULL, '2026-01-01T00:00:03Z'),
+           ('f4', ?1, 'l1', 'Concretos Ventas', 'listo', 'correo_existente', 'Buenas tardes', NULL, NULL, '', '',
+            'ventas@concretos.example', '2026-01-01T00:00:04Z'),
+           ('f5', ?1, 'l1', 'Sin WhatsApp', 'listo', 'llamar', 'Hola', NULL, NULL, '573000000005', '', NULL,
+            '2026-01-01T00:00:05Z'),
+           ('f6', ?1, 'l1', 'Por revisar', 'por_revisar', 'whatsapp', 'Hola', NULL, '573000000006', '', '', NULL,
+            '2026-01-01T00:00:06Z'),
+           ('f7', ?1, 'l1', 'Ya enviado', 'enviado', 'whatsapp', 'Hola', NULL, '573000000007', '', '', NULL,
+            '2026-01-01T00:00:07Z'),
+           ('g1', ?1, 'l2', 'De la otra lista', 'listo', 'whatsapp', 'Hola', NULL, '573000000008', '', '', NULL,
+            '2026-01-01T00:00:08Z')",
+    ] {
+        sqlx::query(sql).bind(&org).execute(&pool).await.unwrap();
+    }
+    let p = Prueba {
+        pool: pool.clone(),
+        salida: ConFallas::default(),
+        correos: Mutex::new(Vec::new()),
+        aviso: Mutex::new(None),
+    };
+    (tmp, pool, config, p)
+}
+
+/// Una hora de Colombia (UTC-5), la del PC en las pruebas. El 2026-12-18 es viernes.
+fn a(t: &str) -> DateTime<FixedOffset> {
+    DateTime::parse_from_rfc3339(&format!("{t}-05:00")).unwrap()
+}
+
+async fn estado(pool: &SqlitePool, fila: &str) -> (String, Option<String>) {
+    sqlx::query_as("SELECT estado, enviado FROM lista_filas WHERE id = ?")
+        .bind(fila)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn en_cola(pool: &SqlitePool, fila: &str) -> (String, i64) {
+    sqlx::query_as(
+        "SELECT estado, intentos FROM envio_cola WHERE fila_id = ? ORDER BY creado DESC, rowid DESC LIMIT 1",
+    )
+    .bind(fila)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[test]
+fn el_horario_espera_al_dia_siguiente_con_horario() {
+    let c = Cola::default();
+    let t = |d: u32, h: &str| {
+        NaiveDate::from_ymd_opt(2026, 12, d)
+            .unwrap()
+            .and_time(NaiveTime::parse_from_str(h, "%H:%M").unwrap())
+    };
+    assert_eq!(t(18, "10:00").weekday(), Weekday::Fri);
+    assert!(en_horario(&c, t(18, "08:00")));
+    assert!(en_horario(&c, t(18, "16:59")));
+    assert!(!en_horario(&c, t(18, "17:00")));
+    // Un viernes a las 17:01 espera hasta el sábado a las 8; el sábado a las 12:30, hasta el lunes.
+    assert_eq!(proxima_apertura(&c, t(18, "17:01")), Some(t(19, "08:00")));
+    assert!(en_horario(&c, t(19, "11:59")));
+    assert_eq!(proxima_apertura(&c, t(19, "12:30")), Some(t(21, "08:00")));
+    // Un domingo, hasta el lunes; muy temprano, hasta las 8 del mismo día.
+    assert_eq!(proxima_apertura(&c, t(20, "10:00")), Some(t(21, "08:00")));
+    assert_eq!(proxima_apertura(&c, t(21, "06:30")), Some(t(21, "08:00")));
+    assert_eq!(proxima_apertura(&c, t(21, "09:15")), Some(t(21, "09:15")));
+    // Sin ningún día con horario no sale nunca.
+    let nunca = Cola {
+        semana: Vec::new(),
+        sabado: Vec::new(),
+        ..Cola::default()
+    };
+    assert_eq!(proxima_apertura(&nunca, t(21, "09:15")), None);
+}
+
+#[test]
+fn la_espera_al_azar_queda_dentro_del_rango() {
+    let c = Cola::default();
+    let esperas: Vec<i64> = (0..300).map(|_| espera(&c).num_seconds()).collect();
+    assert!(esperas.iter().all(|s| (120..=360).contains(s)), "{esperas:?}");
+    let distintas: std::collections::BTreeSet<_> = esperas.iter().collect();
+    assert!(distintas.len() > 20, "es al azar");
+    let fija = Cola {
+        espera_minima: 5,
+        espera_maxima: 5,
+        ..Cola::default()
+    };
+    assert_eq!(espera(&fija).num_seconds(), 300);
+}
+
+#[tokio::test]
+async fn encolar_una_lista_pone_cada_fila_lista_una_sola_vez() {
+    let (_tmp, pool, config, _) = base().await;
+    let org = config.organizacion.id.clone();
+    assert_eq!(encolar_lista(&pool, &config, "l1").await.unwrap(), 4);
+    assert_eq!(encolar_lista(&pool, &config, "l1").await.unwrap(), 0, "sin repetir");
+    let filas: Vec<(String, String, String, Option<String>, Option<String>, Option<String>, String)> =
+        sqlx::query_as(
+            "SELECT fila_id, canal, destino, chat_id, cuenta_id, asunto, texto FROM envio_cola ORDER BY creado, rowid",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let corto: Vec<_> = filas
+        .iter()
+        .map(|f| (f.0.as_str(), f.1.as_str(), f.2.as_str(), f.4.as_deref()))
+        .collect();
+    assert_eq!(
+        corto,
+        [
+            ("f1", "whatsapp", CHAT, None),
+            ("f2", "whatsapp", "573000000002@s.whatsapp.net", None),
+            // Un correo nuevo sale por la primera cuenta (no se ha enviado nada); uno con el que ya se habló, por la
+            // cuenta de esa conversación.
+            ("f3", "correo", "compras@agregados.example", Some("cu1")),
+            ("f4", "correo", "ventas@concretos.example", Some("cu2")),
+        ]
+    );
+    assert_eq!(filas[0].3.as_deref(), Some("c1"));
+    assert_eq!(filas[0].6, "Hola, ¿nos actualiza el precio?");
+    assert_eq!(filas[2].5.as_deref(), Some("Cotizaciones de concreto"));
+    assert_eq!(filas[0].5, None);
+    let estados = estado_de_filas(&pool, &org, "l1").await.unwrap();
+    assert_eq!(estados.len(), 4);
+    assert!(estados.values().all(|e| e.estado == "en_cola"));
+    assert!(!estados.contains_key("f5"), "«llamar» no va");
+    // Una fila aprobada después entra en la vuelta siguiente; una que falló puede volver a encolarse.
+    sqlx::query("UPDATE lista_filas SET estado = 'listo' WHERE id = 'f6'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE envio_cola SET estado = 'fallo' WHERE fila_id = 'f2'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(encolar_lista(&pool, &config, "l1").await.unwrap(), 2);
+    assert_eq!(estado_de_filas(&pool, &org, "l1").await.unwrap()["f2"].estado, "en_cola");
+    assert!(encolar_lista(&pool, &config, "no-existe").await.is_err());
+}
+
+#[tokio::test]
+async fn sale_de_a_uno_con_espera_y_la_fila_queda_enviada() {
+    let (_tmp, pool, config, p) = base().await;
+    encolar_lista(&pool, &config, "l1").await.unwrap();
+    let primera = una_vuelta(&pool, &config, &p, a("2026-12-18T10:00:00")).await.unwrap();
+    assert!(matches!(primera, Vuelta::Salio(_)), "{primera:?}");
+    assert_eq!(
+        p.whatsapps(),
+        [(CHAT.to_string(), "Hola, ¿nos actualiza el precio?".to_string())]
+    );
+    let (e, cuando) = estado(&pool, "f1").await;
+    assert_eq!((e.as_str(), cuando.as_deref()), ("enviado", Some("2026-12-18T15:00:00Z")));
+    assert_eq!(en_cola(&pool, "f1").await, ("enviado".into(), 1));
+    // Enseguida no sale otro: espera entre 2 y 6 minutos.
+    let Vuelta::Esperando(hasta) = una_vuelta(&pool, &config, &p, a("2026-12-18T10:00:30")).await.unwrap() else {
+        panic!("debía esperar");
+    };
+    let espera = hasta - a("2026-12-18T10:00:00").with_timezone(&Utc);
+    assert!((120..=360).contains(&espera.num_seconds()), "{espera}");
+    assert_eq!(p.whatsapps().len(), 1);
+    // Después de la espera sale el siguiente, a un número nuevo; luego los dos correos.
+    for (i, hora) in ["10:07", "10:14", "10:21"].iter().enumerate() {
+        let v = una_vuelta(&pool, &config, &p, a(&format!("2026-12-18T{hora}:00"))).await.unwrap();
+        assert!(matches!(v, Vuelta::Salio(_)), "{i} {v:?}");
+    }
+    assert_eq!(p.whatsapps()[1].0, "573000000002@s.whatsapp.net");
+    let correos = p.correos.lock().unwrap().clone();
+    assert_eq!(correos.len(), 2);
+    assert_eq!(correos[0].0, "cu1");
+    assert_eq!(
+        (correos[0].1.para.as_str(), correos[0].1.asunto.as_str(), correos[0].1.texto.as_str()),
+        ("compras@agregados.example", "Cotizaciones de concreto", "Cordial saludo")
+    );
+    for f in ["f1", "f2", "f3", "f4"] {
+        assert_eq!(estado(&pool, f).await.0, "enviado", "{f}");
+    }
+    assert_eq!(estado(&pool, "f5").await.0, "listo", "«llamar» no se tocó");
+    assert_eq!(
+        una_vuelta(&pool, &config, &p, a("2026-12-18T11:00:00")).await.unwrap(),
+        Vuelta::Vacia
+    );
+    // Queda en la auditoría (el chat, nunca el texto).
+    let auditado: Vec<String> = sqlx::query_scalar(
+        "SELECT COALESCE(detalle, '') FROM auditoria WHERE accion = 'lista_whatsapp_enviado'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(auditado, [CHAT, "573000000002@s.whatsapp.net"]);
+}
+
+#[tokio::test]
+async fn con_el_envio_apagado_o_fuera_de_horario_no_sale_nada() {
+    let (_tmp, pool, mut config, p) = base().await;
+    encolar_lista(&pool, &config, "l1").await.unwrap();
+    // Un viernes a las 17:01 espera al sábado a las 8; un domingo, al lunes.
+    assert_eq!(
+        una_vuelta(&pool, &config, &p, a("2026-12-18T17:01:00")).await.unwrap(),
+        Vuelta::FueraDeHorario(Some(a("2026-12-19T08:00:00").naive_local()))
+    );
+    assert_eq!(
+        una_vuelta(&pool, &config, &p, a("2026-12-20T10:00:00")).await.unwrap(),
+        Vuelta::FueraDeHorario(Some(a("2026-12-21T08:00:00").naive_local()))
+    );
+    config.envio.prendido = false;
+    assert_eq!(
+        una_vuelta(&pool, &config, &p, a("2026-12-18T10:00:00")).await.unwrap(),
+        Vuelta::Apagado
+    );
+    let v = vista(&pool, &config, a("2026-12-18T10:00:00")).await.unwrap();
+    assert!(!v.prendido);
+    assert_eq!(v.faltan, 4);
+    assert_eq!(v.proximo, None, "apagado no hay hora estimada");
+    // El camino de la cola por WhatsApp tampoco deja salir nada con el interruptor apagado.
+    let e = super::super::por_cola(&pool, &config, &p.salida, CHAT, "x")
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("apagado"), "{e}");
+    // Si el interruptor se apaga justo entre la revisión y el envío, el mensaje vuelve a la cola y la cola queda en
+    // pausa diciendo por qué.
+    assert_eq!(freno(&e.to_string()), Some("El envío está apagado."));
+    assert!(p.whatsapps().is_empty() && p.correos.lock().unwrap().is_empty());
+    assert!(estado_de_filas(&pool, &config.organizacion.id, "l1")
+        .await
+        .unwrap()
+        .values()
+        .all(|e| e.estado == "en_cola"));
+}
+
+#[tokio::test]
+async fn se_frena_con_el_motor_desconectado_y_sigue_con_el_boton() {
+    let (_tmp, pool, config, p) = base().await;
+    let org = config.organizacion.id.clone();
+    encolar_lista(&pool, &config, "l1").await.unwrap();
+    // El número que lo mandaría está desconectado: no se intenta y la cola queda en pausa.
+    *p.aviso.lock().unwrap() = Some("El número +573000000099 no está conectado a WhatsApp.".into());
+    let v = una_vuelta(&pool, &config, &p, a("2026-12-18T10:00:00")).await.unwrap();
+    assert!(matches!(&v, Vuelta::Frenada(m) if m.contains("no está conectado")), "{v:?}");
+    assert_eq!(en_cola(&pool, "f1").await, ("en_cola".into(), 0));
+    assert_eq!(
+        una_vuelta(&pool, &config, &p, a("2026-12-18T10:30:00")).await.unwrap(),
+        Vuelta::EnPausa
+    );
+    let vista_pausa = vista(&pool, &config, a("2026-12-18T10:30:00")).await.unwrap();
+    assert!(vista_pausa.pausa.unwrap().contains("no está conectado"));
+    assert!(p.whatsapps().is_empty());
+    // «Seguir»: ahora el aviso no se ve, pero el envío dice que se cortó la conexión: vuelve a frenar y el mensaje
+    // sigue de primero en la cola (no salió).
+    *p.aviso.lock().unwrap() = None;
+    seguir(&pool, &org).await.unwrap();
+    p.salida.fallar(
+        "Se cortó la conexión con WhatsApp: el mensaje no salió. Vuelva a enviarlo cuando Configuración → WhatsApp diga «Conectado».",
+    );
+    let v = una_vuelta(&pool, &config, &p, a("2026-12-18T10:31:00")).await.unwrap();
+    assert!(matches!(&v, Vuelta::Frenada(m) if m.contains("desconectado")), "{v:?}");
+    assert_eq!(en_cola(&pool, "f1").await, ("en_cola".into(), 1));
+    assert_eq!(estado(&pool, "f1").await.0, "listo");
+    // Un rechazo de WhatsApp (límite o bloqueo) también frena.
+    seguir(&pool, &org).await.unwrap();
+    p.salida.fallar("WhatsApp rechazó el mensaje (código 429). No salió: lo escrito no se perdió. Pruebe más tarde.");
+    let v = una_vuelta(&pool, &config, &p, a("2026-12-18T10:32:00")).await.unwrap();
+    assert!(matches!(&v, Vuelta::Frenada(m) if m.contains("bloqueo")), "{v:?}");
+    // Y sigue bien con el botón.
+    seguir(&pool, &org).await.unwrap();
+    let v = una_vuelta(&pool, &config, &p, a("2026-12-18T10:33:00")).await.unwrap();
+    assert!(matches!(v, Vuelta::Salio(_)), "{v:?}");
+    assert_eq!(en_cola(&pool, "f1").await, ("enviado".into(), 3));
+    // «Pausar» del usuario.
+    pausar(&pool, &org).await.unwrap();
+    assert_eq!(
+        una_vuelta(&pool, &config, &p, a("2026-12-18T12:00:00")).await.unwrap(),
+        Vuelta::EnPausa
+    );
+}
+
+#[tokio::test]
+async fn tres_fallos_seguidos_frenan_la_cola() {
+    let (_tmp, pool, config, p) = base().await;
+    encolar_lista(&pool, &config, "l1").await.unwrap();
+    for _ in 0..3 {
+        p.salida.fallar("El mensaje no salió por un error del motor de WhatsApp. Lo escrito no se perdió.");
+    }
+    let v1 = una_vuelta(&pool, &config, &p, a("2026-12-18T10:00:00")).await.unwrap();
+    assert!(matches!(v1, Vuelta::NoSalio(_)), "{v1:?}");
+    let v2 = una_vuelta(&pool, &config, &p, a("2026-12-18T10:07:00")).await.unwrap();
+    assert!(matches!(v2, Vuelta::NoSalio(_)), "{v2:?}");
+    // El tercero es un correo que falla.
+    struct CorreoMalo<'a>(&'a Prueba);
+    impl Canales for CorreoMalo<'_> {
+        async fn aviso_whatsapp(&self, j: &str) -> Option<String> {
+            self.0.aviso_whatsapp(j).await
+        }
+        async fn whatsapp(&self, c: &Config, j: &str, t: &str) -> Result<()> {
+            self.0.whatsapp(c, j, t).await
+        }
+        async fn correo(&self, _: &Config, _: &str, _: &Borrador) -> Result<()> {
+            bail!("el servidor de correo no contestó")
+        }
+    }
+    let v3 = una_vuelta(&pool, &config, &CorreoMalo(&p), a("2026-12-18T10:14:00")).await.unwrap();
+    assert!(matches!(&v3, Vuelta::Frenada(m) if m.contains("3 mensajes seguidos")), "{v3:?}");
+    for f in ["f1", "f2", "f3"] {
+        assert_eq!(en_cola(&pool, f).await.0, "fallo", "{f}");
+        assert_eq!(estado(&pool, f).await.0, "listo", "la fila sigue lista");
+    }
+    assert!(p.whatsapps().is_empty());
+    // Uno que salió en medio vuelve a cero la cuenta.
+    seguir(&pool, &config.organizacion.id).await.unwrap();
+    let v = una_vuelta(&pool, &config, &p, a("2026-12-18T10:30:00")).await.unwrap();
+    assert!(matches!(v, Vuelta::Salio(_)), "{v:?}");
+    assert_eq!(marcha(&pool, &config.organizacion.id).await.unwrap().fallos_seguidos, 0);
+    // Lo que falló puede volver a la cola, al final.
+    let id: String = sqlx::query_scalar("SELECT id FROM envio_cola WHERE fila_id = 'f1'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    volver_a_la_cola(&pool, &config.organizacion.id, &id).await.unwrap();
+    assert_eq!(en_cola(&pool, "f1").await.0, "en_cola");
+    assert!(volver_a_la_cola(&pool, &config.organizacion.id, &id).await.is_err());
+}
+
+#[tokio::test]
+async fn lo_que_quedo_a_medias_no_se_reenvia_solo() {
+    let (_tmp, pool, config, p) = base().await;
+    let org = config.organizacion.id.clone();
+    encolar_lista(&pool, &config, "l1").await.unwrap();
+    // BuildDesk se cerró mientras se mandaban los dos primeros.
+    sqlx::query("UPDATE envio_cola SET estado = 'enviando', intentos = 1, intentado = '2026-12-18T14:00:00Z'
+                 WHERE fila_id IN ('f1', 'f2')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(soltar_enviando(&pool, &org).await.unwrap(), 2);
+    assert_eq!(en_cola(&pool, "f1").await.0, "dudoso");
+    let v = vista(&pool, &config, a("2026-12-18T10:00:00")).await.unwrap();
+    assert_eq!(v.dudosos.len(), 2);
+    assert_eq!(v.faltan, 2);
+    // La vuelta sigue con los demás, nunca con los dudosos.
+    let v = una_vuelta(&pool, &config, &p, a("2026-12-18T10:00:00")).await.unwrap();
+    assert!(matches!(v, Vuelta::Salio(_)));
+    assert!(p.whatsapps().is_empty(), "salió el correo, no los dudosos");
+    assert_eq!(encolar_lista(&pool, &config, "l1").await.unwrap(), 0, "un dudoso no se vuelve a encolar");
+    // El usuario decide: uno salió (lo vio en el celular), el otro vuelve a la cola.
+    let id = |f: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT id FROM envio_cola WHERE fila_id = ?")
+                .bind(f)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    marcar_enviado(&pool, &org, &id("f1").await).await.unwrap();
+    assert_eq!(
+        estado(&pool, "f1").await,
+        ("enviado".to_string(), Some("2026-12-18T14:00:00Z".to_string()))
+    );
+    assert!(marcar_enviado(&pool, &org, &id("f1").await).await.is_err());
+    volver_a_la_cola(&pool, &org, &id("f2").await).await.unwrap();
+    assert_eq!(en_cola(&pool, "f2").await.0, "en_cola");
+}
+
+#[tokio::test]
+async fn si_la_fila_cambia_en_la_lista_el_mensaje_no_sale() {
+    let (_tmp, pool, config, p) = base().await;
+    let org = config.organizacion.id.clone();
+    encolar_lista(&pool, &config, "l1").await.unwrap();
+    // El usuario cambió el mensaje (vuelve a «por revisar») y envió otro a mano.
+    sqlx::query("UPDATE lista_filas SET mensaje = 'Otro texto', estado = 'por_revisar' WHERE id = 'f1'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE lista_filas SET estado = 'enviado' WHERE id = 'f2'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let v = una_vuelta(&pool, &config, &p, a("2026-12-18T10:00:00")).await.unwrap();
+    assert!(matches!(v, Vuelta::Cancelado(_)), "{v:?}");
+    let v = una_vuelta(&pool, &config, &p, a("2026-12-18T10:00:01")).await.unwrap();
+    assert!(matches!(v, Vuelta::Cancelado(_)), "{v:?}");
+    assert!(p.whatsapps().is_empty());
+    assert_eq!(en_cola(&pool, "f1").await.0, "cancelado");
+    // «Cancelar lo que falta».
+    assert_eq!(cancelar_lo_que_falta(&pool, &org).await.unwrap(), 2);
+    assert_eq!(
+        una_vuelta(&pool, &config, &p, a("2026-12-18T10:10:00")).await.unwrap(),
+        Vuelta::Vacia
+    );
+    let v = vista(&pool, &config, a("2026-12-18T10:10:00")).await.unwrap();
+    assert_eq!((v.faltan, v.ultimos.len()), (0, 4));
+}
+
+#[tokio::test]
+async fn la_hora_estimada_respeta_el_horario() {
+    let (_tmp, pool, config, _) = base().await;
+    encolar_lista(&pool, &config, "l1").await.unwrap();
+    // Un viernes a las 16:50: el primero sale ya; con 4 minutos de promedio el último pasa de las 17:00 y queda para
+    // el sábado a las 8.
+    let v = vista(&pool, &config, a("2026-12-18T16:50:00")).await.unwrap();
+    assert_eq!(v.faltan, 4);
+    assert_eq!(v.siguen[0].nombre, "Concretos del Norte");
+    assert_eq!(v.siguen[0].lista, "Cotizaciones de concreto");
+    assert_eq!(v.proximo.as_deref(), Some("2026-12-18T21:50:00Z"));
+    assert_eq!(v.ultimo.as_deref(), Some("2026-12-19T13:00:00Z"));
+    // Un domingo: el próximo, el lunes a las 8.
+    let v = vista(&pool, &config, a("2026-12-20T10:00:00")).await.unwrap();
+    assert_eq!(v.proximo.as_deref(), Some("2026-12-21T13:00:00Z"));
+}
+
+#[tokio::test]
+async fn borrar_la_fila_o_la_lista_la_saca_de_la_cola() {
+    let (_tmp, pool, config, _) = base().await;
+    encolar_lista(&pool, &config, "l1").await.unwrap();
+    encolar_lista(&pool, &config, "l2").await.unwrap();
+    sqlx::query("DELETE FROM lista_filas WHERE id = 'f1'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let quedan = |pool: SqlitePool| async move {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM envio_cola")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    assert_eq!(quedan(pool.clone()).await, 4);
+    // «Borrar lista» borra sus filas y la lista: sus mensajes salen de la cola; los de otra lista se quedan.
+    sqlx::query("DELETE FROM lista_filas WHERE lista_id = 'l1'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM listas WHERE id = 'l1'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(quedan(pool.clone()).await, 1);
+}

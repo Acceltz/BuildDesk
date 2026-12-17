@@ -14,6 +14,7 @@ mod comandos_cable;
 mod comandos_cada_chat;
 mod comandos_celular;
 mod comandos_claude;
+mod comandos_cola;
 mod comandos_conector_viejo;
 mod comandos_copia;
 mod comandos_correo;
@@ -437,6 +438,14 @@ fn main() {
             comandos_cada_chat::fotos_chats,
             comandos_cada_chat::foto_chat,
             comandos_cada_chat::claude_lee_chat,
+            comandos_cola::cola_vista,
+            comandos_cola::cola_encolar_lista,
+            comandos_cola::cola_guardar_horario,
+            comandos_cola::cola_pausar,
+            comandos_cola::cola_seguir,
+            comandos_cola::cola_cancelar,
+            comandos_cola::cola_marcar_enviado,
+            comandos_cola::cola_volver,
             comandos_avisos::archivos_por_chat,
             comandos_avisos::archivos_cuanto_libera,
             comandos_avisos::archivos_borrar_de_chat,

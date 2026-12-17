@@ -18,6 +18,8 @@ use whatsapp::motor::{self, Panel};
 
 mod acciones;
 pub use acciones::*;
+/// Versión 3.8 (paso 4.7e): el envío poco a poco de las listas.
+pub mod cola;
 
 /// Cada cuánto, como mucho, sale la respuesta automática a un mismo chat.
 pub const HORAS_ENTRE_RESPUESTAS: i64 = 12;
@@ -92,6 +94,34 @@ pub async fn por_regla<S: Salida>(
     // Por el número del chat; en un grupo con varios números propios no sale (no hay quien escoja).
     let s = salida.texto(jid, texto, None).await?;
     anotar(pool, org, "claude", "respuesta_por_regla", jid).await;
+    Ok(s)
+}
+
+/// Versión 3.8 (paso 4.7e): un mensaje de una lista que el usuario aprobó y puso en la cola, al chat `jid` (uno que ya
+/// existe o uno nuevo con un número). Lo llama solo la cola ([`cola`]), de a uno y en su horario.
+pub async fn por_cola<S: Salida>(
+    pool: &SqlitePool,
+    config: &Config,
+    salida: &S,
+    jid: &str,
+    texto: &str,
+) -> Result<Salio> {
+    permitido(config)?;
+    if !config.whatsapp.motor {
+        bail!("Sin el motor propio de WhatsApp no sale nada.");
+    }
+    if texto.chars().count() > LARGO_MAXIMO {
+        bail!("El mensaje es muy largo (hasta {LARGO_MAXIMO} letras).");
+    }
+    let s = salida.texto(jid, texto, None).await?;
+    anotar(
+        pool,
+        &config.organizacion.id,
+        "usuario",
+        "lista_whatsapp_enviado",
+        jid,
+    )
+    .await;
     Ok(s)
 }
 

@@ -126,6 +126,93 @@ impl Default for Propuestos {
 #[serde(default)]
 pub struct Envio {
     pub prendido: bool,
+    /// Versión 3.8 (paso 4.7e): el envío poco a poco de las listas (`[envio.cola]`).
+    pub cola: Cola,
+}
+
+/// Versión 3.8 (paso 4.7e): cuándo sale lo de la cola de las listas y cuánto espera entre un mensaje y otro. Cada día
+/// es `["08:00", "17:00"]` (desde y hasta, hora de este PC) o `[]` (ese día no sale nada). Sin tope de chats por día:
+/// lo pidió así el usuario (ver decisiones de la 3.8).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Cola {
+    /// De lunes a viernes.
+    pub semana: Vec<String>,
+    pub sabado: Vec<String>,
+    pub domingo: Vec<String>,
+    /// Minutos al azar entre un mensaje y otro: de `espera_minima` a `espera_maxima`.
+    pub espera_minima: u32,
+    pub espera_maxima: u32,
+}
+
+impl Default for Cola {
+    fn default() -> Self {
+        let tramo = |a: &str, b: &str| vec![a.to_string(), b.to_string()];
+        Self {
+            semana: tramo("08:00", "17:00"),
+            sabado: tramo("08:00", "12:00"),
+            domingo: Vec::new(),
+            espera_minima: 2,
+            espera_maxima: 6,
+        }
+    }
+}
+
+/// La espera más larga que se puede poner entre dos mensajes (4 horas).
+pub const ESPERA_MAXIMA: u32 = 240;
+
+impl Cola {
+    /// Desde y hasta de ese día de la semana; `None`: ese día no sale nada.
+    pub fn tramo(&self, dia: chrono::Weekday) -> Option<(chrono::NaiveTime, chrono::NaiveTime)> {
+        use chrono::Weekday::{Sat, Sun};
+        let t = match dia {
+            Sat => &self.sabado,
+            Sun => &self.domingo,
+            _ => &self.semana,
+        };
+        match t.as_slice() {
+            [a, b] => {
+                let hora = |h: &str| chrono::NaiveTime::parse_from_str(h.trim(), "%H:%M").ok();
+                Some((hora(a)?, hora(b)?)).filter(|(a, b)| a < b)
+            }
+            _ => None,
+        }
+    }
+
+    fn validar(&self) -> Resultado<()> {
+        for (dia, t) in [
+            ("semana", &self.semana),
+            ("sabado", &self.sabado),
+            ("domingo", &self.domingo),
+        ] {
+            let bien = match t.as_slice() {
+                [] => true,
+                [_, _] => {
+                    let d = match dia {
+                        "sabado" => chrono::Weekday::Sat,
+                        "domingo" => chrono::Weekday::Sun,
+                        _ => chrono::Weekday::Mon,
+                    };
+                    self.tramo(d).is_some()
+                }
+                _ => false,
+            };
+            if !bien {
+                return Err(Error::Config(format!(
+                    "envio.cola.{dia}: [\"HH:MM\", \"HH:MM\"] con la primera hora antes que la segunda, o [] (ese día no sale nada)"
+                )));
+            }
+        }
+        if self.espera_minima == 0
+            || self.espera_minima > self.espera_maxima
+            || self.espera_maxima > ESPERA_MAXIMA
+        {
+            return Err(Error::Config(format!(
+                "envio.cola: la espera va de 1 a {ESPERA_MAXIMA} minutos y la mínima no puede pasar de la máxima"
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// Claude lee el Tablero por el conector MCP (`tablero mcp`, paso 4.3a). Apagado hasta que el usuario lo prenda en
@@ -391,6 +478,25 @@ impl Config {
             .unwrap_or_else(|| self.claude.modelos.clone())
     }
 
+    /// Versión 3.8: el envío como está AHORA en config.toml (el interruptor y `[envio.cola]`, que Configuración →
+    /// Envío guarda sin reabrir BuildDesk), o el de memoria si no se puede leer. La cola lo lee en cada vuelta.
+    pub fn envio_actual(&self) -> Envio {
+        self.archivo
+            .0
+            .as_deref()
+            .and_then(|ruta| Self::cargar(ruta).ok())
+            .map(|c| c.envio)
+            .unwrap_or_else(|| self.envio.clone())
+    }
+
+    /// Versión 3.8: guarda solo `[envio.cola]` en config.toml, sin tocar lo demás (ni el interruptor).
+    pub fn guardar_cola(ruta: &Path, cola: Cola) -> Resultado<()> {
+        cola.validar()?;
+        let mut c = Self::cargar(ruta)?;
+        c.envio.cola = cola;
+        c.guardar(ruta)
+    }
+
     /// Versión 3.7: guarda solo los modelos en config.toml, sin tocar lo demás y sin reabrir BuildDesk.
     pub fn guardar_modelos(ruta: &Path, modelos: Modelos) -> Resultado<()> {
         let mut c = Self::cargar(ruta)?;
@@ -476,6 +582,11 @@ impl Config {
         if !AVISOS_CORREO.contains(&config.avisos.correo.as_str()) {
             config.avisos.correo = Avisos::default().correo;
         }
+        // Versión 3.8: lo mismo con un horario de la cola mal escrito a mano: vale el de fábrica.
+        if config.envio.cola.validar().is_err() {
+            tracing::warn!("[envio.cola] mal escrito en config.toml: se usa el horario de fábrica");
+            config.envio.cola = Cola::default();
+        }
         config.validar()?;
         config.archivo = Archivo(Some(ruta.to_path_buf()));
         Ok(config)
@@ -525,7 +636,7 @@ impl Config {
                 "avisos.correo: personas, urgentes o ninguno".into(),
             ));
         }
-        Ok(())
+        self.envio.cola.validar()
     }
 
     /// Guarda los cambios hechos desde la app: revisa los valores y reemplaza el archivo de una vez
@@ -606,6 +717,15 @@ listas = {m_listas}
 # escoja). false: no sale nada.
 prendido = {envio}
 
+[envio.cola]
+# El envío poco a poco de las listas: solo en estas horas (las de este PC). Cada día es ["08:00", "17:00"] o []
+# (ese día no sale nada). Entre un mensaje y otro espera al azar de espera_minima a espera_maxima minutos.
+semana = {cola_semana}
+sabado = {cola_sabado}
+domingo = {cola_domingo}
+espera_minima = {cola_min}
+espera_maxima = {cola_max}
+
 [propuestos]
 # Palabras de obra: en el nombre de un chat o en sus mensajes, ayudan a proponerlo como de trabajo.
 palabras_obra = {palabras_obra}
@@ -646,6 +766,11 @@ correo = {avisos_correo}
             m_reglas = toml::Value::String(self.claude.modelos.reglas.clone()),
             m_listas = toml::Value::String(self.claude.modelos.listas.clone()),
             envio = self.envio.prendido,
+            cola_semana = lista_toml(&self.envio.cola.semana),
+            cola_sabado = lista_toml(&self.envio.cola.sabado),
+            cola_domingo = lista_toml(&self.envio.cola.domingo),
+            cola_min = self.envio.cola.espera_minima,
+            cola_max = self.envio.cola.espera_maxima,
             copia_externa = toml::Value::String(self.respaldo.copia_externa.clone()),
             palabras_obra = lista_toml(&self.propuestos.palabras_obra),
             pdf_con_windows = self.visor.pdf_con_windows,
@@ -748,6 +873,68 @@ mod pruebas {
         let mut en_memoria = Config::de_fabrica();
         en_memoria.claude.modelos.agentes = "haiku".into();
         assert_eq!(en_memoria.modelos().agentes, "haiku");
+    }
+
+    /// Versión 3.8: el horario de la cola viene de lunes a viernes de 8 a 5 y el sábado de 8 a 12, con 2 a 6 minutos
+    /// entre mensajes; se guarda sin tocar el interruptor y la configuración ya abierta lo lee en la vuelta siguiente;
+    /// uno malo no se guarda, y uno mal escrito a mano no impide abrir (vale el de fábrica).
+    #[test]
+    fn el_horario_de_la_cola() {
+        use chrono::{NaiveTime, Weekday};
+        let tmp = ::pruebas::carpeta();
+        let ruta = tmp.path().join("config.toml");
+        let abierta = Config::cargar_o_crear(&ruta).unwrap();
+        let c = &abierta.envio.cola;
+        let h = |t: &str| NaiveTime::parse_from_str(t, "%H:%M").unwrap();
+        assert_eq!(c.tramo(Weekday::Fri), Some((h("08:00"), h("17:00"))));
+        assert_eq!(c.tramo(Weekday::Sat), Some((h("08:00"), h("12:00"))));
+        assert_eq!(c.tramo(Weekday::Sun), None);
+        assert_eq!((c.espera_minima, c.espera_maxima), (2, 6));
+        assert!(
+            std::fs::read_to_string(&ruta)
+                .unwrap()
+                .contains("[envio.cola]")
+        );
+        let nueva = Cola {
+            sabado: Vec::new(),
+            espera_maxima: 10,
+            ..Cola::default()
+        };
+        Config::guardar_cola(&ruta, nueva.clone()).unwrap();
+        let ahora = abierta.envio_actual();
+        assert_eq!(ahora.cola, nueva);
+        assert!(!ahora.prendido, "el interruptor no se toca");
+        for mala in [
+            Cola {
+                espera_minima: 0,
+                ..Cola::default()
+            },
+            Cola {
+                espera_minima: 7,
+                espera_maxima: 6,
+                ..Cola::default()
+            },
+            Cola {
+                espera_maxima: ESPERA_MAXIMA + 1,
+                ..Cola::default()
+            },
+            Cola {
+                semana: vec!["17:00".into(), "08:00".into()],
+                ..Cola::default()
+            },
+            Cola {
+                domingo: vec!["8".into()],
+                ..Cola::default()
+            },
+        ] {
+            assert!(Config::guardar_cola(&ruta, mala.clone()).is_err(), "{mala:?}");
+        }
+        assert_eq!(abierta.envio_actual().cola, nueva, "lo malo no se guardó");
+        let a_mano = std::fs::read_to_string(&ruta)
+            .unwrap()
+            .replace("espera_maxima = 10", "espera_maxima = 0");
+        std::fs::write(&ruta, a_mano).unwrap();
+        assert_eq!(Config::cargar(&ruta).unwrap().envio.cola, Cola::default());
     }
 
     #[test]

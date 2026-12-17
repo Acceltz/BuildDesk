@@ -138,6 +138,8 @@ pub async fn correr(
             .unwrap_or_default()
             .with_file_name(crate::claude::PROGRAMA),
     )));
+    // Versión 3.8 (paso 4.7e): la cola de envío de las listas, de a uno y en su horario (siempre por `envio`).
+    let cola = tokio::spawn(crate::envio::cola::trabajar(s.pool.clone(), config.clone(), s.carpeta.clone(), enlace.motor.clone()));
     // Versión 3.4: el Vigilante de Claude (lee lo nuevo de las etiquetas que el usuario prendió y deja borradores).
     let borradores = Arc::new(Notify::new());
     let vigilante = config.claude.leer.then(|| {
@@ -232,6 +234,7 @@ pub async fn correr(
                 historial.iter().for_each(|h| h.abort());
                 vigilante.iter().for_each(|v| v.abort());
                 agentes.iter().for_each(|v| v.abort());
+                cola.abort();
                 audios.cerrar(&s.pool).await;
                 motores.cerrar().await;
                 if senal != PAUSA {
