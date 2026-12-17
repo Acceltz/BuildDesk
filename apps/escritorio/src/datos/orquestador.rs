@@ -431,8 +431,9 @@ pub struct Pantalla {
     pub correo_id: Option<String>,
 }
 
-/// El texto para el bloque del turno: la sección y lo escogido. Del correo solo va lo que Claude puede leer (de
-/// trabajo), con lo de otras personas como dato no confiable.
+/// El texto para el bloque del turno: la sección y lo escogido, corto (versión 3.7, n.º 464: lo fijo, como «si habla
+/// de este correo, es ese», va en las instrucciones). Del correo solo va lo que Claude puede leer (de trabajo; nunca
+/// el HTML), con lo de otras personas como dato no confiable.
 pub async fn pantalla(d: &Datos, p: &Pantalla) -> R<String> {
     let titulo = if p.titulo.trim().is_empty() {
         p.seccion.trim()
@@ -441,16 +442,14 @@ pub async fn pantalla(d: &Datos, p: &Pantalla) -> R<String> {
     };
     let titulo: String = titulo.chars().take(60).collect();
     let mut t = format!(
-        "El usuario te escribe desde la barra lateral de BuildDesk, en la sección «{}».",
+        "Pantalla: sección «{}».",
         tablero::asistente::nombre_seguro(&titulo)
     );
     if p.seccion == "preguntas" {
         let n = pendientes::cuantas(&d.pool, d.org())
             .await
             .map_err(|e| e.to_string())?;
-        t.push_str(&format!(
-            " Está en «Por clasificar»: {n} correos de trabajo esperan que les diga de qué contrato son."
-        ));
+        t.push_str(&format!(" Por clasificar: {n} correos esperan contrato."));
     }
     if let Some(id) = p.correo_id.as_deref().filter(|i| !i.is_empty()) {
         let fila: Option<(Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
@@ -463,15 +462,12 @@ pub async fn pantalla(d: &Datos, p: &Pantalla) -> R<String> {
         .map_err(|e| e.to_string())?;
         match fila {
             Some((de, nombre, asunto)) => t.push_str(&format!(
-                " Tiene abierto el correo con id {id} (herramienta leer_correo), de {} {}, asunto {}. Si habla de \
-                 «este correo», es ese.",
+                " Correo abierto: id {id} (leer_correo), de {} {}, asunto {}.",
                 tablero::asistente::no_confiable(&nombre.unwrap_or_default()),
                 tablero::asistente::no_confiable(&de.unwrap_or_default()),
                 tablero::asistente::no_confiable(&asunto.unwrap_or_default())
             )),
-            None => t.push_str(
-                " Tiene abierto un correo que no es de trabajo: tú no lo puedes leer; si te pregunta por él, díselo.",
-            ),
+            None => t.push_str(" Correo abierto: no es de trabajo (no lo puedes leer)."),
         }
     }
     Ok(t)
@@ -593,13 +589,19 @@ pub async fn clasificar_con_claude(d: &Datos) -> R<clasificar::Hecho> {
     let (cwd, escogido, modelo) = (
         d.carpeta.raiz().join("claude"),
         d.config.claude.programa.clone(),
-        d.config.claude.modelos.reglas.clone(),
+        d.config.modelos().reglas,
     );
     clasificar::proponer(&d.pool, &d.config, |pedido| {
         clasificar::pensar_con_claude(cwd, escogido, modelo, pedido)
     })
     .await
     .map_err(texto)
+}
+
+/// Configuración → Claude: el modelo de cada uso. Se guarda en config.toml sin reabrir BuildDesk: cada llamada a
+/// Claude lee los modelos de ahí (`Config::modelos`).
+pub fn guardar_modelos(d: &Datos, modelos: nucleo::config::Modelos) -> R<()> {
+    nucleo::config::Config::guardar_modelos(&d.carpeta.config(), modelos).map_err(|e| e.to_string())
 }
 
 /// «Aceptar todas»: acepta las propuestas de Claude de los correos de la lista (las que fallan quedan, y se dice
@@ -670,6 +672,45 @@ mod pruebas {
             config,
             pool,
         }
+    }
+
+    /// Guardar un modelo en Configuración → Claude vale desde la próxima llamada a Claude, sin reabrir BuildDesk: el
+    /// agente que se despliega después ya lleva el nuevo; uno desconocido no se guarda.
+    #[tokio::test]
+    async fn guardar_un_modelo_vale_sin_reabrir() {
+        let tmp = ::pruebas::carpeta();
+        let mut d = datos(&tmp).await;
+        d.config.guardar(&d.carpeta.config()).unwrap();
+        d.config = Config::cargar(&d.carpeta.config()).unwrap();
+        let modelo = |id: String| {
+            let pool = d.pool.clone();
+            async move {
+                sqlx::query_scalar::<_, String>("SELECT modelo FROM claude_agentes WHERE id = ?")
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap()
+            }
+        };
+        let antes = agentes::desplegar(&d.pool, &d.config, "Uno", Some("cot"), &[])
+            .await
+            .unwrap();
+        assert_eq!(modelo(antes).await, "");
+        let nuevos = nucleo::config::Modelos {
+            agentes: "haiku".into(),
+            ..Default::default()
+        };
+        guardar_modelos(&d, nuevos.clone()).unwrap();
+        let despues = agentes::desplegar(&d.pool, &d.config, "Dos", Some("cot"), &[])
+            .await
+            .unwrap();
+        assert_eq!(modelo(despues).await, "haiku");
+        let malos = nucleo::config::Modelos {
+            agentes: "gpt".into(),
+            ..Default::default()
+        };
+        assert!(guardar_modelos(&d, malos).is_err());
+        assert_eq!(d.config.modelos(), nuevos);
     }
 
     /// La lista: arriba el orquestador, después los agentes (y los borradores del Vigilante), luego el Claude de cada

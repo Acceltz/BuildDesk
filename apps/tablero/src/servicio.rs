@@ -198,7 +198,7 @@ pub async fn correr(
                         let vivos = crate::asistente::sin_alertas(&pool, &org, &vivos, 15).await.unwrap_or_default();
                         crate::envio::respuestas_auto(&pool, &config, &org, &panel, &vivos).await;
                         let escogido = config.claude.programa.clone();
-                        let modelo = config.claude.modelos.reglas.clone();
+                        let modelo = config.modelos().reglas;
                         let pensar = |pedido| crate::asistente::decidir_con_claude(cwd.clone(), escogido.clone(), modelo.clone(), pedido);
                         let salida = ::whatsapp::motor::salida::PorMotor { pool: &pool, org: &org, panel: &panel };
                         crate::asistente::responder_por_reglas(&pool, &config, &vivos, pensar, &salida).await;

@@ -20,7 +20,7 @@ pub async fn actualizar_resumen(d: &Datos) -> R<Vista> {
         d.carpeta.raiz().join("claude"),
         d.config.claude.programa.clone(),
     );
-    let modelo = d.config.claude.modelos.resumen.clone();
+    let modelo = d.config.modelos().resumen;
     actualizar_con(d, |pedido| {
         resumen::pensar_con_claude(cwd, escogido, modelo, pedido)
     })

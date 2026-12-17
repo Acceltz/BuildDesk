@@ -285,9 +285,9 @@ pub fn argumentos_con(paso: &'static str, modelo: &str) -> Vec<String> {
 /// El modelo escogido para un paso del Vigilante.
 fn modelo_de(config: &Config, paso: &'static str) -> String {
     if paso == MODELO_VIGILANTE {
-        config.claude.modelos.vigilante_filtro.clone()
+        config.modelos().vigilante_filtro
     } else {
-        config.claude.modelos.vigilante_borrador.clone()
+        config.modelos().vigilante_borrador
     }
 }
 
@@ -352,7 +352,7 @@ pub(crate) fn argumentos_borrador(
         }
     }
     a.extend(nucleo::config::con_modelo(
-        &config.claude.modelos.vigilante_borrador,
+        &config.modelos().vigilante_borrador,
     ));
     if seguir {
         // Versión 3.6 (n.º 424): la terminal sigue en una COPIA de la sesión del borrador. La del borrador se borra

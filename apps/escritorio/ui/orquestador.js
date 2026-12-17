@@ -214,13 +214,14 @@ function cardModelos(caja, c) {
       ${usosClaude.map(([k, t]) => `<tr><td>${esc(t)}</td><td style="width:200px"><select data-modelo="${k}" style="width:100%;padding:4px 8px">${modelosClaude.map(([v, n]) => `<option value="${v}" ${(m[k] ?? "") === v ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></td></tr>`).join("")}
     </tbody></table>
     ${modelosClaude.map(([, n, d]) => `<p class="small" style="margin:4px 0"><b>${esc(n)}:</b> ${esc(d)}</p>`).join("")}
-    <div class="row mt"><span class="grow small muted">Al guardarlo, BuildDesk se cierra y se abre solo.</span><button class="btn primary" id="cl-modelos-guardar">Guardar</button></div>`;
+    <div class="row mt"><span class="grow small muted">Vale desde la próxima pregunta a Claude; BuildDesk no se cierra. Lo que ya está trabajando sigue con el de antes.</span><button class="btn primary" id="cl-modelos-guardar">Guardar</button></div>`;
   $("cl-modelos-guardar").addEventListener("click", async () => {
     const nuevos = { ...m };
     caja.querySelectorAll("[data-modelo]").forEach((s) => (nuevos[s.dataset.modelo] = s.value));
-    c.claude.modelos = nuevos;
     try {
-      await pedir("guardar_config", { config: c });
+      await pedir("guardar_modelos", { modelos: nuevos });
+      c.claude.modelos = nuevos;
+      aviso("Listo: los modelos quedaron guardados.");
     } catch (e) {
       fallo(e);
     }

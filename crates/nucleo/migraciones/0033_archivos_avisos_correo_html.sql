@@ -28,3 +28,9 @@ CREATE TABLE correo_imagenes_permitidas (
     desde            TEXT NOT NULL,
     PRIMARY KEY (organizacion_id, remitente)
 );
+
+-- 6. Para no repetir lo mismo en cada pregunta a Claude: la huella de las instrucciones fijas con que se armó la
+--    sesión de cada conversación (si cambian, el turno siguiente las lleva una vez) y el contexto del último turno
+--    (chat abierto y pantalla; si es igual, el bloque dice solo «sin cambios»).
+ALTER TABLE claude_conversaciones ADD COLUMN instrucciones TEXT;
+ALTER TABLE claude_conversaciones ADD COLUMN ultimo_contexto TEXT;

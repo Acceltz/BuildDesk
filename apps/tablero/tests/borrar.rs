@@ -726,6 +726,106 @@ async fn borrar_un_chat_quita_las_sesiones_de_sus_borradores() {
     assert!(!esta(4));
 }
 
+/// Versión 3.7: borrar un chat lo saca de los agentes del orquestador. El que se queda sin chats ni etiqueta pasa a
+/// «terminado» («Se borraron sus chats.»), sin lo hablado, sin su sesión de Claude Code ni su carpeta, y ya no se le
+/// puede escribir; el que tiene otro chat o una etiqueta sigue con lo demás. Un archivo ya borrado para liberar
+/// espacio (0033) no estorba.
+#[tokio::test]
+async fn borrar_un_chat_lo_saca_de_sus_agentes() {
+    let b = banco().await;
+    let mut c = canal();
+    whatsapp_de_prueba(&b, &mut c).await;
+    let claude = b.carpeta.raiz().parent().unwrap().join("claude-code");
+    let proyecto = claude.join("projects").join("K--datos-claude-agentes-a1");
+    std::fs::create_dir_all(&proyecto).unwrap();
+    let s1 = "00000000-0000-4000-8000-000000000011";
+    std::fs::write(proyecto.join(format!("{s1}.jsonl")), "{}").unwrap();
+    let carpeta_a1 = b.carpeta.raiz().join("claude-agentes").join("a1");
+    std::fs::create_dir_all(&carpeta_a1).unwrap();
+    std::fs::write(carpeta_a1.join("notas.md"), "lo del residente").unwrap();
+    for sql in [
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('et', ?1, 'Obra', 'x')",
+        "INSERT INTO claude_agentes (id, organizacion_id, etiqueta_id, chats, tarea, estado, sesion, creado)
+         SELECT 'a1', ?1, NULL, json_array(r.id), 'Uno', 'trabajando', '00000000-0000-4000-8000-000000000011', 'x'
+         FROM wa_chats r WHERE r.canal_id = '573000000051@s.whatsapp.net'
+         UNION ALL
+         SELECT 'a2', ?1, NULL, json_array(r.id, p.id), 'Dos', 'espera_usuario', NULL, 'x'
+         FROM wa_chats r, wa_chats p WHERE r.canal_id = '573000000051@s.whatsapp.net'
+           AND p.canal_id = '573000000062@s.whatsapp.net'
+         UNION ALL
+         SELECT 'a3', ?1, 'et', json_array(r.id), 'Tres', 'terminado', NULL, 'x'
+         FROM wa_chats r WHERE r.canal_id = '573000000051@s.whatsapp.net'",
+        "INSERT INTO claude_agentes_mensajes (id, organizacion_id, agente_id, rol, texto, fecha) VALUES
+             ('m1', ?1, 'a1', 'claude', 'El residente dice que mañana', 'x'),
+             ('m2', ?1, 'a2', 'claude', 'Hablé con los dos', 'x')",
+        // Un archivo del residente ya borrado para liberar espacio (la fila se queda sin huella).
+        "UPDATE wa_adjuntos SET borrado = 'x', huella = NULL WHERE mensaje_id IN
+             (SELECT m.id FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id
+              WHERE w.canal_id = '573000000051@s.whatsapp.net')",
+    ] {
+        b.sql(sql).await;
+    }
+    let residente = chats::buscar(&b.pool, ORG, "Residente").await.unwrap();
+    let proveedor = chats::buscar(&b.pool, ORG, "Proveedor").await.unwrap();
+    tablero::borrar::hacer_con_claude(
+        &b.pool,
+        &b.carpeta,
+        ORG,
+        Que::Chat(&residente.id),
+        None,
+        Some(&claude),
+    )
+    .await
+    .unwrap();
+    let agente = |id: &'static str| {
+        let pool = b.pool.clone();
+        async move {
+            sqlx::query_as::<_, (String, String, Option<String>, Option<String>)>(
+                "SELECT chats, estado, resumen, sesion FROM claude_agentes WHERE id = ?",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let a1 = agente("a1").await;
+    assert_eq!(
+        (a1.0.as_str(), a1.1.as_str(), a1.2.as_deref(), a1.3),
+        ("[]", "terminado", Some(tablero::borrar::SIN_CHATS), None)
+    );
+    let hablado: Vec<String> =
+        sqlx::query_scalar("SELECT texto FROM claude_agentes_mensajes WHERE agente_id = 'a1'")
+            .fetch_all(&b.pool)
+            .await
+            .unwrap();
+    assert_eq!(hablado, [tablero::borrar::SIN_CHATS]);
+    assert!(!proyecto.join(format!("{s1}.jsonl")).exists(), "su sesión");
+    assert!(!carpeta_a1.exists(), "su carpeta");
+    let a2 = agente("a2").await;
+    assert_eq!(a2.0, format!("[\"{}\"]", proveedor.id));
+    assert_eq!(a2.1, "espera_usuario");
+    assert_eq!(
+        b.contar("SELECT COUNT(*) FROM claude_agentes_mensajes WHERE agente_id = 'a2'")
+            .await,
+        1
+    );
+    let a3 = agente("a3").await;
+    assert_eq!((a3.0.as_str(), a3.1.as_str()), ("[]", "terminado"));
+    assert_eq!(a3.2, None, "con etiqueta sigue siendo el de antes");
+    // Al que se quedó sin nada ya no se le escribe; a los otros sí.
+    let e = tablero::asistente::agentes::escribir(&b.pool, ORG, "a1", "¿Y?")
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("Se borraron"), "{e}");
+    tablero::asistente::agentes::escribir(&b.pool, ORG, "a2", "¿Y?")
+        .await
+        .unwrap();
+    tablero::asistente::agentes::escribir(&b.pool, ORG, "a3", "¿Y?")
+        .await
+        .unwrap();
+}
+
 /// Versión 3.6 (n.º 410): un archivo borrado se borra también de la copia semanal a otro disco (en `BuildDesk` y en
 /// la `Tablero` de antes), pero la copia no es un espejo: lo que solo está allá se queda. Sin el disco conectado,
 /// el borrado de aquí sigue igual.
@@ -1105,6 +1205,9 @@ async fn borrar_una_cuenta_de_correo_no_deja_nada_y_la_otra_queda_igual() {
         // n.º 432: «Ya está» de cada correo.
         "INSERT INTO claude_resumen_estados (organizacion_id, objeto_tipo, objeto_id, estado, fecha)
          SELECT ?1, 'correo', id, 'terminado', 'x' FROM correos",
+        // Versión 3.7: «Mostrar siempre las imágenes de este remitente».
+        "INSERT OR IGNORE INTO correo_imagenes_permitidas (organizacion_id, remitente, desde)
+         SELECT DISTINCT ?1, LOWER(remitente), 'x' FROM correos WHERE remitente IS NOT NULL",
     ] {
         b.sql(sql).await;
     }
@@ -1233,6 +1336,16 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
             // n.º 432: «Ya está» del chat.
             "INSERT INTO claude_resumen_estados (organizacion_id, objeto_tipo, objeto_id, estado, fecha)
              SELECT ?1, 'wa_chat', id, 'archivado', 'x' FROM wa_chats WHERE canal_id = ?2",
+            // Versión 3.7: un agente del orquestador con solo este chat, lo hablado con él (dice el chat) y lo de la
+            // 0033 (silenciado, archivos «nunca»).
+            "INSERT INTO claude_agentes (id, organizacion_id, chats, tarea, estado, sesion, creado)
+             SELECT 'ag-' || hex(?3), ?1, json_array(id), 'Revisar el chat', 'espera_usuario',
+                    '00000000-0000-4000-8000-' || substr('000000000000' || hex(?3), -12), 'x'
+             FROM wa_chats WHERE canal_id = ?2",
+            "INSERT INTO claude_agentes_mensajes (id, organizacion_id, agente_id, rol, texto, fecha)
+             SELECT 'am-' || hex(?3), ?1, 'ag-' || hex(?3), 'claude', 'Leí el chat ' || id || ' de ' || ?3, 'x'
+             FROM wa_chats WHERE canal_id = ?2",
+            "UPDATE wa_chats SET silenciado = 1, archivos = 'nunca' WHERE canal_id = ?2",
         ] {
             sqlx::query(sql)
                 .bind(ORG)
@@ -1339,6 +1452,23 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
         sin_resumen(con_marcas(&despues, &marcas_2)),
         sin_resumen(con_marcas(&antes, &marcas_2))
     );
+    // El agente del chat borrado se queda, terminado y sin chats; el del otro, igual.
+    let agentes: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT chats, estado, COALESCE(resumen, '') FROM claude_agentes ORDER BY estado DESC",
+    )
+    .fetch_all(&b.pool)
+    .await
+    .unwrap();
+    assert_eq!(agentes.len(), 2);
+    assert_eq!(
+        (
+            agentes[0].0.as_str(),
+            agentes[0].1.as_str(),
+            agentes[0].2.as_str()
+        ),
+        ("[]", "terminado", tablero::borrar::SIN_CHATS)
+    );
+    assert_eq!(agentes[1].1, "espera_usuario");
     // Archivos: sin el PDF ni la sesión del número 1; todo lo demás, igual.
     let esperados: std::collections::BTreeMap<_, _> = archivos_antes
         .into_iter()
@@ -1443,8 +1573,10 @@ async fn whatsapp_vacio(b: &Banco) {
         "festivos",
         "etiquetas",
         "listas",
-        "lista_filas",      // la fila se queda, sin el chat (abajo)
-        "claude_resumenes", // la fila del día se queda, sin los puntos de los chats (abajo)
+        "lista_filas",             // la fila se queda, sin el chat (abajo)
+        "claude_resumenes",        // la fila del día se queda, sin los puntos de los chats (abajo)
+        "claude_agentes",          // versión 3.7: terminado y sin chats (abajo)
+        "claude_agentes_mensajes", // solo «Se borraron sus chats.» (abajo)
     ];
     let v = volcado(&b.pool).await;
     for (tabla, filas) in &v {
@@ -1457,6 +1589,15 @@ async fn whatsapp_vacio(b: &Banco) {
     }
     for f in &v["claude_resumenes"] {
         assert!(f.contains("'[]'"), "sin puntos: {f}");
+    }
+    for f in &v["claude_agentes"] {
+        assert!(
+            f.contains("|'[]'|") && f.contains("'terminado'"),
+            "sin chats: {f}"
+        );
+    }
+    for f in &v["claude_agentes_mensajes"] {
+        assert!(f.contains(tablero::borrar::SIN_CHATS), "{f}");
     }
     let archivos: Vec<String> = b
         .archivos()
@@ -1478,6 +1619,11 @@ async fn borrar_todo_whatsapp() {
         "INSERT INTO wa_cambios (organizacion_id, chat_canal_id, id, mensaje, tipo, texto, autor, mio, fecha, recibido)
          VALUES (?1, 'suelto@s.whatsapp.net', 'E9', 'X', 'editado', 'x', 'x', 0, 'x', 'x')",
         "INSERT INTO wa_cuentas (id, organizacion_id, nombre, creada) VALUES ('n3', ?1, 'Sin vincular', 'x')",
+        // Versión 3.7: un agente con todos los chats y lo hablado con él.
+        "INSERT INTO claude_agentes (id, organizacion_id, chats, tarea, estado, creado)
+         SELECT 'ag', ?1, json_group_array(id), 'Revisar todo', 'en_fila', 'x' FROM wa_chats",
+        "INSERT INTO claude_agentes_mensajes (id, organizacion_id, agente_id, rol, texto, fecha)
+         SELECT 'am', ?1, 'ag', 'claude', 'Leí ' || group_concat(id), 'x' FROM wa_chats",
         // n.º 432: «Ya está» de los chats y uno que quedó suelto.
         "INSERT INTO claude_resumen_estados (organizacion_id, objeto_tipo, objeto_id, estado, fecha)
          SELECT ?1, 'wa_chat', id, 'terminado', 'x' FROM wa_chats

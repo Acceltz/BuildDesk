@@ -326,6 +326,14 @@ mod pruebas {
                 .await
                 .unwrap();
         assert_eq!(tipo, "chat");
+        // 0033: la conversación de antes no tiene huella de instrucciones ni contexto (el primer turno los lleva).
+        let (huella, contexto): (Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT instrucciones, ultimo_contexto FROM claude_conversaciones WHERE id = 'c'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((huella, contexto), (None, None));
         let mensaje: Option<String> =
             sqlx::query_scalar("SELECT mensaje FROM wa_claude_respuestas WHERE id = 'r'")
                 .fetch_one(&pool)

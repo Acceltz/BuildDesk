@@ -466,6 +466,7 @@ fn main() {
             comandos_orquestador::agente_escribir,
             comandos_orquestador::agente_detener,
             comandos_orquestador::agente_terminal,
+            comandos_orquestador::guardar_modelos,
             comandos_orquestador::clasificar_por_correo,
             comandos_orquestador::clasificar_contrato,
             comandos_orquestador::clasificar_con_claude,

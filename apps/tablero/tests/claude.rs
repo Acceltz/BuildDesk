@@ -1198,12 +1198,25 @@ async fn el_orquestador_despliega_agentes_y_los_demas_no() {
         !chats.contains("vigilado") && !chats.contains("Cotizaciones"),
         "{chats}"
     );
+    // n.º 464: lo pendiente tampoco (es de todo lo de trabajo).
+    let (error, _) = usar(&ctx, "pendientes", json!({})).await;
+    assert!(error && !nombres(&ctx).await.contains(&"pendientes".to_string()));
 
     ctx.orquestador = true;
     let todas = nombres(&ctx).await;
-    for h in ["desplegar_agente", "agentes", "etiquetas"] {
+    for h in ["desplegar_agente", "agentes", "etiquetas", "pendientes"] {
         assert!(todas.contains(&h.to_string()), "{h}");
     }
+    // Versión 3.7 (n.º 464): lo pendiente ya no va en cada pregunta; la herramienta da lo mismo que daba el bloque.
+    let (error, pendientes) = usar(&ctx, "pendientes", json!({})).await;
+    let config = nucleo::config::Config::cargar(&ctx.carpeta.config()).unwrap();
+    let esperado = tablero::asistente::pendientes::para_claude(
+        &tablero::asistente::pendientes::armar(&ctx.pool, &config)
+            .await
+            .unwrap(),
+    );
+    assert!(!error && pendientes == esperado, "{pendientes}");
+    assert!(pendientes.contains("Lo pendiente que encontró BuildDesk"));
     let (_, chats) = usar(&ctx, "chats", json!({"nombre": "obra"})).await;
     let chats: Value = serde_json::from_str(&chats).unwrap();
     assert_eq!(chats[0]["etiquetas"], "Cotizaciones");

@@ -206,6 +206,7 @@ pub async fn desplegar(
     }
     let id = uuid::Uuid::new_v4().to_string();
     let creado = ahora();
+    let modelo = config.modelos().agentes;
     let mut tx = pool.begin().await?;
     sqlx::query(
         "INSERT INTO claude_agentes (id, organizacion_id, etiqueta_id, chats, tarea, estado, creado, modelo, pedido)
@@ -217,7 +218,7 @@ pub async fn desplegar(
     .bind(serde_json::to_string(&ids)?)
     .bind(tarea)
     .bind(&creado)
-    .bind(config.claude.modelos.agentes.trim())
+    .bind(modelo.trim())
     .bind(tarea)
     .execute(&mut *tx)
     .await?;
@@ -305,6 +306,18 @@ pub async fn escribir(pool: &SqlitePool, org: &str, id: &str, texto: &str) -> Re
         bail!("Es muy largo (hasta {LARGO_TAREA} letras).");
     }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    // Versión 3.7: uno que se quedó sin chats (se borraron) y sin etiqueta ya no ve nada.
+    let sin_nada: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM claude_agentes WHERE organizacion_id = ? AND id = ?
+                          AND etiqueta_id IS NULL AND json_array_length(chats) = 0)",
+    )
+    .bind(org)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if sin_nada {
+        bail!("Se borraron los chats de este agente: pídale al orquestador uno nuevo.");
+    }
     let cambio = sqlx::query(
         "UPDATE claude_agentes SET estado = 'en_fila', pedido = ?, archivado = NULL, terminado = NULL
          WHERE organizacion_id = ? AND id = ? AND estado NOT IN ('en_fila', 'trabajando')",
@@ -385,6 +398,17 @@ pub async fn detener(pool: &SqlitePool, org: &str, id: &str) -> Result<bool> {
         None => false,
     };
     Ok(cerrado)
+}
+
+/// Versión 3.7: un agente que se quedó sin chats al borrarlos (la base ya dice «terminado»: su resultado no lo pisa):
+/// se cierra ya su proceso, si trabaja en este programa, y se borra su carpeta de trabajo (`datos` es la carpeta de
+/// datos), que puede tener lo que sacó de esos chats.
+pub fn quitar_sin_chats(datos: &Path, id: &str) {
+    if let Some(pid) = pid_de(id) {
+        programa::matar(pid);
+        poner_pid(id, None);
+    }
+    let _ = std::fs::remove_dir_all(programa::carpeta_agente(datos, id));
 }
 
 /// Si «Detener» se tocó desde otro programa (la base ya dice «detenido» pero el proceso sigue en este), lo cierra.

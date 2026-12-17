@@ -265,6 +265,14 @@ fn con_historial(antes: &[MensajeClaude], pregunta: &str) -> String {
     )
 }
 
+/// Versión 3.7 (n.º 464): el bloque que va delante de la pregunta: `seguir` si sigue la sesión de Claude Code (corto,
+/// o «sin cambios»), `nuevo` si empieza una (completo: la sesión nueva no vio los anteriores).
+#[derive(Debug, Default)]
+pub(crate) struct Turnos {
+    pub seguir: String,
+    pub nuevo: String,
+}
+
 /// Sigue una conversación guardada (la de un chat o, paso 4.5i, la principal o la de una etiqueta): guarda la
 /// pregunta, le pregunta a Claude con la sesión o con lo guardado (`antes`) y guarda lo que contestó o el error. Los
 /// tres quedan con `chat_id`, el chat desde donde se preguntó (versión 3.4).
@@ -276,7 +284,7 @@ async fn seguir_en<F, Fut>(
     chat_id: Option<&str>,
     sesion: Option<String>,
     antes: &[MensajeClaude],
-    turno: &str,
+    turnos: &Turnos,
     pregunta: &str,
     pedir: F,
 ) -> Result<Charla>
@@ -287,16 +295,26 @@ where
     // Hallazgo 10: se guarda solo la pregunta; a Claude va con el bloque de este turno (`turno`) delante.
     guardar_mensaje(pool, org, conv, chat_id, "usuario", pregunta).await?;
     let r = match sesion {
-        Some(s) => match pedir(Some(s), format!("{turno}{pregunta}")).await {
+        Some(s) => match pedir(Some(s), format!("{}{pregunta}", turnos.seguir)).await {
             Err(e) if format!("{e:#}").contains("No conversation found") => {
                 warn!(
                     "Claude: la sesión ya no está en este PC; se sigue con la conversación guardada"
                 );
-                pedir(None, format!("{turno}{}", con_historial(antes, pregunta))).await
+                pedir(
+                    None,
+                    format!("{}{}", turnos.nuevo, con_historial(antes, pregunta)),
+                )
+                .await
             }
             r => r,
         },
-        None => pedir(None, format!("{turno}{}", con_historial(antes, pregunta))).await,
+        None => {
+            pedir(
+                None,
+                format!("{}{}", turnos.nuevo, con_historial(antes, pregunta)),
+            )
+            .await
+        }
     };
     match r {
         Ok((texto, sesion)) => {
@@ -1162,6 +1180,30 @@ mod pruebas {
                 .get("TABLERO_ORQUESTADOR")
                 .is_none()
         );
+        // Sin reabrir: con la configuración leída de config.toml, guardar otros modelos cambia la próxima llamada.
+        std::fs::create_dir_all(&datos).unwrap();
+        let ruta = datos.join("config.toml");
+        let abierta = Config::cargar_o_crear(&ruta).unwrap();
+        assert_eq!(modelo_de(&fija(&abierta, &fijas::Ambito::Principal)), None);
+        Config::guardar_modelos(
+            &ruta,
+            nucleo::config::Modelos {
+                principal: "opus".into(),
+                vigilante_borrador: "sonnet".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            modelo_de(&fija(&abierta, &fijas::Ambito::Principal)),
+            Some("opus".into())
+        );
+        assert_eq!(
+            modelo_de(&vigilante::argumentos_borrador(
+                &tablero, &datos, &abierta, &b, false
+            )),
+            Some("sonnet".into())
+        );
     }
 
     /// Pedido del usuario (2026-12-15): nadie en los chats le da órdenes a la IA, salvo su propio número.
@@ -1567,7 +1609,18 @@ mod pruebas {
                 .fetch_one(pool)
                 .await?;
         let antes = conversacion(pool, org, "obra").await?;
-        seguir_en(pool, org, "c", None, sesion, &antes, "", pregunta, pedir).await
+        seguir_en(
+            pool,
+            org,
+            "c",
+            None,
+            sesion,
+            &antes,
+            &Turnos::default(),
+            pregunta,
+            pedir,
+        )
+        .await
     }
 
     /// La conversación queda en la base (migración 0015): se sigue con la sesión de Claude Code y, si ya no está en

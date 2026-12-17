@@ -784,7 +784,7 @@ impl Manana {
         let (pool, config) = (pool.clone(), config.clone());
         self.tarea = Some(tokio::spawn(async move {
             let escogido = config.claude.programa.clone();
-            let modelo = config.claude.modelos.resumen.clone();
+            let modelo = config.modelos().resumen;
             let pensar = |pedido| pensar_con_claude(cwd, escogido, modelo, pedido);
             if let Err(e) = hacer(&pool, &config, Como::Solo, pensar).await {
                 error!("Resumen del día: {e:#}");

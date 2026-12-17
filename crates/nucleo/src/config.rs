@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +30,20 @@ pub struct Config {
     /// Versión 3.7: los avisos de Windows de lo que llega.
     #[serde(default)]
     pub avisos: Avisos,
+    /// Versión 3.7: el config.toml de donde se leyó (no se guarda en él). Con él, [`Config::modelos`] vuelve a leer
+    /// los modelos en cada llamada a Claude: se cambian sin reabrir BuildDesk.
+    #[serde(skip)]
+    archivo: Archivo,
+}
+
+/// La ruta de [`Config::archivo`]. No cuenta al comparar dos configuraciones (son las mismas opciones).
+#[derive(Debug, Clone, Default)]
+struct Archivo(Option<PathBuf>);
+
+impl PartialEq for Archivo {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 /// Versión 3.7: qué mensajes y correos nuevos salen como aviso de Windows (Configuración → Avisos). Solo lo que
@@ -356,7 +370,27 @@ impl Config {
             propuestos: Propuestos::default(),
             visor: Visor::default(),
             avisos: Avisos::default(),
+            archivo: Archivo::default(),
         }
+    }
+
+    /// Versión 3.7: los modelos de cada uso como están AHORA en config.toml (Configuración → Claude los guarda sin
+    /// reabrir BuildDesk), o los de memoria si esta configuración no salió de un archivo o el archivo no se puede leer.
+    /// Se llama en cada llamada a Claude (leer el archivo cuesta poco al lado de Claude).
+    pub fn modelos(&self) -> Modelos {
+        self.archivo
+            .0
+            .as_deref()
+            .and_then(|ruta| Self::cargar(ruta).ok())
+            .map(|c| c.claude.modelos)
+            .unwrap_or_else(|| self.claude.modelos.clone())
+    }
+
+    /// Versión 3.7: guarda solo los modelos en config.toml, sin tocar lo demás y sin reabrir BuildDesk.
+    pub fn guardar_modelos(ruta: &Path, modelos: Modelos) -> Resultado<()> {
+        let mut c = Self::cargar(ruta)?;
+        c.claude.modelos = modelos;
+        c.guardar(ruta)
     }
 
     /// Lee config.toml. Si falta y la base ya existe, trae el del respaldo más reciente de esa misma organización
@@ -414,7 +448,10 @@ impl Config {
                 Ok(mut f) => {
                     f.write_all(config.a_texto().as_bytes())
                         .map_err(archivo(ruta))?;
-                    return Ok(config);
+                    return Ok(Self {
+                        archivo: Archivo(Some(ruta.to_path_buf())),
+                        ..config
+                    });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(archivo(ruta)(e)),
@@ -425,8 +462,9 @@ impl Config {
 
     pub fn cargar(ruta: &Path) -> Resultado<Self> {
         let texto = fs::read_to_string(ruta).map_err(archivo(ruta))?;
-        let config: Self = toml::from_str(&texto).map_err(|e| Error::Config(e.to_string()))?;
+        let mut config: Self = toml::from_str(&texto).map_err(|e| Error::Config(e.to_string()))?;
         config.validar()?;
+        config.archivo = Archivo(Some(ruta.to_path_buf()));
         Ok(config)
     }
 
@@ -671,6 +709,32 @@ mod pruebas {
         );
         assert!(con_modelo("").is_empty());
         assert_eq!(con_modelo("opus"), ["--model", "opus"]);
+    }
+
+    /// Versión 3.7: guardar los modelos cambia lo que lee la próxima llamada a Claude con la configuración que ya
+    /// estaba abierta (sin reabrir BuildDesk); sin archivo, valen los de memoria.
+    #[test]
+    fn los_modelos_se_leen_del_archivo_en_cada_llamada() {
+        let tmp = ::pruebas::carpeta();
+        let ruta = tmp.path().join("config.toml");
+        let abierta = Config::cargar_o_crear(&ruta).unwrap();
+        assert_eq!(abierta.modelos().principal, "");
+        let nuevos = Modelos {
+            principal: "sonnet".into(),
+            ..Modelos::default()
+        };
+        Config::guardar_modelos(&ruta, nuevos.clone()).unwrap();
+        assert_eq!(abierta.modelos(), nuevos);
+        assert_eq!(Config::cargar(&ruta).unwrap().modelos(), nuevos);
+        let malos = Modelos {
+            agentes: "gpt".into(),
+            ..Modelos::default()
+        };
+        assert!(Config::guardar_modelos(&ruta, malos).is_err());
+        assert_eq!(abierta.modelos(), nuevos, "uno desconocido no se guarda");
+        let mut en_memoria = Config::de_fabrica();
+        en_memoria.claude.modelos.agentes = "haiku".into();
+        assert_eq!(en_memoria.modelos().agentes, "haiku");
     }
 
     #[test]

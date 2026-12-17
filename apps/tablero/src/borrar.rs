@@ -621,6 +621,8 @@ pub async fn hacer_con_claude(
         .bind(ultimo)
         .fetch_all(&mut *tx)
         .await?;
+        let (sin_chats, mut sesiones) = (agentes_sin_chats(&mut tx, org).await?, sesiones);
+        sesiones.extend(sin_chats.iter().filter_map(|(_, s)| s.clone()));
         aplicar(&mut tx, org, que, ultimo).await?;
         let (accion, actor_que) = match que {
             Que::CuentaCorreo(_) => ("cuenta_correo_borrada", hecho.nombre.as_str()),
@@ -663,15 +665,20 @@ pub async fn hacer_con_claude(
             .execute(&mut *con)
             .await?;
         }
-        Ok::<_, anyhow::Error>((hecho, sesiones, accion, detalle))
+        Ok::<_, anyhow::Error>((hecho, sesiones, accion, detalle, sin_chats))
     }
     .await;
     let _ = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA cache_size = {cache}")))
         .execute(&mut *con)
         .await;
     drop(con);
-    let (hecho, sesiones, accion, detalle) = r?;
+    let (hecho, sesiones, accion, detalle, sin_chats) = r?;
     tracing::info!("Borrado ({accion}): {detalle}");
+    // Versión 3.7: un agente que se quedó sin chats deja de trabajar ya (antes de borrar su sesión) y su carpeta de
+    // trabajo se borra (puede tener lo que sacó de esos chats).
+    for (id, _) in &sin_chats {
+        crate::asistente::agentes::quitar_sin_chats(carpeta.raiz(), id);
+    }
     if !sesiones.is_empty()
         && let Some(dir) = claude
     {
@@ -756,6 +763,68 @@ pub fn quitar_sesiones(dir_claude: &Path, sesiones: &[String]) -> usize {
     }
     halladas
 }
+
+/// Versión 3.7: los chats que se borran salen de los agentes del orquestador que los tenían (`claude_agentes.chats`).
+/// Un agente sin etiqueta que se queda sin ningún chat pasa a «terminado» con el resumen «Se borraron sus chats.»:
+/// lo hablado con él se borra (tiene lo que leyó de esos chats) y su sesión de Claude Code también (la devuelve para
+/// borrarla con las demás). Devuelve (id, sesión) de esos agentes.
+async fn agentes_sin_chats(
+    c: &mut SqliteConnection,
+    org: &str,
+) -> Result<Vec<(String, Option<String>)>> {
+    let sin: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT a.id, a.sesion FROM claude_agentes a WHERE a.organizacion_id = ?1 AND a.etiqueta_id IS NULL
+           AND EXISTS (SELECT 1 FROM json_each(a.chats) j WHERE j.value IN (SELECT id FROM temp.b_chats))
+           AND NOT EXISTS (SELECT 1 FROM json_each(a.chats) j WHERE j.value NOT IN (SELECT id FROM temp.b_chats))",
+    )
+    .bind(org)
+    .fetch_all(&mut *c)
+    .await?;
+    sqlx::query(
+        "UPDATE claude_agentes SET chats = (SELECT json_group_array(j.value) FROM json_each(claude_agentes.chats) j
+                                            WHERE j.value NOT IN (SELECT id FROM temp.b_chats))
+         WHERE organizacion_id = ?1
+           AND EXISTS (SELECT 1 FROM json_each(claude_agentes.chats) j WHERE j.value IN (SELECT id FROM temp.b_chats))",
+    )
+    .bind(org)
+    .execute(&mut *c)
+    .await?;
+    let ahora = base::ahora();
+    for (id, _) in &sin {
+        sqlx::query(
+            "DELETE FROM claude_agentes_mensajes WHERE organizacion_id = ? AND agente_id = ?",
+        )
+        .bind(org)
+        .bind(id)
+        .execute(&mut *c)
+        .await?;
+        sqlx::query(
+            "UPDATE claude_agentes SET estado = 'terminado', resumen = ?, terminado = ?, sesion = NULL, pedido = NULL
+             WHERE organizacion_id = ? AND id = ?",
+        )
+        .bind(SIN_CHATS)
+        .bind(&ahora)
+        .bind(org)
+        .bind(id)
+        .execute(&mut *c)
+        .await?;
+        sqlx::query(
+            "INSERT INTO claude_agentes_mensajes (id, organizacion_id, agente_id, rol, texto, fecha)
+             VALUES (?, ?, ?, 'error', ?, ?)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(org)
+        .bind(id)
+        .bind(SIN_CHATS)
+        .bind(&ahora)
+        .execute(&mut *c)
+        .await?;
+    }
+    Ok(sin)
+}
+
+/// El resumen de un agente que se quedó sin chats.
+pub const SIN_CHATS: &str = "Se borraron sus chats.";
 
 /// Lo que se borra en la base, sobre lo marcado. `todo`: todo WhatsApp (el último número o «borrar todo»).
 async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) -> Result<()> {
@@ -887,6 +956,9 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
                 // Las reglas de contrato aprendidas de remitentes que ya no le escriben a ninguna cuenta.
                 "DELETE FROM reglas WHERE organizacion_id = ?1 AND tipo = 'remitente'
                    AND valor IN (SELECT valor FROM temp.b_remitentes)",
+                // Versión 3.7: y el «Mostrar siempre las imágenes de este remitente» de esos mismos.
+                "DELETE FROM correo_imagenes_permitidas WHERE organizacion_id = ?1
+                   AND remitente IN (SELECT TRIM(valor) FROM temp.b_remitentes)",
                 // Las filas de las listas que se iban a escribir por un correo que ya no está.
                 "UPDATE lista_filas SET correo_existente = NULL,
                         camino = CASE WHEN camino = 'correo_existente' THEN NULL ELSE camino END,
