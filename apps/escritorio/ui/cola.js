@@ -15,7 +15,8 @@ document.head.insertAdjacentHTML(
   .cola-linea .grow{min-width:0;overflow-wrap:anywhere}
   .cola-horario{display:grid;grid-template-columns:150px auto auto auto;gap:8px 10px;align-items:center;max-width:520px}
   .cola-horario input[type=time]{padding:4px 6px}
-  .cola-horario input[type=number]{width:64px;padding:4px 6px}
+  .cola-horario input{justify-self:start}
+  .cola-horario input[type=number]{width:72px;padding:4px 6px}
   .cola-lista{max-height:260px;overflow:auto}
 </style>`
 );
@@ -49,10 +50,10 @@ async function colaEstado(caja) {
   let pill, dice;
   if (v.pausa) {
     pill = `<span class="pill P2">En pausa</span>`;
-    dice = `<div class="nota mt"><b>La cola está en pausa.</b> ${esc(v.pausa)}<br><span class="small">Desde ${esc(fechaLarga(v.pausada))}. Nada sale hasta que usted toque «Seguir».</span></div>`;
+    dice = `<div class="nota mt"><b>La cola está en pausa.</b> ${esc(v.pausa)}<br><span class="small">Nada sale hasta que usted toque «Seguir» (en pausa desde ${esc(fechaLarga(v.pausada))}).</span></div>`;
   } else if (!v.faltan) {
     pill = `<span class="pill GRIS">Nada en la cola</span>`;
-    dice = `<p class="small muted">No hay mensajes esperando. Se ponen en la cola desde cada lista, con «Enviar poco a poco», cuando sus mensajes están aprobados.</p>`;
+    dice = `<p class="small muted">No hay mensajes esperando. Se ponen en la cola desde cada lista, cuando sus mensajes están aprobados.</p>`;
   } else if (!v.prendido) {
     pill = `<span class="pill GRIS">Esperando</span>`;
     dice = `<p>El envío está <b>apagado</b> (arriba): la cola espera y no sale nada hasta que lo prenda.</p>`;
@@ -61,7 +62,9 @@ async function colaEstado(caja) {
     dice = `<p>Ningún día tiene horario (abajo): no sale nada hasta que ponga uno.</p>`;
   } else {
     pill = `<span class="pill OK">Enviando poco a poco</span>`;
-    dice = `<p>El próximo sale <b>${esc(colaCuando(v.proximo))}</b>${v.faltan > 1 ? ` y, si todo sigue igual, el último ${esc(colaCuando(v.ultimo))}` : ""}.</p>`;
+    // «p. m.» ya termina en punto: no se le pone otro.
+    const fin = (t) => (t.endsWith(".") ? t : `${t}.`);
+    dice = `<p>Sale <b>${esc(fin(colaCuando(v.proximo)))}</b>${v.faltan > 1 ? ` Si todo sigue igual, el último sale ${esc(fin(colaCuando(v.ultimo)))}` : ""}</p>`;
   }
   const botones = [
     v.pausa ? `<button class="btn primary" id="cola-seguir">Seguir</button>` : v.faltan ? `<button class="btn" id="cola-pausar">Pausar</button>` : "",
@@ -70,11 +73,11 @@ async function colaEstado(caja) {
   caja.innerHTML = `
     <div class="row"><h2 style="margin:0">Envío poco a poco (listas)</h2><span class="grow"></span>${pill}</div>
     <p class="small muted">Los mensajes de las listas salen de a uno, solo en el horario de abajo y con una espera al azar entre uno y otro, por el mismo interruptor de arriba. No hay tope de mensajes por día (así lo pidió usted).</p>
-    ${dice}
     ${v.faltan ? `<p>Faltan <b>${v.faltan}</b> mensaje${v.faltan === 1 ? "" : "s"}. El próximo: ${colaQuien(primero)}</p>` : ""}
+    ${dice}
     ${botones ? `<div class="row mt">${botones}</div>` : ""}
-    ${v.dudosos.length ? `<h3 class="mt">¿Salieron?</h3>
-      <p class="small muted">BuildDesk se cerró (o WhatsApp no respondió) mientras estos salían: no se sabe si llegaron. Mire el chat en el celular o la carpeta Enviados del correo, y diga qué pasó. No se vuelven a enviar solos.</p>
+    ${v.dudosos.length ? `<h3 class="mt">${v.dudosos.length === 1 ? "¿Salió?" : "¿Salieron?"}</h3>
+      <p class="small muted">BuildDesk se cerró (o WhatsApp no respondió) mientras ${v.dudosos.length === 1 ? "este salía: no se sabe si llegó" : "estos salían: no se sabe si llegaron"}. Mire el chat en el celular o la carpeta Enviados del correo, y diga qué pasó. ${v.dudosos.length === 1 ? "No se vuelve a enviar solo." : "No se vuelven a enviar solos."}</p>
       ${v.dudosos.map((l) => `<div class="cola-linea"><span class="grow">${colaQuien(l)}<span class="small muted" style="display:block">Intentado ${esc(fechaLarga(l.intentado))}</span></span><button class="btn sm" data-cola-salio="${esc(l.id)}">Sí salió</button><button class="btn sm" data-cola-volver="${esc(l.id)}">No salió: volver a la cola</button></div>`).join("")}` : ""}
     ${v.faltan > 1 ? `<details class="mt"><summary class="small">Ver los que siguen${v.faltan > v.siguen.length ? ` (los primeros ${v.siguen.length})` : ""}</summary><div class="cola-lista">${v.siguen.map((l) => `<div class="cola-linea"><span class="grow">${colaQuien(l)}</span></div>`).join("")}</div></details>` : ""}
     <h3 class="mt">Lo último</h3>
@@ -120,6 +123,7 @@ function colaHorario(caja, h) {
     <p class="small muted">WhatsApp no dice cuántos mensajes son seguros: muchos chats nuevos seguidos, mensajes casi iguales o que alguien lo reporte pueden hacer que suspendan el número. El horario y la espera al azar ayudan a que se vea como una persona escribiendo. Si WhatsApp da una señal rara, la cola se frena sola.</p>
     <div class="row mt"><span class="grow"></span><button class="btn primary" id="cola-guardar">Guardar horario</button></div>`;
   caja.querySelector("#cola-guardar").addEventListener("click", async (e) => {
+    const boton = e.currentTarget;
     const tramo = (k) => {
       const a = caja.querySelector(`[data-cola-desde="${k}"]`).value;
       const b = caja.querySelector(`[data-cola-hasta="${k}"]`).value;
@@ -139,14 +143,14 @@ function colaHorario(caja, h) {
     if (!(horario.espera_minima >= 1 && horario.espera_minima <= horario.espera_maxima && horario.espera_maxima <= 240)) {
       return aviso("La espera va de 1 a 240 minutos, y el primer número no puede ser mayor que el segundo.", true);
     }
-    e.currentTarget.disabled = true;
+    boton.disabled = true;
     try {
       await pedir("cola_guardar_horario", { horario });
       aviso("Listo: el horario quedó guardado. Vale desde ya.");
     } catch (err) {
       fallo(err);
     } finally {
-      e.currentTarget.disabled = false;
+      boton.disabled = false;
     }
     const estado = document.getElementById("cola-estado");
     if (estado) colaEstado(estado).catch(() => {});
