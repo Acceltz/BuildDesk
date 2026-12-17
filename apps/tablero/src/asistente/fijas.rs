@@ -936,9 +936,17 @@ mod pruebas {
             (&cot, "¿Qué cotizaciones faltan?"),
             (&cot, "¿Y la de concreto?"),
         ] {
-            seguir(&pool, &config, ambito, None, pregunta, None, falso(&pedidos))
-                .await
-                .unwrap();
+            seguir(
+                &pool,
+                &config,
+                ambito,
+                None,
+                pregunta,
+                None,
+                falso(&pedidos),
+            )
+            .await
+            .unwrap();
         }
         // La de la etiqueta siguió su sesión; la principal es otra.
         let p = pedidos.lock().unwrap().clone();
@@ -954,7 +962,13 @@ mod pruebas {
         assert_eq!(l[1].ambito, "etiqueta:cot");
         assert_eq!(l[1].nombre, "Cotizaciones");
         assert_eq!(l[1].tema.as_deref(), Some("¿Y la de concreto?"));
-        assert_eq!(mensajes_con(&pool, org, &cot, None, None).await.unwrap().len(), 4);
+        assert_eq!(
+            mensajes_con(&pool, org, &cot, None, None)
+                .await
+                .unwrap()
+                .len(),
+            4
+        );
         // La vieja del chat se lee, no se borra.
         let a = anteriores(&pool, org).await.unwrap();
         assert_eq!(a.len(), 1);
@@ -1182,10 +1196,26 @@ mod pruebas {
         assert_eq!(
             vista(&prov),
             [
-                ("usuario".into(), "¿Qué cotizó?".into(), Some("Proveedor".into())),
-                ("claude".into(), "Respuesta 1".into(), Some("Proveedor".into())),
-                ("usuario".into(), "¿Y el concreto?".into(), Some("Proveedor".into())),
-                ("claude".into(), "Respuesta 4".into(), Some("Proveedor".into())),
+                (
+                    "usuario".into(),
+                    "¿Qué cotizó?".into(),
+                    Some("Proveedor".into())
+                ),
+                (
+                    "claude".into(),
+                    "Respuesta 1".into(),
+                    Some("Proveedor".into())
+                ),
+                (
+                    "usuario".into(),
+                    "¿Y el concreto?".into(),
+                    Some("Proveedor".into())
+                ),
+                (
+                    "claude".into(),
+                    "Respuesta 4".into(),
+                    Some("Proveedor".into())
+                ),
             ]
         );
         let resi = mensajes_con(&pool, org, &Ambito::Principal, Some("resi"), None)
@@ -1206,7 +1236,10 @@ mod pruebas {
             .unwrap();
         assert_eq!(todo.len(), 8);
         assert_eq!(todo[4].texto, "¿Qué hay pendiente?");
-        assert_eq!((todo[4].chat_id.as_deref(), todo[5].chat.as_deref()), (None, None));
+        assert_eq!(
+            (todo[4].chat_id.as_deref(), todo[5].chat.as_deref()),
+            (None, None)
+        );
         // Lo de la terminal entra sin chat: no sale en el panel de ningún chat y no repite lo del panel.
         // La sesión que quedó guardada: la de la última respuesta.
         let sesion = "0b1f6a3e-0000-4000-8000-000000000004";
@@ -1242,7 +1275,10 @@ mod pruebas {
         ];
         let con = con_chat(args.clone(), Some("prov"));
         let mcp: Value = serde_json::from_str(&con[1]).unwrap();
-        assert_eq!(mcp["mcpServers"]["builddesk"]["env"]["TABLERO_DESDE_CHAT"], "prov");
+        assert_eq!(
+            mcp["mcpServers"]["builddesk"]["env"]["TABLERO_DESDE_CHAT"],
+            "prov"
+        );
         assert_eq!(mcp["mcpServers"]["builddesk"]["env"]["TABLERO_DATOS"], "d");
         assert_eq!(con_chat(args.clone(), None), args);
     }

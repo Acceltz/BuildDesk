@@ -258,15 +258,27 @@ mod pruebas {
         .unwrap();
         let del_chat = mensajes(&d, "principal", Some("prov")).await.unwrap();
         assert_eq!(
-            del_chat.iter().map(|m| m.texto.as_str()).collect::<Vec<_>>(),
+            del_chat
+                .iter()
+                .map(|m| m.texto.as_str())
+                .collect::<Vec<_>>(),
             ["¿Qué cotizó?", "Cemento"]
         );
         assert_eq!(del_chat[0].chat.as_deref(), Some("Proveedor"));
         let todo = mensajes(&d, "principal", None).await.unwrap();
         assert_eq!(todo.len(), 4);
-        assert_eq!(todo, mensajes(&d, "principal", Some("")).await.unwrap(), "vacío: todo");
+        assert_eq!(
+            todo,
+            mensajes(&d, "principal", Some("")).await.unwrap(),
+            "vacío: todo"
+        );
         assert!(todo[2].chat_id.is_none());
-        assert!(mensajes(&d, "principal", Some("otro")).await.unwrap().is_empty());
+        assert!(
+            mensajes(&d, "principal", Some("otro"))
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     /// Versión 3.4: el Vigilante viene prendido en general y apagado en cada etiqueta; se prende por etiqueta (nunca
@@ -293,7 +305,12 @@ mod pruebas {
         assert_eq!(barra_vigilante(&d).await.unwrap().etiquetas, 0);
         // Sin «Claude puede leer», la barra lo dice.
         let tmp2 = ::pruebas::carpeta();
-        assert!(!barra_vigilante(&datos(&tmp2, false).await).await.unwrap().puede);
+        assert!(
+            !barra_vigilante(&datos(&tmp2, false).await)
+                .await
+                .unwrap()
+                .puede
+        );
     }
 
     /// Versión 3.2: al abrir, los ajustes que ya estaban (de antes del nombre BuildDesk) se reescriben y niegan el

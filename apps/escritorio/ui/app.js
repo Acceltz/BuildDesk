@@ -1083,8 +1083,8 @@ function itemChat(c) {
   const detalle = [c.es_grupo ? "Grupo" : "Chat", c.contrato ? `contrato ${c.contrato}` : "", `${c.mensajes} mensajes`].filter(Boolean).join(" · ");
   return `<div class="chat ${estado.whatsapp.sel === c.id ? "sel" : ""}" data-id="${esc(c.id)}" data-nombre="${esc((c.nombre || c.canal_id).toLowerCase())}" tabindex="0">
     ${avatar(nombre, false, c.canal_id)}
-    <span class="n">${c.vigilado ? `<span title="Vigilado: avisa cada mensaje nuevo" style="color:var(--accent)">${ico("campana")}</span> ` : ""}${esc(nombre)}</span><span class="f">${esc(fechaCorta(c.ultimo_mensaje))}</span>
-    <span class="d">${esc(detalle)} ${estado.whatsapp.marca || c.marca === "personal" ? "" : `<span class="pill ${c.marca === "trabajo" ? "AZUL" : "GRIS"}">${nombreMarca[c.marca]}</span>`} ${pillNumeros(c)} ${chips(c.etiquetas)}${c.claude_lee && c.marca !== "trabajo" ? ` <span class="claude-lee" title="Claude puede leer este chat">${ico("propuestas")}Claude</span>` : ""}${c.borrador === 2 ? ` <span class="pill P1" title="Claude le dejó un borrador de respuesta urgente (sin enviar)">Urgente</span>` : c.borrador === 1 ? ` <span class="claude-lee" title="Claude le dejó un borrador de respuesta (sin enviar)">${ico("propuestas")}Borrador</span>` : ""}</span></div>`;
+    <span class="n">${c.vigilado ? `<span title="Vigilado: avisa cada mensaje nuevo" style="color:var(--accent)">${ico("campana")}</span> ` : ""}${c.borrador === 2 ? `<span class="pill P1" title="Claude le dejó un borrador de respuesta urgente (sin enviar)">Urgente</span> ` : c.borrador === 1 ? `<span class="claude-lee" title="Claude le dejó un borrador de respuesta (sin enviar)">${ico("propuestas")}Borrador</span> ` : ""}${esc(nombre)}</span><span class="f">${esc(fechaCorta(c.ultimo_mensaje))}</span>
+    <span class="d">${esc(detalle)} ${estado.whatsapp.marca || c.marca === "personal" ? "" : `<span class="pill ${c.marca === "trabajo" ? "AZUL" : "GRIS"}">${nombreMarca[c.marca]}</span>`} ${pillNumeros(c)} ${chips(c.etiquetas)}${c.claude_lee && c.marca !== "trabajo" ? ` <span class="claude-lee" title="Claude puede leer este chat">${ico("propuestas")}Claude</span>` : ""}</span></div>`;
 }
 
 async function abrirChat(c) {
@@ -1246,7 +1246,7 @@ async function pintarClaude(c) {
     return;
   }
   if (!lee) {
-    p.innerHTML = cab + `<div class="cl-cuerpo">${vacio("propuestas", "Solo chats de trabajo", "Claude no lee lo personal ni lo sin decidir. Si este chat es de trabajo, márquelo con «Es de trabajo» (o toque «Claude puede leerlo»).")}</div>`;
+    p.innerHTML = cab + `<div class="cl-cuerpo">${vacio("propuestas", "Solo chats de trabajo", "Claude no lee lo personal ni lo sin decidir. Si este chat es de trabajo, márquelo con «Es de trabajo» (o prenda «Claude puede leer este chat»).")}</div>`;
     enganchar();
     return;
   }
@@ -1255,8 +1255,8 @@ async function pintarClaude(c) {
   const burbujas = charla.mensajes
     .map((m) => `<div class="cl-msg ${m.yo ? "yo" : m.error ? "mal" : ""}">${m.yo ? esc(m.texto) : textoClaude(m.texto)}</div>`)
     .join("");
-  p.innerHTML = cab + `<div class="cl-cuerpo" id="cl-conv">
-      <div class="cl-leyendo small">Claude está leyendo: <b>${esc(c.nombre || c.canal_id.split("@")[0])}</b></div>
+  // Versión 3.4: fijo arriba, fuera de lo que se desplaza.
+  p.innerHTML = cab + `<div class="cl-leyendo small">Claude está leyendo: <b>${esc(c.nombre || c.canal_id.split("@")[0])}</b></div><div class="cl-cuerpo" id="cl-conv">
       ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">Pregúntele a Claude sobre este chat. Lee los mensajes (y, si hace falta, el correo y los otros chats de trabajo) y le responde aquí. <b>No envía nada</b>: si le pide un mensaje, para este chat o para otro, se lo deja abajo para que usted lo revise. Aquí se ve solo lo que pregunte desde este chat; todo junto, en la sección Claude.</div>
         <div class="cl-ideas">${ideas.map(([t], i) => `<button class="btn sm" data-idea="${i}">${esc(t)}</button>`).join("")}</div>`}
       ${notaClaude(charla)}
@@ -1882,7 +1882,7 @@ async function verPropuestas() {
     <div class="card mb" data-id="${esc(p.id)}">
       <div class="row mb">
         <span class="pill AZUL">${esc(tiposPropuesta[p.tipo] || p.tipo)}</span>
-        <span>${p.objeto_tipo === "correo" ? "Correo" : "Chat"}: <b>${esc(p.objeto || "(ya no está)")}</b></span>${p.urgente ? ' <span class="pill P1">Urgente</span>' : ""}${p.automatica ? ' <span class="small faint">Lo propuso el Vigilante</span>' : ""}
+        <span>${p.objeto_tipo === "correo" ? "Correo" : "Chat"}: <b>${esc(p.objeto || "(ya no está)")}</b></span>${p.urgente ? ' <span class="pill P1">Urgente</span>' : ""}
         <span class="grow"></span><span class="small muted">${esc(fechaLarga(p.creada))}</span>
       </div>
       ${p.tipo === "respuesta" ? `<div class="body">${esc(p.valor)}</div>` : p.tipo === "persona" ? `<p style="margin:0 0 6px">Es la misma persona que escribe desde <b>${esc(p.valor)}</b>: juntar su WhatsApp y su correo en una ficha.</p>` : `<p style="margin:0 0 6px">Propone: <b>${esc(p.valor)}</b></p>`}

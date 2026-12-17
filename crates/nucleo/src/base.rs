@@ -636,7 +636,10 @@ mod pruebas {
                 .unwrap();
         assert_eq!(
             chats,
-            [("m1".to_string(), Some("w1".to_string())), ("m2".into(), None)]
+            [
+                ("m1".to_string(), Some("w1".to_string())),
+                ("m2".into(), None)
+            ]
         );
         let (pedido, automatica): (Option<String>, i64) =
             sqlx::query_as("SELECT pedido_en, automatica FROM propuestas")

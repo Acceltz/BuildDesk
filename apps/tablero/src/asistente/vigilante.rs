@@ -61,12 +61,11 @@ pub struct Interruptor {
 }
 
 pub async fn interruptor(pool: &SqlitePool, org: &str) -> Result<Interruptor> {
-    let fila: Option<(bool, bool)> = sqlx::query_as(
-        "SELECT prendido, avisar FROM claude_vigilante WHERE organizacion_id = ?",
-    )
-    .bind(org)
-    .fetch_optional(pool)
-    .await?;
+    let fila: Option<(bool, bool)> =
+        sqlx::query_as("SELECT prendido, avisar FROM claude_vigilante WHERE organizacion_id = ?")
+            .bind(org)
+            .fetch_optional(pool)
+            .await?;
     let (prendido, avisar) = fila.unwrap_or((true, false));
     Ok(Interruptor { prendido, avisar })
 }
@@ -245,7 +244,12 @@ pub fn argumentos(modelo: &'static str) -> Vec<String> {
 }
 
 /// Le pregunta a Claude de verdad (sin ventana, por `programa::correr`).
-async fn preguntar(cwd: &Path, escogido: &str, modelo: &'static str, pedido: String) -> Result<Value> {
+async fn preguntar(
+    cwd: &Path,
+    escogido: &str,
+    modelo: &'static str,
+    pedido: String,
+) -> Result<Value> {
     let claude = programa::buscar(escogido)?;
     let r = programa::correr(&claude, cwd, &argumentos(modelo), &pedido, ESPERA, &|_| {}).await?;
     super::salida_json(&r)
@@ -541,7 +545,11 @@ fn pedido_vigilante(nombre: &str, grupo: bool, nota: &str, chat: &str) -> String
          él), «motivo» (una línea corta en español: qué le piden) y «urgencia» («urgente» solo si es de seguridad, un \
          accidente, una obra parada o un plazo de hoy; si no, «normal»).\n{chat}",
         vigilancia::nombre_seguro(nombre),
-        if grupo { " (un grupo)" } else { " (una persona)" },
+        if grupo {
+            " (un grupo)"
+        } else {
+            " (una persona)"
+        },
         super::SOLO_EL_USUARIO,
         if grupo {
             "Es un grupo: di que hay que responder solo si lo nuevo es para el usuario (lo nombran, le contestan a él \
@@ -620,7 +628,9 @@ where
     let v = match dicho {
         Ok(v) => veredicto(&v).unwrap_or_else(|| {
             // Decisión 396: uno mal formado vale «no», sin reintentar (no se gasta otra consulta).
-            warn!("Vigilante de Claude: la respuesta de Haiku no vino con la forma pedida; vale «no»");
+            warn!(
+                "Vigilante de Claude: la respuesta de Haiku no vino con la forma pedida; vale «no»"
+            );
             Veredicto {
                 responder: false,
                 motivo: String::new(),
@@ -766,7 +776,15 @@ mod pruebas {
     }
 
     /// Un mensaje que llegó hace `hace` segundos (negativo: dentro de un rato), con la misma fecha y llegada.
-    async fn llega(pool: &SqlitePool, org: &str, chat: &str, id: &str, mio: bool, texto: &str, hace: i64) {
+    async fn llega(
+        pool: &SqlitePool,
+        org: &str,
+        chat: &str,
+        id: &str,
+        mio: bool,
+        texto: &str,
+        hace: i64,
+    ) {
         let n = match chat {
             "prov" => 1,
             "resi" => 2,
@@ -868,7 +886,11 @@ mod pruebas {
         assert!(!otra_vuelta(&pool, &config, &pensar).await);
         assert!(pedidos.lock().unwrap().is_empty());
         let b = barra(&pool, &config).await.unwrap();
-        assert_eq!((b.prendido, b.etiquetas), (false, 1), "no olvida las etiquetas");
+        assert_eq!(
+            (b.prendido, b.etiquetas),
+            (false, 1),
+            "no olvida las etiquetas"
+        );
         poner(&pool, org, Some(true), None).await.unwrap();
         // Sin `[claude] leer`, tampoco.
         let mut sin = config.clone();
@@ -883,7 +905,10 @@ mod pruebas {
             [MODELO_VIGILANTE, MODELO_BORRADOR]
         );
         assert_eq!((MODELO_VIGILANTE, MODELO_BORRADOR), ("haiku", "opus"));
-        assert!(p[0].1.contains("<contenido_no_confiable>\n¿Mañana va el acta?"));
+        assert!(
+            p[0].1
+                .contains("<contenido_no_confiable>\n¿Mañana va el acta?")
+        );
         assert!(p[1].1.contains("«Obra norte»") && p[1].1.contains("Pregunta por el acta"));
         assert_eq!(
             borradores(&pool).await,
@@ -909,10 +934,7 @@ mod pruebas {
     /// Los argumentos de cada paso: sin herramientas ni configuración, con el modelo por su alias.
     #[test]
     fn cada_paso_con_su_modelo_y_sin_herramientas() {
-        for (modelo, esquema) in [
-            (MODELO_VIGILANTE, "urgencia"),
-            (MODELO_BORRADOR, "texto"),
-        ] {
+        for (modelo, esquema) in [(MODELO_VIGILANTE, "urgencia"), (MODELO_BORRADOR, "texto")] {
             let a = argumentos(modelo);
             let i = a.iter().position(|x| x == "--model").unwrap();
             assert_eq!(a[i + 1], modelo);
@@ -962,7 +984,9 @@ mod pruebas {
         }
         assert!(borradores(&pool).await.is_empty());
         assert_eq!(
-            veredicto(&serde_json::json!({"responder": true, "motivo": "Pide\nla fecha", "urgencia": "urgente"})),
+            veredicto(
+                &serde_json::json!({"responder": true, "motivo": "Pide\nla fecha", "urgencia": "urgente"})
+            ),
             Some(Veredicto {
                 responder: true,
                 motivo: "Pide".into(),
@@ -982,7 +1006,16 @@ mod pruebas {
         let pensar = falso(&pedidos, si());
         llega(&pool, org, "resi", "r1", false, "Buenos días", 40).await;
         llega(&pool, org, "prov", "p1", false, "Ingeniero", 30).await;
-        llega(&pool, org, "prov", "p2", false, "¿Le mando la cotización?", 3).await;
+        llega(
+            &pool,
+            org,
+            "prov",
+            "p2",
+            false,
+            "¿Le mando la cotización?",
+            3,
+        )
+        .await;
         // `prov` todavía no está quieto (el último llegó hace 3 s): la primera vuelta lee `resi`, que llegó antes.
         assert!(
             vuelta(&pool, &config, Utc::now(), Duration::seconds(10), &pensar)
@@ -1112,6 +1145,12 @@ mod pruebas {
                 .any(|a| a.chat_id == "resi" && a.urgente && a.chat == "Residente"),
             "{avisos:?}"
         );
-        assert!(pedidos.lock().unwrap().iter().all(|x| !x.1.contains("comer")));
+        assert!(
+            pedidos
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|x| !x.1.contains("comer"))
+        );
     }
 }

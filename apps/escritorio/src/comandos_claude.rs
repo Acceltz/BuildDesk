@@ -92,11 +92,7 @@ pub async fn vigilante_barra(e: Pedido<'_>) -> R<tablero::asistente::vigilante::
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn vigilante_poner(
-    e: Pedido<'_>,
-    prendido: Option<bool>,
-    avisar: Option<bool>,
-) -> R<()> {
+pub async fn vigilante_poner(e: Pedido<'_>, prendido: Option<bool>, avisar: Option<bool>) -> R<()> {
     datos::claude::poner_vigilante(e.datos()?, prendido, avisar).await
 }
 

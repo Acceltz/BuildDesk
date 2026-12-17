@@ -91,7 +91,7 @@ pub struct Envio {
 
 /// Claude lee el Tablero por el conector MCP (`tablero mcp`, paso 4.3a). Apagado hasta que el usuario lo prenda en
 /// Configuración → Claude; aun prendido solo ve lo de trabajo y solo propone (08-decisiones, n.º 117-120).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Claude {
     pub leer: bool,
@@ -100,16 +100,6 @@ pub struct Claude {
     /// Carpetas donde Claude puede escribir, además de `datos\claude` (Configuración → Claude). Nunca las del
     /// Tablero (el código, el programa ni los datos).
     pub escribir: Vec<String>,
-}
-
-impl Default for Claude {
-    fn default() -> Self {
-        Self {
-            leer: false,
-            programa: String::new(),
-            escribir: Vec::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -647,7 +637,10 @@ mod pruebas {
         .unwrap();
         let c = Config::cargar(&ruta).unwrap();
         assert!(c.claude.leer);
-        assert!(!c.a_texto().contains("tope_dia"), "al guardar ya no se escribe");
+        assert!(
+            !c.a_texto().contains("tope_dia"),
+            "al guardar ya no se escribe"
+        );
     }
 
     #[test]

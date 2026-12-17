@@ -71,7 +71,10 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
     .fetch_all(pool)
     .await?;
     let total = borradores.len() as i64;
-    for (propuesta, id, nombre, valor, fecha, urgente) in borradores.into_iter().take(MAXIMO as usize) {
+    let sin_enviar = total;
+    for (propuesta, id, nombre, valor, fecha, urgente) in
+        borradores.into_iter().take(MAXIMO as usize)
+    {
         let corto: String = valor.chars().take(160).collect();
         lista.push(Pendiente {
             tipo: "borrador",
@@ -89,7 +92,10 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
     if total > MAXIMO {
         lista.push(pendiente(
             "borrador",
-            format!("… y {} borrador(es) más sin enviar (en Propuestas)", total - MAXIMO),
+            format!(
+                "… y {} borrador(es) más sin enviar (en Propuestas)",
+                total - MAXIMO
+            ),
         ));
     }
 
@@ -182,11 +188,13 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
         });
     }
 
-    let propuestas = crate::propuestas::pendientes(pool, org, true).await?.len();
+    // Sin contar los borradores de arriba (ya salen uno por uno).
+    let propuestas =
+        (crate::propuestas::pendientes(pool, org, true).await?.len() as i64 - sin_enviar).max(0);
     if propuestas > 0 {
         lista.push(pendiente(
             "propuestas",
-            format!("{propuestas} propuesta(s) de Claude sin revisar"),
+            format!("{propuestas} propuesta(s) más de Claude sin revisar"),
         ));
     }
     Ok(lista)
@@ -276,5 +284,31 @@ mod pruebas {
         assert_eq!(correos, ["Acta 7"], "{l:?}");
         let texto = para_claude(&l);
         assert!(texto.contains("<contenido_no_confiable>") && !texto.contains("Cumpleaños"));
+
+        // Versión 3.4: un borrador sin enviar sale solo (con su propuesta) y no se cuenta otra vez abajo.
+        sqlx::query(
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
+                 VALUES ('obra', ?1, '573000000001@s.whatsapp.net', 'Obra', 0, 'trabajo', 'x');
+             INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, estado, creada, urgente)
+                 VALUES ('b1', ?1, 'wa_chat', 'obra', 'respuesta', 'Listo', 'pendiente', 'x', 1),
+                        ('p1', ?1, 'correo', 'acta', 'prioridad', 'P2', 'pendiente', 'x', 0)",
+        )
+        .bind(org)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let l = armar(&pool, &config).await.unwrap();
+        let b = l
+            .iter()
+            .find(|p| p.tipo == "borrador")
+            .expect("el borrador");
+        assert_eq!(b.propuesta.as_deref(), Some("b1"));
+        assert!(b.texto.contains("URGENTE"), "{b:?}");
+        let resto: Vec<&str> = l
+            .iter()
+            .filter(|p| p.tipo == "propuestas")
+            .map(|p| p.texto.as_str())
+            .collect();
+        assert_eq!(resto, ["1 propuesta(s) más de Claude sin revisar"]);
     }
 }
