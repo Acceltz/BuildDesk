@@ -43,23 +43,21 @@ async function confEspacio() {
       <table><tbody>${partes.map(([n, v]) => fila(esc(n), v, mayor)).join("")}</tbody></table>
     </div>
     ${wa.length ? `<div class="card mb"><h2>WhatsApp, por tipo</h2><table><tbody>${wa.map((t) => fila(esc(t.tipo), t.bytes, mayorWa, esc(`${t.archivos.toLocaleString("es-CO")} archivo(s)`))).join("")}</tbody></table></div>` : ""}
-    ${tarjetaPorChat(porChat, fila)}
+    ${tarjetaPorChat(porChat)}
     <div class="info">Para ocupar menos: un archivo que llega repetido (el mismo formato en varios correos, la misma foto reenviada a varios grupos) se guarda una sola vez. De los chats que no son de trabajo se guardan los mensajes, pero sus fotos y archivos se bajan solo si usted los pide (eso se cambia en Configuración → WhatsApp y en el menú de cada chat). Para liberar espacio puede borrar un chat o un correo (botón «Borrar» al abrirlo; el espacio se libera la próxima vez que abra BuildDesk), o una cuenta o un número entero (en Cuentas de correo y en WhatsApp). Antes de borrar se guarda una copia de la base: necesita espacio para ella. Los respaldos viejos también se pueden borrar. <button class="btn sm" data-ir-conf="respaldos">Ir a Respaldos</button></div>`;
   $("conf").querySelectorAll("[data-borrar-archivos]").forEach((b) => b.addEventListener("click", () => borrarArchivosChat(porChat.chats.find((c) => c.chat_id === b.dataset.borrarArchivos))));
 }
 
 // Versión 3.7: cuánto ocupa cada chat en archivos (pedido del usuario: «al momento de ver el almacenamiento que me deje
 // borrarla (y redescargarla en un futuro) y por chat»). Un archivo que está en varios chats se cuenta una vez, aparte.
-function tarjetaPorChat(p, fila) {
+function tarjetaPorChat(p) {
   if (!p || (!p.chats.length && !p.compartidos_archivos)) return "";
   const mayor = Math.max(1, ...p.chats.map((c) => c.bytes), p.compartidos_bytes);
-  const filas = p.chats
-    .map((c) => fila(`<span style="display:block;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(c.nombre)}">${esc(c.nombre)}</span>`, c.bytes, mayor, `${esc(c.archivos.toLocaleString("es-CO"))} archivo(s) <button class="btn sm" data-borrar-archivos="${esc(c.chat_id)}">Borrar archivos de este chat</button>`))
-    .join("");
-  const compartidos = p.compartidos_archivos
-    ? fila("En varios chats a la vez", p.compartidos_bytes, mayor, `${esc(p.compartidos_archivos.toLocaleString("es-CO"))} archivo(s): se guardan una sola vez y no se borran mientras otro chat los tenga`)
-    : "";
-  return `<div class="card mb"><h2>WhatsApp, por chat</h2><p class="small muted">Los archivos guardados de cada chat, de mayor a menor. Al borrar se quita solo el archivo: el mensaje se queda en el chat con «Bajar de nuevo».</p><table class="por-chat"><tbody>${filas}${compartidos}</tbody></table></div>`;
+  const fila = (nombre, bytes, archivos, ultima) =>
+    `<tr><td style="width:220px"><span style="display:block;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(nombre)}">${esc(nombre)}</span></td><td style="width:90px">${tamanoGrande(bytes)}</td><td style="width:28%"><div class="barra" style="width:${Math.round((100 * bytes) / mayor)}%"></div></td><td class="small faint" style="white-space:nowrap">${esc(archivos.toLocaleString("es-CO"))} archivo(s)</td><td style="text-align:right">${ultima}</td></tr>`;
+  const filas = p.chats.map((c) => fila(c.nombre, c.bytes, c.archivos, `<button class="btn sm" data-borrar-archivos="${esc(c.chat_id)}">Borrar archivos de este chat</button>`)).join("");
+  const compartidos = p.compartidos_archivos ? fila("En varios chats a la vez", p.compartidos_bytes, p.compartidos_archivos, `<span class="small faint">Se guardan una sola vez</span>`) : "";
+  return `<div class="card mb"><h2>WhatsApp, por chat</h2><p class="small muted">Los archivos guardados de cada chat, de mayor a menor. Al borrar se quita solo el archivo: el mensaje se queda en el chat con «Bajar de nuevo». Los que están en varios chats a la vez no se borran mientras otro chat los tenga.</p><table class="por-chat"><tbody>${filas}${compartidos}</tbody></table></div>`;
 }
 
 async function borrarArchivosChat(c) {

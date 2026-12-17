@@ -21,7 +21,7 @@ document.head.insertAdjacentHTML(
 const politicaMarco = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";
 
 function documentoMarco(html) {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${politicaMarco}"><style>html,body{margin:0;padding:12px;background:#fff;color:#1f2328;font:14px/1.5 "Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}body{padding:0}img{max-width:100%;height:auto}table{max-width:100%}a{color:#0b57d0}</style></head><body>${html}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${politicaMarco}"><style>html{overflow:hidden}html,body{margin:0;background:#fff;color:#1f2328;font:14px/1.5 "Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}body{padding:12px;display:flow-root}img{max-width:100%;height:auto}img:not([src]){display:none}table{max-width:100%}a{color:#0b57d0}</style></head><body>${html}</body></html>`;
 }
 
 // Un enlace del correo: se ve a dónde va al pasar el ratón y se abre en el navegador (solo https).
@@ -60,10 +60,11 @@ window.correoConFormato = async function correoConFormato(lector, x, estaVez = f
       : "";
   caja.innerHTML = `${barra}<iframe sandbox="allow-same-origin" referrerpolicy="no-referrer" title="El correo con su formato"></iframe><div class="row" style="margin-top:6px"><span class="grow"></span><button class="btn sm fantasma" data-ver-texto>${pila(["Ver solo el texto", "Ver con formato"], 0)}</button></div>`;
   const marco = caja.querySelector("iframe");
+  // El marco mide lo que mide el correo (sin barra propia): se vuelve a medir si cambia (ancho de la ventana, imágenes).
   const medir = () => {
     try {
-      const doc = marco.contentDocument;
-      if (doc?.documentElement) marco.style.height = `${Math.min(20000, doc.documentElement.scrollHeight + 2)}px`;
+      const cuerpoMarco = marco.contentDocument?.body;
+      if (cuerpoMarco) marco.style.height = `${Math.min(20000, Math.ceil(cuerpoMarco.getBoundingClientRect().height) + 2)}px`;
     } catch {}
   };
   marco.addEventListener("load", () => {
@@ -77,8 +78,7 @@ window.correoConFormato = async function correoConFormato(lector, x, estaVez = f
       ev.preventDefault();
       enlaceDelCorreo(a.getAttribute("href"));
     });
-    doc.querySelectorAll("img").forEach((i) => i.addEventListener("load", medir));
-    setTimeout(medir, 300);
+    new ResizeObserver(medir).observe(doc.body);
   });
   marco.srcdoc = documentoMarco(c.html);
   cuerpo.replaceWith(caja);
