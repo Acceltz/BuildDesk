@@ -253,19 +253,15 @@ function itemsMensaje(g) {
 
 function itemsCorreo(x) {
   const recibido = x.carpeta === "recibidos";
+  const hecho = async () => {
+    await marcarHecho(x, !esHecho(x));
+    await recargarCorreo();
+  };
   return [
     { t: "Abrir", f: () => abrirCorreo(x) },
-    recibido && {
-      t: x.estado === "hecho" ? "Volver a pendientes" : "Hecho",
-      f: async () => {
-        const hecho = x.estado !== "hecho";
-        const n = await pedir("hecho_correo", { id: x.id, hecho });
-        aviso(!hecho ? "Volvió a pendientes." : n > 1 ? `Hecho, con ${n - 1} anterior(es) de la misma conversación.` : "Hecho. Si lo necesita, está en «Hechos».");
-        if (estado.correo.sel === x.id) estado.correo.sel = null;
-        await recargarCorreo();
-      },
-    },
-    { t: "Etiquetar", sub: () => itemsEtiquetas("correo", x.id, x.etiquetas, recargarCorreo) },
+    recibido && { t: esHecho(x) ? "Quitar «Hecho»" : "Hecho", f: hecho },
+    // N.º 423: «Hecho» también sale entre las etiquetas (es la marca de siempre, no una etiqueta guardada).
+    { t: "Etiquetar", sub: () => [...(recibido ? [{ t: "Hecho", marca: esHecho(x) ? "✓" : "", f: hecho }, "-"] : []), ...itemsEtiquetas("correo", x.id, x.etiquetas, recargarCorreo)] },
     x.remitente && { t: "Copiar el remitente", f: () => (copiarTexto(x.remitente), aviso("Copiado.")) },
     "-",
     { t: "Borrar correo…", peligro: true, f: () => pedirBorrarDesdeMenu("correo", x.id) },

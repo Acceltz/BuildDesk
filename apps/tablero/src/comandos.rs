@@ -291,7 +291,7 @@ pub async fn correo_lista(
             origen: None,
             etiqueta: None,
             a_cargo: None,
-            hechos: false,
+            hechos: Default::default(),
             para_hoy: None,
             limite,
         },

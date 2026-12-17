@@ -2621,3 +2621,23 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     - Un punto con todas sus fuentes terminadas o archivadas sale plegado en «Terminados y archivados (N)», al final.
     - Menos repetido: Claude recibe los puntos del último resumen (como dato no confiable, con tope) y la orden de no
       repetirlos igual salvo lo que vence o sigue sin responder, y de juntar lo repetido en un solo punto.
+
+420. *Versión 3.6.* **«Hecho» es una etiqueta, no un apartado.** Palabras del usuario: «que no me oculte el correo
+    "hecho"», y después: «que no haya un apartado de hechos o pendientes, que sea una etiqueta».
+    - Se quita el selector «Pendientes / Hechos» de la lista de correo. La lista muestra todos los correos, por fecha;
+      un correo marcado como hecho **no desaparece**: se queda en su sitio, un poco atenuado, con la etiqueta verde
+      «✓ Hecho» en la fila y en el correo abierto.
+    - «Hecho» se pone y se quita como cualquier etiqueta: con la × de la etiqueta y con «+ Etiqueta…» en el correo
+      abierto, y en el clic derecho («Etiquetar» → «Hecho», con ✓ si ya lo tiene). Sigue el botón «Hecho» / «Quitar
+      «Hecho»» de arriba y la tecla E.
+    - En el filtro «Etiqueta» de la lista salen «✓ Hecho» (solo esos) y «Por hacer» (los recibidos sin hecho). Lo
+      enviado no lleva la etiqueta ni sale en esos dos filtros.
+    - **Por dentro no cambia nada:** es la marca de siempre del correo recibido (`estado = 'hecho'`, paso 4.3c), con lo
+      que ya hace (marca lo anterior de la conversación, el contrato que aprende, lo pendiente que se le pasa a
+      Claude). Es una etiqueta «de sistema»: no hay fila en `etiquetas`, no se borra ni se renombra y no sale en
+      Configuración → Etiquetas. Se escogió así porque volverla una etiqueta guardada obligaba a migrar los hechos, a
+      mantener dos cosas iguales al día (la marca y la etiqueta) y a cuidar que nadie la borre o renombre, sin
+      ganar nada que el usuario vea.
+    - Siguen contando solo lo que no está hecho: el número del menú «Correo», Hoy y lo pendiente que se le pasa a
+      Claude. La consulta de la lista (`consultas::Hechos`) tiene cuatro modos: sin los hechos (por defecto: Hoy y
+      `tablero correo lista`), todos (la lista de la app), solo hechos y solo por hacer.

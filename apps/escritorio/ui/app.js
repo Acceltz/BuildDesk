@@ -129,8 +129,9 @@ async function cargarContratos() {
 // de un correo o un chat dice «Madre › Sub» (`ruta`).
 const enLista = (e) => (e.madre_id ? "\u2003\u21b3 " : "") + e.nombre;
 const rutaEtiqueta = (e) => e.ruta || e.nombre;
-const opcionesEtiqueta = (actual, vacio) =>
+const opcionesEtiqueta = (actual, vacio, antes = "") =>
   `<option value="">${esc(vacio)}</option>` +
+  antes +
   estado.etiquetas.map((e) => `<option value="${esc(e.id)}" ${e.id === actual ? "selected" : ""}>${esc(enLista(e))}</option>`).join("");
 const nombresEtiquetas = (texto) => (texto ? texto.split(", ") : []);
 // Versión 3.5 (n.º 399): un chat al que el usuario le pone o quita una etiqueta (o lo marca) se queda a la vista, en
@@ -139,14 +140,23 @@ function quedarVisible(tipo, id) {
   if (tipo === "wa_chat") (estado.whatsapp.quedan ||= new Set()).add(id);
 }
 const chips = (texto) => nombresEtiquetas(texto).map((n) => `<span class="tag">${esc(n)}</span>`).join(" ");
+// Versión 3.6 (n.º 420): «Hecho» se ve y se pone o quita como una etiqueta más, pero por dentro sigue siendo la marca
+// de siempre del correo recibido (no es una etiqueta guardada: no se borra ni se renombra en Configuración).
+const esHecho = (x) => x.carpeta === "recibidos" && x.estado === "hecho";
+const chipHecho = (quitar) => `<span class="tag hecho" title="Hecho (solo en BuildDesk: en su correo no cambia nada)">✓ Hecho${quitar ? ` <button title="Quitar «Hecho»" data-quitar-hecho>×</button>` : ""}</span>`;
+async function marcarHecho(x, hecho) {
+  const n = await pedir("hecho_correo", { id: x.id, hecho });
+  aviso(!hecho ? "Se quitó «Hecho»." : n > 1 ? `Hecho, con ${n - 1} anterior(es) de la misma conversación.` : "Hecho.");
+}
 
 // Las etiquetas de un correo o un chat, para quitar (×) o poner (de la lista o una nueva).
-function editorEtiquetas(caja, tipo, id, texto, alCambiar) {
+// `hecho` (solo correos recibidos): { puesto, cambiar(poner) } para la etiqueta «Hecho».
+function editorEtiquetas(caja, tipo, id, texto, alCambiar, hecho) {
   const puestas = nombresEtiquetas(texto).map((n) => estado.etiquetas.find((e) => rutaEtiqueta(e) === n)).filter(Boolean);
   const libres = estado.etiquetas.filter((e) => !puestas.includes(e));
-  caja.innerHTML = `<span class="tags">${puestas.map((e) => `<span class="tag">${esc(rutaEtiqueta(e))} <button title="Quitar la etiqueta" data-quitar="${esc(e.id)}">×</button></span>`).join("")}</span>
+  caja.innerHTML = `<span class="tags">${hecho?.puesto ? chipHecho(true) : ""}${puestas.map((e) => `<span class="tag">${esc(rutaEtiqueta(e))} <button title="Quitar la etiqueta" data-quitar="${esc(e.id)}">×</button></span>`).join("")}</span>
     <select class="poner" style="padding:3px 6px">
-      <option value="">+ Etiqueta…</option>${libres.map((e) => `<option value="${esc(e.id)}">${esc(enLista(e))}</option>`).join("")}<option value="__nueva">Nueva etiqueta…</option>
+      <option value="">+ Etiqueta…</option>${hecho && !hecho.puesto ? `<option value="__hecho">✓ Hecho</option>` : ""}${libres.map((e) => `<option value="${esc(e.id)}">${esc(enLista(e))}</option>`).join("")}<option value="__nueva">Nueva etiqueta…</option>
     </select>`;
   const cambiar = async (etiqueta_id, poner) => {
     try {
@@ -161,8 +171,10 @@ function editorEtiquetas(caja, tipo, id, texto, alCambiar) {
     }
   };
   caja.querySelectorAll("[data-quitar]").forEach((b) => b.addEventListener("click", () => cambiar(b.dataset.quitar, false)));
+  caja.querySelector("[data-quitar-hecho]")?.addEventListener("click", () => hecho.cambiar(false));
   const sel = caja.querySelector(".poner");
   sel.addEventListener("change", () => {
+    if (sel.value === "__hecho") return hecho.cambiar(true);
     if (sel.value !== "__nueva") return sel.value && cambiar(sel.value, true);
     sel.outerHTML = `<input class="nueva" placeholder="Nombre de la etiqueta" style="padding:3px 8px"><button class="btn sm crear">Poner</button>`;
     const nueva = caja.querySelector(".nueva");
@@ -378,7 +390,7 @@ function verAtajos() {
       ${t("Ctrl ,", "Configuración")}
       ${t("↓ ↑", "Bajar y subir en la lista (también J y K)")}
       ${t("Enter", "Abrir lo escogido (en Hoy y Buscar)")}
-      ${t("E", "Marcar como hecho el correo abierto")}
+      ${t("E", "Poner o quitar «Hecho» al correo abierto")}
       ${t("R", "Responder el correo abierto (con el envío prendido)")}
       ${t("Ctrl Enter", "Enviar el WhatsApp escrito")}
       ${t("Ctrl J", "En un chat: abrir o cerrar a Claude")}
@@ -600,7 +612,7 @@ async function yaEsta(c) {
 async function hechoRapido(x) {
   try {
     const n = await pedir("hecho_correo", { id: x.id, hecho: true });
-    aviso(n > 1 ? `Hecho, con ${n - 1} anterior(es) de la misma conversación.` : "Hecho. Si lo necesita, está en Correo → Hechos.");
+    aviso(n > 1 ? `Hecho, con ${n - 1} anterior(es) de la misma conversación.` : "Hecho. En Correo sigue a la vista, con la etiqueta «Hecho».");
     await verHoy();
   } catch (e) {
     fallo(e);
@@ -648,7 +660,7 @@ async function verCorreo() {
   const c = estado.correo;
   const [ini, lista, equipo] = await Promise.all([
     estado.inicio || pedir("inicio"),
-    pedir("correos", { filtro: { cuenta: c.cuenta, prioridad: c.prioridad, contrato: c.contrato, origen: c.origen, etiqueta: c.etiqueta, a_cargo: c.a_cargo, hechos: c.hechos === "1", limite: c.limite } }),
+    pedir("correos", { filtro: { cuenta: c.cuenta, prioridad: c.prioridad, contrato: c.contrato, origen: c.origen, etiqueta: c.etiqueta, a_cargo: c.a_cargo, hechos: c.hechos ? c.hechos === "1" : null, limite: c.limite } }),
     pedir("equipo"),
   ]);
   const cuentas = ini.cuentas;
@@ -656,10 +668,11 @@ async function verCorreo() {
   estado.cuentas = cuentas;
   estado.envio = ini.envio;
   c.lista = lista;
-  const p1 = lista.filter((x) => x.prioridad === "P1").length;
+  const p1 = lista.filter((x) => x.prioridad === "P1" && !esHecho(x)).length;
   if (!c.hechos && !c.prioridad && !c.cuenta && !c.contrato && !c.etiqueta && !c.a_cargo) $("b-correo").textContent = p1 || "";
-  const filtrado = [c.cuenta, c.prioridad, c.contrato, c.etiqueta, c.a_cargo].some(Boolean);
-  subtitulo(`${lista.length >= c.limite ? `Los ${lista.length} más recientes` : `${lista.length} correo(s)`} ${c.hechos ? "hechos" : "pendientes"}${filtrado ? " con este filtro" : ""}`);
+  const otros = [c.cuenta, c.prioridad, c.contrato, c.etiqueta, c.a_cargo].some(Boolean);
+  const filtrado = otros || !!c.hechos;
+  subtitulo(`${lista.length >= c.limite ? `Los ${lista.length} más recientes` : `${lista.length} correo(s)`}${{ 1: " hechos", 0: " por hacer" }[c.hechos] || ""}${otros ? " con este filtro" : ""}`);
   const opcion = (campo, valor, nombre, n) =>
     `<button class="fopt ${c[campo] === valor ? "on" : ""}" data-campo="${campo}" data-valor="${esc(valor)}"><span>${esc(nombre)}</span><span class="faint small">${n ?? ""}</span></button>`;
   const prioridades = [["", "Todas"], ["P1", "P1 Urgente"], ["P2", "P2 Hoy"], ["P3", "P3 Para saber"], ["P4", "P4 Ruido"]];
@@ -672,9 +685,6 @@ async function verCorreo() {
         <h3>Cuentas (${cuentas.length})</h3>
         ${opcion("cuenta", "", "Todas")}
         ${cuentas.map((x) => opcion("cuenta", x.direccion, x.direccion, x.correos)).join("")}
-        <h3>Estado</h3>
-        ${opcion("hechos", "", "Pendientes")}
-        ${opcion("hechos", "1", "Hechos")}
         <h3>Bandeja</h3>
         ${origenes.map(([v, n]) => opcion("origen", v, n)).join("")}
         <h3>Prioridad</h3>
@@ -682,11 +692,11 @@ async function verCorreo() {
         <h3>Contrato</h3>
         <select id="f-contrato">${opcionesContrato(c.contrato, "Todos")}</select>
         <h3>Etiqueta</h3>
-        <select id="f-etiqueta">${opcionesEtiqueta(c.etiqueta, "Todas")}</select>
+        <select id="f-etiqueta">${opcionesEtiqueta(c.etiqueta, "Todas", `<option value="__hecho:1" ${c.hechos === "1" ? "selected" : ""}>✓ Hecho</option><option value="__hecho:0" ${c.hechos === "0" ? "selected" : ""}>Por hacer</option>`)}</select>
         <p class="small faint">Las etiquetas y sus reglas se crean en Configuración.</p>
         ${equipo.length ? `<h3>A cargo de</h3><select id="f-cargo"><option value="">Todos</option>${equipo.map((p) => `<option value="${esc(p.id)}" ${c.a_cargo === p.id ? "selected" : ""}>${esc(p.nombre)}</option>`).join("")}</select>` : ""}
       </div>
-      <div class="mlist" id="lista">${lista.length ? lista.map(itemCorreo).join("") : !cuentas.length ? vacio("correo", "No hay cuentas de correo", `Todas las cuentas están juntas en Configuración → Cuentas de correo. <button class="btn sm primary" data-ir-conf="cuentas">Agregar cuenta</button>`) : vacio("hecho", c.hechos ? "No hay correos hechos con este filtro" : "Nada pendiente con este filtro")}${lista.length >= c.limite ? `<div class="row" style="justify-content:center;padding:10px"><button class="btn sm" id="ver-mas">Ver 300 más</button></div>` : ""}</div>
+      <div class="mlist" id="lista">${lista.length ? lista.map(itemCorreo).join("") : !cuentas.length ? vacio("correo", "No hay cuentas de correo", `Todas las cuentas están juntas en Configuración → Cuentas de correo. <button class="btn sm primary" data-ir-conf="cuentas">Agregar cuenta</button>`) : vacio("hecho", c.hechos === "1" ? "No hay correos hechos con este filtro" : c.hechos === "0" ? "Nada por hacer con este filtro" : "No hay correos con este filtro")}${lista.length >= c.limite ? `<div class="row" style="justify-content:center;padding:10px"><button class="btn sm" id="ver-mas">Ver 300 más</button></div>` : ""}</div>
       <div class="reader" id="lector">${vacio("correo", "Escoja un correo de la lista", "Con las flechas ↑ ↓ también se pasa de uno a otro.")}</div>
     </div>`;
   document.querySelectorAll(".fopt").forEach((b) =>
@@ -696,7 +706,14 @@ async function verCorreo() {
       verCorreo();
     })
   );
-  [["f-contrato", "contrato"], ["f-etiqueta", "etiqueta"], ["f-cargo", "a_cargo"]].forEach(([id, campo]) =>
+  // «Hecho» y «Por hacer» van en la lista de etiquetas pero filtran por la marca de hecho (n.º 420).
+  $("f-etiqueta").addEventListener("change", (e) => {
+    const v = e.target.value;
+    [c.etiqueta, c.hechos] = v.startsWith("__hecho:") ? ["", v.slice(8)] : [v, ""];
+    c.limite = 300;
+    verCorreo();
+  });
+  [["f-contrato", "contrato"], ["f-cargo", "a_cargo"]].forEach(([id, campo]) =>
     $(id)?.addEventListener("change", (e) => {
       c[campo] = e.target.value;
       c.limite = 300;
@@ -704,7 +721,7 @@ async function verCorreo() {
     })
   );
   $("sin-filtro")?.addEventListener("click", () => {
-    Object.assign(c, { cuenta: "", prioridad: "", contrato: "", etiqueta: "", a_cargo: "", limite: 300 });
+    Object.assign(c, { cuenta: "", prioridad: "", contrato: "", etiqueta: "", a_cargo: "", hechos: "", limite: 300 });
     verCorreo();
   });
   $("ver-mas")?.addEventListener("click", () => {
@@ -729,10 +746,11 @@ function itemCorreo(x) {
   const extras = [
     x.vence ? `<span class="pill ${diasHasta(x.vence) <= 0 ? "P1" : "P2"}" title="Plazo">${ico("reloj")}${esc(textoPlazo(diasHasta(x.vence)))}</span>` : "",
     x.contrato ? `<span class="pill AZUL">${esc(x.contrato)}</span>` : x.pregunta ? `<span class="pill GRIS" title="Falta decir de qué contrato es">¿contrato?</span>` : "",
+    esHecho(x) ? chipHecho() : "",
     chips(x.etiquetas),
     x.a_cargo ? `<span class="pill OK">${esc(x.a_cargo)}</span>` : "",
   ].filter(Boolean).join(" ");
-  return `<div class="mitem ${estado.correo.sel === x.id ? "sel" : ""} ${x.estado === "nuevo" && x.carpeta === "recibidos" ? "nuevo" : ""}" data-id="${esc(x.id)}" tabindex="0">
+  return `<div class="mitem ${estado.correo.sel === x.id ? "sel" : ""} ${x.estado === "nuevo" && x.carpeta === "recibidos" ? "nuevo" : ""} ${esHecho(x) ? "hecho" : ""}" data-id="${esc(x.id)}" tabindex="0">
     <span class="lvl">${nivel}</span>
     <span class="who">${esc(x.carpeta === "recibidos" ? x.remitente_nombre || x.remitente || "" : `Para: ${x.remitente_nombre || x.remitente || ""}`)}</span><span class="when">${x.adjuntos ? `<span title="${x.adjuntos} adjunto(s)">${ico("clip")}</span>` : ""}${esc(fechaCorta(x.fecha))}</span>
     <span class="subj">${esc(x.asunto || "(sin asunto)")}</span>
@@ -764,7 +782,7 @@ async function abrirCorreo(x, op = {}) {
   const recibido = x.carpeta === "recibidos";
   lector.innerHTML = `
     <div class="lector-barra">
-      ${recibido ? `<button class="btn ${x.estado === "hecho" ? "" : "primary"}" id="l-hecho" title="Solo en BuildDesk: en su correo no cambia nada (atajo: E)">${ico("hecho")}${pila(["Hecho", "Volver a pendientes"], x.estado === "hecho" ? 1 : 0)}</button>` : ""}
+      ${recibido ? `<button class="btn ${esHecho(x) ? "" : "primary"}" id="l-hecho" title="Pone o quita la etiqueta «Hecho». Solo en BuildDesk: en su correo no cambia nada (atajo: E)">${ico("hecho")}${pila(["Hecho", "Quitar «Hecho»"], esHecho(x) ? 1 : 0)}</button>` : ""}
       ${estado.envio ? `<button class="btn" id="l-responder" title="Atajo: R">${ico("responder")}Responder</button>` : ""}
       <span class="grow"></span>
       ${x.enlace_web ? `<button class="btn fantasma" data-enlace="${esc(x.enlace_web)}">${ico("afuera")}Correo web</button>` : ""}
@@ -801,7 +819,27 @@ async function abrirCorreo(x, op = {}) {
       <div>${d.adjuntos.filter((a) => !esImagen(a)).map((a) => `<button class="att" data-relativa="${esc(a.ruta)}">${ico("clip")} ${esc(a.nombre)} <span class="faint">${tamano(a.tamano)}</span></button>`).join("")}</div>
     </div>`;
   const q = (id) => lector.querySelector("#" + id);
-  editorEtiquetas(q("l-etiquetas"), "correo", x.id, x.etiquetas, despues);
+  // Hecho ya no saca el correo de la lista (n.º 420): queda abierto, atenuado y con la etiqueta. Si la lista tiene el
+  // filtro «Por hacer» (o «Hecho») y el correo sale de ella, se abre el que quedó en su lugar.
+  const cambiarHecho = async (hecho) => {
+    try {
+      await marcarHecho(x, hecho);
+      if (aparte) {
+        cerrarCajon();
+        return await despues();
+      }
+      const i = Math.max(0, (estado.correo.lista || []).findIndex((y) => y.id === x.id));
+      await recargarCorreo();
+      const lista = estado.correo.lista;
+      if (lista.some((y) => y.id === x.id)) return;
+      estado.correo.sel = null;
+      const siguiente = lista[Math.min(i, lista.length - 1)];
+      if (siguiente) abrirCorreo(siguiente);
+    } catch (err) {
+      fallo(err);
+    }
+  };
+  editorEtiquetas(q("l-etiquetas"), "correo", x.id, x.etiquetas, despues, recibido && { puesto: esHecho(x), cambiar: cambiarHecho });
   q("l-cargo").addEventListener("change", async (e) => {
     try {
       await pedir("asignar_correo", { id: x.id, persona: e.target.value || null });
@@ -820,26 +858,7 @@ async function abrirCorreo(x, op = {}) {
       fallo(err);
     }
   });
-  q("l-hecho")?.addEventListener("click", async () => {
-    const hecho = x.estado !== "hecho";
-    try {
-      const n = await pedir("hecho_correo", { id: x.id, hecho });
-      aviso(!hecho ? "Volvió a pendientes." : n > 1 ? `Hecho, con ${n - 1} anterior(es) de la misma conversación.` : "Hecho. Si lo necesita, está en «Hechos».");
-      if (aparte) {
-        cerrarCajon();
-        return await despues();
-      }
-      // Sale de la lista (con lo anterior de su conversación): queda abierto el que quedó en su lugar.
-      const i = Math.max(0, (estado.correo.lista || []).findIndex((y) => y.id === x.id));
-      estado.correo.sel = null;
-      await recargarCorreo();
-      const lista = estado.correo.lista;
-      const siguiente = lista[Math.min(i, lista.length - 1)];
-      if (siguiente) abrirCorreo(siguiente);
-    } catch (err) {
-      fallo(err);
-    }
-  });
+  q("l-hecho")?.addEventListener("click", () => cambiarHecho(!esHecho(x)));
   q("l-responder")?.addEventListener("click", () => responderCorreo(x.id, ""));
   q("l-guardar-nota").addEventListener("click", async () => {
     try {

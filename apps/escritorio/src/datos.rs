@@ -308,9 +308,9 @@ pub struct FiltroCorreo {
     /// Id de la persona del equipo que lo tiene a cargo (vacío: de todos).
     #[serde(default)]
     pub a_cargo: Option<String>,
-    /// Los hechos; si no, lo pendiente (paso 4.3c).
+    /// La etiqueta «Hecho» (n.º 420): solo los hechos (`true`), solo lo por hacer (`false`) o todos (vacío).
     #[serde(default)]
-    pub hechos: bool,
+    pub hechos: Option<bool>,
     /// Cuántos (300 si no se dice; «Ver más» pide más).
     #[serde(default)]
     pub limite: Option<i64>,
@@ -329,7 +329,11 @@ pub async fn correos(d: &Datos, f: FiltroCorreo) -> R<Vec<FilaCorreo>> {
             origen: nada(f.origen),
             etiqueta: nada(f.etiqueta),
             a_cargo: nada(f.a_cargo),
-            hechos: f.hechos,
+            hechos: match f.hechos {
+                None => consultas::Hechos::Todos,
+                Some(true) => consultas::Hechos::Solo,
+                Some(false) => consultas::Hechos::PorHacer,
+            },
             para_hoy: None,
             limite: f.limite.unwrap_or(300).clamp(1, 100_000),
         },
@@ -1876,8 +1880,77 @@ mod pruebas {
         );
     }
 
+    /// Versión 3.6 (n.º 420): un correo urgente marcado «Hecho» sigue en la lista de correo, sale con el filtro «Hecho»
+    /// y deja de contar en Hoy (de donde sale el número rojo del menú «Correo», `b-correo`) y en lo que tiene a cargo
+    /// cada uno.
     #[tokio::test]
-    async fn hechos_se_esconden_y_ver_mas_trae_lo_siguiente() {
+    async fn el_correo_hecho_se_queda_en_la_lista_pero_no_cuenta() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp).await;
+        let hace_rato = (chrono::Utc::now() - chrono::TimeDelta::hours(1)).to_rfc3339();
+        sqlx::query(
+            "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+                 VALUES ('cu1', ?1, 'obra@empresa.example', 'imap', 'correo-x', 'x');
+             INSERT INTO personas (id, organizacion_id, nombre, equipo, creada) VALUES ('pe1', ?1, 'Residente', 1, 'x');
+             INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, asunto, fecha, ruta_eml,
+                     hilo, estado, prioridad, origen, a_cargo, creado) VALUES
+                 ('u1', ?1, 'cu1', 'm1', 'recibidos', 'a@x.example', 'Urgente uno', ?2, 'x', 'h1', 'nuevo', 'P1',
+                  'persona', 'pe1', 'x'),
+                 ('u2', ?1, 'cu1', 'm2', 'recibidos', 'b@x.example', 'Urgente dos', ?2, 'x', 'h2', 'nuevo', 'P1',
+                  'persona', 'pe1', 'x')",
+        )
+        .bind(d.org())
+        .bind(&hace_rato)
+        .execute(&d.pool)
+        .await
+        .unwrap();
+        let ids = |l: Vec<FilaCorreo>| {
+            let mut v = l.into_iter().map(|c| c.id).collect::<Vec<_>>();
+            v.sort();
+            v
+        };
+        let urgentes_de_hoy = || async {
+            hoy(&d)
+                .await
+                .unwrap()
+                .correos
+                .into_iter()
+                .filter(|c| c.prioridad.as_deref() == Some("P1"))
+                .count()
+        };
+        let a_cargo = || async {
+            hoy(&d)
+                .await
+                .unwrap()
+                .a_cargo
+                .iter()
+                .map(|a| a.correos)
+                .sum::<i64>()
+        };
+        assert_eq!(urgentes_de_hoy().await, 2);
+        assert_eq!(a_cargo().await, 2);
+        hecho_correo(&d, "u1", true).await.unwrap();
+        assert_eq!(
+            ids(correos(&d, FiltroCorreo::default()).await.unwrap()),
+            ["u1", "u2"],
+            "marcarlo hecho no lo saca de la lista"
+        );
+        let hechos = FiltroCorreo {
+            hechos: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(ids(correos(&d, hechos).await.unwrap()), ["u1"]);
+        assert_eq!(
+            urgentes_de_hoy().await,
+            1,
+            "Hoy y el número del menú no cuentan el hecho"
+        );
+        assert_eq!(a_cargo().await, 1, "ni lo que tiene a cargo cada uno");
+    }
+
+    #[tokio::test]
+    async fn hecho_es_una_etiqueta_y_ver_mas_trae_lo_siguiente() {
+        // N.º 423: marcar hecho no lo saca de la lista; «Hecho» y «Por hacer» son filtros, como una etiqueta.
         let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
@@ -1888,26 +1961,62 @@ mod pruebas {
                  ('r2', ?1, 'cu1', 'm2', 'recibidos', 'a@x.example', 'Dos', '2026-12-02', 'x', 'h2', 'nuevo', 'x'),
                  ('e1', ?1, 'cu1', 'm3', 'enviados', 'obra@empresa.example', 'Re: Uno', '2026-12-03', 'x', 'h1', 'hecho', 'x')").await;
         let ids = |l: Vec<FilaCorreo>| l.into_iter().map(|c| c.id).collect::<Vec<_>>();
-        let pendientes = || correos(&d, FiltroCorreo::default());
+        let todos = || correos(&d, FiltroCorreo::default());
+        let con = |hechos| {
+            correos(
+                &d,
+                FiltroCorreo {
+                    hechos: Some(hechos),
+                    ..Default::default()
+                },
+            )
+        };
         assert_eq!(
-            ids(pendientes().await.unwrap()),
+            ids(todos().await.unwrap()),
             ["e1", "r2", "r1"],
             "lo enviado se ve"
         );
         assert_eq!(hecho_correo(&d, "r2", true).await.unwrap(), 1);
-        assert_eq!(ids(pendientes().await.unwrap()), ["e1", "r1"]);
-        let hechos = FiltroCorreo {
-            hechos: true,
-            ..Default::default()
-        };
-        assert_eq!(ids(correos(&d, hechos).await.unwrap()), ["r2"]);
+        let lista = todos().await.unwrap();
+        assert_eq!(
+            lista
+                .iter()
+                .map(|c| (c.id.as_str(), c.estado.as_str()))
+                .collect::<Vec<_>>(),
+            [("e1", "hecho"), ("r2", "hecho"), ("r1", "nuevo")],
+            "el hecho sigue en la lista, con su marca"
+        );
+        assert_eq!(
+            ids(con(true).await.unwrap()),
+            ["r2"],
+            "lo enviado no es «Hecho»"
+        );
+        assert_eq!(
+            ids(con(false).await.unwrap()),
+            ["r1"],
+            "por hacer: solo recibidos"
+        );
         let dos = FiltroCorreo {
             limite: Some(2),
             ..Default::default()
         };
-        assert_eq!(ids(correos(&d, dos).await.unwrap()), ["e1", "r1"]);
+        assert_eq!(ids(correos(&d, dos).await.unwrap()), ["e1", "r2"]);
         hecho_correo(&d, "r2", false).await.unwrap();
-        assert_eq!(pendientes().await.unwrap().len(), 3);
+        assert!(con(true).await.unwrap().is_empty(), "se quitó la marca");
+        assert_eq!(ids(con(false).await.unwrap()), ["r2", "r1"]);
+        // Hoy (y lo que cuenta) sigue sin los hechos.
+        hecho_correo(&d, "r1", true).await.unwrap();
+        let hoy = consultas::correos(
+            &d.pool,
+            d.org(),
+            &Filtro {
+                limite: 10,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(ids(hoy), ["e1", "r2"]);
     }
 
     #[tokio::test]
