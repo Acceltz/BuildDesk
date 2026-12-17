@@ -27,7 +27,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use chrono::{Datelike, Local, NaiveDate};
+use chrono::Local;
 use nucleo::base;
 use nucleo::dias_habiles::Calendario;
 use serde::{Deserialize, Serialize};
@@ -37,9 +37,9 @@ use tablero::asistente::consultas::Uso;
 use tablero::asistente::listas::{Imagen, Pedido};
 use tablero::asistente::{no_confiable, nombre_seguro};
 use tablero::listas::{
-    CAMINOS, DIAS_RECORDATORIO, Fila, Llegado, Nueva, PERSONAL_NO, campos_respuesta, correo, dia_local, es_personal,
-    juntar, misma, nit, nueva_de, numero_de, partes, simple, sin_enlaces, sin_espacios_de_mas, telefono, ultimos10,
-    unir,
+    CAMINOS, DIAS_RECORDATORIO, Fila, Llegado, Nueva, PERSONAL_NO, campos_respuesta, correo,
+    dia_local, es_personal, juntar, nit, nueva_de, numero_de, partes, simple, sin_enlaces,
+    sin_espacios_de_mas, telefono, ultimos10, unir,
 };
 
 use super::{Datos, R, texto};
@@ -55,7 +55,6 @@ const TANDA_IMAGENES: usize = 10;
 const TANDA_FILAS: usize = 30;
 /// Lo más de adjuntos que se le muestran a Claude para que escoja.
 const MAX_CANDIDATOS: usize = 300;
-/// Días hábiles sin respuesta para proponer recordatorio.
 
 /// Lo que se saca de cada documento según el modelo (el usuario puede cambiarlo al crear la lista).
 #[derive(Debug, Serialize)]
@@ -507,7 +506,6 @@ pub async fn ver_lista(d: &Datos, id: &str) -> R<Lista> {
     })
 }
 
-
 // ---------------------------------------------------------------- documentos
 
 #[derive(Debug, Serialize, Default, PartialEq)]
@@ -787,8 +785,6 @@ fn dentro(raiz: &Path, ruta: &str) -> Option<PathBuf> {
         .all(|c| matches!(c, std::path::Component::Normal(_)))
         .then(|| raiz.join(p))
 }
-
-
 
 /// Lo que sale de la tabla y lo de cada documento, para Claude.
 fn esquema_leer() -> &'static str {
@@ -1481,7 +1477,6 @@ pub async fn camino_fila(d: &Datos, fila_id: &str, camino: &str) -> R<()> {
 
 // ---------------------------------------------------------------- mensajes
 
-
 /// El mensaje base y quién escribe (lo escribe el usuario; sin enlaces).
 pub async fn poner_mensaje_base(d: &Datos, lista: &str, quien: &str, base: &str) -> R<()> {
     let l = lista_fila(d, lista).await?;
@@ -1743,7 +1738,6 @@ fn es_telefonos_csv(t: &str) -> bool {
                     .all(|c| c.is_ascii_digit() || c == ',' || c == ' ')
         })
 }
-
 
 const ESQUEMA_RESPUESTAS: &str = r#"{"type":"object","properties":{"respuestas":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"datos":{"type":"array","items":{"type":"object","properties":{"columna":{"type":"string"},"valor":{"type":"string"}},"required":["columna","valor"]}},"resumen":{"type":"string"}},"required":["id","datos","resumen"]}}},"required":["respuestas"]}"#;
 

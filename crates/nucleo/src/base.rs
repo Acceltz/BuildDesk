@@ -403,7 +403,11 @@ mod pruebas {
                 .unwrap();
         assert_eq!((lista, aviso, chats.as_str()), (None, false, "[\"w\"]"));
         // Uno por lista; los que no son de una lista, los que sean.
-        for (id, lista, vale) in [("b", Some("l"), true), ("c", Some("l"), false), ("d", None, true)] {
+        for (id, lista, vale) in [
+            ("b", Some("l"), true),
+            ("c", Some("l"), false),
+            ("d", None, true),
+        ] {
             let r = sqlx::query(
                 "INSERT INTO claude_agentes (id, organizacion_id, tarea, estado, creado, lista_id)
                  VALUES (?, ?, 't', 'en_fila', 'x', ?)",

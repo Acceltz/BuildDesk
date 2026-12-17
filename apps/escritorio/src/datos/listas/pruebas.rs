@@ -1199,3 +1199,85 @@ async fn la_lista_prende_el_claude_de_su_etiqueta_y_cuenta_sus_consultas() {
         .unwrap();
     assert_eq!(cuenta.hoy, 2);
 }
+
+/// Versión 3.8: una lista que armó el orquestador («por cosas») con su agente. La pantalla muestra el agente y las
+/// cosas; el cuadro trae precio y plazo de cada cosa (sin las cosas como columnas de datos). Borrar la lista borra
+/// también su agente: lo hablado, su carpeta de trabajo y su sesión.
+#[tokio::test]
+async fn borrar_una_lista_borra_su_agente() {
+    let tmp = ::pruebas::carpeta();
+    let d = datos(&tmp).await;
+    sql(
+        &d,
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('cot', ?, 'Cotizaciones', 'x')",
+    )
+    .await;
+    let id = tablero::listas::crear_por_cosas(
+        &d.pool,
+        d.org(),
+        "Ferretería",
+        "Obra norte",
+        "cot",
+        &["Cemento × 10".into(), "Arena × 2 m³".into()],
+    )
+    .await
+    .unwrap();
+    let n = tablero::listas::guardar_nuevas(
+        &d.pool,
+        d.org(),
+        &id,
+        tablero::listas::de_contactos(&[
+            json!({"nombre": "Aceros Demo", "correo": "ventas@aceros.example"}),
+        ])
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(n, 1);
+    sqlx::query(
+        "UPDATE lista_filas SET estado = 'respondio', enviado = '2026-12-04T15:00:00Z',
+                respuesta = '{\"Cemento × 10 · Precio\":\"$ 320.000\",\"resumen\":\"Cemento listo\"}'",
+    )
+    .execute(&d.pool)
+    .await
+    .unwrap();
+    let a = tablero::asistente::agentes::desplegar_en_lista(&d.pool, &d.config, "Cotizar", &id)
+        .await
+        .unwrap();
+    let suya = d.carpeta.raiz().join("claude-agentes").join(&a);
+    std::fs::create_dir_all(&suya).unwrap();
+    std::fs::write(suya.join("notas.md"), "precios").unwrap();
+
+    let l = ver_lista(&d, &id).await.unwrap();
+    assert!(l.por_cosas);
+    assert_eq!(l.agente.as_ref().unwrap().id, a);
+    assert_eq!(
+        l.campos_respuesta,
+        [
+            "Cemento × 10 · Precio",
+            "Cemento × 10 · Plazo",
+            "Arena × 2 m³ · Precio",
+            "Arena × 2 m³ · Plazo"
+        ]
+    );
+    let ruta = exportar_cuadro(&d, &id).await.unwrap();
+    let csv = std::fs::read_to_string(tmp.path().join(&ruta)).unwrap();
+    let cabecera = csv.lines().next().unwrap();
+    assert!(
+        cabecera.contains("\"Correos\";\"Cemento × 10 · Precio\""),
+        "sin las cosas como columnas de datos: {cabecera}"
+    );
+    assert!(csv.contains("\"$ 320.000\""));
+
+    let dir_claude = tmp.path().join("claude-de-mentira");
+    let b = borrar_lista_con(&d, &id, Some(&dir_claude)).await.unwrap();
+    assert_eq!(b.filas, 1);
+    for consulta in [
+        "SELECT COUNT(*) FROM claude_agentes",
+        "SELECT COUNT(*) FROM claude_agentes_mensajes",
+        "SELECT COUNT(*) FROM lista_filas",
+    ] {
+        assert_eq!(cuantos(&d, consulta).await, 0, "{consulta}");
+    }
+    assert!(!suya.exists(), "su carpeta de trabajo tampoco");
+}

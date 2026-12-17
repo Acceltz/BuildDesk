@@ -261,9 +261,21 @@ pub struct Contexto {
 
 /// Versión 3.8: las herramientas de siempre que tiene el agente de una lista (además de las suyas). Sin proponer ni
 /// propuestas (lo suyo va en las filas) ni contratos.
-const DE_SIEMPRE_EN_LISTA: [&str; 6] = ["correos", "leer_correo", "chats", "leer_chat", "buscar", "nota"];
+const DE_SIEMPRE_EN_LISTA: [&str; 6] = [
+    "correos",
+    "leer_correo",
+    "chats",
+    "leer_chat",
+    "buscar",
+    "nota",
+];
 /// Las herramientas propias del agente de una lista.
-const DE_LA_LISTA: [&str; 4] = ["lista", "lista_respuestas", "lista_mensaje", "lista_respuesta"];
+const DE_LA_LISTA: [&str; 4] = [
+    "lista",
+    "lista_respuestas",
+    "lista_mensaje",
+    "lista_respuesta",
+];
 /// Las herramientas propias del orquestador.
 const DEL_ORQUESTADOR: [&str; 7] = [
     "desplegar_agente",
@@ -325,7 +337,9 @@ pub async fn responder(ctx: &Contexto, pedido: &Value) -> Option<Value> {
         "tools/list" => {
             let mut todas = herramientas();
             if ctx.lista.is_some() {
-                todas.retain(|h| DE_SIEMPRE_EN_LISTA.contains(&h["name"].as_str().unwrap_or_default()));
+                todas.retain(|h| {
+                    DE_SIEMPRE_EN_LISTA.contains(&h["name"].as_str().unwrap_or_default())
+                });
                 todas.extend(de_la_lista());
             } else if ctx.orquestador {
                 todas.extend(del_orquestador());

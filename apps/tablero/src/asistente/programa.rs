@@ -913,13 +913,7 @@ fn solo_lectura(
     deja.extend(documentos.map(|d| format!("Read({}/**)", patron(d))));
     // Versión 3.6 (n.º 404): sin WebFetch, y negado aunque alguien lo agregue a sus herramientas: una dirección web
     // armada con lo que leyó (`https://…/?d=<datos>`) sacaría los datos del usuario del PC.
-    let mut niega = negado_con(
-        programa,
-        datos,
-        config,
-        Some(propia),
-        documentos.as_slice(),
-    );
+    let mut niega = negado_con(programa, datos, config, Some(propia), documentos.as_slice());
     niega.push("WebFetch".into());
     // Los documentos de la lista se leen, nunca se escriben.
     niega.extend(documentos.map(|d| format!("Edit({}/**)", patron(d))));

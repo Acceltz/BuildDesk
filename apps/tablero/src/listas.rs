@@ -228,7 +228,12 @@ pub fn juntar(a: &mut Nueva, b: Nueva) {
 
 /// Agrega las nuevas a las de la lista, juntando las repetidas, y lo guarda. Si entró algo, la lista vuelve a
 /// quedar por revisar. Devuelve cuántas filas nuevas quedaron.
-pub async fn guardar_nuevas(pool: &SqlitePool, org: &str, lista: &str, nuevas: Vec<Nueva>) -> Result<usize> {
+pub async fn guardar_nuevas(
+    pool: &SqlitePool,
+    org: &str,
+    lista: &str,
+    nuevas: Vec<Nueva>,
+) -> Result<usize> {
     let mut todas: Vec<Nueva> = filas(pool, org, lista)
         .await?
         .into_iter()
@@ -240,7 +245,7 @@ pub async fn guardar_nuevas(pool: &SqlitePool, org: &str, lista: &str, nuevas: V
             None => todas.push(Nueva { cambio: true, ..n }),
         }
     }
-    let ahora = base::ahora();
+    let ahora = nucleo::base::ahora();
     let mut nuevas = 0;
     let mut tx = pool.begin().await?;
     for n in todas.into_iter().filter(|n| n.cambio) {
@@ -290,8 +295,7 @@ pub async fn guardar_nuevas(pool: &SqlitePool, org: &str, lista: &str, nuevas: V
     sqlx::query("UPDATE listas SET revisada = NULL WHERE id = ?")
         .bind(lista)
         .execute(&mut *tx)
-        .await
-        ?;
+        .await?;
     tx.commit().await?;
     Ok(nuevas)
 }
@@ -495,8 +499,7 @@ pub async fn respuestas_de(pool: &SqlitePool, org: &str, f: &Fila) -> Result<Vec
         )
         .bind(org)
         .fetch_all(pool)
-        .await
-        ?;
+        .await?;
         for (id, canal) in todos {
             if numero_de(&canal).is_some_and(|t| tels.contains(ultimos10(&t)))
                 && !chats.contains(&id)
@@ -1115,14 +1118,15 @@ pub async fn por_avisar(
     org: &str,
     lista_id: &str,
 ) -> Result<Vec<(String, String, String)>> {
-    let avisado: std::collections::HashMap<String, Option<String>> =
-        sqlx::query_as("SELECT id, avisado_hasta FROM lista_filas WHERE organizacion_id = ? AND lista_id = ?")
-            .bind(org)
-            .bind(lista_id)
-            .fetch_all(pool)
-            .await?
-            .into_iter()
-            .collect();
+    let avisado: std::collections::HashMap<String, Option<String>> = sqlx::query_as(
+        "SELECT id, avisado_hasta FROM lista_filas WHERE organizacion_id = ? AND lista_id = ?",
+    )
+    .bind(org)
+    .bind(lista_id)
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect();
     let mut v = Vec::new();
     for f in filas(pool, org, lista_id).await? {
         if f.enviado.is_none() || f.estado == "descartado" {
@@ -1153,8 +1157,7 @@ pub async fn de_etiqueta(pool: &SqlitePool, org: &str, etiqueta_id: &str) -> Res
     // corresponde si se sabe; si no, sin teléfono y marcado «Sin número» (sus dígitos nunca son un teléfono).
     let quienes = {
         let mut con = pool.acquire().await?;
-        whatsapp::contactos::Remitentes::cargar(&mut con, org)
-            .await?
+        whatsapp::contactos::Remitentes::cargar(&mut con, org).await?
     };
     let chats: Vec<(String, String, Option<String>, bool)> = sqlx::query_as(
         "SELECT w.id, w.canal_id, w.nombre, w.es_grupo FROM wa_chats w
@@ -1177,8 +1180,7 @@ pub async fn de_etiqueta(pool: &SqlitePool, org: &str, etiqueta_id: &str) -> Res
             )
             .bind(&id)
             .fetch_all(pool)
-            .await
-            ?;
+            .await?;
             for (quien, visto) in gente {
                 let (tel, lid) = numero_de_remitente(&quienes, &quien);
                 if tel.is_none() && !lid {
