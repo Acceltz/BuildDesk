@@ -411,9 +411,11 @@ fn revisar_destino(carpeta: &Carpeta, destino: &Path) -> Result<PathBuf> {
     };
     if destino.starts_with(carpeta.raiz()) {
         bail!(
-            "guarde la copia fuera de la carpeta de datos de BuildDesk (por ejemplo en una memoria USB o en Documentos)"
+            "guarde la copia fuera de la carpeta de datos de BuildDesk (por ejemplo en una memoria USB o un disco externo)"
         );
     }
+    // Versión 3.6 (n.º 406): ni en OneDrive ni en Dropbox (la subirían a internet con la base y las claves).
+    nucleo::carpeta::revisar_copia_no_sincronizada(&destino).map_err(anyhow::Error::msg)?;
     if !destino.parent().is_some_and(Path::is_dir) {
         bail!(
             "la carpeta {} no existe o no está conectada",

@@ -436,6 +436,16 @@ async fn no_se_exporta_dentro_de_la_carpeta_ni_a_un_disco_que_no_esta() {
     )
     .await;
     assert!(format!("{:#}", falta.unwrap_err()).contains("no existe"));
+    // N.º 406: ni a OneDrive ni a Dropbox (la subirían a internet con la base y las claves), aunque la carpeta exista.
+    for nube in ["OneDrive - Consorcio", "Dropbox"] {
+        let carpeta = tmp.path().join(nube);
+        fs::create_dir_all(&carpeta).unwrap();
+        let destino = carpeta.join("x.builddesk");
+        let r = exportar(&origen, &destino, Arc::new(Avance::default()), || async {}).await;
+        let e = format!("{:#}", r.unwrap_err());
+        assert!(e.contains("memoria USB o un disco externo"), "{e}");
+        assert!(fs::read_dir(&carpeta).unwrap().next().is_none(), "no deja nada");
+    }
 }
 
 /// Al poner la copia, si otro programa tiene abierta la base (el conector de Claude), no se mueve nada y se dice

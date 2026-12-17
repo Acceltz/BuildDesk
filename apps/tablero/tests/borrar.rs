@@ -658,6 +658,126 @@ async fn borrar_un_chat_suelto() {
     assert_eq!(b.contar("SELECT COUNT(*) FROM wa_chats").await, 2);
 }
 
+/// Versión 3.6 (n.º 407): borrar un chat borra también, de la carpeta de Claude Code, las sesiones de los borradores
+/// del Vigilante de ese chat (tienen adentro lo que escribieron), además de las del panel; las de otro chat se quedan.
+/// Con todo WhatsApp, las de todos.
+#[tokio::test]
+async fn borrar_un_chat_quita_las_sesiones_de_sus_borradores() {
+    let b = banco().await;
+    let mut c = canal();
+    whatsapp_de_prueba(&b, &mut c).await;
+    let claude = b.carpeta.raiz().parent().unwrap().join("claude-code");
+    let proyecto = claude.join("projects").join("K--datos-claude-vigilante-etiqueta-a");
+    std::fs::create_dir_all(&proyecto).unwrap();
+    let sesion = |n: u8| format!("00000000-0000-4000-8000-00000000000{n}");
+    for n in 1..=4 {
+        std::fs::write(proyecto.join(format!("{}.jsonl", sesion(n))), "{}").unwrap();
+    }
+    b.sql(
+        "UPDATE claude_conversaciones SET sesion = '00000000-0000-4000-8000-000000000001' WHERE id = 'v1'",
+    )
+    .await;
+    // Un borrador del Vigilante en el chat del residente (pendiente) y otro ya descartado; uno en el del proveedor.
+    b.sql(
+        "INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, creada, estado,
+                                 automatica, sesion)
+         SELECT 'b1', ?1, 'wa_chat', id, 'respuesta', 'Ya voy', 'x', 'pendiente', 1,
+                '00000000-0000-4000-8000-000000000002'
+         FROM wa_chats WHERE canal_id = '570000000011@s.whatsapp.net'
+         UNION ALL
+         SELECT 'b2', ?1, 'wa_chat', id, 'respuesta', 'Mañana', 'x', 'descartada', 1,
+                '00000000-0000-4000-8000-000000000003'
+         FROM wa_chats WHERE canal_id = '570000000011@s.whatsapp.net'
+         UNION ALL
+         SELECT 'b3', ?1, 'wa_chat', id, 'respuesta', 'Listo', 'x', 'pendiente', 1,
+                '00000000-0000-4000-8000-000000000004'
+         FROM wa_chats WHERE canal_id = '570000000022@s.whatsapp.net'",
+    )
+    .await;
+    let esta = |n: u8| proyecto.join(format!("{}.jsonl", sesion(n))).exists();
+    let residente = chats::buscar(&b.pool, ORG, "Residente").await.unwrap();
+    tablero::borrar::hacer_con_claude(
+        &b.pool,
+        &b.carpeta,
+        ORG,
+        Que::Chat(&residente.id),
+        None,
+        Some(&claude),
+    )
+    .await
+    .unwrap();
+    assert!(!esta(1), "la del panel");
+    assert!(!esta(2), "la del borrador pendiente");
+    assert!(!esta(3), "la del borrador descartado");
+    assert!(esta(4), "la del otro chat se queda");
+    // Todo WhatsApp: también la del otro chat.
+    tablero::borrar::hacer_con_claude(
+        &b.pool,
+        &b.carpeta,
+        ORG,
+        Que::TodoWhatsapp,
+        Some(tablero::borrar::CONFIRMAR_TODO),
+        Some(&claude),
+    )
+    .await
+    .unwrap();
+    assert!(!esta(4));
+}
+
+/// Versión 3.6 (n.º 410): un archivo borrado se borra también de la copia semanal a otro disco (en `BuildDesk` y en
+/// la `Tablero` de antes), pero la copia no es un espejo: lo que solo está allá se queda. Sin el disco conectado,
+/// el borrado de aquí sigue igual.
+#[tokio::test]
+async fn lo_borrado_no_se_queda_en_la_copia_semanal() {
+    let b = banco().await;
+    let usb = b.carpeta.raiz().parent().unwrap().join("usb");
+    let mut config = nucleo::config::Config::de_fabrica();
+    config.respaldo.copia_externa = usb.display().to_string();
+    config.guardar(&b.carpeta.config()).unwrap();
+    let ruta = "whatsapp/medios/chat/2026-12/foto.jpg";
+    b.carpeta.escribir(ruta, b"foto").unwrap();
+    for c in ["BuildDesk", "Tablero"] {
+        let f = usb.join(c).join(ruta);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(&f, b"foto").unwrap();
+    }
+    let otro = usb.join("BuildDesk").join("whatsapp/medios/chat/2026-12/otra.jpg");
+    std::fs::write(&otro, b"otra").unwrap();
+    let apuntar = |r: &'static str| {
+        let pool = b.pool.clone();
+        async move {
+            sqlx::query("INSERT INTO archivos_por_borrar (organizacion_id, ruta, desde) VALUES (?, ?, 'x')")
+                .bind(ORG)
+                .bind(r)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    apuntar(ruta).await;
+    let (borrados, quedan) = tablero::borrar::borrar_archivos(&b.pool, &b.carpeta, ORG)
+        .await
+        .unwrap();
+    assert_eq!((borrados, quedan), (1, 0));
+    assert!(!b.carpeta.raiz().join(ruta).exists());
+    assert!(!usb.join("BuildDesk").join(ruta).exists());
+    assert!(!usb.join("Tablero").join(ruta).exists());
+    assert!(otro.exists(), "no es un espejo: lo que solo está en la copia se queda");
+    // Disco desconectado: aquí se borra igual.
+    std::fs::remove_dir_all(&usb).unwrap();
+    let ruta2 = "correo/a/2026-12/1.eml";
+    b.carpeta.escribir(ruta2, b"uno").unwrap();
+    apuntar(ruta2).await;
+    assert_eq!(
+        tablero::borrar::borrar_archivos(&b.pool, &b.carpeta, ORG)
+            .await
+            .unwrap(),
+        (1, 0)
+    );
+    assert!(!b.carpeta.raiz().join(ruta2).exists());
+    assert!(!usb.exists(), "no crea la copia");
+}
+
 /// Versión 3.1: borrar una cuenta mientras el servicio la está leyendo, **sin detenerlo**: el servicio corta la
 /// lectura de esa cuenta, borra y sigue leyendo la otra. No queda nada a medias ni vuelve nada de la borrada.
 #[tokio::test(flavor = "multi_thread")]

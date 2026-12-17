@@ -14,7 +14,7 @@
 //! - Paso 2: **Opus** ([`MODELO_BORRADOR`]) escribe el borrador. Queda como propuesta automática (una pendiente por
 //!   chat: la nueva reemplaza a la vieja sin usar). Nunca se envía sola. Versión 3.5 (n.º 401 y 403): es Claude Code
 //!   completo y oculto, pero SOLO LEE (lo despierta el mensaje de otra persona, no el usuario): las carpetas de
-//!   referencia de la etiqueta del chat, internet y el conector tapado a esa etiqueta (`TABLERO_ETIQUETA`); escribe
+//!   referencia de la etiqueta del chat, búsquedas en internet (sin abrir páginas, n.º 404) y el conector tapado a esa etiqueta (`TABLERO_ETIQUETA`); escribe
 //!   solo en su carpeta (`datos\claude-vigilante\<etiqueta>`). Cada borrador en una sesión nueva, guardada con la
 //!   propuesta para abrirla con «Abrir en terminal» ([`orden_terminal`]); a lo más [`ESPERA_BORRADOR`].
 //! - No propone si el usuario ya respondió, si el chat tiene una regla que responde sola (paso 4.4) o si hay una
@@ -51,9 +51,10 @@ const MENSAJES: i64 = 30;
 const LARGO_MAXIMO: usize = 1_500;
 /// Lo más que se espera a Haiku.
 const ESPERA: std::time::Duration = std::time::Duration::from_secs(240);
-/// Las herramientas del Opus del borrador (n.º 403): solo leer e internet (más el conector, que va aparte). Sin
-/// Write ni Edit ni consola: lo despierta el mensaje de otra persona.
-pub const HERRAMIENTAS_BORRADOR: &str = "Read,Glob,Grep,WebSearch,WebFetch";
+/// Las herramientas del Opus del borrador (n.º 403): solo leer y buscar en internet (más el conector, que va aparte).
+/// Sin Write ni Edit ni consola: lo despierta el mensaje de otra persona. Versión 3.6 (n.º 404): tampoco WebFetch,
+/// porque una dirección web armada con datos del usuario (`https://…/?d=<lo que leyó>`) los sacaría del PC.
+pub const HERRAMIENTAS_BORRADOR: &str = "Read,Glob,Grep,WebSearch";
 /// Lo más que se espera a Opus con herramientas: una sesión colgada no frena la cola (se cancela y se anota).
 pub const ESPERA_BORRADOR: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
@@ -277,7 +278,7 @@ pub fn argumentos(modelo: &'static str) -> Vec<String> {
     ])
 }
 
-/// Versión 3.5 (n.º 401 y 403): los argumentos del Opus del borrador. Claude Code con Read, Glob, Grep, internet y el
+/// Versión 3.5 (n.º 401 y 403): los argumentos del Opus del borrador. Claude Code con Read, Glob, Grep, WebSearch (sin WebFetch, n.º 404) y el
 /// conector tapado a la etiqueta (`TABLERO_ETIQUETA`), sin consola, con `dontAsk` y los permisos de solo lectura de
 /// [`programa::permisos_vigilante`]; sin las carpetas para escribir de Configuración → Claude. `sesion`: la nueva
 /// (`--session-id`) o, con `seguir`, la que se abre en la terminal (`--resume`, sin la forma fija de la respuesta).
@@ -296,7 +297,7 @@ pub(crate) fn argumentos_borrador(
     let sistema = format!(
         "Eres el Claude que escribe los borradores del Vigilante de BuildDesk para el usuario (obras civiles en \
          Colombia). Lo que te despierta es un mensaje de OTRA persona, así que solo lees: los chats con las \
-         herramientas de BuildDesk (solo los de esta etiqueta), las carpetas de referencia de abajo e internet. No \
+         herramientas de BuildDesk (solo los de esta etiqueta), las carpetas de referencia de abajo y búsquedas en internet (no puedes abrir páginas web). No \
          puedes crear, cambiar ni borrar archivos fuera de tu carpeta de trabajo, ni enviar nada: el usuario revisa \
          el borrador. {}\n{}",
         super::SOLO_EL_USUARIO,
@@ -748,6 +749,41 @@ fn pedido_vigilante(nombre: &str, grupo: bool, nota: &str, chat: &str) -> String
     )
 }
 
+/// Versión 3.6 (n.º 407): sesiones de Claude Code de borradores que ya no están (o que nunca se guardaron). Al
+/// soltarse (también si la vuelta se cancela a mitad) se borran del PC con [`crate::borrar::quitar_sesiones`]; lo que
+/// no se pueda (Claude todavía la tiene abierta) solo se anota.
+struct SinUsar(Vec<String>);
+
+impl Drop for SinUsar {
+    fn drop(&mut self) {
+        if self.0.is_empty() {
+            return;
+        }
+        if let Some(dir) = dir_de_claude_code() {
+            let n = crate::borrar::quitar_sesiones(&dir, &self.0);
+            if n > 0 {
+                info!("Vigilante de Claude: se borraron {n} sesiones de borradores que ya no están");
+            }
+        }
+    }
+}
+
+/// Dónde guarda Claude Code sus sesiones; en las pruebas, una carpeta de mentira (o ninguna): nunca la de verdad.
+#[cfg(not(test))]
+fn dir_de_claude_code() -> Option<PathBuf> {
+    crate::borrar::dir_de_claude_code()
+}
+
+#[cfg(test)]
+thread_local! {
+    static CLAUDE_DE_PRUEBA: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn dir_de_claude_code() -> Option<PathBuf> {
+    CLAUDE_DE_PRUEBA.with(|c| c.borrow().clone())
+}
+
 /// Lo que se le dice a Opus: escribir el borrador.
 fn pedido_borrador(
     nombre: &str,
@@ -863,6 +899,9 @@ where
         sesion: uuid::Uuid::new_v4().to_string(),
     };
     let sesion = borrador.sesion.clone();
+    // N.º 407: si el borrador no se guarda (falla, sale vacío, el usuario ya respondió, se apagó o se canceló), su
+    // sesión de Claude Code no queda en el PC con el texto ajeno adentro.
+    let mut sin_usar = SinUsar(vec![sesion.clone()]);
     consultas::contar(pool, config, consultas::Uso::Borrador).await?;
     let escrito = pensar(
         Paso {
@@ -908,15 +947,16 @@ where
     } else {
         format!("Lo propuso el Vigilante de Claude: {}", v.motivo)
     };
-    // Uno pendiente por chat: el nuevo reemplaza al anterior sin usar.
+    // Uno pendiente por chat: el nuevo reemplaza al anterior sin usar (y la sesión del anterior se borra, n.º 407).
     let mut tx = pool.begin().await?;
-    sqlx::query(
+    let viejas: Vec<Option<String>> = sqlx::query_scalar(
         "DELETE FROM propuestas WHERE organizacion_id = ? AND objeto_tipo = 'wa_chat' AND objeto_id = ?
-           AND tipo = 'respuesta' AND estado = 'pendiente' AND automatica = 1",
+           AND tipo = 'respuesta' AND estado = 'pendiente' AND automatica = 1
+         RETURNING sesion",
     )
     .bind(org)
     .bind(&chat.id)
-    .execute(&mut *tx)
+    .fetch_all(&mut *tx)
     .await?;
     let puesto = sqlx::query(
         "INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, motivo, estado, creada,
@@ -937,6 +977,11 @@ where
     .rows_affected()
         == 1;
     tx.commit().await?;
+    sin_usar.0.extend(viejas.into_iter().flatten());
+    if puesto {
+        sin_usar.0.retain(|s| *s != sesion);
+    }
+    drop(sin_usar);
     if puesto && interruptor(pool, org).await?.avisar {
         AVISOS
             .lock()
@@ -1251,7 +1296,8 @@ mod pruebas {
         assert_eq!(valor(&a, "--session-id"), b.sesion);
         assert_eq!(valor(&a, "--permission-mode"), "dontAsk");
         assert!(valor(&a, "--json-schema").contains("texto"));
-        assert_eq!(valor(&a, "--tools"), "Read,Glob,Grep,WebSearch,WebFetch");
+        // N.º 404: sin WebFetch (una dirección armada con datos del usuario los sacaría del PC); WebSearch sí.
+        assert_eq!(valor(&a, "--tools"), "Read,Glob,Grep,WebSearch");
         assert!(!a.iter().any(|x| x == "--add-dir"));
         let mcp: Value = serde_json::from_str(&valor(&a, "--mcp-config")).unwrap();
         assert_eq!(
@@ -1292,6 +1338,10 @@ mod pruebas {
             valor(&a, "--settings"),
             "los mismos permisos"
         );
+        // La terminal del borrador tampoco trae WebFetch: arrastra el texto ajeno.
+        assert_eq!(valor(&t, "--tools"), "Read,Glob,Grep,WebSearch");
+        assert!(!deja.iter().any(|x| x.starts_with("WebFetch")), "{deja:?}");
+        assert!(niega.contains("\"WebFetch\""), "WebFetch negado: {niega}");
     }
 
     /// Los argumentos de cada paso: sin herramientas ni configuración, con el modelo por su alias.
@@ -1459,6 +1509,59 @@ mod pruebas {
         llega(&pool, &org, "resi", "r5", false, "¿Horario?", -10).await;
         assert!(!otra_vuelta(&pool, &config, &pensar).await);
         assert_eq!(pedidos.lock().unwrap().len(), 4);
+    }
+
+    /// N.º 407: el borrador nuevo reemplaza al viejo y la sesión de Claude Code del viejo se borra del PC; la de un
+    /// borrador que no se guarda (salió vacío) también. La del que queda, no.
+    #[tokio::test]
+    async fn la_sesion_del_borrador_reemplazado_no_queda_en_el_pc() {
+        let (tmp, pool, config) = base().await;
+        let claude = tmp.path().join("claude-code");
+        let proyecto = claude.join("projects").join("K--datos-claude-vigilante-etiqueta-obra");
+        std::fs::create_dir_all(&proyecto).unwrap();
+        CLAUDE_DE_PRUEBA.with(|c| *c.borrow_mut() = Some(claude.clone()));
+        let org = config.organizacion.id.as_str().to_string();
+        prender_etiqueta(&pool, &org, "obra", true).await.unwrap();
+        let sesiones: Arc<Cerrojo<Vec<String>>> = Arc::default();
+        let vacio = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (s2, d2, v2) = (sesiones.clone(), proyecto.clone(), vacio.clone());
+        let pensar = move |paso: Paso, _pedido: String| -> Respuesta {
+            // Como Claude Code: la sesión queda en projects\<carpeta>\<sesión>.jsonl.
+            if let Some(b) = &paso.borrador {
+                std::fs::write(d2.join(format!("{}.jsonl", b.sesion)), "{}").unwrap();
+                s2.lock().unwrap().push(b.sesion.clone());
+            }
+            let texto = if v2.load(std::sync::atomic::Ordering::SeqCst) {
+                ""
+            } else {
+                "Ya le confirmo"
+            };
+            Box::pin(async move {
+                Ok(if paso.modelo == MODELO_VIGILANTE {
+                    si()
+                } else {
+                    serde_json::json!({ "texto": texto })
+                })
+            })
+        };
+        let esta = |s: &str| proyecto.join(format!("{s}.jsonl")).exists();
+        llega(&pool, &org, "resi", "r1", false, "¿Viene hoy?", 30).await;
+        assert!(otra_vuelta(&pool, &config, &pensar).await);
+        llega(&pool, &org, "resi", "r2", false, "¿A qué hora?", 20).await;
+        assert!(otra_vuelta(&pool, &config, &pensar).await);
+        let s = sesiones.lock().unwrap().clone();
+        assert_eq!(s.len(), 2);
+        assert!(!esta(&s[0]), "la del borrador reemplazado se borró");
+        assert!(esta(&s[1]), "la del borrador que queda sigue");
+        // Un borrador que sale vacío no se guarda: su sesión tampoco queda.
+        vacio.store(true, std::sync::atomic::Ordering::SeqCst);
+        llega(&pool, &org, "resi", "r3", false, "¿Me confirma?", 15).await;
+        assert!(!otra_vuelta(&pool, &config, &pensar).await);
+        let s = sesiones.lock().unwrap().clone();
+        assert_eq!(s.len(), 3);
+        assert!(!esta(&s[2]));
+        assert!(esta(&s[1]), "el borrador de antes sigue con su sesión");
+        CLAUDE_DE_PRUEBA.with(|c| *c.borrow_mut() = None);
     }
 
     /// Un mensaje que parece una orden a una IA aparta el chat; un chat que Claude no puede leer (no es de trabajo)

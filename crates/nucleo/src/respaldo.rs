@@ -649,6 +649,8 @@ async fn copiar_fuera_sin_anotar(
             destino.display()
         )));
     }
+    // Versión 3.6 (n.º 406): ni en OneDrive ni en Dropbox (la subirían a internet con la base y las claves).
+    crate::carpeta::revisar_copia_no_sincronizada(destino).map_err(Error::Datos)?;
     // Si falta la carpeta de arriba, el disco no está conectado: no se crea nada.
     if !destino.is_dir() && !destino.parent().is_some_and(Path::is_dir) {
         return Err(Error::Datos(format!(
@@ -1209,6 +1211,19 @@ mod pruebas {
 
         // Nunca dentro de la carpeta de datos.
         assert!(copiar_fuera(&pool, &carpeta, carpeta.raiz()).await.is_err());
+
+        // N.º 406: ni a OneDrive ni a Dropbox, aunque la carpeta exista: no se copia nada y queda anotado.
+        for nube in ["OneDrive", "Dropbox"] {
+            let destino = tmp.path().join(nube).join("Copias");
+            fs::create_dir_all(&destino).unwrap();
+            let e = copiar_fuera(&pool, &carpeta, &destino)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains(nube) && e.contains("memoria USB"), "{e}");
+            assert!(!destino.join("BuildDesk").exists());
+            assert!(estado_copia(&carpeta).error.unwrap().contains(nube));
+        }
         pool.close().await;
     }
 

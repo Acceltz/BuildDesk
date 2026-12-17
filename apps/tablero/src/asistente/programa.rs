@@ -421,7 +421,8 @@ fn cerrar(
 /// (la carpeta de trabajo de la conversación) y, en `datos\claude-fijas`, las de las otras conversaciones
 /// (`todas`). Fuera del programa se niega solo lo que es de BuildDesk o de Claude Code: la copia externa de los
 /// respaldos (la base entera), la carpeta del conector viejo (su sesión de WhatsApp) y `~\.claude` (la sesión de
-/// Claude Code y sus ajustes). Claude no puede cambiar los ajustes de su propia carpeta.
+/// Claude Code y sus ajustes). Claude no puede cambiar los ajustes de su propia carpeta. Versión 3.6 (n.º 405): ni
+/// escribir lo que se saltaría el «sin consola» ([`de_claude_y_de_windows`]).
 fn negado(
     programa: &Path,
     datos: &Path,
@@ -467,13 +468,14 @@ fn negado(
     {
         fuera.push(format!("{}/**", patron(&c)));
     }
-    if let Some(casa) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
-        fuera.push(format!("{}/**", patron(&Path::new(&casa).join(".claude"))));
-    }
+    let (privado, sin_escribir) = de_claude_y_de_windows(&|k| std::env::var_os(k));
+    fuera.extend(privado);
     for x in fuera {
         niega.push(format!("Read({x})"));
         niega.push(format!("Edit({x})"));
     }
+    // `Edit(…)` niega también Write (probado a mano con el CLI, versión 3.6).
+    niega.extend(sin_escribir.into_iter().map(|x| format!("Edit({x})")));
     if let Some(p) = propia {
         let suya = patron(p);
         for archivo in [".claude/**", ".mcp.json", "CLAUDE.md", "CLAUDE.local.md"] {
@@ -481,6 +483,48 @@ fn negado(
         }
     }
     niega
+}
+
+/// Lo que «sin consola» no deja hacer por la puerta de atrás (versión 3.6, n.º 405): con Write o Edit, Claude podría
+/// dejar algo que corra solo o que cambie sus propios permisos (un programa en la carpeta Inicio de Windows, un perfil
+/// de PowerShell, un `CLAUDE.md`, `.mcp.json` o `.claude\settings.json` en cualquier carpeta, `~\.claude.json`).
+/// Devuelve (lo que no se lee ni se escribe, lo que no se escribe), sin `Read(` ni `Edit(`. `entorno` lee las
+/// variables (en las pruebas, unas falsas). Claude Code compara estas rutas sin mirar mayúsculas y con `\` o `/`
+/// (probado a mano con el CLI, versión 3.6).
+fn de_claude_y_de_windows(entorno: &dyn Fn(&str) -> Option<OsString>) -> (Vec<String>, Vec<String>) {
+    let mut privado = Vec::new();
+    // En cualquier carpeta de cualquier disco (`//**/` es desde la raíz).
+    let mut sin_escribir: Vec<String> = [
+        "CLAUDE.md",
+        "CLAUDE.local.md",
+        ".mcp.json",
+        ".claude/**",
+        "Microsoft.PowerShell_profile.ps1",
+        "profile.ps1",
+        "Start Menu/Programs/Startup/**",
+    ]
+    .iter()
+    .map(|x| format!("//**/{x}"))
+    .collect();
+    if let Some(casa) = entorno("USERPROFILE").or_else(|| entorno("HOME")) {
+        let casa = Path::new(&casa);
+        privado.push(format!("{}/**", patron(&casa.join(".claude"))));
+        privado.push(patron(&casa.join(".claude.json")));
+    }
+    if let Some(c) = entorno("CLAUDE_CONFIG_DIR").filter(|c| !c.is_empty()) {
+        privado.push(format!("{}/**", patron(Path::new(&c))));
+    }
+    let inicio = Path::new("Microsoft")
+        .join("Windows")
+        .join("Start Menu")
+        .join("Programs");
+    for (variable, carpeta) in [("APPDATA", "Startup"), ("ProgramData", "StartUp")] {
+        if let Some(raiz) = entorno(variable).filter(|c| !c.is_empty()) {
+            let p = Path::new(&raiz).join(&inicio).join(carpeta);
+            sin_escribir.push(format!("{}/**", patron(&p)));
+        }
+    }
+    (privado, sin_escribir)
 }
 
 /// Lo que Claude puede en una conversación que maneja el usuario (decisión 403, «control total menos la carpeta del
@@ -528,7 +572,8 @@ pub fn permisos_fija(programa: &Path, datos: &Path, config: &Config, fija: &Fija
 }
 
 /// Versión 3.5 (n.º 401 y 403): el Opus del Vigilante. Lo despierta el mensaje de otra persona, no el usuario: por eso
-/// SOLO LEE (las carpetas de referencia de su etiqueta, su propia carpeta, internet y el conector, que solo propone)
+/// SOLO LEE (las carpetas de referencia de su etiqueta, su propia carpeta, búsquedas en internet sin abrir páginas
+/// —n.º 404— y el conector, que solo propone)
 /// y solo escribe en su carpeta. Lo mismo vale al abrir su sesión en la terminal. Las prohibiciones de siempre
 /// mandan aunque una carpeta de referencia las contenga.
 pub fn permisos_vigilante(
@@ -543,15 +588,18 @@ pub fn permisos_vigilante(
         format!("Read({suya}/**)"),
         format!("Edit({suya}/**)"),
         "WebSearch".to_string(),
-        "WebFetch".to_string(),
         format!("mcp__{}__*", crate::claude::CONECTOR),
     ];
     deja.extend(carpetas.iter().map(|c| format!("Read({}/**)", patron(c))));
+    // Versión 3.6 (n.º 404): sin WebFetch, y negado aunque alguien lo agregue a sus herramientas: una dirección web
+    // armada con lo que leyó (`https://…/?d=<datos>`) sacaría los datos del usuario del PC.
+    let mut niega = negado(programa, datos, config, Some(propia), &[]);
+    niega.push("WebFetch".into());
     json!({
         "autoMemoryEnabled": false,
         "permissions": {
             "allow": deja,
-            "deny": negado(programa, datos, config, Some(propia), &[]),
+            "deny": niega,
             "blockWritesOutsideWorkingDirectories": true,
         },
     })
@@ -876,6 +924,20 @@ mod pruebas {
                 .iter()
                 .any(|r| r.starts_with("Read(") && r.ends_with("/.claude/**)"))
         );
+        // N.º 405: «sin consola» no se salta escribiendo algo que corra solo o que cambie los permisos de Claude, en
+        // ninguna carpeta (también la del código, que sí puede cambiar).
+        for regla in [
+            "Edit(//**/CLAUDE.md)",
+            "Edit(//**/CLAUDE.local.md)",
+            "Edit(//**/.mcp.json)",
+            "Edit(//**/.claude/**)",
+            "Edit(//**/Microsoft.PowerShell_profile.ps1)",
+            "Edit(//**/profile.ps1)",
+            "Edit(//**/Start Menu/Programs/Startup/**)",
+        ] {
+            assert!(niega.contains(&regla.to_string()), "falta {regla}");
+        }
+        assert!(niega.iter().any(|r| r.starts_with("Read(") && r.ends_with("/.claude.json)")));
         // Su carpeta queda libre (ninguna regla la toca entera ni toca el camino hasta ella), y el código no se niega
         // (el usuario solo pidió cerrar la carpeta del programa).
         let c = patron(&codigo);
@@ -923,6 +985,42 @@ mod pruebas {
         .unwrap();
         let v = permisos(&p2, &d2, &Config::de_fabrica());
         assert!(v.to_string().contains("Read(//c/conector/store/**)"), "{v}");
+    }
+
+    /// N.º 405: la carpeta Inicio de Windows (la del usuario y la de todos), `~\.claude.json` y `CLAUDE_CONFIG_DIR`
+    /// salen de las variables de entorno; sin ellas quedan los patrones de cualquier carpeta.
+    #[test]
+    fn sin_consola_tampoco_por_la_puerta_de_atras() {
+        let falso = |k: &str| -> Option<OsString> {
+            match k {
+                "USERPROFILE" => Some(r"C:\Users\u".into()),
+                "APPDATA" => Some(r"C:\Users\u\AppData\Roaming".into()),
+                "ProgramData" => Some(r"C:\ProgramData".into()),
+                "CLAUDE_CONFIG_DIR" => Some(r"D:\claude-config".into()),
+                _ => None,
+            }
+        };
+        let (privado, sin_escribir) = de_claude_y_de_windows(&falso);
+        assert_eq!(
+            privado,
+            [
+                "//c/Users/u/.claude/**",
+                "//c/Users/u/.claude.json",
+                "//d/claude-config/**"
+            ]
+        );
+        for regla in [
+            "//c/Users/u/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/**",
+            "//c/ProgramData/Microsoft/Windows/Start Menu/Programs/StartUp/**",
+            "//**/CLAUDE.md",
+            "//**/.claude/**",
+        ] {
+            assert!(sin_escribir.contains(&regla.to_string()), "falta {regla}");
+        }
+        let (privado, sin_escribir) = de_claude_y_de_windows(&|_| None);
+        assert!(privado.is_empty());
+        assert_eq!(sin_escribir.len(), 7);
+        assert!(sin_escribir.iter().all(|x| x.starts_with("//**/")));
     }
 
     /// Paso 4.5i: Claude Desktop y la terminal a mano leen el `.claude\settings.json` de la carpeta de cada
@@ -1014,11 +1112,15 @@ mod pruebas {
         let d = patron(&datos);
         for regla in [
             "Bash".to_string(),
+            "WebFetch".to_string(),
             format!("Read({d}/claves/**)"),
             format!("Read({d}/*.db*)"),
         ] {
             assert!(niega.contains(&regla), "falta {regla}");
         }
+        // N.º 404: busca en internet, pero no abre páginas (una dirección armada con datos los sacaría del PC).
+        assert!(deja.contains(&"WebSearch".to_string()));
+        assert!(!deja.iter().any(|x| x.starts_with("WebFetch")), "{deja:?}");
         assert!(
             deja.contains(&format!("Read({d}/**)")),
             "la escogió, pero lo negado gana"

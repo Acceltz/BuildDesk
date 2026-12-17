@@ -565,6 +565,20 @@ pub async fn hacer(
     que: Que<'_>,
     confirmacion: Option<&str>,
 ) -> Result<Cuanto> {
+    let claude = dir_de_claude_code();
+    hacer_con_claude(pool, carpeta, org, que, confirmacion, claude.as_deref()).await
+}
+
+/// [`hacer`] con la carpeta de Claude Code donde se borran las sesiones de lo borrado (en las pruebas, una de
+/// mentira; `None`: no se borra ninguna).
+pub async fn hacer_con_claude(
+    pool: &SqlitePool,
+    carpeta: &Carpeta,
+    org: &str,
+    que: Que<'_>,
+    confirmacion: Option<&str>,
+    claude: Option<&Path>,
+) -> Result<Cuanto> {
     let entera = es_entera(que);
     if entera {
         let previo = cuanto(pool, carpeta, org, que).await?;
@@ -594,12 +608,17 @@ pub async fn hacer(
         let ultimo = m.ultimo;
         let hecho = contar(&mut tx, carpeta.raiz(), org, m).await?;
         // Las conversaciones del panel de Claude que Claude Code guardó en este PC (fuera de la carpeta de datos), de los
-        // chats que se borran.
+        // chats que se borran. Versión 3.6 (n.º 407): también las de los borradores del Vigilante de esos chats
+        // (`propuestas.sesion`; con todo WhatsApp, las de todos los chats), que tienen adentro lo que escribieron.
         let sesiones: Vec<String> = sqlx::query_scalar(
-            "SELECT sesion FROM claude_conversaciones WHERE organizacion_id = ?
-               AND chat_id IN (SELECT id FROM temp.b_chats) AND sesion IS NOT NULL",
+            "SELECT sesion FROM claude_conversaciones WHERE organizacion_id = ?1
+               AND chat_id IN (SELECT id FROM temp.b_chats) AND sesion IS NOT NULL
+             UNION
+             SELECT sesion FROM propuestas WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'
+               AND (?2 OR objeto_id IN (SELECT id FROM temp.b_chats)) AND sesion IS NOT NULL",
         )
         .bind(org)
+        .bind(ultimo)
         .fetch_all(&mut *tx)
         .await?;
         aplicar(&mut tx, org, que, ultimo).await?;
@@ -654,9 +673,9 @@ pub async fn hacer(
     let (hecho, sesiones, accion, detalle) = r?;
     tracing::info!("Borrado ({accion}): {detalle}");
     if !sesiones.is_empty()
-        && let Some(dir) = dir_de_claude_code()
+        && let Some(dir) = claude
     {
-        let n = quitar_sesiones(&dir, &sesiones);
+        let n = quitar_sesiones(dir, &sesiones);
         tracing::info!("Se borraron {n} conversaciones guardadas por Claude Code");
     }
     // Los archivos, ya con la base al día. Lo que no se pueda queda apuntado para la próxima vez. Lo suelto, al
@@ -1278,6 +1297,45 @@ fn quitar_vacias(raiz: &Path, archivo: &Path) {
     }
 }
 
+/// Versión 3.6 (n.º 410): las carpetas de la copia semanal a otro disco (`<copia externa>\BuildDesk` y la
+/// `Tablero` de antes de la versión 3.2, si sigue ahí), si la copia está puesta en config.toml y el disco está
+/// conectado. No les cambia el nombre (eso lo hace la copia).
+fn copias_externas(carpeta: &Carpeta) -> Vec<std::path::PathBuf> {
+    let destino = match nucleo::config::Config::cargar(&carpeta.config()) {
+        Ok(c) => c.respaldo.copia_externa.trim().to_string(),
+        Err(_) => return Vec::new(),
+    };
+    if destino.is_empty() {
+        return Vec::new();
+    }
+    let destino = Path::new(&destino);
+    [
+        nucleo::respaldo::CARPETA_EXTERNA,
+        nucleo::respaldo::CARPETA_EXTERNA_VIEJA,
+    ]
+    .iter()
+    .map(|c| destino.join(c))
+    .filter(|d| d.is_dir() && !d.starts_with(carpeta.raiz()) && !carpeta.raiz().starts_with(d))
+    .collect()
+}
+
+/// Lo que el usuario borró tampoco se queda en la copia semanal: se borra el mismo archivo allá (la copia no es un
+/// espejo: solo se quita lo que se borra aquí). Un error allá (disco desconectado a mitad, archivo abierto) no
+/// frena el borrado de aquí: se anota en el registro.
+fn quitar_de_la_copia(externas: &[std::path::PathBuf], ruta: &str) {
+    for raiz in externas {
+        let archivo = raiz.join(ruta);
+        match std::fs::remove_file(&archivo) {
+            Ok(()) => quitar_vacias(raiz, &archivo),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => tracing::warn!(
+                "No se pudo borrar un archivo borrado de la copia en otro disco ({}): {e}",
+                raiz.display()
+            ),
+        }
+    }
+}
+
 async fn quitar(pool: &SqlitePool, org: &str, ruta: &str) -> Result<()> {
     sqlx::query("DELETE FROM archivos_por_borrar WHERE organizacion_id = ? AND ruta = ?")
         .bind(org)
@@ -1301,6 +1359,11 @@ pub async fn borrar_archivos(
     .fetch_all(pool)
     .await?;
     let (mut borrados, mut quedan) = (0, 0);
+    let externas = if lista.is_empty() {
+        Vec::new()
+    } else {
+        copias_externas(carpeta)
+    };
     for ruta in lista {
         if !segura(&ruta) || en_uso(pool, org, &ruta).await? {
             quitar(pool, org, &ruta).await?;
@@ -1311,10 +1374,12 @@ pub async fn borrar_archivos(
             Ok(()) => {
                 borrados += 1;
                 quitar_vacias(carpeta.raiz(), &completa);
+                quitar_de_la_copia(&externas, &ruta);
                 quitar(pool, org, &ruta).await?;
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 quitar_vacias(carpeta.raiz(), &completa);
+                quitar_de_la_copia(&externas, &ruta);
                 quitar(pool, org, &ruta).await?;
             }
             Err(e) => {

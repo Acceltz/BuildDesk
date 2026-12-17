@@ -229,7 +229,7 @@ pub fn ruta_de_datos(variable: Option<OsString>, programa: Option<PathBuf>) -> R
 }
 
 /// Raíces de OneDrive que Windows publica en variables de entorno.
-fn raices_sincronizadas() -> Vec<(PathBuf, &'static str)> {
+pub fn raices_sincronizadas() -> Vec<(PathBuf, &'static str)> {
     ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"]
         .into_iter()
         .filter_map(|v| std::env::var_os(v).filter(|r| !r.is_empty()))
@@ -263,6 +263,20 @@ pub fn revisar_no_sincronizada(ruta: &Path, raices: &[(PathBuf, &str)]) -> Resul
         }
     }
     Ok(())
+}
+
+/// Versión 3.6 (n.º 406): una copia (la completa `.builddesk` o la semanal a otro disco) lleva la base entera y las
+/// claves; no puede ir a una carpeta de OneDrive ni de Dropbox, que la subirían a internet. Devuelve el mensaje
+/// para el usuario.
+pub fn revisar_copia_no_sincronizada(destino: &Path) -> Result<(), String> {
+    match revisar_no_sincronizada(destino, &raices_sincronizadas()) {
+        Err(Error::CarpetaSincronizada { servicio, .. }) => Err(format!(
+            "la copia no puede ir a {} porque esa carpeta es de {servicio}, que la subiría a internet (la copia \
+             lleva la base entera y las claves); guárdela en una memoria USB o un disco externo",
+            destino.display()
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Minúsculas, barras de Windows y sin barra final: en Windows las rutas no distinguen mayúsculas.
@@ -322,6 +336,15 @@ mod pruebas {
                 otro => panic!("{ruta} debía negarse y dio {otro:?}"),
             }
         }
+    }
+
+    #[test]
+    fn una_copia_no_va_a_onedrive_ni_a_dropbox() {
+        let e = revisar_copia_no_sincronizada(Path::new(r"C:\Users\alguien\OneDrive\Copias\x.builddesk"))
+            .unwrap_err();
+        assert!(e.contains("OneDrive") && e.contains("memoria USB"), "{e}");
+        assert!(revisar_copia_no_sincronizada(Path::new(r"D:\Dropbox (Personal)")).is_err());
+        assert!(revisar_copia_no_sincronizada(Path::new(r"E:\Copias")).is_ok());
     }
 
     #[test]
