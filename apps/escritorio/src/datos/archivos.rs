@@ -1,4 +1,4 @@
-//! Versión 3.7: los archivos de WhatsApp que ocupan espacio (docs/contexto/decisiones-v37-avisos.md).
+//! Versión 3.7: los archivos de WhatsApp que ocupan espacio (08-decisiones n.º 448-451).
 //!
 //! - «Bajar archivos solos»: el interruptor general (config.toml, `[whatsapp] bajar_archivos`, viene prendido) y el
 //!   de cada chat («Como lo general», «Siempre» o «Nunca», `wa_chats.archivos`). Se cambian sin reabrir BuildDesk: el

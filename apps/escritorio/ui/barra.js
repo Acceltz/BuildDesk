@@ -1,4 +1,4 @@
-// Versión 3.7: la barra lateral de Claude (decisiones-v37-orquestador.md). Un panel a la derecha en todas las
+// Versión 3.7: la barra lateral de Claude (08-decisiones n.º 445). Un panel a la derecha en todas las
 // secciones que se abre y se cierra con Ctrl+J (o el botón «Claude» de arriba) y recuerda si quedó abierto. Ocupa su
 // propio espacio: no tapa botones. Es la conversación del orquestador (el Claude principal), con lo que el usuario
 // está mirando (la sección y el correo abierto) en el bloque de cada pregunta. En WhatsApp, con un chat abierto, es

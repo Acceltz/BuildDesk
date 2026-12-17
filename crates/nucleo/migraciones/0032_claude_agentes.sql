@@ -1,4 +1,4 @@
--- 0032 · Versión 3.7: el orquestador y sus agentes (decisiones-v37-orquestador.md). NUNCA se edita una vez corrida.
+-- 0032 · Versión 3.7: el orquestador y sus agentes (08-decisiones n.º 440). NUNCA se edita una vez corrida.
 -- Mismas reglas que la 0001: UUID y fechas en texto (ISO 8601, UTC), organizacion_id en todas las tablas.
 --
 -- 1. Los agentes que despliega el Claude principal (el orquestador) con la herramienta `desplegar_agente` del

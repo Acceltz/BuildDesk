@@ -1,4 +1,4 @@
-// Versión 3.7: la sección Claude como vista del orquestador (decisiones-v37-orquestador.md). A un lado la lista de
+// Versión 3.7: la sección Claude como vista del orquestador (08-decisiones n.º 444 y 446). A un lado la lista de
 // conversaciones: arriba el orquestador (el Claude principal), luego los agentes que desplegó y los borradores del
 // Vigilante, luego el Claude de cada etiqueta y abajo lo guardado; cada una con su estado. Al tocar una se ve entera
 // y, si se puede, se le escribe. claude.js arma la sección (verClaude) y la conversación del orquestador y de cada

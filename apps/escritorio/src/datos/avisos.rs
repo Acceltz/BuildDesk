@@ -1,4 +1,4 @@
-//! Versión 3.7: los avisos de Windows de lo que llega (docs/contexto/decisiones-v37-avisos.md).
+//! Versión 3.7: los avisos de Windows de lo que llega (08-decisiones n.º 452-456).
 //!
 //! Un aviso por cada mensaje de WhatsApp o correo **nuevo** de otra persona, en el momento: nunca el historial, lo
 //! importado ni la primera descarga. De WhatsApp solo avisa lo que el motor anotó como llegado en vivo

@@ -1,4 +1,4 @@
-//! Versión 3.7 (decisiones-v37-orquestador.md): la sección Claude como **vista del orquestador** y **Por clasificar
+//! Versión 3.7 (08-decisiones n.º 444 y 447): la sección Claude como **vista del orquestador** y **Por clasificar
 //! por correo**. Lo que hacen está en `tablero::asistente` (`fijas`, `agentes`, `clasificar`), con sus pruebas; aquí
 //! lo que pide la pantalla:
 //!

@@ -1,4 +1,4 @@
-//! Versión 3.7 (decisiones-v37-orquestador.md): los **agentes del orquestador**. Pedido del usuario: «un orquestador
+//! Versión 3.7 (08-decisiones n.º 437-442): los **agentes del orquestador**. Pedido del usuario: «un orquestador
 //! para todo whatsapp (y que sepa qué chats mirar) y que despliegue un agente cuando sea necesario».
 //!
 //! - El Claude principal (el orquestador) despliega un agente con la herramienta `desplegar_agente` del conector:

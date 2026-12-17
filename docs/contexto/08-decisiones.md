@@ -2777,3 +2777,273 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
 436. *Versión 3.6 (revisión).* **Los números de las pruebas se ven falsos.** Teléfonos: solo `5730000000xx` (los
     `5700000000xx` pasaron a `5730000000` + otros dos dígitos, sin chocar con los que ya había); identificadores
     internos (LID): `100000000000xx`. Nada de nombres de empresas: «OneDrive - Empresa».
+
+## 2026-12-17 · Versión 3.7 (0.3.7)
+
+### Versión 3.7: el orquestador, sus agentes, la barra lateral y los modelos
+
+Pedidos del usuario: «un orquestador para todo whatsapp (y que sepa qué chats mirar) y que despliegue un agente cuando
+sea necesario. Este orquestador tiene al vigilante»; «en el apartado claude, que aparezca el claude principal que es
+el orquestador y los otros claude abiertos y/o archivados y antiguos»; «que claude pueda proponer cómo clasificar los
+correos en el apartado "por clasificar", ponle una barra lateral a claude. Desde configuración déjame elegir el modelo
+a usar»; «"por clasificar" me muestra por remitente y no por correo, creo que debería mostrar de qué cuenta es
+también».
+
+437. *Versión 3.7.* **El orquestador es el Claude principal de siempre** (`fijas.rs`, `Ambito::Principal`), no uno
+    nuevo. Sus instrucciones dicen que reparte el trabajo, que pregunta si algo es ambiguo (qué persona, chat,
+    proyecto o qué se pide; nunca adivina entre dos personas), que despliega un agente por persona, chat o tarea y le
+    cuenta al usuario a quién asignó qué, que nunca envía nada y que si cree que hay que mirar otro chat o prender el
+    Vigilante en otra etiqueta lo **propone** (no lo cambia). Como con `--resume` Claude Code se queda con las
+    instrucciones de la primera vez (n.º 413), lo esencial va también en el bloque `<contexto_de_buildDesk>` de cada
+    pregunta: una conversación del principal que ya existía sabe desde la primera pregunta que es el orquestador
+    (desde el n.º 464, solo en la primera pregunta después de que cambien sus instrucciones).
+
+438. *Versión 3.7.* **Herramientas solo del orquestador** en el conector: `desplegar_agente {tarea, etiqueta?,
+    chats?[]}`, `agentes` (cómo van y su resumen, que llega como dato no confiable porque lo escribió un agente que
+    leyó a otras personas) y `etiquetas` (id, nombre, si tiene Claude y si el Vigilante la mira). Además, en `chats`
+    el orquestador ve las etiquetas de cada chat, si el usuario dejó leer uno que no es de trabajo
+    (`claude_lee_siempre`) y si el Vigilante lo mira (`vigilado`); el Claude de una etiqueta no ve eso (no sabe de las
+    demás). Se prenden con `TABLERO_ORQUESTADOR=1`, que BuildDesk pone solo en el conector del principal (panel,
+    sección Claude, barra y su «Abrir en terminal»); un conector tapado a una etiqueta o a unos chats nunca es
+    orquestador aunque la tenga.
+
+439. *Versión 3.7.* **Desplegar pide alcance.** Un agente sin etiqueta ni chats no se despliega: el error le dice al
+    orquestador que le pregunte al usuario. La etiqueta va por id o por nombre («Madre › Sub», sin importar
+    mayúsculas; si hay dos iguales, pide el id); nunca Personal. Los chats deben ser de los que Claude puede leer y,
+    con etiqueta, de esa etiqueta. Hasta 30 chats por agente y 12 esperando en la fila (que una conversación desbocada
+    no llene el PC de agentes).
+
+440. *Versión 3.7.* **Migración 0032.** `claude_agentes` (id, organizacion_id, etiqueta_id, chats JSON, tarea, estado
+    de una lista fija `en_fila | trabajando | espera_usuario | terminado | fallo | detenido`, sesion, creado,
+    empezado, terminado, resumen, modelo, y además `pedido` —lo que falta decirle— y `archivado`). Lo hablado con cada
+    agente va en una tabla aparte, `claude_agentes_mensajes` (se borra con el agente), y no en
+    `claude_conversaciones`: su `tipo` tiene un CHECK que no admite «agente» y cambiarlo pedía rehacer la tabla con
+    sus mensajes. Las consultas de los agentes (`agente`) y de «Que Claude proponga» (`clasificar`) también se cuentan
+    (se rehace `claude_consultas` como en la 0029).
+
+441. *Versión 3.7.* **La fila de agentes** (`asistente/agentes.rs`) corre en el servicio como el Vigilante: mira la
+    base cada 2 s, como mucho **dos a la vez**, cada turno con **15 minutos** como mucho (al vencer se cierra Claude y
+    queda «falló»). Cada agente es Claude Code oculto (sin ventana, `programa::correr_con_pid`), con su sesión, el
+    conector tapado a su etiqueta (`TABLERO_ETIQUETA`) o a sus chats (`TABLERO_CHATS`: `claude_chats` solo esos y
+    ningún correo), las carpetas de referencia de su etiqueta en sus instrucciones y el modelo de «agentes». Lo
+    despierta el usuario (a través del orquestador), así que tiene los permisos de las conversaciones del usuario (n.º
+    403): control de archivos menos la carpeta del programa, sin consola, y dentro del programa solo escribe en
+    `datos\claude-agentes\<id>` (`programa::permisos_agente`; `claude-agentes` se agregó a lo que se niega de
+    `datos`). Su resultado son propuestas (herramienta `proponer`) y un resumen corto con forma fija (`--json-schema`:
+    `resumen`, `necesita_al_usuario`) que queda en la base: «Espera su respuesta» si necesita al usuario, si no
+    «terminado». El usuario le puede escribir después: vuelve a la fila con eso y sigue su sesión (`--resume`) o, si
+    la sesión ya no está en el PC, una nueva con lo hablado (`con_historial`). Al arrancar el servicio, uno que quedó
+    «trabajando» (BuildDesk se cerró en medio) queda «falló» y se le puede escribir para que siga.
+
+442. *Versión 3.7.* **«Detener»** marca el agente «detenido» en la base primero (así su resultado, si llega, no lo
+    pisa) y cierra el proceso por su número (`programa::matar`, `TerminateProcess` del propio Windows: no se abre
+    ningún programa externo). Si se tocó desde otro programa, la vuelta siguiente de la fila lo ve y lo cierra. Lo que
+    ya propuso queda.
+
+443. *Versión 3.7.* **El Vigilante sigue igual** (no despliega agentes): su Opus es de solo lectura porque lo
+    despierta otra persona (n.º 401 y 403), con otro esquema y otros tiempos; pasarlo por la fila de agentes le habría
+    dado los permisos del usuario o habría pedido otra clase de agente. Lo pedido («este orquestador tiene al
+    vigilante») se cumple así: cada borrador del Vigilante aparece en la lista como «Vigilante · <chat>» con su sesión
+    (`propuestas.sesion`) para leerla y «Abrir en terminal» (con sus mismos permisos de solo lectura), el orquestador
+    sabe en `chats` qué chats vigila y sus instrucciones lo cuentan como parte de su equipo. A un borrador del
+    Vigilante no se le escribe desde la lista (sería darle órdenes a una sesión que ya tiene adentro texto de otra
+    persona): se abre en la terminal.
+
+444. *Versión 3.7.* **La lista de conversaciones** (sección Claude, a un lado): arriba el orquestador; luego los
+    agentes y los borradores pendientes del Vigilante; luego el Claude de cada etiqueta; abajo «Guardadas» (cerradas,
+    las de cada chat del paso 4.5d, de etiquetas sin Claude, agentes archivados y borradores ya usados o descartados),
+    de la más nueva a la más vieja. Estados: «Trabajando» (Claude contestando, o agente en fila o trabajando), «Espera
+    su respuesta» (agente que necesita al usuario, borrador pendiente), «Abierta», «Archivada» y «Antigua» (la sesión
+    ya no está en `~\.claude`: se lee lo guardado en BuildDesk). «Archivar» del orquestador o de una etiqueta es lo de
+    «Empezar otra conversación» (ahora «Archivar y empezar otra»). «Desarchivar» (o «Seguir» en una antigua) vuelve a
+    abrir una guardada: la abierta de ese ámbito queda guardada; si su sesión ya no está, la próxima pregunta empieza
+    una nueva con lo guardado (lo que ya hacía `seguir_en`). Una conversación de un chat del paso 4.5d sigue en el
+    orquestador. La lista se pone al día sola cada 4 s mientras algo trabaja, sin tocar lo que se está escribiendo. Un
+    agente de un solo chat lleva en la lista el nombre de ese chat («Agente · Proveedor de concreto»); uno con
+    etiqueta, el de la etiqueta.
+
+445. *Versión 3.7.* **La barra lateral de Claude** (`ui/barra.js`): a la derecha en todas las secciones, se abre y se
+    cierra con **Ctrl+J** (el atajo que ya abría el panel del chat) o el botón «Claude» de arriba, y recuerda si quedó
+    abierta (viene abierta, como el panel del chat). Ocupa su propia columna: no tapa botones. Fuera de WhatsApp es la
+    conversación del orquestador (la misma de la sección Claude), y cada pregunta lleva en su bloque la sección y, en
+    Correo, el correo abierto (solo si es de trabajo; remitente y asunto como dato no confiable; si no es de trabajo,
+    se le dice a Claude que no lo puede leer). En WhatsApp con un chat abierto es el panel de Claude de ese chat de
+    siempre, con sus reglas (n.º 394: solo lo preguntado desde ese chat; «Para:», «Enviar» con confirmación, «Abrir en
+    terminal»). En la sección Claude no se muestra (allí la conversación está al centro). Mide 360 px (320 px con
+    ventanas de 1500 px o menos, 300 px con 1250 o menos); con ella abierta, el buscador de arriba se encoge para que
+    el título de la sección no se corte.
+
+446. *Versión 3.7.* **El modelo de cada uso** (Configuración → Claude, `[claude.modelos]` en config.toml): principal y
+    etiquetas, agentes, filtro del Vigilante, borradores del Vigilante, resumen del día, reglas (también «Que Claude
+    proponga») y listas. Opciones «Opus», «Sonnet», «Haiku» y «El de Claude Code» (vacío: sin `--model`). Los de
+    fábrica son los de antes (filtro Haiku, borrador Opus, lo demás sin `--model`); un config.toml sin esa parte se
+    lee con esos y uno desconocido no se guarda. Cada línea dice para qué sirve y cuánto cuesta en palabras (sin
+    precios, que cambian). Se guardan sin reabrir BuildDesk (n.º 462).
+
+447. *Versión 3.7.* **Por clasificar por correo**: un correo por fila (asunto, fecha, quién y la cuenta que lo
+    recibió), filtro por cuenta, «Agrupar por remitente» vuelve a la vista de antes. El contrato se pone a cada
+    correo; «y los próximos de esta persona» también se lo pone a los demás de esa persona que esperan en la lista y
+    deja la regla del remitente (lo que aprendía antes). «Que Claude proponga»: `claude -p` sin herramientas y con
+    respuesta fija, como las reglas, con el modelo de «reglas»; recibe hasta 60 correos de trabajo sin contrato
+    (remitente, asunto y comienzo del texto como dato no confiable), los contratos y las etiquetas (sin Personal);
+    solo valen correos de la lista, códigos que existen y etiquetas que existen (Claude no crea etiquetas desde aquí).
+    Las propuestas salen junto a cada correo con «Aceptar» y «Descartar», y «Aceptar todas». Se cuenta en las
+    consultas del día.
+
+### Versión 3.7: archivos de WhatsApp, avisos de Windows y correo con formato
+
+Palabras del usuario: «que haya la opción de desactivar la descarga automática de archivos, eso puede llenar la
+memoria rápido, déjala prendida por defecto pero al momento de ver el almacenamiento que me deje borrarla (y
+redescargarla en un futuro) y por chat» y «que BuildDesk avise en caso de mensaje o correo nuevo, y de quién, si tiene
+foto de perfil que aparezca, lo mismo con las imágenes embebidas dentro de los correos o los propios usuarios que las
+envían».
+
+448. *Versión 3.7.* **«Bajar archivos solos», general y por chat.**
+    - General en Configuración → WhatsApp, en `config.toml` (`[whatsapp] bajar_archivos`, prendido si falta). Prendido
+      hace lo de siempre: se bajan solos los archivos de los chats de trabajo. Apagado: no se baja nada solo y cada
+      archivo sale con «Bajar» (el «a pedido» de siempre).
+    - Por chat (`wa_chats.archivos`, migración 0033): vacío = «Como lo general», «siempre» (aunque no sea de trabajo o
+      el general esté apagado) o «nunca». En el menú del chat (botón «Avisos y archivos» y clic derecho).
+
+449. *Versión 3.7.* **Se cambian sin reabrir BuildDesk.**
+    - La app escribe `config.toml` directamente (no por `guardar_config`, que reabre) y el servicio lee el general en
+      cada vuelta (`sincronizar::revisar_con` con `Opciones`). El comando `config` devuelve lo que hay en
+      `config.toml` (si no, otra sección que se guarde después pisaría el cambio).
+    - Al cambiar un interruptor, lo pendiente se pone al día (`chats::poner_al_dia_archivos`): lo que ya no se baja
+      solo queda con «Bajar» y lo que sí, sale de «a pedido». Un «Bajar» pedido a mano en un chat que pasa a «Nunca»
+      se cancela. La cola de descargas (`SQL_COLA`) también mira los interruptores.
+
+450. *Versión 3.7.* **«Ver qué ocupa»** (Configuración → Espacio en disco): cada chat con lo que ocupan sus archivos,
+    de mayor a menor. Un archivo que está en varios chats (la misma foto reenviada) se guarda una vez y se cuenta una
+    vez, en una fila aparte «En varios chats a la vez»; esos no se borran desde un chat mientras otro chat los tenga.
+
+451. *Versión 3.7.* **«Borrar archivos de este chat».**
+    - Por tipo (todos, fotos, videos, audios, documentos) y por antigüedad (cualquier fecha, más de 1, 3 o 6 meses,
+      por la fecha del mensaje). Antes, la confirmación dice cuánto se libera y avisa que WhatsApp borra sus copias
+      con el tiempo (lo viejo puede no volver; sale «Pedir a quien lo envió», 0.3.6).
+    - Se quita solo el archivo, y solo si ningún otro mensaje (fuera de lo escogido) ni ningún correo (adjunto o
+      `.eml`) usa esa ruta. El mensaje y su ficha se quedan: `wa_adjuntos.borrado` (la fecha), sin huella y «a
+      pedido». Así nunca se vuelve a bajar solo y en el chat sale «Bajar de nuevo» (el «Bajar» de siempre,
+      `pedir_archivo`, que quita la marca). El texto de un audio ya pasado a texto se queda. Si un archivo no se puede
+      borrar (abierto en otro programa), sus filas vuelven a como estaban y se dice cuántos.
+    - No se usa `tablero::borrar` (el de borrar un chat entero): ese considera «en uso» cualquier fila con la ruta, y
+      aquí las filas se quedan. La copia semanal a otro disco no se toca ni se anota en `copia-por-quitar.txt` (n.º
+      427): aquí el mensaje se queda y la copia es justamente el respaldo de lo que se borró para liberar espacio. Lo
+      que se vuelve a bajar pasa por `Carpeta::escribir` y queda con la marca de internet (n.º 434).
+    - Las carpetas del mes y del chat que quedan vacías se quitan (nunca `whatsapp\medios`).
+
+452. *Versión 3.7.* **Un aviso de Windows por cada mensaje de WhatsApp o correo nuevo de otra persona, en el
+    momento.** Reemplaza al aviso de los chats vigilados (`avisar_vigilados` y el `datos::avisos` de antes salen; el
+    botón «Vigilar» sigue y sirve para el nivel «Solo los vigilados»).
+
+453. *Versión 3.7.* **Nunca lo viejo.**
+    - De WhatsApp solo avisa lo que el motor anotó como llegado en vivo (`Panel::anotar_para_avisar` en
+      `anotar_llegados`; el historial, lo importado, la copia del celular y el cable no pasan por ahí). Lo que el
+      motor anotó pero todavía no está guardado se busca otra vez en las próximas 5 vueltas. Un mensaje «en vivo»
+      escrito hace más de 30 minutos (el celular estuvo apagado) no avisa.
+    - Del correo, lo que entra a la base después de abrir BuildDesk (marca en memoria con el último `rowid`), en
+      «recibidos», de una cuenta que ya había terminado su primera lectura antes de esa vuelta, con fecha de los
+      últimos 2 días y que no venga de una cuenta propia.
+
+454. *Versión 3.7.* **Configuración → Avisos y «Silenciar avisos».**
+    - `[avisos]` en `config.toml`, se guarda sin reabrir. WhatsApp: «Todos los chats» (así viene), «Solo los de
+      trabajo» (trabajo y vigilados), «Solo los vigilados» o «Ninguno». Correo: «Los que escribe una persona» (así
+      viene; nunca los automáticos ni los boletines), «Solo los urgentes» (P1) o «Ninguno». Botón «Probar un aviso»
+      (texto de ejemplo y una foto de perfil guardada, si hay).
+    - «Silenciar avisos» por chat (`wa_chats.silenciado`, 0033), en el menú del chat: gana sobre todo.
+
+455. *Versión 3.7.* **Ráfagas y lo que ya se ve.**
+    - Los mensajes seguidos del mismo chat (menos de 20 s entre uno y otro) salen como un aviso que se reemplaza:
+      «Comité de obra · 3 mensajes nuevos» (etiqueta del aviso de Windows = el chat).
+    - No avisa si ese chat está abierto en la pantalla y la ventana de BuildDesk está al frente (con el foco, visible
+      y sin minimizar). La pantalla le dice a BuildDesk qué chat tiene a la vista (`chat_abierto`).
+
+456. *Versión 3.7.* **Qué dice el aviso, su foto y qué abre.**
+    - Título = el chat o grupo; texto = quién escribió (en un grupo; el nombre de la 0.3.6, nunca un LID) y la primera
+      línea (o «Foto», «Audio»…). Correo: título = quien lo envía («URGENTE · …» si es P1), texto = el asunto.
+    - Foto: la de perfil de quien escribió (por su número, su LID o la pareja guardada en `wa_contactos`) o, si no
+      hay, la del grupo; de los correos, la de WhatsApp de la ficha de Personas que tiene esa dirección. Va en círculo
+      en lugar del logo (`appLogoOverride`, `hint-crop="circle"`), desde `datos\whatsapp\fotos` (se comprueba que esté
+      dentro de esa carpeta). Sin foto, el aviso sale sin imagen.
+    - Al tocarlo se abre ese chat (`abrir-chat`) o ese correo (`abrir-correo`, nuevo). La regla es pura y se prueba
+      sin mostrar avisos (`datos::avisos`); `avisar.rs` la junta con la ventana.
+
+457. *Versión 3.7.* **La foto de quien escribe en la lista de correos.** Un círculo pequeño antes del nombre: la foto
+    de WhatsApp si la ficha de Personas de esa dirección tiene un número con foto (`fotos_remitentes`, servida por
+    `foto_chat` de la 3.3); si no, la inicial con un color fijo por dirección. También junto al nombre al abrir el
+    correo. Nunca Gravatar ni otro servicio de afuera: las direcciones de sus contactos no salen del PC.
+
+458. *Versión 3.7.* **El correo con formato: se guarda el HTML y las imágenes de dentro.** `lectura.rs` guarda también
+    el HTML (`correos.html`, hasta 2 MB) y las partes con Content-ID como adjuntos con su `content_id`
+    (`adjuntos.content_id`, 0033); una parte que ya estaba como adjunto no se repite. Los correos de antes no tienen
+    HTML y se ven como siempre (no se vuelven a leer los `.eml`). `cid:` → la imagen sale del adjunto guardado, como
+    `data:` (las imágenes de dentro ya no se repiten abajo).
+
+459. *Versión 3.7.* **Se limpia cada vez que se muestra y va en un marco aislado.**
+    - El HTML se guarda tal como llegó y se limpia al mostrarlo con `ammonia` (así una mejora de la limpieza vale
+      también para lo ya guardado): sin scripts, formularios, marcos, objetos ni eventos; los estilos se quedan.
+      Enlaces solo `https`, `http` y `mailto`.
+    - Marco: `<iframe sandbox="allow-same-origin">` (sin `allow-scripts`, sin ventanas nuevas ni navegar), con su
+      propia regla de seguridad (`default-src 'none'; img-src data:; style-src 'unsafe-inline'`) además de la de la
+      app. `allow-same-origin` es para medir su alto y atrapar los clics en los enlaces; sin scripts dentro, no le da
+      nada al correo.
+
+460. *Versión 3.7.* **Imágenes de internet bloqueadas por defecto** (sirven para saber cuándo y desde dónde se abrió
+    el correo).
+    - Botones «Mostrar solo esta vez» y «Mostrar siempre de este remitente» (`correo_imagenes_permitidas`, por
+      dirección; «Dejar de mostrarlas» lo quita).
+    - Aun permitidas, las baja BuildDesk (`reqwest`, 15 s, solo imágenes que no sean SVG, hasta 5 MB cada una y 40 por
+      correo; solo `https` y con nombre de servidor: nunca una dirección IP, `localhost` ni `.local`) y van como
+      `data:`: el marco nunca se conecta a internet.
+
+461. *Versión 3.7.* **Los enlaces y «Ver solo el texto».** Los enlaces se abren con el «abrir» de siempre (solo
+    `https`, en el navegador), nunca dentro del marco; al pasar el ratón se ve a dónde van. Un `http` no se abre (se
+    dice a dónde iba). «Ver solo el texto» cambia al texto de siempre.
+
+### Al juntar la versión 3.7
+
+462. *Versión 3.7.* **Los modelos se cambian sin reabrir BuildDesk** (cambia el n.º 446; pedido del usuario: no
+    reiniciar la app salvo que haga falta de verdad).
+    - Configuración → Claude guarda solo `[claude.modelos]` en `config.toml` (`Config::guardar_modelos`, comando
+      `guardar_modelos`), como los avisos y «Bajar archivos solos».
+    - Cada llamada a Claude lee los modelos de ese archivo (`Config::modelos`: la configuración recuerda de qué
+      archivo salió; si no se puede leer, los de memoria): el orquestador y las etiquetas, los agentes al desplegarse,
+      el Vigilante, el resumen, las reglas, «Que Claude proponga» y las listas. Lo que ya está trabajando sigue con el
+      de antes.
+    - Una prueba guarda otro modelo con la configuración ya abierta y mira que los argumentos de la llamada siguiente
+      cambien.
+
+463. *Versión 3.7.* **Borrar un chat lo saca de los agentes** (lo que quedaba pendiente en el punto L del
+    orquestador).
+    - Al borrar un chat, un número o todo WhatsApp, su id sale de `claude_agentes.chats`. Un agente con etiqueta o con
+      otros chats sigue con lo demás.
+    - Uno sin etiqueta que se queda sin ningún chat pasa a «terminado» con el resumen «Se borraron sus chats.»: lo
+      hablado con él se borra (tiene lo que leyó de esos chats; queda solo esa línea), su sesión de Claude Code se
+      borra con las de los chats, su carpeta `datos\claude-agentes\<id>` también, y si estaba trabajando se cierra por
+      su número de proceso. Ya no se le puede escribir (no vería nada): se le pide otro al orquestador.
+    - Borrar una cuenta de correo quita también el «Mostrar siempre las imágenes» de los remitentes que solo le
+      escribían a esa cuenta (los mismos cuyas reglas de contrato se van). Lo de la 0033 en un chat (silenciado,
+      archivos por chat, archivos ya borrados) se va con sus filas.
+    - Las pruebas que recorren todas las tablas al borrar siembran ahora `claude_agentes`, `claude_agentes_mensajes` y
+      `correo_imagenes_permitidas`.
+
+464. *Versión 3.7.* **El bloque de cada pregunta a Claude es corto** (cambia el n.º 413). Pregunta del usuario: «¿cómo
+    sabe el agente a qué conversación me refiero? No me digas que manda un prompt gigante en cada mensaje». Antes cada
+    pregunta llevaba unos 3,5 KB (las instrucciones del chat abierto, las del orquestador y lo pendiente) que además
+    se acumulaban en el historial.
+    - Lo fijo va solo en las instrucciones (`--append-system-prompt`): cómo proponer en el chat abierto, el borrador
+      para otro chat, la nota, las reglas del orquestador y lo de «sin bloque no hay chat abierto».
+    - Como con `--resume` Claude Code se queda con las instrucciones de la primera vez, cada conversación guarda la
+      huella de las instrucciones con que se armó su sesión (`claude_conversaciones.instrucciones`, en la 0033: es de
+      esta misma versión y todavía no corrió en ningún lado). Si al preguntar la huella es otra, ese turno lleva una
+      vez las instrucciones nuevas en el bloque y se guarda la huella nueva.
+    - El bloque queda en una o dos líneas: el chat abierto (id, nombre como dato no confiable, contrato y si tiene
+      nota) o «Sin chat abierto.», lo que mira en la pantalla (la sección y el correo abierto, solo asunto y
+      remitente: nunca el HTML) y la hora. Si es igual al del turno anterior de esa sesión (`ultimo_contexto`), solo
+      «sin cambios» y la hora. Lo hablado en la terminal o en Claude Desktop (sin bloque) borra ese recuerdo: la
+      pregunta siguiente lo lleva completo.
+    - Lo pendiente ya no se empuja: el orquestador tiene la herramienta `pendientes` (solo lectura, lo mismo que daba
+      el bloque) y sus instrucciones dicen que la use si el usuario pregunta qué hay pendiente o antes de repartir
+      trabajo. Sin resumen del día en el primer turno (lo más simple).
+    - La nota del chat la lee Claude con la herramienta `nota` (el bloque solo dice que tiene); el contrato va en la
+      línea del chat.

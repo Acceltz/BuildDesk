@@ -1,4 +1,4 @@
-//! Versión 3.7: el correo con formato (docs/contexto/decisiones-v37-avisos.md).
+//! Versión 3.7: el correo con formato (08-decisiones n.º 458-461).
 //!
 //! El HTML se guarda tal como llegó (`correos.html`) y se limpia cada vez que se muestra, con `ammonia`: sin scripts,
 //! sin formularios, sin marcos ni nada que se ejecute. La pantalla lo pone en un marco aislado (iframe con `sandbox`

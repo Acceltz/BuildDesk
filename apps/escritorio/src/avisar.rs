@@ -1,4 +1,4 @@
-//! Versión 3.7: cuándo sale un aviso de Windows por lo que llega (docs/contexto/decisiones-v37-avisos.md). La regla
+//! Versión 3.7: cuándo sale un aviso de Windows por lo que llega (08-decisiones n.º 452-456). La regla
 //! está en `datos::avisos` (probada sin mostrar nada); aquí se junta con la ventana: qué chat está abierto, si la
 //! ventana está al frente, los mensajes seguidos de un chat en un solo aviso, y qué se abre al tocarlo.
 

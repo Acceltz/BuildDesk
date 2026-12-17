@@ -148,7 +148,7 @@ verificar el código o para otros sistemas): no entran al programa. Salen del lo
 
 Ninguna es GPL ni AGPL.
 
-Versión 3.7 (el correo con formato, `docs/contexto/decisiones-v37-avisos.md`), revisado el 2026-12-17:
+Versión 3.7 (el correo con formato, 08-decisiones n.º 458-460), revisado el 2026-12-17:
 
 | Librería | Versión | Licencia | Para qué |
 |---|---|---|---|

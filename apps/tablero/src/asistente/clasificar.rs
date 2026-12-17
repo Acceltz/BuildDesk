@@ -1,4 +1,4 @@
-//! Versión 3.7 (decisiones-v37-orquestador.md): «Que Claude proponga» en **Por clasificar**. Pedido del usuario:
+//! Versión 3.7 (08-decisiones n.º 447): «Que Claude proponga» en **Por clasificar**. Pedido del usuario:
 //! «que claude pueda proponer cómo clasificar los correos en el apartado "por clasificar"».
 //!
 //! Como las reglas: `claude -p` sin herramientas ni configuración y con respuesta de forma fija, con el modelo de

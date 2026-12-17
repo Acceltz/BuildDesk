@@ -1,5 +1,5 @@
 -- 0033 · Versión 3.7: archivos de WhatsApp por chat, avisos de Windows y correo con formato
--- (docs/contexto/decisiones-v37-avisos.md). NUNCA se edita una vez corrida. Mismas reglas que la 0001: UUID y fechas
+-- (08-decisiones n.º 448-464). NUNCA se edita una vez corrida. Mismas reglas que la 0001: UUID y fechas
 -- en texto, organizacion_id en todas las tablas.
 
 -- 1. Bajar archivos solos, por chat. NULL: «Como lo general» (el interruptor de Configuración → WhatsApp, que baja

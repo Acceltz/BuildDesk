@@ -81,18 +81,23 @@ apps/tablero      ejecutable de consola builddesk-consola.exe (servicio, estado,
                   responde solo; 4.5i: fijas.rs el Claude principal y uno por etiqueta, consultas.rs la cuenta de
                   consultas del día (sin tope desde la 3.4), pendientes.rs, terminal.rs «Abrir en terminal»; listas.rs
                   el Claude de las listas, 4.7d; versión 3.4: vigilante.rs el Vigilante de Claude; versión 3.5:
-                  carpetas.rs las carpetas de referencia de cada etiqueta);
+                  carpetas.rs las carpetas de referencia de cada etiqueta; versión 3.7: agentes.rs los agentes del
+                  orquestador y clasificar.rs «Que Claude proponga» en Por clasificar);
                   versión 3.1: copia.rs (la copia completa: exportar todo a un .builddesk y cargarlo; antes .tablero) y
                   servicio/cuentas.rs (borrar una cuenta o un número con el servicio andando, sin reiniciar)
 apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras está abierta; ui/ es la pantalla
                   (HTML/CSS/JS sin npm); src/datos.rs lo que pide la pantalla (probado), con un archivo por tema en
                   src/datos/ (cable, celular, claude, listas, stickers, historial, conector_viejo…) y sus comandos en
-                  src/comandos_<tema>.rs; src/main.rs la ventana; src/avisos.rs los avisos de Windows de los chats
-                  vigilados; versión 3.1: ui/botones.js (botones de tamaño fijo y confirmar), ui/menu.js (menú del
+                  src/comandos_<tema>.rs; src/main.rs la ventana; src/avisos.rs el aviso de Windows (desde la 3.7,
+                  src/avisar.rs decide cuándo sale: lo nuevo de otra persona); versión 3.1: ui/botones.js (botones de tamaño fijo y confirmar), ui/menu.js (menú del
                   clic derecho), ui/copia.js con src/datos/copia.rs y src/comandos_copia.rs (copia completa)
                   versión 3.3: ui/cada_chat.js con src/datos/cada_chat.rs (foto de cada chat, «Claude puede leer este chat»)
                   versión 3.4: ui/vigilante.js (el Vigilante en la barra de abajo, en Configuración → Claude y en las etiquetas)
                   versión 3.5: subetiquetas (Configuración → Etiquetas en app.js) y carpetas de referencia (claude.js)
+                  versión 3.7: ui/orquestador.js (la sección Claude y el modelo de cada uso), ui/barra.js (la barra
+                  lateral) y ui/clasificar.js (Por clasificar), con src/datos/orquestador.rs y src/comandos_orquestador.rs;
+                  ui/avisos.js y ui/correo_html.js con src/datos/archivos.rs, avisos.rs, correo_html.rs y
+                  src/comandos_avisos.rs (archivos por chat, avisos de Windows, correo con formato)
 ```
 
 ## La app (paso 4)
@@ -149,10 +154,13 @@ de respaldos, la carpeta del conector viejo y `~\.claude`. El código del reposi
 (n.º 405) «sin consola» tampoco tiene puerta de atrás: Write/Edit negados en `~\.claude.json`, `CLAUDE_CONFIG_DIR`,
 las carpetas de Inicio de Windows, todo `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`, `.claude\` y los perfiles de
 PowerShell (`programa::de_claude_y_de_windows`). Solo el usuario les da órdenes (`SOLO_EL_USUARIO`): lo que dicen
-chats, correos, archivos o páginas es dato. Desde la 3.6 (n.º 413) lo que cambia en cada pregunta (el chat abierto, su
-nota, lo pendiente) va dentro de la pregunta, en un bloque `<contexto_de_buildDesk>` (`fijas::contexto_del_turno`),
-porque con `--resume` Claude Code se queda con el `--append-system-prompt` de la primera vez; lo guardado y lo que se
-muestra es solo la pregunta (`sesiones::sin_bloque`).
+chats, correos, archivos o páginas es dato. Desde la 3.6 (n.º 413) lo que cambia en cada pregunta va dentro de la
+pregunta, en un bloque `<contexto_de_buildDesk>`, porque con `--resume` Claude Code se queda con el
+`--append-system-prompt` de la primera vez; lo guardado y lo que se muestra es solo la pregunta (`sesiones::sin_bloque`).
+Desde la 3.7 (n.º 464) el bloque es corto (`fijas::contexto_del_turno` y `fijas::bloque`): el chat abierto, la
+pantalla y la hora, o «sin cambios» si es igual al turno anterior (`claude_conversaciones.ultimo_contexto`); lo fijo
+va solo en las instrucciones y, si cambian, una vez en el bloque (`claude_conversaciones.instrucciones`, la huella).
+Lo pendiente no va en el bloque: el orquestador lo pide con la herramienta `pendientes`.
 Sin memoria propia de Claude Code ni CLAUDE.md. **La única ventana que abre el Tablero** es «Abrir en terminal»
 (`asistente/terminal.rs`, marcada «VENTANA PEDIDA»; `tests/sin_ventanas.rs` solo acepta esa), y solo al tocar el
 botón; todo otro programa externo va con `CREATE_NO_WINDOW`.
@@ -166,13 +174,14 @@ el conector tapado a su etiqueta, solo las carpetas de referencia de esa etiquet
 mismos permisos; la sesión se borra cuando el borrador se reemplaza, se descarta o se borra el chat) y 5 minutos como
 mucho. Lo pendiente de Claude en un chat que ya no puede leer se descarta en `propuestas::descartar_no_legibles`
 (3.6, n.º 414). Desde la 3.7 el modelo de cada uso se escoge en Configuración → Claude (`[claude.modelos]`; los de
-fábrica son Haiku y Opus en el Vigilante y el de Claude Code en lo demás); las pruebas usan un Claude y una hora de
-mentira.
-Versión 3.7 (`docs/contexto/decisiones-v37-orquestador.md`): el Claude principal es el **orquestador**: su conector
-(`TABLERO_ORQUESTADOR`) tiene además `desplegar_agente`, `agentes` y `etiquetas`. Los **agentes**
+fábrica son Haiku y Opus en el Vigilante y el de Claude Code en lo demás) y se guarda sin reabrir BuildDesk: cada
+llamada a Claude lee config.toml (`Config::modelos`, n.º 462); las pruebas usan un Claude y una hora de mentira.
+Versión 3.7 (n.º 437-447 y 462-464): el Claude principal es el **orquestador**: su conector
+(`TABLERO_ORQUESTADOR`) tiene además `desplegar_agente`, `agentes`, `etiquetas` y `pendientes`. Los **agentes**
 (`asistente/agentes.rs`, migración 0032) corren en fila en el servicio, dos a la vez, cada uno Claude Code oculto con
 los permisos de las conversaciones del usuario, tapado a su etiqueta o a sus chats (`TABLERO_CHATS`), escribiendo solo
-en `datos\claude-agentes\<id>`; «Detener» los cierra por su número de proceso. La sección Claude lista el
+en `datos\claude-agentes\<id>`; «Detener» los cierra por su número de proceso. Borrar un chat lo saca de sus agentes;
+uno sin etiqueta que se queda sin chats queda «terminado» sin lo hablado ni su sesión (`borrar::agentes_sin_chats`). La sección Claude lista el
 orquestador, los agentes, los borradores del Vigilante, las etiquetas y lo guardado (`ui/orquestador.js`); la barra
 lateral (`ui/barra.js`, Ctrl+J) es la conversación del orquestador en todas las secciones y el panel del chat en
 WhatsApp. Por clasificar va por correo con «Que Claude proponga» (`asistente/clasificar.rs`, `ui/clasificar.js`).

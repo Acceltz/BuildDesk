@@ -1,4 +1,4 @@
-// Versión 3.7: «Por clasificar» por correo (decisiones-v37-orquestador.md). Pedido del usuario: «"por clasificar"
+// Versión 3.7: «Por clasificar» por correo (08-decisiones n.º 447). Pedido del usuario: «"por clasificar"
 // me muestra por remitente y no por correo, creo que debería mostrar de qué cuenta es también» y «que claude pueda
 // proponer cómo clasificar los correos». Un correo por fila con su asunto, fecha, quién y la cuenta que lo recibió;
 // filtro por cuenta; el contrato de cada uno (con «y los próximos de esta persona», lo que aprende de siempre);

@@ -1,4 +1,4 @@
-// Versión 3.7: los avisos de Windows y los archivos de WhatsApp (decisiones-v37-avisos.md). Pedidos del usuario: «que
+// Versión 3.7: los avisos de Windows y los archivos de WhatsApp (08-decisiones n.º 448-457). Pedidos del usuario: «que
 // BuildDesk avise en caso de mensaje o correo nuevo, y de quién, si tiene foto de perfil que aparezca» y «que haya la
 // opción de desactivar la descarga automática de archivos… déjala prendida por defecto… y por chat».
 // - Configuración → Avisos: qué chats y qué correos avisan, y «Probar un aviso».
