@@ -77,7 +77,12 @@ fn en_pc(dir: Option<&Path>, sesion: Option<&str>) -> bool {
         .is_some()
 }
 
-fn item_de_agente(a: &Agente, dir: Option<&Path>) -> Item {
+/// `chats`: el nombre de cada chat (un agente de un solo chat lleva el nombre de ese chat).
+fn item_de_agente(
+    a: &Agente,
+    dir: Option<&Path>,
+    chats: &std::collections::HashMap<String, String>,
+) -> Item {
     let antigua = !en_pc(dir, a.sesion.as_deref());
     let (estado, detalle) = match (a.archivado.is_some(), a.estado.as_str()) {
         (_, "en_fila") => ("trabajando", Some("En fila")),
@@ -92,9 +97,9 @@ fn item_de_agente(a: &Agente, dir: Option<&Path>) -> Item {
     let alcance = a
         .etiqueta
         .clone()
-        .unwrap_or_else(|| match a.lista_chats().len() {
-            1 => "1 chat".into(),
-            n => format!("{n} chats"),
+        .unwrap_or_else(|| match a.lista_chats().as_slice() {
+            [uno] => chats.get(uno).cloned().unwrap_or_else(|| "1 chat".into()),
+            v => format!("{} chats", v.len()),
         });
     Item {
         clave: format!("agente:{}", a.id),
@@ -154,7 +159,16 @@ pub async fn lista_con(d: &Datos, dir: Option<&Path>) -> R<Lista> {
     // Los agentes del orquestador.
     let agentes = agentes::lista(pool, org).await.map_err(texto)?;
     let trabajando = agentes.iter().filter(|a| a.trabajando()).count();
-    items.extend(agentes.iter().map(|a| item_de_agente(a, dir)));
+    let chats: std::collections::HashMap<String, String> = sqlx::query_as(
+        "SELECT id, COALESCE(NULLIF(nombre, ''), canal_id) FROM wa_chats WHERE organizacion_id = ?1",
+    )
+    .bind(org)
+    .fetch_all(pool)
+    .await
+    .map_err(texto)?
+    .into_iter()
+    .collect();
+    items.extend(agentes.iter().map(|a| item_de_agente(a, dir, &chats)));
     // Los borradores del Vigilante (cada uno fue un Claude con su sesión).
     let borradores: Vec<FilaBorrador> = sqlx::query_as(
         "SELECT p.id, p.estado, p.creada, p.sesion,
@@ -716,6 +730,7 @@ mod pruebas {
             ]
         );
         assert_eq!(l.items[2].nombre, "Vigilante · Proveedor");
+        assert_eq!(l.items[1].nombre, "Agente · Proveedor"); // un solo chat: su nombre
         assert!(l.items[1].escribir && !l.items[1].detener);
         assert!(l.items[4].desarchivar);
         // Uno en la fila: «Trabajando» (en fila) y con «Detener».
