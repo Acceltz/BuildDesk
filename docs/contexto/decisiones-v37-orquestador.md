@@ -70,7 +70,8 @@ H. **La lista de conversaciones** (sección Claude, a un lado): arriba el orques
    conversación» (ahora «Archivar y empezar otra»). «Desarchivar» (o «Seguir» en una antigua) vuelve a abrir una
    guardada: la abierta de ese ámbito queda guardada; si su sesión ya no está, la próxima pregunta empieza una nueva con
    lo guardado (lo que ya hacía `seguir_en`). Una conversación de un chat del paso 4.5d sigue en el orquestador. La
-   lista se pone al día sola cada 4 s mientras algo trabaja, sin tocar lo que se está escribiendo.
+   lista se pone al día sola cada 4 s mientras algo trabaja, sin tocar lo que se está escribiendo. Un agente de un solo
+   chat lleva en la lista el nombre de ese chat («Agente · Proveedor de concreto»); uno con etiqueta, el de la etiqueta.
 
 I. **La barra lateral de Claude** (`ui/barra.js`): a la derecha en todas las secciones, se abre y se cierra con
    **Ctrl+J** (el atajo que ya abría el panel del chat) o el botón «Claude» de arriba, y recuerda si quedó abierta
@@ -79,7 +80,9 @@ I. **La barra lateral de Claude** (`ui/barra.js`): a la derecha en todas las sec
    Correo, el correo abierto (solo si es de trabajo; remitente y asunto como dato no confiable; si no es de trabajo, se
    le dice a Claude que no lo puede leer). En WhatsApp con un chat abierto es el panel de Claude de ese chat de siempre,
    con sus reglas (n.º 394: solo lo preguntado desde ese chat; «Para:», «Enviar» con confirmación, «Abrir en
-   terminal»). En la sección Claude no se muestra (allí la conversación está al centro).
+   terminal»). En la sección Claude no se muestra (allí la conversación está al centro). Mide 360 px (320 px con
+   ventanas de 1500 px o menos, 300 px con 1250 o menos); con ella abierta, el buscador de arriba se encoge para que
+   el título de la sección no se corte.
 
 J. **El modelo de cada uso** (Configuración → Claude, `[claude.modelos]` en config.toml): principal y etiquetas,
    agentes, filtro del Vigilante, borradores del Vigilante, resumen del día, reglas (también «Que Claude proponga») y

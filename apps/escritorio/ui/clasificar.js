@@ -21,18 +21,19 @@ async function verPorCorreo() {
   const propuestas = vistos.reduce((n, c) => n + c.propuestas.length, 0);
   subtitulo(`${lista.length} correo(s) sin contrato`);
   const nombreTipo = { contrato: "Contrato", etiqueta: "Etiqueta" };
-  const sugerida = (s) => `<div class="row pc-sugerida" style="gap:6px;margin-top:4px" data-propuesta="${esc(s.id)}">
+  const sugerida = (s) => `<div class="row pc-sugerida" data-propuesta="${esc(s.id)}">
       <span class="pill AZUL" title="Lo propone Claude: usted decide">${ico("claude")}${nombreTipo[s.tipo] || esc(s.tipo)}: ${esc(s.valor)}</span>
-      ${s.motivo ? `<span class="small faint grow" style="min-width:0">${esc(s.motivo)}</span>` : '<span class="grow"></span>'}
+      <span class="small faint grow">${esc(s.motivo || "")}</span>
       <button class="btn sm" data-aceptar>Aceptar</button><button class="btn sm fantasma" data-descartar>Descartar</button></div>`;
   const fila = (c, n) => `<tr data-n="${n}">
-      <td class="small" style="white-space:nowrap">${esc(fechaLarga(c.fecha))}</td>
-      <td><b>${esc(c.nombre || c.remitente || "(sin remitente)")}</b>${c.nombre ? `<div class="small faint">${esc(c.remitente)}</div>` : ""}</td>
-      <td><a href="#" class="pc-asunto" data-abrir title="Abrir el correo">${esc(c.asunto || "(sin asunto)")}</a>${c.propuestas.map(sugerida).join("")}</td>
-      <td class="small">${esc(c.cuenta || "—")}</td>
-      <td><select data-contrato style="padding:4px 8px;max-width:180px">${opcionesContrato("", "Escoja…")}<option value="-">Ninguno (no es de un contrato)</option></select>
+      <td class="small" style="white-space:nowrap" title="${esc(fechaLarga(c.fecha))}">${esc(fechaCorta(c.fecha))}</td>
+      <td class="pc-quien"><b>${esc(c.nombre || c.remitente || "(sin remitente)")}</b>${c.nombre ? `<div class="small faint">${esc(c.remitente)}</div>` : ""}</td>
+      <td><a href="#" class="pc-asunto" data-abrir title="Abrir el correo">${esc(c.asunto || "(sin asunto)")}</a></td>
+      <td class="small pc-quien">${esc(c.cuenta || "—")}</td>
+      <td class="pc-contrato"><select data-contrato style="padding:4px 8px">${opcionesContrato("", "Escoja…")}<option value="-">Ninguno (no es de un contrato)</option></select>
         ${c.remitente ? `<label class="small muted" style="display:block;margin-top:4px" title="Pone este contrato también a los demás correos de esta persona que esperan aquí y a los que lleguen"><input type="checkbox" data-aprender> y los próximos de esta persona</label>` : ""}</td>
-      <td><button class="btn sm primary" data-poner>Poner</button></td></tr>`;
+      <td><button class="btn sm primary" data-poner>Poner</button></td></tr>
+    ${c.propuestas.length ? `<tr class="pc-props" data-de="${n}"><td colspan="6">${c.propuestas.map(sugerida).join("")}</td></tr>` : ""}`;
   $("vista").innerHTML = `
     <p class="sub">${lista.length} correos de trabajo no dicen de qué contrato son: uno por fila, con la cuenta que lo recibió. Lo que tiene la etiqueta Personal no aparece aquí.</p>
     ${estado.contratos.length ? "" : `<div class="nota mb">Todavía no hay contratos. Créelos primero en «Contratos». <button class="btn sm" id="p-contratos">Ir a Contratos</button></div>`}
@@ -40,11 +41,11 @@ async function verPorCorreo() {
       <select id="pc-cuenta" style="padding:5px 8px"><option value="">Todas las cuentas (${lista.length})</option>${cuentas.map(([id, dir]) => `<option value="${esc(id)}" ${p.cuenta === id ? "selected" : ""}>${esc(dir || "(cuenta borrada)")} (${lista.filter((c) => c.cuenta_id === id).length})</option>`).join("")}</select>
       <label class="small muted" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="pc-agrupar"> Agrupar por remitente</label>
       <span class="grow"></span>
-      ${propuestas ? `<button class="btn" id="pc-todas" title="Acepta todas las propuestas de Claude de esta lista">Aceptar todas (${propuestas})</button>` : ""}
       <button class="btn tonal" id="pc-claude" title="Claude lee estos correos (solo los de trabajo) y propone el contrato y la etiqueta de cada uno. Usted decide." ${lista.length ? "" : "disabled"}>${ico("claude")}${pila(["Que Claude proponga", "Claude está leyendo…"], 0)}</button>
+      ${propuestas ? `<button class="btn" id="pc-todas" title="Acepta todas las propuestas de Claude de esta lista">Aceptar todas (${propuestas})</button>` : ""}
     </div>
     ${vistos.length
-      ? `<div class="card" style="padding:0"><table><thead><tr><th>Fecha</th><th>Quién</th><th>Asunto</th><th>Cuenta</th><th>Contrato</th><th></th></tr></thead><tbody>${vistos.map(fila).join("")}</tbody></table></div>`
+      ? `<div class="card" style="padding:0"><table class="pc-tabla"><thead><tr><th>Fecha</th><th>Quién</th><th>Asunto</th><th>Cuenta</th><th>Contrato</th><th></th></tr></thead><tbody>${vistos.map(fila).join("")}</tbody></table></div>`
       : `<div class="card"><div class="empty">${lista.length ? "No hay correos de esa cuenta esperando su contrato." : "No hay correos de trabajo esperando su contrato."}</div></div>`}`;
   $("p-contratos")?.addEventListener("click", () => ir("contratos"));
   $("pc-cuenta").addEventListener("change", (ev) => ((p.cuenta = ev.target.value), verPorCorreo()));
@@ -96,7 +97,7 @@ async function verPorCorreo() {
       }
       verPorCorreo();
     });
-    tr.querySelectorAll("[data-propuesta]").forEach((d) => {
+    document.querySelectorAll(`#vista tr[data-de="${tr.dataset.n}"] [data-propuesta]`).forEach((d) => {
       const resolver = async (aceptar) => {
         try {
           await pedir("resolver_propuesta", { id: d.dataset.propuesta, aceptar });

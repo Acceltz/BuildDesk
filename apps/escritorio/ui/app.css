@@ -309,5 +309,15 @@ body.con-barra .barra-claude{display:flex;flex-direction:column}
 .orq-etiquetas summary{cursor:pointer;padding:10px 12px}
 #cf-panel .cl-cab{flex-wrap:wrap;row-gap:6px}
 .pc-sugerida .pill .ico{width:11px;height:11px}
-@media (max-width:1250px){body.con-barra{grid-template-columns:236px minmax(0,1fr) 320px}}
-@media (max-width:1000px){body.con-barra{grid-template-columns:64px minmax(0,1fr) 300px}}
+body.con-barra .busca-global{width:auto;flex:0 1 300px;min-width:120px}
+body.con-barra .busca-global kbd{display:none}
+.pc-tabla td{vertical-align:top}
+.pc-tabla tr.pc-props td{padding-top:0;border-top:0}
+.pc-sugerida{gap:8px;margin:2px 0 4px;flex-wrap:wrap}
+.pc-sugerida .grow{min-width:160px}
+.pc-quien{min-width:150px;max-width:230px;overflow-wrap:break-word;word-break:normal}
+.pc-tabla select{width:100%;max-width:220px}
+.pc-contrato{min-width:200px}
+@media (max-width:1500px){body.con-barra{grid-template-columns:236px minmax(0,1fr) 320px}}
+@media (max-width:1250px){body.con-barra{grid-template-columns:236px minmax(0,1fr) 300px}}
+@media (max-width:1000px){body.con-barra{grid-template-columns:64px minmax(0,1fr) 280px}}

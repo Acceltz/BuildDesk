@@ -165,7 +165,7 @@ pub async fn lista_con(d: &Datos, dir: Option<&Path>) -> R<Lista> {
     .bind(org)
     .fetch_all(pool)
     .await
-    .map_err(texto)?
+    .map_err(|e| e.to_string())?
     .into_iter()
     .collect();
     items.extend(agentes.iter().map(|a| item_de_agente(a, dir, &chats)));

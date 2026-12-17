@@ -32,6 +32,7 @@ function pintarBarra() {
   const ver = barra.abierta && estado.vista !== "claude";
   document.body.classList.toggle("con-barra", ver);
   $("barra-boton")?.classList.toggle("tonal", barra.abierta);
+  $("w-claude-ver")?.classList.toggle("tonal", barra.abierta); // el botón «Claude» del chat abierto
   if (!ver) {
     caja.innerHTML = "";
     return;
@@ -47,7 +48,8 @@ function pintarBarra() {
 }
 
 async function pintarBarraOrquestador(caja) {
-  if (barra.lee === undefined) barra.lee = await pedir("config").then((c) => c.claude.leer).catch(() => false);
+  // Se pregunta una vez (cambiarlo reabre BuildDesk); si falla, se vuelve a preguntar la próxima vez.
+  if (barra.lee === undefined) barra.lee = await pedir("config").then((c) => c.claude.leer).catch(() => undefined);
   if (!barra.lee) {
     caja.innerHTML = `<div class="claude-panel" style="display:flex"><div class="cl-cab">${ico("claude")}<b>Claude</b><span class="grow"></span><button class="btn sm fantasma" id="bc-cerrar" title="Cerrar (Ctrl+J)">×</button></div>
       <div class="cl-cuerpo">${vacio("claude", "Claude todavía no puede leer", "Para conversar con Claude sobre lo de trabajo, préndalo en Configuración → Claude.")}<div class="row" style="justify-content:center"><button class="btn primary" id="bc-conf">Ir a Configuración</button></div></div></div>`;
