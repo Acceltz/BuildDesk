@@ -235,7 +235,7 @@ pub fn ppt(bytes: &[u8]) -> Result<Documento, String> {
                         String::from_utf16_lossy(&u)
                     } else {
                         b.iter()
-                            .map(|&b| crate::datos::visor::windows_1252(b))
+                            .map(|&b| super::windows_1252(b))
                             .collect()
                     };
                     if let Some(d) = textos.last_mut() {

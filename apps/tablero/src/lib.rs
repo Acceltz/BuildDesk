@@ -7,6 +7,7 @@ pub mod avisos;
 pub mod borrar;
 pub mod claude;
 pub mod copia;
+pub mod documentos;
 pub mod envio;
 pub mod evidencia;
 pub mod exportar;
