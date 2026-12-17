@@ -935,6 +935,7 @@ async fn poner_archivos(
                         },
                     ));
                 }
+                nucleo::carpeta::marcar_de_internet(&destino);
                 puestos.push(ruta.clone());
                 ruta
             }

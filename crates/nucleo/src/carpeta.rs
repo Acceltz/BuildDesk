@@ -145,18 +145,59 @@ impl Carpeta {
         }
     }
 
-    /// Escribe un archivo en `relativa` (con `/`), creando las carpetas que falten.
+    /// Escribe un archivo en `relativa` (con `/`), creando las carpetas que falten. Si es algo que mandó otra persona
+    /// (un correo, un adjunto, un archivo de WhatsApp), queda con la marca de internet ([`marcar_de_internet`]).
     pub fn escribir(&self, relativa: &str, datos: &[u8]) -> Resultado<()> {
         let ruta = self.raiz.join(relativa);
         if let Some(dir) = ruta.parent() {
             fs::create_dir_all(dir).map_err(archivo(dir))?;
         }
-        fs::write(&ruta, datos).map_err(archivo(&ruta))
+        fs::write(&ruta, datos).map_err(archivo(&ruta))?;
+        if es_de_otros(relativa) {
+            marcar_de_internet(&ruta);
+        }
+        Ok(())
     }
 
     /// ¿Hay un servicio corriendo con esta carpeta?
     pub fn servicio_corriendo(&self) -> bool {
         matches!(self.bloquear_servicio(), Err(Error::ServicioYaCorriendo(_)))
+    }
+}
+
+/// Versión 3.6 (hallazgo 5): las carpetas de `datos` con archivos que mandaron otras personas.
+pub const DE_OTROS: [&str; 3] = ["correo/", "adjuntos/", "whatsapp/medios/"];
+
+/// ¿Esa ruta (relativa a la carpeta de datos, con `/` o `\`) es de algo que mandó otra persona?
+pub fn es_de_otros(relativa: &str) -> bool {
+    let r = relativa.replace('\\', "/");
+    DE_OTROS.iter().any(|d| r.starts_with(d))
+}
+
+/// Versión 3.6 (hallazgo 5): la marca de internet de Windows (el flujo `<archivo>:Zone.Identifier` con
+/// `ZoneId=3`), la misma que pone el navegador a lo descargado: Word abre el documento en vista protegida, Windows
+/// avisa antes de correr un programa y Office no corre sus macros. Se pone al guardar lo que mandó otra persona y
+/// otra vez al abrirlo con Windows. Si no se puede (un disco que no es NTFS), solo se anota: nunca impide guardar
+/// ni abrir. Devuelve si quedó puesta.
+pub fn marcar_de_internet(ruta: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let mut flujo = ruta.as_os_str().to_owned();
+        flujo.push(":Zone.Identifier");
+        match fs::write(&flujo, "[ZoneTransfer]\r\nZoneId=3\r\n") {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::warn!(
+                    "No se pudo poner la marca de internet a un archivo recibido ({e}); se abre igual"
+                );
+                false
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = ruta;
+        false
     }
 }
 
@@ -336,6 +377,32 @@ mod pruebas {
                 otro => panic!("{ruta} debía negarse y dio {otro:?}"),
             }
         }
+    }
+
+    /// Hallazgo 5: lo que mandó otra persona (correo, adjunto, archivo de WhatsApp) queda con la marca de internet;
+    /// lo demás, no.
+    #[cfg(windows)]
+    #[test]
+    fn lo_que_mandaron_otros_queda_con_la_marca_de_internet() {
+        let tmp = ::pruebas::carpeta();
+        let c = Carpeta::en(tmp.path()).unwrap();
+        let marca = |r: &str| {
+            let mut f = c.raiz().join(r).into_os_string();
+            f.push(":Zone.Identifier");
+            fs::read_to_string(f).ok()
+        };
+        for r in [
+            "adjuntos/a@b.example/2026-12/factura.pdf",
+            "whatsapp/medios/chat/2026-12/x.docm",
+            "correo/a@b.example/2026-12/1.eml",
+        ] {
+            c.escribir(r, b"x").unwrap();
+            assert_eq!(marca(r).as_deref(), Some("[ZoneTransfer]\r\nZoneId=3\r\n"), "{r}");
+            assert_eq!(fs::read(c.raiz().join(r)).unwrap(), b"x", "el archivo no cambia");
+        }
+        c.escribir("exportes/x.csv", b"x").unwrap();
+        assert_eq!(marca("exportes/x.csv"), None);
+        assert!(es_de_otros(r"whatsapp\medios\c\x.jpg") && !es_de_otros("claves/x.bin"));
     }
 
     #[test]

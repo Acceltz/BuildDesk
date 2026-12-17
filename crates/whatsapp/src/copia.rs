@@ -1097,6 +1097,7 @@ async fn poner_archivos(
                             ruta: destino.clone(),
                             fuente,
                         })?;
+                    nucleo::carpeta::marcar_de_internet(&destino);
                     puestos.push(ruta.clone());
                     totales.traidos += 1;
                     ruta

@@ -1120,7 +1120,15 @@ async fn ruta(e: Pedido<'_>, relativa: String) -> R<String> {
 #[tauri::command(rename_all = "snake_case")]
 async fn abrir(e: Pedido<'_>, relativa: Option<String>, enlace: Option<String>) -> R<()> {
     let destino = match (relativa, enlace) {
-        (Some(r), _) => datos::archivo(e.datos()?, &r)?.into_os_string(),
+        (Some(r), _) => {
+            let ruta = datos::archivo(e.datos()?, &r)?;
+            // Versión 3.6 (hallazgo 5): lo que mandó otra persona se abre con la marca de internet (por si se guardó
+            // antes de esta versión o la perdió); si no se puede poner, se abre igual.
+            if nucleo::carpeta::es_de_otros(&r) {
+                nucleo::carpeta::marcar_de_internet(&ruta);
+            }
+            ruta.into_os_string()
+        }
         (None, Some(u)) if u.starts_with("https://") => u.into(),
         _ => return Err("no hay nada que abrir".into()),
     };
