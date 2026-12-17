@@ -128,17 +128,16 @@ pub async fn correr(
             }
         });
     }
-    // Versión 3.7: la fila de los agentes del orquestador (como mucho dos a la vez; nunca envían).
-    let agentes = config.claude.leer.then(|| {
-        tokio::spawn(crate::asistente::agentes::trabajar(
-            s.pool.clone(),
-            config.clone(),
-            s.carpeta.raiz().to_path_buf(),
-            std::env::current_exe()
-                .unwrap_or_default()
-                .with_file_name(crate::claude::PROGRAMA),
-        ))
-    });
+    // Versión 3.7: la fila de los agentes del orquestador (como mucho dos a la vez; nunca envían). Corre también con
+    // «leer» apagado, solo para soltar los que quedaron «trabajando» al cerrarse BuildDesk (n.º 475).
+    let agentes = Some(tokio::spawn(crate::asistente::agentes::trabajar(
+        s.pool.clone(),
+        config.clone(),
+        s.carpeta.raiz().to_path_buf(),
+        std::env::current_exe()
+            .unwrap_or_default()
+            .with_file_name(crate::claude::PROGRAMA),
+    )));
     // Versión 3.4: el Vigilante de Claude (lee lo nuevo de las etiquetas que el usuario prendió y deja borradores).
     let borradores = Arc::new(Notify::new());
     let vigilante = config.claude.leer.then(|| {

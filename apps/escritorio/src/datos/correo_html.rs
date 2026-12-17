@@ -208,12 +208,93 @@ fn data_url(tipo: &str, bytes: &[u8]) -> String {
     )
 }
 
+/// Versión 3.7 (n.º 472): el nombre del servidor de una imagen se busca aquí y solo se usa si apunta a internet. Un
+/// nombre de internet que lleva a la red de la casa o de la obra (o a este PC) no se pide.
+struct SoloInternet;
+
+impl reqwest::dns::Resolve for SoloInternet {
+    fn resolve(&self, nombre: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let n = nombre.as_str().to_string();
+        Box::pin(async move {
+            let todas = tokio::task::spawn_blocking(move || {
+                std::net::ToSocketAddrs::to_socket_addrs(&(n.as_str(), 0))
+                    .map(|i| i.collect::<Vec<_>>())
+            })
+            .await??;
+            let buenas: Vec<std::net::SocketAddr> =
+                todas.into_iter().filter(|a| ip_publica(a.ip())).collect();
+            if buenas.is_empty() {
+                return Err("el servidor de la imagen no está en internet".into());
+            }
+            Ok(Box::new(buenas.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// Una dirección de internet: ni este PC, ni la red de la casa o de la obra, ni las reservadas.
+fn ip_publica(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v) => {
+            let o = v.octets();
+            !(v.is_private()
+                || v.is_loopback()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_broadcast()
+                || v.is_documentation()
+                || v.is_multicast()
+                || o[0] == 0
+                || (o[0] == 100 && (64..128).contains(&o[1]))
+                || (o[0] == 198 && (o[1] == 18 || o[1] == 19))
+                || o[0] >= 240)
+        }
+        std::net::IpAddr::V6(v) => {
+            if let Some(v4) = v.to_ipv4_mapped() {
+                return ip_publica(v4.into());
+            }
+            let s = v.segments();
+            !(v.is_loopback()
+                || v.is_unspecified()
+                || v.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80
+                || (s[0] == 0x2001 && s[1] == 0x0db8))
+        }
+    }
+}
+
+/// N.º 472: una redirección se sigue solo hacia otra imagen de internet (nunca de https a http, ni a la red local),
+/// y 5 como mucho.
+fn seguir_redireccion(destino: &reqwest::Url, anteriores: usize) -> bool {
+    anteriores < 5 && de_internet(destino.as_str())
+}
+
+/// N.º 472: lee la respuesta por pedazos y la deja si no pasa de `max` (sin `Content-Length` se leía toda a memoria).
+async fn leer_hasta(mut r: reqwest::Response, max: usize) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    while let Some(pedazo) = r.chunk().await.ok()? {
+        if bytes.len() + pedazo.len() > max {
+            return None;
+        }
+        bytes.extend_from_slice(&pedazo);
+    }
+    Some(bytes)
+}
+
 /// Baja las imágenes de afuera que el usuario permitió (solo imágenes, cada una de hasta 5 MB, 40 como mucho). Una
 /// que no se puede bajar se queda sin mostrar.
 async fn bajar_imagenes(direcciones: &[String]) -> HashMap<String, String> {
     let mut bajadas = HashMap::new();
     let Ok(cliente) = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::custom(|intento| {
+            if seguir_redireccion(intento.url(), intento.previous().len()) {
+                intento.follow()
+            } else {
+                intento.stop()
+            }
+        }))
+        .dns_resolver(SoloInternet)
         .build()
     else {
         return bajadas;
@@ -245,8 +326,7 @@ async fn bajar_imagenes(direcciones: &[String]) -> HashMap<String, String> {
         if r.content_length().is_some_and(|n| n as usize > MAX_IMAGEN) {
             continue;
         }
-        let Ok(bytes) = r.bytes().await else { continue };
-        if bytes.len() <= MAX_IMAGEN {
+        if let Some(bytes) = leer_hasta(r, MAX_IMAGEN).await {
             bajadas.insert(url.clone(), data_url(&tipo, &bytes));
         }
     }
@@ -348,6 +428,63 @@ iVBORw0KGgo=\r\n\
             config,
             pool,
         }
+    }
+
+    #[test]
+    fn solo_se_sigue_y_se_pide_lo_de_internet() {
+        let u = |s: &str| reqwest::Url::parse(s).unwrap();
+        assert!(seguir_redireccion(&u("https://cdn.example.com/a.png"), 0));
+        assert!(!seguir_redireccion(&u("http://cdn.example.com/a.png"), 0));
+        assert!(!seguir_redireccion(&u("https://192.168.1.1/a.png"), 0));
+        assert!(!seguir_redireccion(&u("https://cdn.example.com/a.png"), 5));
+        for no in [
+            "127.0.0.1",
+            "10.0.0.5",
+            "172.16.3.4",
+            "192.168.0.10",
+            "169.254.1.1",
+            "100.64.0.1",
+            "0.0.0.0",
+            "::1",
+            "fe80::1",
+            "fd00::1",
+            "::ffff:192.168.1.1",
+        ] {
+            assert!(!ip_publica(no.parse().unwrap()), "{no}");
+        }
+        for si in ["93.184.216.34", "8.8.8.8", "2606:4700::1111"] {
+            assert!(ip_publica(si.parse().unwrap()), "{si}");
+        }
+    }
+
+    /// N.º 472: una imagen sin tamaño anunciado que pasa del máximo se corta al leerla (no se lee toda a memoria).
+    #[tokio::test]
+    async fn una_imagen_sin_tamano_se_corta_al_pasar_el_maximo() {
+        use std::io::{Read, Write};
+        let escucha = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let dir = escucha.local_addr().unwrap();
+        let servidor = std::thread::spawn(move || {
+            for cuanto in [2_000usize, 200_000] {
+                let (mut s, _) = escucha.accept().unwrap();
+                let mut b = [0u8; 2048];
+                let _ = s.read(&mut b);
+                let _ = s.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nConnection: close\r\n\r\n",
+                );
+                let _ = s.write_all(&vec![7u8; cuanto]);
+            }
+        });
+        let c = reqwest::Client::new();
+        let pedir = || c.get(format!("http://{dir}/x.png")).send();
+        assert_eq!(
+            leer_hasta(pedir().await.unwrap(), 10_000)
+                .await
+                .unwrap()
+                .len(),
+            2_000
+        );
+        assert!(leer_hasta(pedir().await.unwrap(), 10_000).await.is_none());
+        servidor.join().unwrap();
     }
 
     #[test]

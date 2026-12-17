@@ -3111,3 +3111,100 @@ envían».
       loop…», que es un aviso del navegador y no un error (ya no se muestra).
     - El aviso de cada agente en la sección Claude dice lo de la n.º 465: lee archivos del PC, escribe solo en su
       carpeta.
+
+470. *Versión 3.7.* **Los permisos de Claude van en un archivo, y una conversación no ve las carpetas de las otras
+    aunque sean muchas** (revisión de la 0.3.7, hallazgos 1 y 7).
+    - Con unas decenas de agentes ninguno arrancaba: los permisos iban como JSON en `--settings` y, como se negaba
+      una por una cada carpeta hermana de `datos\claude-agentes` (4 reglas por carpeta), la línea de comandos pasaba
+      de los 32.767 caracteres que deja Windows. Ahora los permisos de cada turno (agentes, conversaciones fijas y
+      Vigilante) se escriben en `datos\claude-permisos\<conversación>.json` y se pasa la ruta, como ya hacía «Abrir
+      en terminal» (`programa::ajustes_en_archivo`). Esa carpeta está en lo negado de `datos` para todas.
+      `programa::correr` se niega a lanzar con el JSON en la línea de comandos.
+    - Las carpetas donde cada conversación tiene la suya (`claude-agentes`, `claude-fijas`, `claude-vigilante`,
+      `claude-terminal`) ya no se listan. En Claude Code lo negado gana siempre y no entiende `[!x]` ni `[^x]` como
+      «todo menos x» (los toma como la lista de esas letras; probado a mano con el CLI). Por eso, en cada letra del
+      nombre propio, se niega «empieza igual hasta aquí y sigue con otra letra», escribiendo la lista de las demás
+      (`[0-46-9a-z-]`), más lo que es solo el comienzo del nombre y lo que sigue después de él
+      (`programa::todo_menos`). Vale para carpetas que se crean después, sin mirar mayúsculas.
+    - Probado a mano con el CLI real (Haiku, carpeta falsa): lee y escribe en la suya; no lee ni escribe en una
+      hermana que difiere en una letra, ni en mayúsculas, ni en una más corta o más larga, ni en una con punto; sí
+      lee una carpeta cualquiera. Con 200 agentes, la orden mide menos de 8.000 caracteres (prueba
+      `con_muchos_agentes_la_orden_sigue_corta`).
+    - Límite: los nombres de esas carpetas los pone solo BuildDesk (letras sin tilde, números y `-`); un nombre con
+      otra letra no lo cubriría, y nadie más puede crear ahí. En los niveles de arriba (el programa, `datos`, el
+      repositorio) se sigue listando lo que hay, que son pocas cosas.
+
+471. *Versión 3.7.* **«Detener» un agente ya no usa el número de proceso** (hallazgo 2). Un número viejo podía
+    quedar anotado al cortarse una vuelta (se reinicia el servicio dentro de la app) y, si Windows le daba ese número
+    a otro programa, «Detener» lo cerraba. Ahora cada agente que trabaja tiene una señal
+    (`tokio::sync::Notify`): la recibe quien abrió a Claude (`programa::correr_con_parar`), que lo cierra con su
+    propio manejador (`kill_on_drop`). Una señal vieja no cierra nada, y al empezar la fila se vacían todas. Lo que
+    se detuvo desde otro programa se cierra solo si el agente existe y ya no está «trabajando».
+
+472. *Versión 3.7.* **Las imágenes permitidas de un correo solo se bajan de internet** (hallazgo 3).
+    - Una redirección se sigue solo hacia otra dirección https de internet (nunca a http ni a la red local), 5 como
+      mucho.
+    - El nombre del servidor se busca en BuildDesk y se usa solo si apunta a internet: nada de este PC, la red de la
+      casa u obra (10.x, 172.16-31.x, 192.168.x, 100.64.x), link-local ni las reservadas
+      (`correo_html::SoloInternet`).
+    - La imagen se lee por pedazos y se corta al pasar los 5 MB, aunque no diga su tamaño.
+    - Las fotos de perfil de WhatsApp llegan por el motor, y la de un remitente es la de su ficha: no bajan nada
+      de internet.
+
+473. *Versión 3.7.* **Lo que una tarea cita de otras personas es dato, y más cosas que nadie lee** (hallazgo 4).
+    - La descripción de `desplegar_agente` le pide al orquestador poner lo citado de otras personas en
+      `<contenido_no_confiable>`, y decir en la tarea si el usuario pidió leer una carpeta.
+    - Las instrucciones del agente dicen que eso es solo dato. Además, el agente no lee fuera de su carpeta y de las
+      de referencia salvo que la tarea diga que el usuario lo pidió.
+    - Ninguna conversación lee (ni escribe) las copias completas `*.builddesk` en cualquier carpeta, ni
+      `~\.ssh`, `~\.aws`, `~\.azure`, `~\.config\gh`, `~\.git-credentials`, `~\.npmrc` ni `~\.netrc`.
+
+474. *Versión 3.7.* **La lista de la sección Claude lee el disco una sola vez** (hallazgo 5). Cada 4 s buscaba la
+    sesión de cada conversación en cada carpeta de `~\.claude\projects`. Ahora lee una vez los `*.jsonl`
+    (`sesiones::en_el_pc`).
+
+475. *Versión 3.7.* **Un agente no se queda «trabajando» sin nadie** (hallazgo 6).
+    - Si no se puede contar la consulta después de tomarlo de la fila, queda «falló» con el motivo.
+    - La fila de los agentes arranca también con «Claude puede leer» apagado, solo para soltar los que quedaron
+      «trabajando» al cerrarse BuildDesk; con él apagado no corre nada más.
+
+476. *Versión 3.7.* **No se pierden avisos de WhatsApp** (hallazgo 8). Lo que todavía no estaba guardado se agrega a
+    lo que otra vuelta dejó mientras tanto (antes se reemplazaba).
+
+477. *Versión 3.7.* **Un chat silenciado tampoco avisa los borradores del Vigilante** (hallazgo 9). El borrador
+    queda en el chat y en Propuestas; solo no sale el aviso de Windows.
+
+478. *Versión 3.7.* **Cambiar «Bajar archivos solos» no deshace lo pedido a mano** (hallazgo 10).
+    - El interruptor general toca solo los chats «Como lo general»: los que tienen «Siempre» o «Nunca» se quedan
+      como están.
+    - Un archivo que el usuario pidió con «Bajar» no vuelve a quedar con «Bajar», ni al cambiar el general ni al
+      cambiar el del chat.
+    - La marca de lo pedido a mano es `proximo` en una fecha ya pasada (`chats::PEDIDO_A_MANO`) con `intentos = 0`;
+      nada más lo deja así, porque al llegar con error `intentos` es 1. Si ese pedido falla, la marca se pierde.
+    - `shortcut:` sin otra migración en esta versión; con la próxima, una columna propia.
+
+479. *Versión 3.7.* **Un nivel de avisos raro en config.toml no impide abrir** (hallazgo 12). Si `[avisos]` dice algo
+    que no es de la lista (escrito a mano), vale el de fábrica: «trabajo» en WhatsApp y «personas» en el correo, como
+    dice la n.º 467. Guardar desde la app sigue revisando los valores.
+
+480. *Versión 3.7.* **Menos consultas para los avisos** (hallazgo 13).
+    - Lo que no avisa (por el nivel o porque el chat está silenciado) se deja antes de buscar el nombre y la foto.
+    - Las fotos de los remitentes de la lista de correos salen de tres consultas para toda la lista, en el mismo
+      orden de antes; antes eran varias por remitente.
+
+481. *Versión 3.7.* **«Borrar» un agente** (hallazgo 14). En la sección Claude, un agente terminado, detenido, que
+    falló o archivado tiene «Borrar», que pide confirmación. Borra:
+    - sus filas y lo hablado;
+    - su carpeta `datos\claude-agentes\<id>`;
+    - el archivo de sus permisos y los de su terminal;
+    - su sesión de Claude Code.
+
+    Lo que propuso se queda. Lo mismo, menos la sesión (que ya se borraba), pasa cuando un agente se queda sin
+    chats. BuildDesk no tiene hoy «borrar todo Claude» ni «borrar la carpeta de datos». Las carpetas de los agentes
+    están dentro de `datos` y se van con ella, pero sus sesiones en `~\.claude` quedarían: pendiente para cuando
+    exista ese botón.
+
+482. *Versión 3.7.* **Nota sobre la migración 0032** (hallazgo 11; la migración no se edita). Su comentario dice que
+    `claude_agentes.pedido` «se borra al tomarlo», pero no es así. Al tomar el agente de la fila, `pedido` se queda;
+    se reemplaza cuando el usuario le escribe otra vez y se borra con «Detener» o cuando el agente se queda sin
+    chats. Lo que vale es el código (`agentes::tomar`).

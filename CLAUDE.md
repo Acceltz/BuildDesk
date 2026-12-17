@@ -178,12 +178,15 @@ mucho. Lo pendiente de Claude en un chat que ya no puede leer se descarta en `pr
 (3.6, n.º 414). Desde la 3.7 el modelo de cada uso se escoge en Configuración → Claude (`[claude.modelos]`; los de
 fábrica son Haiku y Opus en el Vigilante y el de Claude Code en lo demás) y se guarda sin reabrir BuildDesk: cada
 llamada a Claude lee config.toml (`Config::modelos`, n.º 462); las pruebas usan un Claude y una hora de mentira.
-Versión 3.7 (n.º 437-447 y 462-469): el Claude principal es el **orquestador**: su conector
+Versión 3.7 (n.º 437-447 y 462-482): el Claude principal es el **orquestador**: su conector
 (`TABLERO_ORQUESTADOR`) tiene además `desplegar_agente`, `agentes`, `etiquetas` y `pendientes`. Los **agentes**
 (`asistente/agentes.rs`, migración 0032) corren en fila en el servicio, dos a la vez, cada uno Claude Code oculto,
 tapado a su etiqueta o a sus chats (`TABLERO_CHATS`), con «leer todo, escribir solo lo suyo» (n.º 465,
 `programa::permisos_agente`: lee todo el PC menos lo negado, WebSearch sin WebFetch, escribe solo en
-`datos\claude-agentes\<id>`, también al abrirlo en la terminal); «Detener» los cierra por su número de proceso. Borrar un chat lo saca de sus agentes;
+`datos\claude-agentes\<id>`, también al abrirlo en la terminal); «Detener» les manda una señal y los cierra quien los
+abrió, nunca por su número de proceso (n.º 471); «Borrar» quita un agente sin dejar rastro (n.º 481). Los permisos de
+cada turno (agentes, fijas y Vigilante) van en un archivo, `datos\claude-permisos` (n.º 470: en la línea de comandos
+no cabían), y las carpetas de las otras conversaciones se niegan sin listarlas (`programa::todo_menos`). Borrar un chat lo saca de sus agentes;
 uno sin etiqueta que se queda sin chats queda «terminado» sin lo hablado ni su sesión (`borrar::agentes_sin_chats`). La sección Claude lista el
 orquestador, los agentes, los borradores del Vigilante, las etiquetas y lo guardado (`ui/orquestador.js`); la barra
 lateral (`ui/barra.js`, Ctrl+J) es la conversación del orquestador en todas las secciones y el panel del chat en

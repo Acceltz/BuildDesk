@@ -115,19 +115,17 @@ async fn whatsapp(app: &AppHandle, d: &Datos, panel: &Panel, nivel: regla::Nivel
     if vivos.is_empty() {
         return;
     }
-    let (llegados, faltan) = match regla::whatsapp_llegados(d, &vivos).await {
+    let (llegados, faltan) = match regla::whatsapp_llegados(d, &vivos, nivel).await {
         Ok(r) => r,
         Err(e) => return tracing::error!("Avisos: no se pudo leer lo que llegó: {e}"),
     };
-    // Lo que todavía no se guardó se busca otra vez en las próximas vueltas (5 como mucho).
+    // Lo que todavía no se guardó se busca otra vez en las próximas vueltas (5 como mucho). Se agrega a lo que otra
+    // vuelta haya dejado mientras tanto (n.º 476: con `=` se perdía).
     con(|e| {
-        e.faltan = faltan
-            .into_iter()
-            .filter_map(|k| {
-                let n = intentos.get(&k).copied().unwrap_or(0) + 1;
-                (n < 5).then_some((k.0, k.1, n))
-            })
-            .collect()
+        e.faltan.extend(faltan.into_iter().filter_map(|k| {
+            let n = intentos.get(&k).copied().unwrap_or(0) + 1;
+            (n < 5).then_some((k.0, k.1, n))
+        }))
     });
     let frente = al_frente(app);
     let abierto = con(|e| e.abierto.clone());

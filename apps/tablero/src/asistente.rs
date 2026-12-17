@@ -21,7 +21,7 @@ pub mod fijas;
 pub mod listas;
 mod nota;
 pub mod pendientes;
-mod programa;
+pub(crate) mod programa;
 pub mod resumen;
 pub mod sesiones;
 pub mod terminal;

@@ -178,10 +178,12 @@ type FilaLlegado = (
 
 /// Busca en la base los mensajes que el motor anotó como llegados en vivo (chat y mensaje del buzón). Devuelve los
 /// que ya están guardados y son de otra persona, y aparte los que todavía no se han guardado (se vuelven a buscar en
-/// la próxima vuelta).
+/// la próxima vuelta). Versión 3.7 (n.º 480): lo que no avisa por el nivel (`nivel`) o porque el chat está silenciado
+/// se deja antes de buscar el nombre y la foto.
 pub async fn whatsapp_llegados(
     d: &Datos,
     vivos: &[(String, String)],
+    nivel: NivelWhatsapp,
 ) -> R<(Vec<Llegado>, Vec<(String, String)>)> {
     let ahora = chrono::Utc::now();
     let (mut llegados, mut faltan) = (Vec::new(), Vec::new());
@@ -219,7 +221,12 @@ pub async fn whatsapp_llegados(
         };
         let reciente =
             chrono::DateTime::parse_from_rfc3339(&fecha).is_ok_and(|f| ahora - f.to_utc() <= VIEJO);
-        if mio || !reciente {
+        let de_chat = DelChat {
+            trabajo,
+            vigilado,
+            silenciado,
+        };
+        if mio || !reciente || !avisa_whatsapp(nivel, de_chat, false) {
             continue;
         }
         let chat = nombre
@@ -247,11 +254,7 @@ pub async fn whatsapp_llegados(
             chat_id,
             chat,
             es_grupo,
-            de_chat: DelChat {
-                trabajo,
-                vigilado,
-                silenciado,
-            },
+            de_chat,
             quien,
             texto: primera_linea(&texto_m, &tipo),
             foto,
@@ -362,6 +365,8 @@ pub async fn foto_de_correo(d: &Datos, correo: &str) -> R<Option<PathBuf>> {
 
 /// Para la lista de correos: de cada remitente que tiene foto, el chat de WhatsApp de esa foto (la pantalla la pide
 /// con `foto_chat`, como la de los chats).
+/// Versión 3.7 (n.º 480): tres consultas para toda la lista (antes, varias por cada remitente): los números de cada
+/// correo, las otras formas de esos números y cuáles tienen foto. El orden es el de [`foto_de_correo`].
 pub async fn fotos_remitentes(d: &Datos, correos: &[String]) -> R<HashMap<String, String>> {
     let mut r = HashMap::new();
     let unicos: HashSet<String> = correos
@@ -370,20 +375,77 @@ pub async fn fotos_remitentes(d: &Datos, correos: &[String]) -> R<HashMap<String
         .filter(|c| !c.is_empty())
         .take(500)
         .collect();
-    for correo in unicos {
-        for jid in jids_de_correo(d, &correo).await? {
-            let tiene: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM wa_fotos WHERE organizacion_id = ? AND jid = ? AND archivo IS NOT NULL)",
-            )
-            .bind(d.org())
-            .bind(&jid)
-            .fetch_one(&d.pool)
-            .await
-            .map_err(texto)?;
-            if tiene {
-                r.insert(correo.clone(), jid);
-                break;
+    if unicos.is_empty() {
+        return Ok(r);
+    }
+    let lista = |v: Vec<&String>| serde_json::to_string(&v).unwrap_or_default();
+    let numeros: Vec<(String, String)> = sqlx::query_as(
+        "SELECT c.valor, w.valor FROM persona_contactos c JOIN persona_contactos w
+             ON w.persona_id = c.persona_id AND w.organizacion_id = c.organizacion_id AND w.tipo = 'wa'
+         WHERE c.organizacion_id = ? AND c.tipo = 'correo' AND c.valor IN (SELECT value FROM json_each(?))",
+    )
+    .bind(d.org())
+    .bind(lista(unicos.iter().collect()))
+    .fetch_all(&d.pool)
+    .await
+    .map_err(texto)?;
+    // Las dos formas de cada número, como en `jids_de_numero`.
+    let formas = |n: &str| -> Vec<String> {
+        let digitos: String = n.chars().filter(char::is_ascii_digit).collect();
+        if digitos.is_empty() {
+            return Vec::new();
+        }
+        vec![
+            format!("{digitos}@s.whatsapp.net"),
+            format!("{digitos}@lid"),
+        ]
+    };
+    let todas: Vec<String> = numeros.iter().flat_map(|(_, n)| formas(n)).collect();
+    let pares: Vec<(String, String)> = sqlx::query_as(
+        "SELECT jid, alterno FROM wa_contactos WHERE organizacion_id = ?1 AND alterno IS NOT NULL
+           AND (jid IN (SELECT value FROM json_each(?2)) OR alterno IN (SELECT value FROM json_each(?2)))",
+    )
+    .bind(d.org())
+    .bind(lista(todas.iter().collect()))
+    .fetch_all(&d.pool)
+    .await
+    .map_err(texto)?;
+    let mut candidatos: Vec<(String, Vec<String>)> = Vec::new();
+    for (correo, n) in &numeros {
+        let f = formas(n);
+        let mut jids = f.clone();
+        for (jid, alterno) in &pares {
+            let otro = if f.contains(jid) {
+                alterno
+            } else if f.contains(alterno) {
+                jid
+            } else {
+                continue;
+            };
+            if !jids.contains(otro) {
+                jids.push(otro.clone());
             }
+        }
+        candidatos.push((correo.clone(), jids));
+    }
+    let buscar: Vec<&String> = candidatos.iter().flat_map(|(_, j)| j).collect();
+    let con_foto: HashSet<String> = sqlx::query_scalar(
+        "SELECT DISTINCT jid FROM wa_fotos WHERE organizacion_id = ? AND archivo IS NOT NULL
+           AND jid IN (SELECT value FROM json_each(?))",
+    )
+    .bind(d.org())
+    .bind(lista(buscar))
+    .fetch_all(&d.pool)
+    .await
+    .map_err(texto)?
+    .into_iter()
+    .collect();
+    for (correo, jids) in candidatos {
+        if r.contains_key(&correo) {
+            continue;
+        }
+        if let Some(j) = jids.into_iter().find(|j| con_foto.contains(j)) {
+            r.insert(correo, j);
         }
     }
     Ok(r)
@@ -698,7 +760,20 @@ mod pruebas {
             ("120000000001@g.us".to_string(), "M3".to_string()),
             ("120000000001@g.us".to_string(), "TODAVIA".to_string()),
         ];
-        let (llegados, faltan) = whatsapp_llegados(&d, &vivos).await.unwrap();
+        // N.º 480: con un nivel que no avisa (o el chat silenciado) no se busca ni el nombre ni la foto.
+        let (nada, _) = whatsapp_llegados(&d, &vivos, NivelWhatsapp::Vigilados)
+            .await
+            .unwrap();
+        assert!(nada.is_empty(), "no está vigilado");
+        sql(&d, "UPDATE wa_chats SET silenciado = 1 WHERE id = 'g'").await;
+        let (nada, _) = whatsapp_llegados(&d, &vivos, NivelWhatsapp::Todos)
+            .await
+            .unwrap();
+        assert!(nada.is_empty(), "silenciado");
+        sql(&d, "UPDATE wa_chats SET silenciado = 0 WHERE id = 'g'").await;
+        let (llegados, faltan) = whatsapp_llegados(&d, &vivos, NivelWhatsapp::Trabajo)
+            .await
+            .unwrap();
         assert_eq!(llegados.len(), 1, "lo mío y lo viejo no avisan");
         let l = &llegados[0];
         assert_eq!(
@@ -787,6 +862,31 @@ mod pruebas {
             .unwrap();
         assert_eq!(f.len(), 1);
         assert_eq!(f["ana@entidad.example"], "573000000002@s.whatsapp.net");
+        // N.º 480: también por la otra forma del número (la que junta la agenda), igual que `foto_de_correo`.
+        sql(&d, "INSERT INTO personas (id, organizacion_id, nombre, creada) VALUES ('q', ?1, 'Beto', 'x')").await;
+        sql(&d, "INSERT INTO persona_contactos (organizacion_id, persona_id, tipo, valor, origen, creado) VALUES
+                 (?1, 'q', 'correo', 'beto@obra.example', 'manual', 'x'), (?1, 'q', 'wa', '573000000003', 'manual', 'x')").await;
+        sql(
+            &d,
+            "INSERT INTO wa_contactos (organizacion_id, propio, jid, alterno, actualizado)
+                 VALUES (?1, '57', '573000000003@s.whatsapp.net', '55443322@lid', 'x')",
+        )
+        .await;
+        std::fs::write(dir.join("beto.jpg"), b"\xFF\xD8").unwrap();
+        sql(
+            &d,
+            "INSERT INTO wa_fotos (organizacion_id, cuenta_id, jid, archivo, revisada)
+                 VALUES (?1, 'n1', '55443322@lid', 'beto.jpg', 'x')",
+        )
+        .await;
+        let f = fotos_remitentes(
+            &d,
+            &["beto@obra.example".into(), "ana@entidad.example".into()],
+        )
+        .await
+        .unwrap();
+        assert_eq!(f.len(), 2);
+        assert_eq!(f["beto@obra.example"], "55443322@lid");
     }
 
     #[tokio::test]

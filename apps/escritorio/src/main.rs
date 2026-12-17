@@ -470,6 +470,7 @@ fn main() {
             comandos_orquestador::orquestador_archivar,
             comandos_orquestador::agente_escribir,
             comandos_orquestador::agente_detener,
+            comandos_orquestador::agente_borrar,
             comandos_orquestador::agente_terminal,
             comandos_orquestador::guardar_modelos,
             comandos_orquestador::clasificar_por_correo,

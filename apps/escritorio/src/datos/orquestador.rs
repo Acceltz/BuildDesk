@@ -45,6 +45,8 @@ pub struct Item {
     pub desarchivar: bool,
     pub detener: bool,
     pub terminal: bool,
+    /// N.º 481: «Borrar» (un agente terminado, detenido, que falló o archivado).
+    pub borrar: bool,
 }
 
 /// La lista de la sección Claude.
@@ -70,20 +72,22 @@ type FilaGuardada = (
 /// Una propuesta de un correo: correo, id, tipo, valor y motivo.
 type FilaSugerida = (String, String, String, String, Option<String>);
 
-fn en_pc(dir: Option<&Path>, sesion: Option<&str>) -> bool {
+/// Las sesiones que están en el PC (`None`: no se sabe dónde está Claude Code).
+type Vivas = Option<std::collections::HashSet<String>>;
+
+fn en_pc(vivas: &Vivas, sesion: Option<&str>) -> bool {
     sesion
-        .zip(dir)
-        .and_then(|(s, d)| sesiones::archivo(d, s))
-        .is_some()
+        .zip(vivas.as_ref())
+        .is_some_and(|(s, v)| sesiones::sesion_valida(s) && v.contains(s))
 }
 
 /// `chats`: el nombre de cada chat (un agente de un solo chat lleva el nombre de ese chat).
 fn item_de_agente(
     a: &Agente,
-    dir: Option<&Path>,
+    vivas: &Vivas,
     chats: &std::collections::HashMap<String, String>,
 ) -> Item {
-    let antigua = !en_pc(dir, a.sesion.as_deref());
+    let antigua = !en_pc(vivas, a.sesion.as_deref());
     let (estado, detalle) = match (a.archivado.is_some(), a.estado.as_str()) {
         (_, "en_fila") => ("trabajando", Some("En fila")),
         (_, "trabajando") => ("trabajando", None),
@@ -118,12 +122,16 @@ fn item_de_agente(
         desarchivar: a.archivado.is_some(),
         detener: a.trabajando(),
         terminal: !a.trabajando() && a.sesion.is_some(),
+        borrar: a.archivado.is_some()
+            || matches!(a.estado.as_str(), "terminado" | "detenido" | "fallo"),
     }
 }
 
 /// La lista de conversaciones, con `dir` la carpeta de Claude Code (para saber si una sesión sigue en el PC).
 pub async fn lista_con(d: &Datos, dir: Option<&Path>) -> R<Lista> {
     let (pool, org) = (&d.pool, d.org());
+    // N.º 474: el disco se lee una sola vez por lista.
+    let vivas: Vivas = dir.map(sesiones::en_el_pc);
     let mut items = Vec::new();
     // El orquestador y las de cada etiqueta (las abiertas).
     for c in fijas::lista(pool, org).await.map_err(texto)? {
@@ -154,6 +162,7 @@ pub async fn lista_con(d: &Datos, dir: Option<&Path>) -> R<Lista> {
             desarchivar: false,
             detener: false,
             terminal: true,
+            borrar: false,
         });
     }
     // Los agentes del orquestador.
@@ -168,7 +177,7 @@ pub async fn lista_con(d: &Datos, dir: Option<&Path>) -> R<Lista> {
     .map_err(|e| e.to_string())?
     .into_iter()
     .collect();
-    items.extend(agentes.iter().map(|a| item_de_agente(a, dir, &chats)));
+    items.extend(agentes.iter().map(|a| item_de_agente(a, &vivas, &chats)));
     // Los borradores del Vigilante (cada uno fue un Claude con su sesión).
     let borradores: Vec<FilaBorrador> = sqlx::query_as(
         "SELECT p.id, p.estado, p.creada, p.sesion,
@@ -184,7 +193,7 @@ pub async fn lista_con(d: &Datos, dir: Option<&Path>) -> R<Lista> {
     .map_err(|e| e.to_string())?;
     for (id, estado, creada, sesion, chat) in borradores {
         let pendiente = estado == "pendiente";
-        let esta = en_pc(dir, sesion.as_deref());
+        let esta = en_pc(&vivas, sesion.as_deref());
         items.push(Item {
             clave: format!("vigilante:{id}"),
             grupo: if pendiente { "agentes" } else { "anteriores" },
@@ -211,6 +220,7 @@ pub async fn lista_con(d: &Datos, dir: Option<&Path>) -> R<Lista> {
             desarchivar: false,
             detener: false,
             terminal: pendiente && esta,
+            borrar: false,
         });
     }
     // Las guardadas: cerradas, de un chat (paso 4.5d) o de una etiqueta que ya no tiene Claude.
@@ -244,7 +254,7 @@ pub async fn lista_con(d: &Datos, dir: Option<&Path>) -> R<Lista> {
             (_, Some(n)) => format!("Chat · {n}"),
             (_, None) => "Chat borrado".to_string(),
         };
-        let antigua = !en_pc(dir, sesion.as_deref());
+        let antigua = !en_pc(&vivas, sesion.as_deref());
         items.push(Item {
             clave: format!("conv:{id}"),
             grupo: "anteriores",
@@ -258,6 +268,7 @@ pub async fn lista_con(d: &Datos, dir: Option<&Path>) -> R<Lista> {
             desarchivar: true,
             detener: false,
             terminal: false,
+            borrar: false,
         });
     }
     // En el orden de los grupos; las guardadas, de la más nueva a la más vieja.
@@ -400,6 +411,14 @@ pub async fn detener(d: &Datos, id: &str) -> R<()> {
     agentes::detener(&d.pool, d.org(), id)
         .await
         .map(drop)
+        .map_err(texto)
+}
+
+/// N.º 481: «Borrar» un agente (sus filas, su carpeta, sus permisos y su sesión de Claude Code).
+pub async fn borrar_agente(d: &Datos, id: &str) -> R<()> {
+    let claude = tablero::borrar::dir_de_claude_code();
+    agentes::borrar(&d.pool, d.org(), d.carpeta.raiz(), claude.as_deref(), id)
+        .await
         .map_err(texto)
 }
 

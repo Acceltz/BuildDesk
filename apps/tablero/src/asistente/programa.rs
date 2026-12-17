@@ -163,21 +163,30 @@ pub async fn correr(
     espera: Duration,
     paso: &(dyn Fn(String) + Send + Sync),
 ) -> Result<Value> {
-    correr_con_pid(p, cwd, args, entrada, espera, paso, &|_| {}).await
+    correr_con_parar(p, cwd, args, entrada, espera, paso, None).await
 }
 
-/// Como [`correr`], y además avisa el número de proceso de Claude Code apenas arranca (versión 3.7: «Detener» un
-/// agente lo cierra por ese número, [`matar`]).
-pub async fn correr_con_pid(
+/// Como [`correr`], y además se cierra Claude Code apenas llegue la señal `parar` (versión 3.7: «Detener» un agente).
+/// Lo cierra quien lo abrió, con su propio manejador (`kill_on_drop`), nunca por su número de proceso: un número
+/// viejo podía ser ya de otro programa (n.º 471).
+pub async fn correr_con_parar(
     p: &Programa,
     cwd: &Path,
     args: &[String],
     entrada: &str,
     espera: Duration,
     paso: &(dyn Fn(String) + Send + Sync),
-    pid: &(dyn Fn(u32) + Send + Sync),
+    parar: Option<&tokio::sync::Notify>,
 ) -> Result<Value> {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+    // N.º 470: los permisos van siempre en un archivo ([`ajustes_en_archivo`]); en la línea de comandos no caben.
+    if let Some(i) = args.iter().position(|x| x == "--settings")
+        && args
+            .get(i + 1)
+            .is_some_and(|v| v.trim_start().starts_with('{'))
+    {
+        bail!("los permisos de Claude deben ir en un archivo");
+    }
     std::fs::create_dir_all(cwd)?;
     let mut orden = tokio::process::Command::new(&p.exe);
     orden
@@ -196,9 +205,6 @@ pub async fn correr_con_pid(
     let mut hijo = orden.spawn().context("no se pudo abrir Claude Code")?;
     #[cfg(windows)]
     al_trabajo(&hijo);
-    if let Some(n) = hijo.id() {
-        pid(n);
-    }
     let mut stdin = hijo.stdin.take().context("sin entrada")?;
     let stdout = hijo.stdout.take().context("sin salida")?;
     let mut stderr = hijo.stderr.take().context("sin salida de errores")?;
@@ -234,9 +240,19 @@ pub async fn correr_con_pid(
         let _ = hijo.wait().await;
         (resultado, todo, errores)
     };
-    let (resultado, todo, errores) = tokio::time::timeout(espera, trabajo)
-        .await
-        .context("Claude tardó demasiado en contestar; pruebe otra vez")?;
+    let detener = async {
+        match parar {
+            Some(n) => n.notified().await,
+            None => std::future::pending().await,
+        }
+    };
+    // Al salir por el tiempo o por «Detener», `hijo` se suelta y con él se cierra Claude Code (`kill_on_drop`).
+    let (resultado, todo, errores) = tokio::select! {
+        r = tokio::time::timeout(espera, trabajo) => {
+            r.context("Claude tardó demasiado en contestar; pruebe otra vez")?
+        }
+        () = detener => bail!("se detuvo"),
+    };
     // Con `--output-format json` la salida es un solo objeto (puede venir en varias líneas).
     let respuesta = match resultado {
         Some(r) => r,
@@ -299,30 +315,6 @@ pub fn describir(evento: &Value) -> Vec<String> {
             }
         })
         .collect()
-}
-
-/// Versión 3.7: cierra un proceso por su número (solo los que abrió BuildDesk: «Detener» un agente). Devuelve si se
-/// pudo; si ya no estaba, no es error.
-pub fn matar(pid: u32) -> bool {
-    #[cfg(windows)]
-    {
-        use windows::Win32::Foundation::CloseHandle;
-        use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
-        // SAFETY: se abre el proceso solo para terminarlo y la llave se cierra enseguida.
-        unsafe {
-            let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, pid) else {
-                return false;
-            };
-            let hecho = TerminateProcess(h, 1).is_ok();
-            let _ = CloseHandle(h);
-            hecho
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = pid;
-        false
-    }
 }
 
 /// Mete a Claude Code (y lo que él abra) en un «trabajo» de Windows que se cierra con el Tablero: si la app se
@@ -393,7 +385,7 @@ pub fn patron(ruta: &Path) -> String {
 }
 
 /// Lo que hay en `datos\` aunque todavía no exista (se niega por su nombre): lo privado de BuildDesk.
-const EN_DATOS: [&str; 19] = [
+const EN_DATOS: [&str; 20] = [
     "claves",
     "respaldos",
     "correo",
@@ -404,6 +396,7 @@ const EN_DATOS: [&str; 19] = [
     "claude-fijas",
     "claude-terminal",
     "claude-vigilante",
+    CARPETA_PERMISOS,
     "exportes",
     "listas",
     "temporal",
@@ -423,6 +416,7 @@ fn cerrar(
     raiz: &Path,
     propia: Option<&Path>,
     conocidos: &dyn Fn(&Path) -> Vec<String>,
+    de_buildesk: &dyn Fn(&Path) -> bool,
 ) -> Vec<String> {
     let Some(resto) = propia.and_then(|p| p.strip_prefix(raiz).ok()) else {
         return vec![format!("{}/**", patron(raiz))];
@@ -437,6 +431,18 @@ fn cerrar(
         }
         if !paso.starts_with('.') {
             fuera.push(format!("{n}/.*"));
+        }
+        // Versión 3.7 (n.º 470): donde los nombres los pone solo BuildDesk (las carpetas de cada conversación), no se
+        // lista lo que hay: con decenas de agentes la lista no cabía, y una carpeta nueva quedaba abierta.
+        if de_buildesk(&nivel) && nombre_de_buildesk(&paso) {
+            // Lo de adentro de lo que tiene punto (arriba se niega solo el nombre), y todo lo que no es `paso`.
+            fuera.extend([format!("{n}/*.*/**"), format!("{n}/.*/**")]);
+            for p in todo_menos(&n, &paso) {
+                fuera.push(format!("{p}/**"));
+                fuera.push(p);
+            }
+            nivel.push(&paso);
+            continue;
         }
         let mut nombres: Vec<String> = std::fs::read_dir(&nivel)
             .map(|d| {
@@ -458,39 +464,97 @@ fn cerrar(
     fuera
 }
 
+/// Las carpetas de `datos\` donde cada conversación tiene la suya, con un nombre que pone BuildDesk.
+const DE_CADA_CONVERSACION: [&str; 4] = [
+    "claude-agentes",
+    "claude-fijas",
+    "claude-terminal",
+    "claude-vigilante",
+];
+
+/// Un nombre como los que pone BuildDesk a esas carpetas: letras sin tilde, números y `-`.
+fn nombre_de_buildesk(nombre: &str) -> bool {
+    !nombre.is_empty()
+        && nombre
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// Versión 3.7 (n.º 470): las reglas que niegan en la carpeta `n` todo nombre de BuildDesk que no sea `paso`, sin
+/// saber cuáles hay. Claude Code no entiende `[!x]` ni `[^x]` como «todo menos x» (los toma como la lista `!`, `x`;
+/// probado a mano con el CLI), así que en cada letra se escribe la lista de las demás: «empieza igual hasta aquí y
+/// sigue con otra letra». Además lo que es el comienzo de `paso` y lo que sigue después de él. Compara sin mirar
+/// mayúsculas, como las rutas de Windows (probado también).
+fn todo_menos(n: &str, paso: &str) -> Vec<String> {
+    let letras: Vec<char> = paso.chars().map(|c| c.to_ascii_lowercase()).collect();
+    let mut v = Vec::new();
+    for (i, c) in letras.iter().enumerate() {
+        let antes: String = letras[..i].iter().collect();
+        v.push(format!("{n}/{antes}{}*", menos(*c)));
+        if i > 0 {
+            v.push(format!("{n}/{antes}"));
+        }
+    }
+    v.push(format!("{n}/{paso}?*"));
+    v
+}
+
+/// `[…]` con `0-9`, `a-z` y `-` menos `c`, en rangos (`[0-46-9a-z-]` para `5`).
+fn menos(c: char) -> String {
+    let todas: Vec<char> = ('0'..='9').chain('a'..='z').filter(|x| *x != c).collect();
+    let mut s = String::from("[");
+    let mut i = 0;
+    while i < todas.len() {
+        let mut j = i;
+        while j + 1 < todas.len() && todas[j + 1] as u32 == todas[j] as u32 + 1 {
+            j += 1;
+        }
+        match j - i {
+            0 => s.push(todas[i]),
+            1 => s.extend([todas[i], todas[j]]),
+            _ => s.extend([todas[i], '-', todas[j]]),
+        }
+        i = j + 1;
+    }
+    if c != '-' {
+        s.push('-');
+    }
+    s.push(']');
+    s
+}
+
 /// Lo que se niega en toda conversación con herramientas (decisión 403): la consola y la carpeta del programa con
 /// todo lo que tiene (`datos` incluida: base, claves, WhatsApp, respaldos, correo, config.toml…), menos `propia`
-/// (la carpeta de trabajo de la conversación) y, en `datos\claude-fijas`, las de las otras conversaciones
-/// (`todas`). Versión 3.7 (n.º 466): el repositorio entero (el código, `.git`, `local`, `.worktrees`, `.claude`,
+/// (la carpeta de trabajo de la conversación); en `datos\claude-fijas`, `claude-agentes`… también las de las otras
+/// conversaciones, también las que se creen después (n.º 470). Versión 3.7 (n.º 466): el repositorio entero (el código, `.git`, `local`, `.worktrees`, `.claude`,
 /// `tools`…) tampoco se escribe; leerlo sí, menos el programa y los datos. Fuera del programa se niega solo lo que es de BuildDesk o de Claude Code: la copia externa de los
 /// respaldos (la base entera), la carpeta del conector viejo (su sesión de WhatsApp) y `~\.claude` (la sesión de
 /// Claude Code y sus ajustes). Claude no puede cambiar los ajustes de su propia carpeta. Versión 3.6 (n.º 405): ni
 /// escribir lo que se saltaría el «sin consola» ([`de_claude_y_de_windows`]).
-fn negado(
-    programa: &Path,
-    datos: &Path,
-    config: &Config,
-    propia: Option<&Path>,
-    todas: &[String],
-) -> Vec<String> {
+fn negado(programa: &Path, datos: &Path, config: &Config, propia: Option<&Path>) -> Vec<String> {
     let mut niega: Vec<String> = vec!["Bash".into(), "PowerShell".into(), "NotebookEdit".into()];
-    let fijas = datos.join("claude-fijas");
     let conocidos = |nivel: &Path| -> Vec<String> {
         if nivel == datos {
             EN_DATOS.iter().map(|x| x.to_string()).collect()
-        } else if nivel == fijas {
-            todas.to_vec()
         } else {
             Vec::new()
         }
     };
-    let mut fuera = cerrar(programa, propia, &conocidos);
+    let de_buildesk = |nivel: &Path| -> bool {
+        nivel.parent() == Some(datos)
+            && nivel.file_name().is_some_and(|f| {
+                DE_CADA_CONVERSACION
+                    .iter()
+                    .any(|c| f.eq_ignore_ascii_case(*c))
+            })
+    };
+    let mut fuera = cerrar(programa, propia, &conocidos, &de_buildesk);
     if !datos.starts_with(programa) {
-        fuera.extend(cerrar(datos, propia, &conocidos));
+        fuera.extend(cerrar(datos, propia, &conocidos, &de_buildesk));
     }
     // Versión 3.7 (n.º 466): el repositorio, solo para escribir (con el camino hasta la carpeta propia libre).
     let codigo = carpeta_del_codigo(programa)
-        .map(|c| cerrar(&c, propia, &conocidos))
+        .map(|c| cerrar(&c, propia, &conocidos, &de_buildesk))
         .unwrap_or_default();
     // Las bases (y sus -wal y -shm) en datos, también las que se llamen distinto.
     fuera.push(format!("{}/*.db*", patron(datos)));
@@ -572,10 +636,21 @@ fn de_claude_y_de_windows(
     .iter()
     .map(|x| format!("//**/{x}"))
     .collect();
+    // Versión 3.7 (n.º 473): las copias completas de BuildDesk (traen las claves y las sesiones de WhatsApp), en
+    // cualquier carpeta.
+    privado.push("//**/*.builddesk".into());
     if let Some(casa) = entorno("USERPROFILE").or_else(|| entorno("HOME")) {
         let casa = Path::new(&casa);
         privado.push(format!("{}/**", patron(&casa.join(".claude"))));
         privado.push(patron(&casa.join(".claude.json")));
+        // N.º 473: las llaves y claves de otros programas que viven en la carpeta del usuario.
+        for c in [".ssh", ".aws", ".azure"] {
+            privado.push(format!("{}/**", patron(&casa.join(c))));
+        }
+        privado.push(format!("{}/**", patron(&casa.join(".config").join("gh"))));
+        for f in [".git-credentials", ".npmrc", ".netrc"] {
+            privado.push(patron(&casa.join(f)));
+        }
     }
     if let Some(c) = entorno("CLAUDE_CONFIG_DIR").filter(|c| !c.is_empty()) {
         privado.push(format!("{}/**", patron(Path::new(&c))));
@@ -618,7 +693,7 @@ fn de_claude_y_de_windows(
 /// programa»): leer, crear, cambiar y borrar archivos en cualquier carpeta del PC, internet y el conector; sin
 /// consola. Sin carpeta propia todo el programa queda cerrado (la de cada conversación la abre [`permisos_fija`]).
 pub fn permisos(programa: &Path, datos: &Path, config: &Config) -> Value {
-    control_total(negado(programa, datos, config, None, &[]))
+    control_total(negado(programa, datos, config, None))
 }
 
 fn control_total(niega: Vec<String>) -> Value {
@@ -630,6 +705,43 @@ fn control_total(niega: Vec<String>) -> Value {
             "blockWritesOutsideWorkingDirectories": false,
         },
     })
+}
+
+/// Versión 3.7 (n.º 470): la carpeta de `datos\` donde van los permisos de cada conversación, en un archivo. Ninguna
+/// conversación la lee ni la escribe (está en lo negado de `datos`).
+pub const CARPETA_PERMISOS: &str = "claude-permisos";
+
+/// Versión 3.7 (n.º 470): cambia los permisos de `--settings` (un JSON) por un archivo con ellos en
+/// `datos\claude-permisos\<nombre>.json`, como hace «Abrir en terminal». Con decenas de agentes el JSON pasaba de los
+/// 32.767 caracteres que deja Windows en la línea de comandos y ninguno arrancaba. Solo escribe si cambió, y de una
+/// vez (otro archivo y luego cambiarle el nombre), para que un Claude que arranca no lea uno a medias.
+pub fn ajustes_en_archivo(args: &[String], datos: &Path, nombre: &str) -> Result<Vec<String>> {
+    let mut a = args.to_vec();
+    let Some(v) = a
+        .iter()
+        .position(|x| x == "--settings")
+        .and_then(|i| a.get_mut(i + 1))
+        .filter(|v| v.trim_start().starts_with('{'))
+    else {
+        return Ok(a);
+    };
+    let dir = datos.join(CARPETA_PERMISOS);
+    std::fs::create_dir_all(&dir)?;
+    let limpio: String = nombre
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let ruta = dir.join(format!("{limpio}.json"));
+    if std::fs::read_to_string(&ruta).ok().as_deref() != Some(v.as_str()) {
+        let nuevo = dir.join(format!("{limpio}.{}.nuevo", uuid::Uuid::new_v4()));
+        std::fs::write(&nuevo, v.as_bytes())
+            .with_context(|| format!("al escribir {}", nuevo.display()))?;
+        std::fs::rename(&nuevo, &ruta).inspect_err(|_| {
+            let _ = std::fs::remove_file(&nuevo);
+        })?;
+    }
+    *v = ruta.display().to_string();
+    Ok(a)
 }
 
 /// Paso 4.5i: la carpeta de trabajo de una conversación fija (`principal`, `etiqueta-<id>`). Cada una tiene la
@@ -662,7 +774,7 @@ pub fn carpeta_agente(datos: &Path, id: &str) -> PathBuf {
 /// terminal» de un agente usa estos mismos.
 pub fn permisos_agente(programa: &Path, datos: &Path, config: &Config, propia: &Path) -> Value {
     let suya = patron(propia);
-    let mut niega = negado(programa, datos, config, Some(propia), &[]);
+    let mut niega = negado(programa, datos, config, Some(propia));
     niega.push("WebFetch".into());
     json!({
         "autoMemoryEnabled": false,
@@ -677,17 +789,16 @@ pub fn permisos_agente(programa: &Path, datos: &Path, config: &Config, propia: &
 /// Las herramientas de un agente (n.º 465): las de la charla sin WebFetch.
 pub const HERRAMIENTAS_AGENTE: &str = "Read,Glob,Grep,WebSearch,Write,Edit";
 
-/// Una conversación fija: su clave y las claves de todas (la principal y las etiquetas).
+/// Una conversación fija: su clave (`principal`, `etiqueta-<id>`).
 pub struct Fija<'a> {
     pub clave: &'a str,
-    pub todas: &'a [String],
 }
 
 /// Los permisos de una conversación fija (la maneja el usuario): control total menos la carpeta del programa, con su
 /// carpeta abierta y las de las demás conversaciones cerradas (el Claude de una etiqueta no ve lo que escribió otro).
 pub fn permisos_fija(programa: &Path, datos: &Path, config: &Config, fija: &Fija) -> Value {
     let propia = carpeta_fija(datos, fija.clave);
-    control_total(negado(programa, datos, config, Some(&propia), fija.todas))
+    control_total(negado(programa, datos, config, Some(&propia)))
 }
 
 /// Versión 3.5 (n.º 401 y 403): el Opus del Vigilante. Lo despierta el mensaje de otra persona, no el usuario: por eso
@@ -712,7 +823,7 @@ pub fn permisos_vigilante(
     deja.extend(carpetas.iter().map(|c| format!("Read({}/**)", patron(c))));
     // Versión 3.6 (n.º 404): sin WebFetch, y negado aunque alguien lo agregue a sus herramientas: una dirección web
     // armada con lo que leyó (`https://…/?d=<datos>`) sacaría los datos del usuario del PC.
-    let mut niega = negado(programa, datos, config, Some(propia), &[]);
+    let mut niega = negado(programa, datos, config, Some(propia));
     niega.push("WebFetch".into());
     json!({
         "autoMemoryEnabled": false,
@@ -819,8 +930,63 @@ pub fn carpeta_para_escribir(programa: &Path, datos: &Path, carpeta: &str) -> Re
         .unwrap_or(ruta))
 }
 
+/// Para las pruebas: si las reglas negadas de `ajustes` (`deny`) cierran `ruta` a la herramienta `h` (`Read` o
+/// `Edit`), comparando como Claude Code (sin mirar mayúsculas; `**` cualquier camino, `*` y `?` dentro de un nombre,
+/// `[…]` una de esas letras, `\x` la letra tal cual).
+#[cfg(test)]
+pub(crate) fn niega(ajustes: &Value, h: &str, ruta: &Path) -> bool {
+    fn igual(p: &[char], s: &[char]) -> bool {
+        match p {
+            [] => s.is_empty(),
+            ['*', '*', resto @ ..] => (0..=s.len()).any(|k| igual(resto, &s[k..])),
+            ['*', resto @ ..] => (0..=s.len())
+                .take_while(|k| *k == 0 || s[*k - 1] != '/')
+                .any(|k| igual(resto, &s[k..])),
+            ['?', resto @ ..] => !s.is_empty() && s[0] != '/' && igual(resto, &s[1..]),
+            ['[', ..] => {
+                let Some(fin) = p.iter().skip(2).position(|c| *c == ']').map(|f| f + 2) else {
+                    return false;
+                };
+                let clase = &p[1..fin];
+                let Some(c) = s.first().map(|c| c.to_ascii_lowercase()) else {
+                    return false;
+                };
+                let mut dentro = false;
+                let mut i = 0;
+                while i < clase.len() {
+                    if i + 2 < clase.len() && clase[i + 1] == '-' {
+                        dentro |= (clase[i]..=clase[i + 2]).contains(&c);
+                        i += 3;
+                    } else {
+                        dentro |= clase[i] == c;
+                        i += 1;
+                    }
+                }
+                dentro && igual(&p[fin + 1..], &s[1..])
+            }
+            ['\\', x, resto @ ..] => {
+                s.first().map(|c| c.to_ascii_lowercase()) == Some(x.to_ascii_lowercase())
+                    && igual(resto, &s[1..])
+            }
+            [x, resto @ ..] => {
+                s.first().map(|c| c.to_ascii_lowercase()) == Some(x.to_ascii_lowercase())
+                    && igual(resto, &s[1..])
+            }
+        }
+    }
+    let s: Vec<char> = patron(ruta).chars().collect();
+    ajustes["permissions"]["deny"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.as_str())
+        .filter_map(|r| r.strip_prefix(h)?.strip_prefix('(')?.strip_suffix(')'))
+        .any(|p| igual(&p.chars().collect::<Vec<_>>(), &s))
+}
+
 #[cfg(test)]
 mod pruebas {
+    use super::niega as niega_;
     use super::*;
 
     #[test]
@@ -966,19 +1132,12 @@ mod pruebas {
         let mut config = Config::de_fabrica();
         config.respaldo.copia_externa = r"E:\USB".into();
         config.whatsapp.carpeta_conector = r"C:\conector\store".into();
-        let todas = [
-            "principal".to_string(),
-            "etiqueta-cot".into(),
-            "etiqueta-a".into(),
-            "etiqueta-b".into(),
-        ];
         let v = permisos_fija(
             &programa,
             &datos,
             &config,
             &Fija {
                 clave: "etiqueta-a",
-                todas: &todas,
             },
         );
         assert_eq!(
@@ -1028,10 +1187,6 @@ mod pruebas {
             format!("Read({d}/sinpunto/**)"),
             format!("Read({d}/*.db*)"),
             format!("Read({d}/tablero.db)"),
-            // Las carpetas de las otras conversaciones, existan o no.
-            format!("Read({f}/principal/**)"),
-            format!("Edit({f}/etiqueta-cot/**)"),
-            format!("Read({f}/etiqueta-b/**)"),
             // Claude no cambia los ajustes de su carpeta.
             format!("Edit({f}/etiqueta-a/.claude/**)"),
             // Fuera del programa, solo lo de BuildDesk y de Claude Code.
@@ -1048,6 +1203,30 @@ mod pruebas {
         );
         // N.º 405: «sin consola» no se salta escribiendo algo que corra solo o que cambie los permisos de Claude, en
         // ninguna carpeta (también la del código, que sí puede cambiar).
+        // N.º 470: las carpetas de las otras conversaciones, existan o no, sin listarlas; la suya no.
+        let fijas = datos.join("claude-fijas");
+        for otra in [
+            "principal",
+            "etiqueta-cot",
+            "etiqueta-b",
+            "etiqueta-ab",
+            "etiqueta",
+            "ETIQUETA-B",
+            "etiqueta-a2",
+            ".x",
+            "otra cosa",
+        ] {
+            for h in ["Read", "Edit"] {
+                assert!(niega_(&v, h, &fijas.join(otra).join("n.txt")), "{h} {otra}");
+            }
+        }
+        assert!(!niega_(&v, "Read", &fijas.join("etiqueta-a").join("n.txt")));
+        assert!(!niega_(&v, "Edit", &fijas.join("ETIQUETA-A").join("n.txt")));
+        assert!(niega_(
+            &v,
+            "Read",
+            &datos.join("claude-agentes").join("x").join("n.txt")
+        ));
         for regla in [
             "Edit(//**/CLAUDE.md)",
             "Edit(//**/CLAUDE.local.md)",
@@ -1107,10 +1286,7 @@ mod pruebas {
                 &p2,
                 &d2,
                 &Config::de_fabrica(),
-                &Fija {
-                    clave: "principal",
-                    todas: &todas,
-                },
+                &Fija { clave: "principal" },
             ),
             "deny",
         );
@@ -1147,8 +1323,17 @@ mod pruebas {
         assert_eq!(
             privado,
             [
+                "//**/*.builddesk",
                 "//c/Users/u/.claude/**",
                 "//c/Users/u/.claude.json",
+                // N.º 473: llaves y claves de otros programas.
+                "//c/Users/u/.ssh/**",
+                "//c/Users/u/.aws/**",
+                "//c/Users/u/.azure/**",
+                "//c/Users/u/.config/gh/**",
+                "//c/Users/u/.git-credentials",
+                "//c/Users/u/.npmrc",
+                "//c/Users/u/.netrc",
                 "//d/claude-config/**"
             ]
         );
@@ -1175,7 +1360,7 @@ mod pruebas {
             assert!(sin_escribir.contains(&regla.to_string()), "falta {regla}");
         }
         let (privado, sin_escribir) = de_claude_y_de_windows(&|_| None);
-        assert!(privado.is_empty());
+        assert_eq!(privado, ["//**/*.builddesk"]);
         assert_eq!(sin_escribir.len(), 15);
         assert!(sin_escribir.iter().all(|x| x.starts_with("//**/")));
     }
@@ -1192,10 +1377,9 @@ mod pruebas {
             fuera.path().display().to_string(),
             datos.display().to_string(),
         ];
-        let todas = ["principal".to_string(), "etiqueta-cot".into()];
+
         let cot = Fija {
             clave: "etiqueta-cot",
-            todas: &todas,
         };
         let panel = permisos_fija(&programa, &datos, &config, &cot);
         let carpeta = ajustes_de_carpeta(&programa, &datos, &config, &cot);
@@ -1325,6 +1509,57 @@ mod pruebas {
             assert!(!niega.contains(&libre), "{libre}");
         }
         assert!(!HERRAMIENTAS_AGENTE.contains("WebFetch"));
+    }
+
+    /// N.º 470: la carpeta de cada agente se cierra a los demás sin listarlas: 200 que ya están y una que se crea
+    /// después quedan negadas igual, la suya no, y las reglas no crecen con la cantidad de agentes.
+    #[test]
+    fn un_agente_no_lee_a_los_demas_ni_a_los_que_llegan_despues() {
+        let (_tmp, programa, datos) = pc_falso();
+        let mio = "3f2a9c1e-0b7d-4e55-9a1c-77d0e2b4c6aa";
+        let propia = carpeta_agente(&datos, mio);
+        std::fs::create_dir_all(&propia).unwrap();
+        let config = Config::de_fabrica();
+        let solo = permisos_agente(&programa, &datos, &config, &propia);
+        let mut otros = Vec::new();
+        for _ in 0..200 {
+            let o = carpeta_agente(&datos, &uuid::Uuid::new_v4().to_string());
+            std::fs::create_dir_all(&o).unwrap();
+            otros.push(o);
+        }
+        let v = permisos_agente(&programa, &datos, &config, &propia);
+        assert_eq!(v, solo, "las reglas no dependen de cuántos agentes hay");
+        let despues = carpeta_agente(&datos, "3f2a9c1e-0b7d-4e55-9a1c-77d0e2b4c6ab");
+        let agentes = datos.join("claude-agentes");
+        for o in otros.iter().chain([
+            &despues,
+            &agentes.join("3f2a9c1e"),
+            &agentes.join(format!("{mio}x")),
+            &agentes.join(mio.to_uppercase().replace("AA", "AB")),
+            &agentes.join(".x"),
+        ]) {
+            for h in ["Read", "Edit"] {
+                assert!(niega_(&v, h, &o.join("nota.txt")), "{h} {}", o.display());
+            }
+        }
+        for h in ["Read", "Edit"] {
+            assert!(!niega_(&v, h, &propia.join("sub").join("nota.txt")), "{h}");
+        }
+        assert!(!niega_(&v, "Read", Path::new(r"C:\Obras\acta.pdf")));
+        assert!(niega_(
+            &v,
+            "Read",
+            &datos.join("claude-permisos").join("a.json")
+        ));
+        assert!(niega_(
+            &v,
+            "Read",
+            &datos.join("claude-fijas").join("principal").join("n.txt")
+        ));
+        assert_eq!(menos('5'), "[0-46-9a-z-]");
+        assert_eq!(menos('-'), "[0-9a-z]");
+        assert_eq!(menos('a'), "[0-9b-z-]");
+        assert_eq!(menos('z'), "[0-9a-y-]");
     }
 
     #[test]

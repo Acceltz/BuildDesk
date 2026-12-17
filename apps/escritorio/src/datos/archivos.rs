@@ -531,5 +531,22 @@ mod pruebas {
             .unwrap();
         let p = chats.iter().find(|c| c.id == "P").unwrap();
         assert_eq!(p.archivos.as_deref(), Some("siempre"));
+        // N.º 478: cambiar el general no deshace un «Bajar» pedido a mano ni toca un chat con su propio ajuste.
+        archivos_de_chat(&d, "P", Some("")).await.unwrap();
+        assert!(a_pedido("ap").await);
+        whatsapp::chats::pedir_archivo(&d.pool, d.org(), "ap")
+            .await
+            .unwrap();
+        archivos_de_chat(&d, "T", Some("siempre")).await.unwrap();
+        poner_bajar_solos(&d, false).await.unwrap();
+        assert!(!a_pedido("ap").await, "lo pidió a mano");
+        assert!(!a_pedido("at").await, "su chat dice «Siempre»");
+        assert_eq!(cola(false).await, ["ap", "at"]);
+        poner_bajar_solos(&d, true).await.unwrap();
+        archivos_de_chat(&d, "P", Some("nunca")).await.unwrap();
+        assert!(
+            !a_pedido("ap").await,
+            "tampoco lo deshace el ajuste del chat"
+        );
     }
 }

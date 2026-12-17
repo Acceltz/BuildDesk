@@ -76,6 +76,8 @@ const APARTE_DE_LOS_ARCHIVOS: &[&str] = &[
     "tablero.db-shm",
     "config.toml",
     "claude-terminal",
+    // N.º 470: los permisos de cada conversación, con rutas de este PC (se escriben en cada pregunta).
+    crate::asistente::programa::CARPETA_PERMISOS,
     "vacuum-into.db",
 ];
 

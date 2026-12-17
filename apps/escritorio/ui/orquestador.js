@@ -97,6 +97,7 @@ async function pintarOtra(clave) {
   if (i.detener) botones.push('<button class="btn sm peligro" id="cf-detener" title="Lo cierra ya. Lo que propuso hasta ahora se queda">Detener</button>');
   if (i.terminal) botones.push('<button class="btn sm" id="cf-terminal-otra">Abrir en terminal</button>');
   if (i.archivar) botones.push('<button class="btn sm fantasma" id="cf-archivar">Archivar</button>');
+  if (i.borrar) botones.push('<button class="btn sm fantasma" id="cf-borrar" title="Lo borra de BuildDesk con lo hablado, su carpeta y su sesión de Claude Code. Lo que propuso se queda">Borrar</button>');
   if (i.desarchivar) botones.push(`<button class="btn sm ${tipo === "conv" ? "primary" : "fantasma"}" id="cf-desarchivar">${i.estado === "antigua" && tipo === "conv" ? "Seguir" : "Desarchivar"}</button>`);
   let intro = "";
   if (a.agente) {
@@ -131,6 +132,17 @@ async function pintarOtra(clave) {
       try {
         await pedir("agente_detener", { id: clave.slice(7) });
         aviso("Agente detenido.");
+      } catch (e) {
+        fallo(e);
+      }
+      volver();
+    });
+  if ($("cf-borrar"))
+    conConfirmacion($("cf-borrar"), "Sí, borrar este agente (lo que propuso se queda)", async () => {
+      try {
+        await pedir("agente_borrar", { id: clave.slice(7) });
+        fija().sel = "principal";
+        aviso("Agente borrado.");
       } catch (e) {
         fallo(e);
       }

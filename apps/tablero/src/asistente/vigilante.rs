@@ -396,7 +396,12 @@ async fn preguntar(
         }
         Some(b) => {
             let cwd = programa::carpeta_vigilante(datos, &clave(&b.etiqueta));
-            let args = argumentos_borrador(tablero, datos, config, b, false);
+            // N.º 470: los permisos en un archivo, no en la línea de comandos.
+            let args = programa::ajustes_en_archivo(
+                &argumentos_borrador(tablero, datos, config, b, false),
+                datos,
+                &format!("vigilante-{}", clave(&b.etiqueta)),
+            )?;
             programa::correr(&claude, &cwd, &args, &pedido, ESPERA_BORRADOR, &|_| {})
                 .await
                 .context("el borrador no terminó (se canceló a los 5 minutos o falló)")?
@@ -1016,7 +1021,15 @@ where
         sin_usar.0.retain(|s| *s != sesion);
     }
     drop(sin_usar);
-    if puesto && interruptor(pool, org).await?.avisar {
+    // N.º 477: un chat silenciado (menú del chat → «Silenciar avisos») tampoco avisa sus borradores.
+    let silenciado: bool =
+        sqlx::query_scalar("SELECT silenciado FROM wa_chats WHERE organizacion_id = ? AND id = ?")
+            .bind(org)
+            .bind(&chat.id)
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or(false);
+    if puesto && !silenciado && interruptor(pool, org).await?.avisar {
         AVISOS
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1693,6 +1706,17 @@ mod pruebas {
                 .iter()
                 .any(|a| a.chat_id == "resi" && a.urgente && a.chat == "Residente"),
             "{avisos:?}"
+        );
+        // N.º 477: silenciado, el borrador queda pero no avisa.
+        sqlx::query("UPDATE wa_chats SET silenciado = 1 WHERE id = 'resi'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        llega(&pool, org, "resi", "x2", false, "Otra caída en la obra", 20).await;
+        assert!(otra_vuelta(&pool, &config, &pensar).await);
+        assert!(
+            !tomar_avisos().iter().any(|a| a.chat_id == "resi"),
+            "silenciado no avisa"
         );
         assert!(
             pedidos

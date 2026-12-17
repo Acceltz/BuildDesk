@@ -902,15 +902,6 @@ pub async fn preparar(
     ambito: &Ambito,
 ) -> Result<serde_json::Value> {
     let org = config.organizacion.id.as_str();
-    let ids: Vec<String> =
-        sqlx::query_scalar("SELECT id FROM etiquetas WHERE organizacion_id = ? ORDER BY id")
-            .bind(org)
-            .fetch_all(pool)
-            .await?;
-    let todas: Vec<String> = std::iter::once(Ambito::Principal)
-        .chain(ids.into_iter().map(Ambito::Etiqueta))
-        .map(|a| a.clave())
-        .collect();
     let programa_dir = tablero.parent().unwrap_or(Path::new(""));
     let mut con_claude = vec![Ambito::Principal];
     con_claude.extend(
@@ -922,10 +913,7 @@ pub async fn preparar(
     );
     for a in &con_claude {
         let clave = a.clave();
-        let f = programa::Fija {
-            clave: &clave,
-            todas: &todas,
-        };
+        let f = programa::Fija { clave: &clave };
         if let Err(e) =
             programa::escribir_ajustes_de_carpeta(programa_dir, carpeta.raiz(), config, &f)
         {
@@ -938,10 +926,7 @@ pub async fn preparar(
         programa_dir,
         carpeta.raiz(),
         config,
-        &programa::Fija {
-            clave: &clave,
-            todas: &todas,
-        },
+        &programa::Fija { clave: &clave },
     ))
 }
 
@@ -1034,7 +1019,10 @@ pub async fn charla(
             );
             args.extend(["--name".into(), titulo.clone()]);
             let (claude, cwd) = (claude.clone(), cwd.clone());
+            let (datos, clave) = (carpeta.raiz().to_path_buf(), ambito.clave());
             async move {
+                // N.º 470: los permisos en un archivo, no en la línea de comandos.
+                let args = programa::ajustes_en_archivo(&args, &datos, &format!("fija-{clave}"))?;
                 let r =
                     programa::correr(&claude, &cwd, &args, &entrada, super::ESPERA_CHARLA, paso)
                         .await?;
@@ -1951,12 +1939,6 @@ mod pruebas {
         .unwrap();
         // Los mismos permisos del panel para esa etiqueta: sin leer la carpeta del principal, la de otras etiquetas
         // ni la del panel de antes; lo de la terminal y los exportes tampoco.
-        let todas = [
-            "principal".to_string(),
-            "etiqueta-cot".into(),
-            "etiqueta-obra".into(),
-            "etiqueta-per".into(),
-        ];
         assert_eq!(
             ajustes,
             programa::permisos_fija(
@@ -1965,20 +1947,24 @@ mod pruebas {
                 &config,
                 &programa::Fija {
                     clave: "etiqueta-cot",
-                    todas: &todas,
                 }
             )
         );
-        let niega = ajustes["permissions"]["deny"].to_string();
+        let d = carpeta.raiz();
         for ajena in [
-            "claude-fijas/principal/**",
-            "claude-fijas/etiqueta-obra/**",
-            "claude-terminal/**",
-            "exportes/**",
+            "claude-fijas/principal/n.txt",
+            "claude-fijas/etiqueta-obra/n.txt",
+            "claude-terminal/principal.ajustes.json",
+            "claude-permisos/fija-principal.json",
+            "exportes/x.csv",
         ] {
-            assert!(niega.contains(ajena), "falta {ajena} en {niega}");
+            assert!(programa::niega(&ajustes, "Read", &d.join(ajena)), "{ajena}");
         }
-        assert!(!niega.contains("claude-fijas/etiqueta-cot/**"));
+        assert!(!programa::niega(
+            &ajustes,
+            "Read",
+            &d.join("claude-fijas/etiqueta-cot/n.txt")
+        ));
         // Los ajustes de las carpetas (los que lee Claude Desktop) quedaron escritos: la suya y la del principal.
         for clave in ["etiqueta-cot", "principal"] {
             assert!(

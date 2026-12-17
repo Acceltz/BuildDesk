@@ -55,6 +55,23 @@ pub fn archivo(dir_claude: &Path, sesion: &str) -> Option<PathBuf> {
         .find(|r| r.is_file())
 }
 
+/// Versión 3.7 (n.º 474): las sesiones que están en el PC, leídas una sola vez (la lista de la sección Claude se arma
+/// cada 4 s y antes revisaba el disco una vez por conversación).
+pub fn en_el_pc(dir_claude: &Path) -> std::collections::HashSet<String> {
+    let Ok(carpetas) = std::fs::read_dir(dir_claude.join("projects")) else {
+        return Default::default();
+    };
+    carpetas
+        .flatten()
+        .filter_map(|c| std::fs::read_dir(c.path()).ok())
+        .flat_map(|d| d.flatten())
+        .filter_map(|a| {
+            let n = a.file_name().to_string_lossy().to_string();
+            n.strip_suffix(".jsonl").map(String::from)
+        })
+        .collect()
+}
+
 /// Al milisegundo, como se guarda en la base (si no, lo ya traído volvería a entrar).
 fn fecha(v: &Value) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(v.as_str()?)

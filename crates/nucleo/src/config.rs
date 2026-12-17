@@ -182,6 +182,10 @@ impl Default for Modelos {
 /// Los modelos que se pueden escoger (vacío: el de Claude Code).
 pub const MODELOS: [&str; 4] = ["", "opus", "sonnet", "haiku"];
 
+/// Lo que vale en `[avisos]` (versión 3.7).
+const AVISOS_WHATSAPP: [&str; 4] = ["todos", "trabajo", "vigilados", "ninguno"];
+const AVISOS_CORREO: [&str; 3] = ["personas", "urgentes", "ninguno"];
+
 impl Modelos {
     fn todos(&self) -> [(&'static str, &str); 7] {
         [
@@ -464,6 +468,14 @@ impl Config {
     pub fn cargar(ruta: &Path) -> Resultado<Self> {
         let texto = fs::read_to_string(ruta).map_err(archivo(ruta))?;
         let mut config: Self = toml::from_str(&texto).map_err(|e| Error::Config(e.to_string()))?;
+        // Versión 3.7 (n.º 479): un nivel de avisos raro (escrito a mano) no deja a BuildDesk sin abrir: vale el de
+        // fábrica, como dice la n.º 467.
+        if !AVISOS_WHATSAPP.contains(&config.avisos.whatsapp.as_str()) {
+            config.avisos.whatsapp = Avisos::default().whatsapp;
+        }
+        if !AVISOS_CORREO.contains(&config.avisos.correo.as_str()) {
+            config.avisos.correo = Avisos::default().correo;
+        }
         config.validar()?;
         config.archivo = Archivo(Some(ruta.to_path_buf()));
         Ok(config)
@@ -503,12 +515,12 @@ impl Config {
                     .into(),
             ));
         }
-        if !["todos", "trabajo", "vigilados", "ninguno"].contains(&self.avisos.whatsapp.as_str()) {
+        if !AVISOS_WHATSAPP.contains(&self.avisos.whatsapp.as_str()) {
             return Err(Error::Config(
                 "avisos.whatsapp: todos, trabajo, vigilados o ninguno".into(),
             ));
         }
-        if !["personas", "urgentes", "ninguno"].contains(&self.avisos.correo.as_str()) {
+        if !AVISOS_CORREO.contains(&self.avisos.correo.as_str()) {
             return Err(Error::Config(
                 "avisos.correo: personas, urgentes o ninguno".into(),
             ));
@@ -924,9 +936,6 @@ mod pruebas {
             format!(
                 "[organizacion]\nid = \"{id}\"\nnombre = \"P\"\n[registro]\nnivel = \"mucho\"\n"
             ),
-            format!(
-                "[organizacion]\nid = \"{id}\"\nnombre = \"P\"\n[avisos]\nwhatsapp = \"a veces\"\n"
-            ),
             "esto no es toml".to_string(),
         ] {
             fs::write(&ruta, &malo).unwrap();
@@ -935,5 +944,18 @@ mod pruebas {
                 "{malo}"
             );
         }
+        // N.º 479: un nivel de avisos raro no deja de abrir: vale el de fábrica.
+        fs::write(
+            &ruta,
+            format!(
+                "[organizacion]\nid = \"{id}\"\nnombre = \"P\"\n[avisos]\nwhatsapp = \"a veces\"\ncorreo = \"x\"\n"
+            ),
+        )
+        .unwrap();
+        let c = Config::cargar(&ruta).unwrap();
+        assert_eq!(
+            (c.avisos.whatsapp.as_str(), c.avisos.correo.as_str()),
+            ("trabajo", "personas")
+        );
     }
 }

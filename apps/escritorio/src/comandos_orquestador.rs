@@ -31,6 +31,12 @@ pub async fn agente_detener(e: Pedido<'_>, id: String) -> R<()> {
     o::detener(e.datos()?, &id).await
 }
 
+/// N.º 481: «Borrar» un agente terminado, detenido, que falló o archivado.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn agente_borrar(e: Pedido<'_>, id: String) -> R<()> {
+    o::borrar_agente(e.datos()?, &id).await
+}
+
 /// «Abrir en terminal» de un agente (la ventana pedida con el botón).
 #[tauri::command(rename_all = "snake_case")]
 pub async fn agente_terminal(e: Pedido<'_>, id: String) -> R<()> {
