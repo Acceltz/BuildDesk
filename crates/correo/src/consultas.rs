@@ -46,8 +46,8 @@ pub struct Filtro {
     pub etiqueta: Option<String>,
     /// Id de la persona del equipo que lo tiene a cargo.
     pub a_cargo: Option<String>,
-    /// Los recibidos que están hechos; si no, lo pendiente y lo enviado.
-    pub hechos: bool,
+    /// Qué hacer con los recibidos marcados como hechos (por defecto, no salen).
+    pub hechos: Hechos,
     /// Solo lo de hoy (pantalla «Hoy»): lo urgente de personas desde esta fecha (P1 y P2) y lo que tiene un
     /// plazo que vence hasta este día (AAAA-MM-DD), aunque sea más viejo.
     pub para_hoy: Option<(String, String)>,
@@ -56,6 +56,21 @@ pub struct Filtro {
 
 /// Las columnas de una `FilaCorreo` (el correo es `c`); van con `uniones_correo!`. Una sola copia para la lista y
 /// para abrir uno desde el resumen del día.
+/// «Hecho» es una marca de los recibidos (columna `estado`), no una etiqueta guardada: la lista de correo la muestra
+/// como una etiqueta más (n.º 423) y la usa de filtro.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Hechos {
+    /// Todo menos los recibidos hechos (lo enviado sí): Hoy y `tablero correo lista`.
+    #[default]
+    Fuera,
+    /// Todos, hechos o no (la lista de correo).
+    Todos,
+    /// Solo los recibidos hechos (etiqueta «Hecho»).
+    Solo,
+    /// Solo los recibidos que no están hechos («Por hacer»).
+    PorHacer,
+}
+
 macro_rules! fila_correo {
     () => {
         "SELECT c.id, c.fecha, c.carpeta, cu.direccion AS cuenta, ct.codigo AS contrato, c.contrato_razon,
@@ -117,8 +132,10 @@ pub async fn correos(pool: &SqlitePool, org: &str, f: &Filtro) -> Resultado<Vec<
               AND (? IS NULL OR (c.carpeta = 'recibidos' AND c.origen = 'persona'
                    AND ((c.prioridad IN ('P1', 'P2') AND c.fecha >= ?)
                         OR (p.vence <= ? AND p.estado IN ('por_revisar', 'confirmado')))))
-              AND (CASE WHEN ? THEN c.carpeta = 'recibidos' AND c.estado = 'hecho'
-                        ELSE c.carpeta <> 'recibidos' OR c.estado <> 'hecho' END)
+              AND (CASE ? WHEN 1 THEN 1
+                          WHEN 2 THEN c.carpeta = 'recibidos' AND c.estado = 'hecho'
+                          WHEN 3 THEN c.carpeta = 'recibidos' AND c.estado <> 'hecho'
+                          ELSE c.carpeta <> 'recibidos' OR c.estado <> 'hecho' END)
          ORDER BY c.fecha DESC
          LIMIT ?)
          ",
@@ -143,7 +160,12 @@ pub async fn correos(pool: &SqlitePool, org: &str, f: &Filtro) -> Resultado<Vec<
     .bind(f.para_hoy.as_ref().map(|h| &h.0))
     .bind(f.para_hoy.as_ref().map(|h| &h.0))
     .bind(f.para_hoy.as_ref().map(|h| &h.1))
-    .bind(f.hechos)
+    .bind(match f.hechos {
+        Hechos::Fuera => 0,
+        Hechos::Todos => 1,
+        Hechos::Solo => 2,
+        Hechos::PorHacer => 3,
+    })
     .bind(f.limite)
     .fetch_all(pool)
     .await?)
