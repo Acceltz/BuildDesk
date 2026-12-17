@@ -50,7 +50,9 @@ listas que ya existían (paso 4.7d). Cada punto con su porqué; el coordinador l
 
 8. **Para abrir dos carpetas a la vez** (la del agente y los documentos de la lista), `programa::cerrar` ahora
    recibe varias carpetas abiertas y niega, nivel por nivel, todo lo que no lleva a ninguna. Con una sola carpeta da
-   exactamente las mismas reglas de antes (las pruebas de 3.5 a 3.7 siguen igual).
+   exactamente las mismas reglas de antes (las pruebas de 3.5 a 3.7 siguen igual). `datos\listas` se cierra como las
+   carpetas de cada conversación (n.º 470, `todo_menos`): las carpetas de las otras listas quedan negadas aunque se
+   creen después (la prueba lo encontró: antes solo se negaban las que ya existían).
 
 9. **Las respuestas despiertan al agente en la misma fila de agentes** (`agentes::despertar_listas`, dentro de
    `agentes::trabajar`, cada minuto; no hay otro bucle). Si una fila enviada tiene respuestas que el agente no ha
@@ -64,7 +66,8 @@ listas que ya existían (paso 4.7d). Cada punto con su porqué; el coordinador l
 10. **El recordatorio lo hace el programa, no Claude.** A quien sigue «Enviado» sin respuesta 3 días hábiles después
     (con los festivos de Colombia, `nucleo::dias_habiles`), la fila de agentes le pone el recordatorio de siempre
     como mensaje nuevo y la fila vuelve a «por aprobar». Solo en listas con agente (las demás siguen mostrando el
-    recordatorio para copiar, como antes). Por qué: es un texto fijo; no vale una consulta.
+    recordatorio para copiar, como antes; en las que tienen agente la pantalla ya no lo repite). Por qué: es un texto
+    fijo; no vale una consulta.
 
 11. **Lo que llega de un proveedor por su número.** Para las respuestas se usa lo mismo que «Leer las respuestas»
     de 4.7d: su chat y los chats de una persona con su mismo número (nunca los de Personal), y los correos de sus
