@@ -642,8 +642,34 @@ pub async fn crear_etiqueta(d: &Datos, nombre: &str) -> R<String> {
         .map_err(texto)
 }
 
+/// Una madre con subetiquetas no se borra (el aviso lo explica): primero se borran o se mueven sus subetiquetas.
 pub async fn borrar_etiqueta(d: &Datos, id: &str) -> R<()> {
     etiquetas::borrar(&d.pool, d.org(), id).await.map_err(texto)
+}
+
+/// Versión 3.5 (n.º 400): «Agregar subetiqueta» en Configuración → Etiquetas.
+pub async fn crear_subetiqueta(d: &Datos, madre_id: &str, nombre: &str) -> R<String> {
+    etiquetas::crear_sub(&d.pool, d.org(), madre_id, nombre)
+        .await
+        .map_err(texto)
+}
+
+pub async fn renombrar_etiqueta(d: &Datos, id: &str, nombre: &str) -> R<()> {
+    etiquetas::renombrar(&d.pool, d.org(), id, nombre)
+        .await
+        .map_err(texto)
+}
+
+/// La pone debajo de otra etiqueta o, con `madre_id` vacío, la deja de primer nivel.
+pub async fn mover_etiqueta(d: &Datos, id: &str, madre_id: Option<&str>) -> R<()> {
+    etiquetas::cambiar_madre(
+        &d.pool,
+        d.org(),
+        id,
+        madre_id.filter(|m| !m.trim().is_empty()),
+    )
+    .await
+    .map_err(texto)
 }
 
 pub async fn reglas_etiqueta(d: &Datos) -> R<Vec<ReglaEtiqueta>> {
@@ -1759,9 +1785,23 @@ mod pruebas {
             std::fs::write(ruta, texto).unwrap();
         }
 
+        // Versión 3.5: las subetiquetas salen con su madre.
+        sql(
+            &d,
+            "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id) VALUES
+                 ('cot', ?1, 'Cotizaciones', 'x', NULL), ('sub-a', ?1, 'Empresa A', 'x', 'cot')",
+        )
+        .await;
+
         let hecho = exportar(&d, "correo").await.unwrap();
         let carpeta = d.carpeta.raiz().join(&hecho.carpeta);
         let leer = |f: &str| std::fs::read_to_string(carpeta.join(f)).unwrap();
+        let etiquetas_csv = leer("etiquetas.csv");
+        assert!(etiquetas_csv.contains("\"madre_id\""), "{etiquetas_csv}");
+        assert!(
+            etiquetas_csv.contains("\"Empresa A\";\"x\";\"cot\""),
+            "{etiquetas_csv}"
+        );
         let correos_csv = leer("correos.csv");
         assert!(correos_csv.starts_with("\u{feff}\"id\";\"organizacion_id\""));
         assert!(correos_csv.contains("\"Línea uno\nLínea dos\""));
@@ -2007,6 +2047,69 @@ mod pruebas {
         assert!(e.base > 0);
         borrar_etiqueta(&d, &bancos).await.unwrap();
         assert!(etiquetas(&d).await.unwrap().is_empty());
+    }
+
+    /// Versión 3.5 (n.º 400): subetiquetas desde la pantalla. Filtrar por la madre trae lo de sus subetiquetas sin
+    /// repetir filas; la marca dice «Madre › Sub»; una madre con hijas no se borra; un solo nivel; Personal aparte.
+    #[tokio::test]
+    async fn subetiquetas_desde_la_pantalla() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp).await;
+        sql(
+            &d,
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+                 VALUES ('w1', ?1, '573000000001@s.whatsapp.net', 'Proveedor A', 0, 'x'),
+                        ('w2', ?1, '573000000002@s.whatsapp.net', 'Proveedor B', 0, 'x')",
+        )
+        .await;
+        let cot = crear_etiqueta(&d, "Cotizaciones").await.unwrap();
+        let a = crear_subetiqueta(&d, &cot, "Empresa A").await.unwrap();
+        let b = crear_subetiqueta(&d, &cot, "Empresa B").await.unwrap();
+        assert!(
+            crear_subetiqueta(&d, &a, "Sede 1").await.is_err(),
+            "un solo nivel"
+        );
+        assert!(crear_subetiqueta(&d, &cot, "Personal").await.is_err());
+        etiquetar(&d, &a, "wa_chat", "w1", true).await.unwrap();
+        etiquetar(&d, &cot, "wa_chat", "w1", true).await.unwrap();
+        etiquetar(&d, &b, "wa_chat", "w2", true).await.unwrap();
+        let mut ids: Vec<String> = chats(&d, None, Some(&cot))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        ids.sort();
+        assert_eq!(
+            ids,
+            ["w1", "w2"],
+            "la madre trae sus subetiquetas, sin repetir"
+        );
+        let w2 = chats(&d, None, Some(&b)).await.unwrap();
+        assert_eq!(w2.len(), 1);
+        assert_eq!(w2[0].etiquetas.as_deref(), Some("Cotizaciones › Empresa B"));
+        // La lista: cada madre seguida de sus subetiquetas.
+        let l = etiquetas(&d).await.unwrap();
+        assert_eq!(
+            l.iter().map(|e| e.ruta.as_str()).collect::<Vec<_>>(),
+            [
+                "Cotizaciones",
+                "Cotizaciones › Empresa A",
+                "Cotizaciones › Empresa B"
+            ]
+        );
+        // No se borra una madre con hijas; se renombra y se mueve.
+        let e = borrar_etiqueta(&d, &cot).await.unwrap_err();
+        assert!(e.contains("subetiqueta"), "{e}");
+        renombrar_etiqueta(&d, &b, "Empresa Beta").await.unwrap();
+        mover_etiqueta(&d, &b, Some("")).await.unwrap();
+        assert_eq!(chats(&d, None, Some(&cot)).await.unwrap().len(), 1);
+        assert!(
+            mover_etiqueta(&d, &cot, Some(&b)).await.is_err(),
+            "una madre no baja de nivel"
+        );
+        borrar_etiqueta(&d, &a).await.unwrap();
+        borrar_etiqueta(&d, &cot).await.unwrap();
     }
 
     #[tokio::test]

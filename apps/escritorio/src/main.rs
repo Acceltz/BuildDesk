@@ -338,6 +338,9 @@ fn main() {
             etiquetas,
             crear_etiqueta,
             borrar_etiqueta,
+            crear_subetiqueta,
+            renombrar_etiqueta,
+            mover_etiqueta,
             reglas_etiqueta,
             agregar_regla_etiqueta,
             borrar_regla_etiqueta,
@@ -455,6 +458,9 @@ fn main() {
             comandos_claude::claude_anterior,
             comandos_claude::claude_pendientes,
             comandos_claude::claude_terminal,
+            comandos_claude::claude_terminal_borrador,
+            comandos_claude::claude_agregar_carpetas,
+            comandos_claude::claude_quitar_carpeta,
             comandos_claude::vigilante_barra,
             comandos_claude::vigilante_poner,
             comandos_claude::vigilante_etiqueta,
@@ -947,6 +953,22 @@ async fn crear_etiqueta(e: Pedido<'_>, nombre: String) -> R<String> {
 #[tauri::command(rename_all = "snake_case")]
 async fn borrar_etiqueta(e: Pedido<'_>, id: String) -> R<()> {
     datos::borrar_etiqueta(e.datos()?, &id).await
+}
+
+/// Versión 3.5 (n.º 400): las subetiquetas.
+#[tauri::command(rename_all = "snake_case")]
+async fn crear_subetiqueta(e: Pedido<'_>, madre_id: String, nombre: String) -> R<String> {
+    datos::crear_subetiqueta(e.datos()?, &madre_id, &nombre).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn renombrar_etiqueta(e: Pedido<'_>, id: String, nombre: String) -> R<()> {
+    datos::renombrar_etiqueta(e.datos()?, &id, &nombre).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn mover_etiqueta(e: Pedido<'_>, id: String, madre_id: Option<String>) -> R<()> {
+    datos::mover_etiqueta(e.datos()?, &id, madre_id.as_deref()).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

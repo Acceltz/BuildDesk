@@ -124,7 +124,11 @@ pub async fn correr(
         tokio::spawn(crate::asistente::vigilante::trabajar(
             s.pool.clone(),
             config.clone(),
-            s.carpeta.raiz().join("claude"),
+            s.carpeta.raiz().to_path_buf(),
+            // Versión 3.5: el conector de Claude, junto al programa que corre el servicio.
+            std::env::current_exe()
+                .unwrap_or_default()
+                .with_file_name(crate::claude::PROGRAMA),
             borradores.clone(),
         ))
     });

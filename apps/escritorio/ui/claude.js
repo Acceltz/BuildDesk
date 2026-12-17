@@ -64,15 +64,17 @@ function notaClaude(charla) {
   </details>`;
 }
 
-// Con qué Claude se conversa desde este chat: el de su etiqueta o el principal.
+// Con qué Claude se conversa desde este chat: el de su etiqueta o el principal. Versión 3.5 (n.º 400): con una
+// subetiqueta, primero el Claude de la subetiqueta (viene primero) y también el de la madre, como «coordinador».
+const nombreClaude = (e) => `Claude de «${esc(e.ruta || e.nombre)}»${e.coordinador ? " (coordinador)" : ""}`;
 function escogerClaude(charla) {
   const et = charla.etiquetas || [];
-  const nombre = et.find((e) => `etiqueta:${e.id}` === charla.ambito)?.nombre;
+  const e = et.find((x) => `etiqueta:${x.id}` === charla.ambito);
   const ver = `<button class="btn sm fantasma" id="cl-ver-seccion">Ver en Claude</button>`;
   if (et.length < 2)
-    return `<div class="row small faint">Conversación: <b>${nombre ? `Claude de «${esc(nombre)}»` : "Claude principal"}</b><span class="grow"></span>${ver}</div>`;
+    return `<div class="row small faint">Conversación: <b>${e ? nombreClaude(e) : "Claude principal"}</b><span class="grow"></span>${ver}</div>`;
   return `<div class="row small"><label for="cl-ambito" class="faint">Este chat tiene varias etiquetas con Claude: ¿con cuál conversa?</label>
-    <select id="cl-ambito">${et.map((e) => `<option value="etiqueta:${esc(e.id)}" ${charla.ambito === `etiqueta:${e.id}` ? "selected" : ""}>${esc(e.nombre)}</option>`).join("")}<option value="principal" ${charla.ambito === "principal" ? "selected" : ""}>Claude principal</option></select>${ver}</div>`;
+    <select id="cl-ambito">${et.map((x) => `<option value="etiqueta:${esc(x.id)}" ${charla.ambito === `etiqueta:${x.id}` ? "selected" : ""}>${nombreClaude(x)}</option>`).join("")}<option value="principal" ${charla.ambito === "principal" ? "selected" : ""}>Claude principal</option></select>${ver}</div>`;
 }
 
 function engancharNota(c, charla) {
@@ -210,6 +212,61 @@ async function cardProgramaClaude(c) {
 // «Empezar otra conversación» (la guarda, no la borra) y «Abrir en terminal». Las de antes, solo para leer.
 
 const fija = () => (estado.claudeFija ||= { sel: "principal", charlas: {} });
+
+// Versión 3.5 (n.º 400): qué ve el Claude de una etiqueta: la subetiqueta solo lo suyo; la madre (coordinador) lo
+// suyo y lo de sus subetiquetas, sin mezclarlas.
+function queVe(s, ambito) {
+  const id = ambito.replace(/^etiqueta:/, "");
+  const e = s?.etiquetas.find((x) => x.id === id);
+  if (e?.madre_id) return "Solo ve los chats y correos de trabajo de esta subetiqueta";
+  if (s?.etiquetas.some((x) => x.madre_id === id)) return "Coordinador: ve esta etiqueta y sus subetiquetas, sin mezclarlas";
+  return "Solo ve los chats y correos de trabajo que tienen esta etiqueta";
+}
+
+// Las casillas «Claude» y «Vigilante» de una etiqueta. Una subetiqueta no tiene interruptor de Claude propio: su
+// Claude va con el de su madre; su Vigilante puede ir prendido por ella o por la madre.
+function casillasClaude(e, s, claude, vigilante) {
+  const madre = e.madre_id && s.etiquetas.find((x) => x.id === e.madre_id);
+  const c = madre
+    ? `<label title="Cada subetiqueta tiene su propio Claude, que solo ve lo suyo. Se prende y se apaga con el de «${esc(madre.nombre)}»."><input type="checkbox" ${e.prendida ? "checked" : ""} disabled> Claude (va con «${esc(madre.nombre)}»)</label>`
+    : `<label title="Una conversación de Claude que solo ve lo de esta etiqueta${s.etiquetas.some((x) => x.madre_id === e.id) ? " y sus subetiquetas (cada subetiqueta tiene además la suya)" : ""}"><input type="checkbox" ${claude}="${esc(e.id)}" ${e.prendida ? "checked" : ""} ${s.prendido ? "" : "disabled"}> Claude</label>`;
+  const v = `<label title="Lee cada mensaje nuevo de sus chats y le deja un borrador cuando hace falta responder (nunca envía)"><input type="checkbox" ${vigilante}="${esc(e.id)}" ${e.vigilante ? "checked" : ""}> Vigilante</label>${e.vigilante_madre ? ` <span class="faint" title="La etiqueta madre tiene el Vigilante prendido: vale también para esta subetiqueta">(prendido por «${esc(madre?.nombre || "")}»)</span>` : ""}`;
+  return c + v;
+}
+
+// Versión 3.5 (n.º 402): las carpetas de referencia de una etiqueta o subetiqueta. Claude las tiene en cuenta
+// primero; el Vigilante solo puede leer estas. Una que ya no está en el PC se marca, sin error.
+function carpetasEtiqueta(e, s) {
+  const suyas = (s.carpetas || []).filter((c) => c.etiqueta_id === e.id);
+  return `<div class="small" style="margin:2px 0 8px ${e.madre_id ? 30 : 8}px">
+    ${suyas.map((c) => `<div class="row" style="gap:6px;margin:2px 0"><span class="${c.existe ? "" : "faint"}" style="overflow-wrap:anywhere">${esc(c.ruta)}</span>${c.existe ? "" : ' <span class="pill GRIS" title="La carpeta ya no está en este PC: Claude no la puede leer">ya no existe</span>'}<span class="grow"></span><button class="btn sm fantasma" data-quitar-carpeta="${esc(e.id)}" data-ruta="${esc(c.ruta)}">Quitar</button></div>`).join("")}
+    <button class="btn sm fantasma" data-agregar-carpeta="${esc(e.id)}" title="Carpetas donde está lo de esta empresa o proyecto: Claude mira ahí primero, y el Vigilante solo puede leer estas">Agregar carpeta…</button>
+  </div>`;
+}
+
+function engancharCarpetas(volver) {
+  document.querySelectorAll("[data-agregar-carpeta]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      try {
+        const n = await pedir("claude_agregar_carpetas", { etiqueta_id: b.dataset.agregarCarpeta });
+        if (n) aviso(n === 1 ? "Carpeta agregada." : `${n} carpetas agregadas.`);
+      } catch (e) {
+        fallo(e);
+      }
+      volver();
+    })
+  );
+  document.querySelectorAll("[data-quitar-carpeta]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      try {
+        await pedir("claude_quitar_carpeta", { etiqueta_id: b.dataset.quitarCarpeta, ruta: b.dataset.ruta });
+      } catch (e) {
+        fallo(e);
+      }
+      volver();
+    })
+  );
+}
 const nombreDe = (s, ambito) => s?.conversaciones.find((x) => x.ambito === ambito)?.nombre;
 
 async function verClaude() {
@@ -232,11 +289,12 @@ async function verClaude() {
   }
   const item = (x) => `<div class="mitem ${!f.leyendo && f.sel === x.ambito ? "sel" : ""}" data-ambito="${esc(x.ambito)}" style="display:block">
       <div class="row"><b class="grow">${x.ambito === "principal" ? "Claude principal" : `Claude de «${esc(x.nombre)}»`}</b><span class="small faint">${esc(hace(x.ultima))}</span></div>
-      <div class="small faint" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.tema ? esc(x.tema) : x.ambito === "principal" ? "Mira lo pendiente en todo lo de trabajo" : "Solo ve lo que tiene esta etiqueta"}</div>
+      <div class="small faint" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.tema ? esc(x.tema) : x.ambito === "principal" ? "Mira lo pendiente en todo lo de trabajo" : queVe(s, x.ambito)}</div>
     </div>`;
   // Versión 3.4: junto a «Claude para esta etiqueta», el Vigilante de esa etiqueta (lee lo nuevo y propone respuestas).
+  // Versión 3.5: las subetiquetas con sangría; su Claude va con el de la madre; cada una con sus carpetas.
   const etiquetas = s.etiquetas.length
-    ? s.etiquetas.map((e) => `<div class="fopt small"><span>${esc(e.nombre)}</span><span class="row" style="gap:10px"><label title="Una conversación de Claude que solo ve lo de esta etiqueta"><input type="checkbox" data-etiqueta="${esc(e.id)}" ${e.prendida ? "checked" : ""}> Claude</label><label title="El Vigilante lee cada mensaje nuevo de sus chats y le deja un borrador cuando hace falta responder (nunca envía)"><input type="checkbox" data-vigilante="${esc(e.id)}" ${e.vigilante ? "checked" : ""}> Vigilante</label></span></div>`).join("")
+    ? s.etiquetas.map((e) => `<div class="fopt small" style="${e.madre_id ? "padding-left:22px" : ""}"><span>${esc(enLista(e))}</span><span class="row" style="gap:10px">${casillasClaude(e, s, "data-etiqueta", "data-vigilante")}</span></div>${carpetasEtiqueta(e, s)}`).join("")
     : `<p class="small faint" style="padding:0 8px">Todavía no hay etiquetas. Se crean en Configuración → Etiquetas.</p>`;
   const nombreAnterior = (a) => (a.tipo === "principal" ? "Claude principal" : a.tipo === "chat" ? `Chat «${esc(a.nombre || "?")}»` : `Etiqueta «${esc(a.nombre || "(borrada)")}»`);
   const anteriores = s.anteriores.length
@@ -280,6 +338,7 @@ async function verClaude() {
       verClaude();
     })
   );
+  engancharCarpetas(verClaude);
   if (f.leyendo) return pintarAnterior(s, f.leyendo);
   const charla = (f.charlas[f.sel] ||= { mensajes: [], pensando: false });
   if (!charla.pensando) {
@@ -322,7 +381,7 @@ function pintarFija() {
       <button class="btn sm" id="cf-terminal" ${s.sin_claude ? `title="${esc(s.sin_claude)}"` : ""}>Abrir en terminal</button></div>
     <div class="cl-cuerpo" id="cf-conv">
       ${principal ? '<div id="cf-pendientes"></div>' : ""}
-      ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">${principal ? "El Claude principal mira lo pendiente en todo lo de trabajo (correos y chats de trabajo, nunca lo Personal) y le ayuda con lo que pregunte." : "Este Claude solo ve los chats y correos de trabajo que tienen esta etiqueta."} <b>No envía nada</b>: lo que proponga lo revisa usted.</div>`}
+      ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">${principal ? "El Claude principal mira lo pendiente en todo lo de trabajo (correos y chats de trabajo, nunca lo Personal) y le ayuda con lo que pregunte." : queVe(s, ambito) + "."} <b>No envía nada</b>: lo que proponga lo revisa usted.</div>`}
       ${charla.mensajes.map(burbuja).join("")}
       ${charla.pensando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span class="cl-paso">${esc(charla.paso || "Claude está leyendo…")}</span></div>` : ""}
       <details class="small faint"><summary>Seguirla en la terminal o en Claude Desktop</summary>

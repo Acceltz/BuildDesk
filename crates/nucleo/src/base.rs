@@ -295,9 +295,9 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 29,
+            ultima, 30,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
-             0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores"
+             0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas"
         );
         // Lo de antes sigue: lo juntado, la conversación del chat (ahora tipo «chat») y la respuesta de la regla.
         let juntado: String = sqlx::query_scalar("SELECT origen FROM wa_juntados")
@@ -667,6 +667,125 @@ mod pruebas {
             "UPDATE propuestas SET automatica = 2",
             "UPDATE claude_vigilante SET avisar = 3",
             "INSERT INTO claude_vigilante_etiquetas VALUES ('o', 'e1', 'y')",
+        ] {
+            assert!(sqlx::query(malo).execute(&pool).await.is_err(), "{malo}");
+        }
+    }
+
+    /// 0030 (versión 3.5): las subetiquetas cuelgan de su madre; filtrar por la madre trae también lo de sus
+    /// subetiquetas sin repetir; el Claude de una madre prende el de sus subetiquetas (Personal nunca); el Vigilante
+    /// de la madre vale para sus subetiquetas; las carpetas de cada etiqueta y la sesión de cada borrador se guardan.
+    #[tokio::test]
+    async fn la_0030_subetiquetas() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(29, &pool).await.unwrap();
+        for sql in [
+            "INSERT INTO organizaciones VALUES ('o', 'x', '2026-01-01')",
+            "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES
+                 ('cot', 'o', 'Cotizaciones', 'x'), ('per', 'o', 'Personal', 'x')",
+            "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
+                 ('o', 'cot', 'wa_chat', 'w0', 'manual', 'x')",
+            "INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, creada)
+             VALUES ('pr', 'o', 'wa_chat', 'w1', 'respuesta', 'Listo', 'x')",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        // Lo de antes sigue: sin madre, y la propuesta sin sesión.
+        let madre: Option<String> =
+            sqlx::query_scalar("SELECT madre_id FROM etiquetas WHERE id = 'cot'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(madre, None);
+        let sesion: Option<String> = sqlx::query_scalar("SELECT sesion FROM propuestas")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(sesion, None);
+        for sql in [
+            "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id) VALUES
+                 ('a', 'o', 'Empresa A', 'x', 'cot'), ('b', 'o', 'Empresa B', 'x', 'cot')",
+            "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
+                 ('o', 'a', 'wa_chat', 'w1', 'manual', 'x'), ('o', 'b', 'wa_chat', 'w2', 'manual', 'x'),
+                 ('o', 'cot', 'wa_chat', 'w1', 'manual', 'x')",
+            "INSERT INTO claude_etiqueta_carpetas VALUES ('o', 'a', 'C:\\Cotizaciones\\A', 'x')",
+            "UPDATE propuestas SET sesion = '00000000-0000-4000-8000-000000000001'",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        let de = |etiqueta: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, String>(
+                    "SELECT objeto_id FROM etiquetados_con_madre WHERE etiqueta_id = ? ORDER BY objeto_id",
+                )
+                .bind(etiqueta)
+                .fetch_all(&pool)
+                .await
+                .unwrap()
+            }
+        };
+        assert_eq!(
+            de("cot").await,
+            ["w0", "w1", "w2"],
+            "la madre trae lo suyo y lo de sus subetiquetas, sin repetir"
+        );
+        assert_eq!(de("a").await, ["w1"]);
+        let activas = |vista: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(
+                    "SELECT etiqueta_id FROM {vista} ORDER BY etiqueta_id"
+                )))
+                .fetch_all(&pool)
+                .await
+                .unwrap()
+            }
+        };
+        assert!(activas("claude_etiquetas_activas").await.is_empty());
+        sqlx::query("INSERT INTO claude_etiquetas VALUES ('o', 'cot', 'x'), ('o', 'per', 'x')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            activas("claude_etiquetas_activas").await,
+            ["a", "b", "cot"],
+            "Personal nunca"
+        );
+        // Una subetiqueta con su propia fila no se prende sola: va con su madre.
+        for sql in [
+            "DELETE FROM claude_etiquetas WHERE etiqueta_id = 'cot'",
+            "INSERT INTO claude_etiquetas VALUES ('o', 'a', 'x')",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        assert!(activas("claude_etiquetas_activas").await.is_empty());
+        sqlx::query("INSERT INTO claude_vigilante_etiquetas VALUES ('o', 'b', 'x')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(activas("claude_vigilante_activas").await, ["b"]);
+        sqlx::query("INSERT INTO claude_vigilante_etiquetas VALUES ('o', 'cot', 'x')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            activas("claude_vigilante_activas").await,
+            ["a", "b", "cot"],
+            "la madre vale para sus subetiquetas"
+        );
+        for malo in [
+            "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id) VALUES ('x', 'o', 'X', 'x', 'no-existe')",
+            "INSERT INTO claude_etiqueta_carpetas VALUES ('o', 'a', 'C:\\Cotizaciones\\A', 'y')",
         ] {
             assert!(sqlx::query(malo).execute(&pool).await.is_err(), "{malo}");
         }

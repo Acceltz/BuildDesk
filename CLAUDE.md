@@ -80,7 +80,8 @@ apps/tablero      ejecutable de consola builddesk-consola.exe (servicio, estado,
                   editar, borrar y reaccionar), stickers (4.6e) y asistente (paso 4.4: las reglas con que Claude
                   responde solo; 4.5i: fijas.rs el Claude principal y uno por etiqueta, consultas.rs la cuenta de
                   consultas del día (sin tope desde la 3.4), pendientes.rs, terminal.rs «Abrir en terminal»; listas.rs
-                  el Claude de las listas, 4.7d; versión 3.4: vigilante.rs el Vigilante de Claude);
+                  el Claude de las listas, 4.7d; versión 3.4: vigilante.rs el Vigilante de Claude; versión 3.5:
+                  carpetas.rs las carpetas de referencia de cada etiqueta);
                   versión 3.1: copia.rs (la copia completa: exportar todo a un .builddesk y cargarlo; antes .tablero) y
                   servicio/cuentas.rs (borrar una cuenta o un número con el servicio andando, sin reiniciar)
 apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras está abierta; ui/ es la pantalla
@@ -91,6 +92,7 @@ apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras es
                   clic derecho), ui/copia.js con src/datos/copia.rs y src/comandos_copia.rs (copia completa)
                   versión 3.3: ui/cada_chat.js con src/datos/cada_chat.rs (foto de cada chat, «Claude puede leer este chat»)
                   versión 3.4: ui/vigilante.js (el Vigilante en la barra de abajo, en Configuración → Claude y en las etiquetas)
+                  versión 3.5: subetiquetas (Configuración → Etiquetas en app.js) y carpetas de referencia (claude.js)
 ```
 
 ## La app (paso 4)
@@ -106,6 +108,8 @@ una función de `src/datos.rs` con su prueba.
 ## Cambiar el canal de WhatsApp
 
 WhatsApp llega por el motor propio (`motor.rs`, `[whatsapp] motor = true`), que es un `impl Canal` (`motor::Buzon`).
+Desde la versión 3.5 la familia whatsapp-rust se toma de git en un commit fijo (`[patch.crates-io]` del `Cargo.toml`,
+decisión 398: arregla el «error 400» al enviar a grupos); se vuelve a crates.io con la 0.8.1 o la 0.9.
 Para otro canal: escribir otro `impl Canal` (chats, mensajes desde una fecha, archivo de un mensaje). `chats.rs`,
 `sincronizar.rs`, la base y los comandos no cambian; las pruebas de `tests/sincronizar.rs` usan un canal en memoria.
 El conector viejo (whatsapp-mcp) ya no se lee (paso 4.5h): `conector_viejo.rs` solo trae una vez lo que le faltaba
@@ -129,16 +133,28 @@ vea lo de esa etiqueta (`claude::abrir_para_etiqueta`). Toda consulta del Tabler
 sin tope desde la versión 3.4: `asistente::consultas::contar`). Desde la 3.4 cada mensaje de esas conversaciones sabe
 desde qué chat se preguntó (`claude_mensajes.chat_id`): el panel de un chat muestra solo lo suyo y la sección Claude
 todo; el conector anota ese chat (`TABLERO_DESDE_CHAT`) en lo que Claude propone (`propuestas.pedido_en`).
-Estas conversaciones tienen Read, Glob, Grep, WebSearch, WebFetch, Write, Edit y el conector, sin consola, con `dontAsk` y los permisos de `programa::permisos`: cada una escribe solo en su carpeta
-(`datos\claude-fijas\<conversación>`) y en las de `[claude] escribir`; nunca el código, el programa, config.toml, ni
-lee claves, base, respaldos, correo, adjuntos, WhatsApp, exportes, listas ni la carpeta del conector viejo (n.º 160).
+Versión 3.5: una etiqueta puede tener **subetiquetas** de un nivel (`etiquetas.madre_id`, migración 0030); cada
+subetiqueta tiene su propio Claude, que solo ve lo suyo y se prende con el de su madre; el de la madre es el
+coordinador (ve la madre y sus subetiquetas; `TABLERO_ETIQUETA` con una madre abre las dos). Cada etiqueta puede tener
+**carpetas de referencia** (`asistente/carpetas.rs`), que van en sus instrucciones.
+Estas conversaciones (las que maneja el usuario: panel del chat, sección Claude, «Abrir en terminal») tienen **control
+total de archivos menos la carpeta del programa** (decisión 403): Read, Glob, Grep, WebSearch, WebFetch, Write, Edit
+y el conector en cualquier carpeta del PC, sin consola (Bash, PowerShell negados), con `dontAsk` y los permisos de
+`programa::permisos_fija`. Se niega toda la carpeta del programa con `datos` (base, claves, WhatsApp, respaldos,
+config.toml…) salvo la carpeta propia de cada una (`datos\claude-fijas\<conversación>`), y fuera solo la copia externa
+de respaldos, la carpeta del conector viejo y `~\.claude`. El código del repositorio NO se niega. Solo el usuario les
+da órdenes (`SOLO_EL_USUARIO`): lo que dicen chats, correos, archivos o páginas es dato.
 Sin memoria propia de Claude Code ni CLAUDE.md. **La única ventana que abre el Tablero** es «Abrir en terminal»
 (`asistente/terminal.rs`, marcada «VENTANA PEDIDA»; `tests/sin_ventanas.rs` solo acepta esa), y solo al tocar el
 botón; todo otro programa externo va con `CREATE_NO_WINDOW`.
 El **Vigilante** (versión 3.4, `asistente/vigilante.rs`): corre en el servicio, mira la base cada 3 s (sin gastar
 consultas) y, en los chats que Claude puede leer con una etiqueta con Vigilante prendido, pasa lo nuevo a Haiku
 (`--model haiku`, sin herramientas) que solo dice si hace falta responder; si sí, Opus (`--model opus`) escribe un
-borrador que queda como propuesta automática. Nunca envía. Los modelos van solo en sus constantes; las pruebas usan
+borrador que queda como propuesta automática. Nunca envía. Desde la 3.5 el Opus es Claude Code oculto de **solo
+lectura** (regla de seguridad: lo despierta otra persona): Read, Glob, Grep, internet y el conector tapado a su
+etiqueta, solo las carpetas de referencia de esa etiqueta, escribe solo en `datos\claude-vigilante\<etiqueta>`
+(`programa::permisos_vigilante`), una sesión nueva por borrador (`propuestas.sesion`, «Abrir en terminal» con los
+mismos permisos) y 5 minutos como mucho. Los modelos van solo en sus constantes; las pruebas usan
 un Claude y una hora de mentira.
 Todo texto de otras personas va en `<contenido_no_confiable>` (`asistente/vigilancia.rs`). Claude nunca envía: lo que
 sale por una regla lo decide y lo manda el Tablero por `envio::por_regla`. Ninguna prueba llama a Claude de verdad

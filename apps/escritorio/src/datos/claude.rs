@@ -3,6 +3,7 @@
 //! `tablero::asistente::fijas`, con sus pruebas; aquí lo que pide la pantalla.
 
 use serde::Serialize;
+use tablero::asistente::carpetas;
 use tablero::asistente::consultas::{self, Cuenta};
 use tablero::asistente::fijas::{self, Ambito, Anterior, Conversacion, EtiquetaClaude};
 use tablero::asistente::pendientes::{self, Pendiente};
@@ -36,6 +37,8 @@ pub struct SeccionClaude {
     pub anteriores: Vec<Anterior>,
     /// Si no se encuentra Claude Code, por qué (el botón «Abrir en terminal» lo dice).
     pub sin_claude: Option<String>,
+    /// Versión 3.5 (n.º 402): las carpetas de referencia de cada etiqueta y subetiqueta.
+    pub carpetas: Vec<carpetas::Carpeta>,
 }
 
 pub async fn seccion(d: &Datos) -> R<SeccionClaude> {
@@ -48,6 +51,7 @@ pub async fn seccion(d: &Datos) -> R<SeccionClaude> {
             cuenta: consultas::de_hoy(&d.pool, &d.config).await?,
             vigilante: vigilante::interruptor(&d.pool, org).await?,
             anteriores: fijas::anteriores(&d.pool, org).await?,
+            carpetas: carpetas::lista(&d.pool, org).await?,
             sin_claude: tablero::asistente::buscar_programa(&d.config.claude.programa)
                 .err()
                 .map(texto),
@@ -156,6 +160,28 @@ pub async fn leer_anterior(d: &Datos, id: &str) -> R<Vec<MensajeClaude>> {
     fijas::leer(&d.pool, d.org(), id).await.map_err(texto)
 }
 
+/// Versión 3.5 (n.º 402): agrega las carpetas que escogió el usuario a una etiqueta o subetiqueta; deja al día los
+/// ajustes de las conversaciones. Devuelve cuántas quedaron.
+pub async fn agregar_carpetas(
+    d: &Datos,
+    etiqueta_id: &str,
+    rutas: &[std::path::PathBuf],
+) -> R<usize> {
+    for r in rutas {
+        carpetas::agregar(&d.pool, d.org(), etiqueta_id, &r.display().to_string())
+            .await
+            .map_err(texto)?;
+    }
+    Ok(rutas.len())
+}
+
+/// «Quitar» una carpeta de referencia (la carpeta no se toca).
+pub async fn quitar_carpeta(d: &Datos, etiqueta_id: &str, ruta: &str) -> R<()> {
+    carpetas::quitar(&d.pool, d.org(), etiqueta_id, ruta)
+        .await
+        .map_err(texto)
+}
+
 /// Lo pendiente que mira el Claude principal (en «Hoy» y en su conversación).
 pub async fn pendientes(d: &Datos) -> R<Vec<Pendiente>> {
     if !d.config.claude.leer {
@@ -175,6 +201,21 @@ pub async fn orden_terminal(d: &Datos, a: &str) -> R<terminal::Orden> {
 /// «Abrir en terminal»: la única ventana que abre el Tablero, y solo con este botón.
 pub async fn abrir_terminal(d: &Datos, a: &str) -> R<()> {
     let orden = orden_terminal(d, a).await?;
+    terminal::abrir(&orden).map_err(texto)
+}
+
+/// Versión 3.5 (n.º 401): «Abrir en terminal» en un borrador del Vigilante: su sesión, con los mismos permisos de
+/// solo lectura (sin abrir nada).
+pub async fn orden_terminal_borrador(d: &Datos, propuesta: &str) -> R<terminal::Orden> {
+    let tablero = std::path::PathBuf::from(super::conector_claude()?);
+    vigilante::orden_terminal(&d.pool, d.carpeta.raiz(), &d.config, &tablero, propuesta)
+        .await
+        .map_err(texto)
+}
+
+/// La abre: la ventana pedida con el botón (`terminal::abrir`, la única que abre el programa).
+pub async fn abrir_terminal_borrador(d: &Datos, propuesta: &str) -> R<()> {
+    let orden = orden_terminal_borrador(d, propuesta).await?;
     terminal::abrir(&orden).map_err(texto)
 }
 
@@ -235,6 +276,62 @@ mod pruebas {
         assert!(mensajes(&d, "chat:prov", None).await.is_err());
         prender_etiqueta(&d, "cot", false).await.unwrap();
         assert_eq!(seccion(&d).await.unwrap().conversaciones.len(), 1);
+    }
+
+    /// Versión 3.5 (n.º 400 y 402): cada subetiqueta tiene su Claude, que va con el de su madre; el panel de un chat
+    /// con subetiqueta escoge primero el de la subetiqueta y después el coordinador; las carpetas de referencia.
+    #[tokio::test]
+    async fn las_subetiquetas_y_sus_carpetas_en_la_seccion() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp, true).await;
+        let org = d.org().to_string();
+        let a = nucleo::etiquetas::crear_sub(&d.pool, &org, "cot", "Empresa A")
+            .await
+            .unwrap();
+        nucleo::etiquetas::poner(&d.pool, &org, &a, "wa_chat", "prov", "manual")
+            .await
+            .unwrap();
+        assert!(
+            prender_etiqueta(&d, &a, true).await.is_err(),
+            "sin interruptor propio"
+        );
+        prender_etiqueta(&d, "cot", true).await.unwrap();
+        let s = seccion(&d).await.unwrap();
+        let sub = s.etiquetas.iter().find(|e| e.id == a).unwrap();
+        assert!(sub.prendida && sub.ruta == "Cotizaciones › Empresa A");
+        let del_chat = de_chat(&d, "prov").await.unwrap();
+        assert_eq!(
+            del_chat
+                .iter()
+                .map(|e| (e.id.as_str(), e.coordinador))
+                .collect::<Vec<_>>(),
+            [(a.as_str(), false), ("cot", true)],
+            "primero la subetiqueta; la madre como coordinador"
+        );
+        // Apagar la madre apaga sus subetiquetas.
+        prender_etiqueta(&d, "cot", false).await.unwrap();
+        assert!(de_chat(&d, "prov").await.unwrap().is_empty());
+        // Carpetas: se agregan, una que ya no existe se marca, «Quitar».
+        let dir = tmp.path().join("Empresa A");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(
+            agregar_carpetas(&d, &a, std::slice::from_ref(&dir))
+                .await
+                .unwrap(),
+            1
+        );
+        assert!(
+            agregar_carpetas(&d, "per", std::slice::from_ref(&dir))
+                .await
+                .is_err()
+        );
+        std::fs::remove_dir(&dir).unwrap();
+        let c = seccion(&d).await.unwrap().carpetas;
+        assert_eq!((c.len(), c[0].existe), (1, false));
+        quitar_carpeta(&d, &a, &c[0].ruta).await.unwrap();
+        assert!(seccion(&d).await.unwrap().carpetas.is_empty());
+        // Un borrador sin sesión no abre terminal.
+        assert!(orden_terminal_borrador(&d, "no-hay").await.is_err());
     }
 
     /// Versión 3.4 (n.º 394): el panel de un chat pide solo lo que se preguntó desde ese chat; la sección, todo (con

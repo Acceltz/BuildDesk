@@ -150,15 +150,21 @@ const itemsSeleccion = (t) => [
 function itemsEtiquetas(tipo, id, puestas, despues) {
   const ya = nombresEtiquetas(puestas);
   if (!estado.etiquetas.length) return [{ t: "Todavía no hay etiquetas (se crean en Configuración)", des: true }];
-  return estado.etiquetas.map((e) => ({
-    t: e.nombre,
-    marca: ya.includes(e.nombre) ? "✓" : "",
-    f: async () => {
-      await pedir("etiquetar", { etiqueta_id: e.id, objeto_tipo: tipo, objeto_id: id, poner: !ya.includes(e.nombre) });
-      await cargarContratos();
-      await despues();
-    },
-  }));
+  // Versión 3.5: las subetiquetas con sangría bajo su madre; poner una no lo lleva a ella (n.º 399): solo lo avisa.
+  return estado.etiquetas.map((e) => {
+    const tiene = ya.includes(rutaEtiqueta(e));
+    return {
+      t: enLista(e),
+      marca: tiene ? "✓" : "",
+      f: async () => {
+        await pedir("etiquetar", { etiqueta_id: e.id, objeto_tipo: tipo, objeto_id: id, poner: !tiene });
+        quedarVisible(tipo, id);
+        await cargarContratos();
+        if (!tiene) aviso(`Agregado a ${rutaEtiqueta(e)}`);
+        await despues();
+      },
+    };
+  });
 }
 
 // Un botón «Borrar» como los de la pantalla (borrar.js pregunta y borra).

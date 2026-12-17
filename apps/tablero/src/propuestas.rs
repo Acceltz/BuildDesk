@@ -33,6 +33,9 @@ pub struct Propuesta {
     /// Versión 3.4: el Vigilante dijo que es urgente.
     #[sqlx(default)]
     pub urgente: bool,
+    /// Versión 3.5 (n.º 401): el borrador del Vigilante tiene su sesión de Claude Code («Abrir en terminal»).
+    #[sqlx(default)]
+    pub con_sesion: bool,
 }
 
 /// Deja una propuesta, solo sobre lo que Claude puede leer (las vistas de trabajo). Si ya hay una igual
@@ -227,7 +230,8 @@ pub async fn pendientes(
                 CASE p.objeto_tipo WHEN 'correo' THEN (SELECT asunto FROM correos WHERE id = p.objeto_id)
                                    ELSE (SELECT COALESCE(nombre, canal_id) FROM wa_chats WHERE id = p.objeto_id) END
                     AS objeto,
-                p.tipo, p.valor, p.motivo, p.creada, p.pedido_en, p.automatica, p.urgente
+                p.tipo, p.valor, p.motivo, p.creada, p.pedido_en, p.automatica, p.urgente,
+                p.sesion IS NOT NULL AS con_sesion
          FROM propuestas p WHERE p.organizacion_id = ?1 AND p.estado = 'pendiente'
            AND (NOT ?2
                 OR (p.objeto_tipo = 'correo' AND p.objeto_id IN (SELECT id FROM claude_correos WHERE organizacion_id = ?1))

@@ -65,6 +65,26 @@ fn escoger(filtro: PCWSTR, titulo: PCWSTR) -> Option<PathBuf> {
 
 /// Paso 4.7d: carpetas (una o varias) o archivos para una lista, con la ventana moderna de Windows. Vacío si canceló.
 pub fn para_lista(carpetas: bool) -> Vec<PathBuf> {
+    moderna(
+        carpetas,
+        if carpetas {
+            w!("Carpetas con los documentos de la lista")
+        } else {
+            w!("Documentos de la lista")
+        },
+    )
+}
+
+/// Versión 3.5 (n.º 402): las carpetas de referencia de una etiqueta o subetiqueta. Vacío si canceló.
+pub fn carpetas_de_etiqueta() -> Vec<PathBuf> {
+    moderna(
+        true,
+        w!("Carpetas de referencia para el Claude de esta etiqueta"),
+    )
+}
+
+/// La ventana moderna de Windows para escoger varias carpetas o archivos.
+fn moderna(carpetas: bool, titulo: PCWSTR) -> Vec<PathBuf> {
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
         CoTaskMemFree,
@@ -87,11 +107,7 @@ pub fn para_lista(carpetas: bool) -> Vec<PathBuf> {
             opciones |= FOS_PICKFOLDERS;
         }
         let _ = dialogo.SetOptions(opciones);
-        let _ = dialogo.SetTitle(if carpetas {
-            w!("Carpetas con los documentos de la lista")
-        } else {
-            w!("Documentos de la lista")
-        });
+        let _ = dialogo.SetTitle(titulo);
         if dialogo.Show(None).is_err() {
             return Vec::new();
         }

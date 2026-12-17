@@ -42,7 +42,9 @@ propóngala (proponer, tipo como_hablo o que_contar).";
 /// En cada conexión, las vistas `claude_chats` y `claude_correos` quedan tapadas por otras temporales con el mismo
 /// nombre que solo dejan lo que tiene esa etiqueta, dentro de lo que Claude ya podía leer (ponerle la etiqueta a algo
 /// Personal no lo abre). Como toda herramienta pasa por esas vistas, ninguna ve lo de otras etiquetas. Si no se
-/// pueden crear, la conexión falla: nunca queda sin filtro.
+/// pueden crear, la conexión falla: nunca queda sin filtro. Versión 3.5 (n.º 400): la de una etiqueta madre ve
+/// también lo de sus subetiquetas (`etiquetados_con_madre`); la de una subetiqueta, solo lo suyo (ni lo de su madre
+/// ni lo de sus hermanas).
 pub async fn abrir_para_etiqueta(ruta: &std::path::Path, etiqueta: &str) -> Result<SqlitePool> {
     use sqlx::sqlite::{
         SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous,
@@ -52,7 +54,7 @@ pub async fn abrir_para_etiqueta(ruta: &std::path::Path, etiqueta: &str) -> Resu
         let (tipo, alias) = if que == "chats" { ("wa_chat", "w") } else { ("correo", "c") };
         format!(
             "CREATE TEMP VIEW claude_{que} AS SELECT {alias}.* FROM main.claude_{que} {alias}
-             WHERE EXISTS (SELECT 1 FROM main.etiquetados x WHERE x.organizacion_id = {alias}.organizacion_id
+             WHERE EXISTS (SELECT 1 FROM main.etiquetados_con_madre x WHERE x.organizacion_id = {alias}.organizacion_id
                            AND x.etiqueta_id = '{e}' AND x.objeto_tipo = '{tipo}' AND x.objeto_id = {alias}.id)"
         )
     }));

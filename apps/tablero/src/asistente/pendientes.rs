@@ -165,15 +165,17 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
     }
 
     // Conversaciones de etiqueta que quedaron a medias: lo último fue una pregunta del usuario o un error.
-    let medias: Vec<(String, String)> = sqlx::query_as(
-        "SELECT e.id, e.nombre FROM claude_conversaciones c
-         JOIN claude_etiquetas k ON k.organizacion_id = c.organizacion_id AND k.etiqueta_id = c.etiqueta_id
+    // Versión 3.5: también las de las subetiquetas (su Claude va con el de su madre), con «Madre › Sub».
+    let medias: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT e.id, {} FROM claude_conversaciones c
+         JOIN claude_etiquetas_activas k ON k.organizacion_id = c.organizacion_id AND k.etiqueta_id = c.etiqueta_id
          JOIN etiquetas e ON e.id = c.etiqueta_id
          WHERE c.organizacion_id = ? AND c.tipo = 'etiqueta' AND c.cerrada IS NULL
            AND (SELECT m.rol FROM claude_mensajes m WHERE m.conversacion_id = c.id
                 ORDER BY m.fecha DESC, m.rowid DESC LIMIT 1) IN ('usuario', 'error')
-         ORDER BY e.nombre COLLATE NOCASE",
-    )
+         ORDER BY 2 COLLATE NOCASE",
+        nucleo::etiquetas::RUTA_SQL
+    )))
     .bind(org)
     .fetch_all(pool)
     .await?;

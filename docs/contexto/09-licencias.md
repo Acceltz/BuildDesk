@@ -45,7 +45,7 @@ Agregadas en el paso 4.2 (motor propio de WhatsApp), revisado el 2026-12-14:
 
 | Librería | Versión | Licencia | Para qué |
 |---|---|---|---|
-| whatsapp-rust (y sus partes `wacore`, `wacore-noise`, `wacore-appstate`, `wacore-binary`, almacenamiento SQLite, transporte tokio, cliente ureq) | 0.8.0 | MIT | el motor: vincularse con QR y recibir mensajes (no oficial) |
+| whatsapp-rust (y sus partes `wacore`, `wacore-noise`, `wacore-appstate`, `wacore-binary`, almacenamiento SQLite, transporte tokio, cliente ureq) | 0.8.0 (desde la versión 3.5, de git: ver abajo) | MIT | el motor: vincularse con QR y recibir mensajes (no oficial) |
 | wacore-libsignal | 0.8.0 | MIT y BSD-3-Clause | el cifrado de extremo a extremo de WhatsApp |
 | waproto | 0.8.0 | MIT y Apache-2.0 | la forma de los mensajes de WhatsApp |
 | qrcode | 0.15.0 | MIT o Apache-2.0 | dibujar el QR para vincular |
@@ -121,3 +121,29 @@ Agregadas en la versión 3, paso 4.6d (el celular por cable), revisado el 2026-1
 | rsadb | 0.1.1 | MIT o Apache-2.0 | hablar ADB con el celular Android por USB dentro del programa (sin adb.exe, sin libusb, sin C) |
 
 Indirectas de rsadb, todas MIT o Apache-2.0 (algunas también BSD-2-Clause como alternativa): `nusb` (USB en Rust puro: en Windows usa WinUSB, que viene con Windows), `rsa`, `pkcs1`, `pkcs8`, `spki`, `der`, `pem-rfc7468`, `base64ct`, `const-oid`, `signature`, `sha1`, `digest`, `block-buffer`, `crypto-common`, `cpufeatures`, `num-bigint-dig`, `num-integer`, `num-iter`, `libm` (MIT), `rand`, `rand_chacha`, `rand_core`, `ppv-lite86`, `zerocopy`, `zerocopy-derive`, y solo para Mac `io-kit-sys` y `mach2`. Ninguna es GPL ni LGPL. (Se descartó `adb_client`: su USB usa libusb, que es LGPL y va metida dentro del programa.)
+
+Versión 3.5 (decisión 398), revisado el 2026-12-17: **whatsapp-rust se toma de git en un commit fijo**, no de
+crates.io. Los 11 paquetes de la familia (`whatsapp-rust`, `wacore`, `wacore-appstate`, `wacore-binary`,
+`wacore-derive`, `wacore-libsignal`, `wacore-noise`, `waproto`, `whatsapp-rust-sqlite-storage`,
+`whatsapp-rust-tokio-transport`, `whatsapp-rust-ureq-http-client`) salen de `https://github.com/oxidezap/whatsapp-rust`
+en el commit `f793a8999f6b2009151d0db0ed047890c9864583` (2026-12-14), con `[patch.crates-io]` en el `Cargo.toml` del
+workspace. **Misma licencia que la 0.8.0** (MIT; `wacore-libsignal` MIT y BSD-3-Clause; `waproto` MIT y Apache-2.0).
+Por qué: ese commit arregla el «error 400» al enviar a algunos grupos, y todavía no está publicado. Se vuelve a
+crates.io (quitando el `[patch]`) cuando salga la 0.8.1 o la 0.9.
+
+Entran con ella (el cifrado post-cuántico Kyber / ML-KEM que ahora usa WhatsApp):
+
+| Librería | Versión | Licencia | Para qué |
+|---|---|---|---|
+| libcrux-ml-kem, libcrux-sha3, libcrux-intrinsics, libcrux-platform, libcrux-secrets, libcrux-traits | 0.0.12 / 0.0.12 / 0.0.10 / 0.0.4 / 0.0.8 / 0.0.10 | Apache-2.0 | ML-KEM (Kyber) verificado, de Cryspen |
+| ml-kem, kem, module-lattice | 0.3.7 / 0.3.0 / 0.2.7 | Apache-2.0 o MIT | ML-KEM de RustCrypto |
+| sha3, keccak, shake, sponge-cursor | 0.12.0 / 0.2.4 / 0.1.0 / 0.1.0 | MIT o Apache-2.0 | las funciones SHA-3 y SHAKE que pide ML-KEM |
+| sha1_smol | 1.0.1 | BSD-3-Clause | SHA-1 para abrir la conexión por websocket (lo trae `tokio-websockets`; la parte BSD solo pide conservar su aviso de copyright) |
+
+En el `Cargo.lock` aparecen también `hax-lib` (0.3.7 y 0.4.2, con sus macros), `core-models`, `pastey`,
+`proc-macro-error2`, `num-bigint`, `nom` 7, `minimal-lexical`, `cexpr`, `bindgen`, `clang-sys`, `libloading` y
+`crabgrind`, pero **no se compilan en Windows** (son para
+verificar el código o para otros sistemas): no entran al programa. Salen del lock `aws-lc-rs`, `aws-lc-sys`,
+`jobserver` y versiones viejas de `foldhash` y `hashbrown`.
+
+Ninguna es GPL ni AGPL.

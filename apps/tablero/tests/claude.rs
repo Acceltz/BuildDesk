@@ -885,6 +885,73 @@ async fn el_conector_de_una_etiqueta_solo_ve_lo_de_esa_etiqueta() {
     .unwrap();
 }
 
+/// Versión 3.5 (n.º 400): el Claude de una etiqueta madre (el coordinador) ve lo suyo y lo de todas sus
+/// subetiquetas; el de una subetiqueta solo lo suyo: ni lo que tiene solo la madre ni lo de sus hermanas.
+#[tokio::test]
+async fn el_claude_de_la_madre_ve_sus_subetiquetas_y_el_de_la_sub_solo_lo_suyo() {
+    let tmp = ::pruebas::carpeta();
+    let datos = tmp.path().join("TableroObras");
+    let ctx = banco(&datos, true).await;
+    for q in [
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('cot', ?1, 'Cotizaciones', 'x')",
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id)
+         VALUES ('a', ?1, 'Empresa A', 'x', 'cot'), ('b', ?1, 'Empresa B', 'x', 'cot')",
+        "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
+             (?1, 'a', 'wa_chat', 'ing', 'manual', 'x'), (?1, 'b', 'wa_chat', 'obra', 'manual', 'x'),
+             (?1, 'cot', 'correo', 'trabajo', 'manual', 'x')",
+    ] {
+        sql(&ctx, q).await;
+    }
+    let base = Carpeta::en(&datos).unwrap().base();
+    let con = |etiqueta: &'static str| {
+        let (base, org) = (base.clone(), ctx.org.clone());
+        async move {
+            Contexto {
+                carpeta: Carpeta::en(datos_de(&base)).unwrap(),
+                pool: tablero::claude::abrir_para_etiqueta(&base, etiqueta)
+                    .await
+                    .unwrap(),
+                org,
+                desde_chat: None,
+            }
+        }
+    };
+    let madre = con("cot").await;
+    let (_, chats) = usar(&madre, "chats", json!({})).await;
+    assert!(
+        chats.contains("Ing. de la entidad") && chats.contains("Obra tramo 2"),
+        "la madre ve lo de sus dos subetiquetas: {chats}"
+    );
+    let (_, correos) = usar(&madre, "correos", json!({})).await;
+    assert!(correos.contains("vecindad"), "{correos}");
+    let sub = con("a").await;
+    let (_, chats) = usar(&sub, "chats", json!({})).await;
+    assert!(
+        chats.contains("Ing. de la entidad") && !chats.contains("Obra tramo 2"),
+        "la de Empresa A no ve la de su hermana: {chats}"
+    );
+    let (_, correos) = usar(&sub, "correos", json!({})).await;
+    assert!(
+        !correos.contains("vecindad"),
+        "ni lo que tiene solo la madre: {correos}"
+    );
+    for (herramienta, args) in [
+        ("leer_chat", json!({"chat_id": "obra"})),
+        ("leer_correo", json!({"id": "trabajo"})),
+    ] {
+        let (error, texto) = usar(&sub, herramienta, args.clone()).await;
+        assert!(error, "{herramienta} {args}: {texto}");
+    }
+    madre.pool.close().await;
+    sub.pool.close().await;
+    ctx.pool.close().await;
+}
+
+/// La carpeta de datos de una base (`datos\tablero.db`).
+fn datos_de(base: &Path) -> std::path::PathBuf {
+    base.parent().unwrap().to_path_buf()
+}
+
 /// Versión 3.4 (n.º 395): desde el panel del chat A se le pide a Claude un mensaje para el chat B. Claude encuentra a
 /// B por su nombre (solo entre lo que puede leer) y deja el borrador con el id de B; el borrador sabe que se pidió en
 /// A, para mostrarlo allí con «Para: B».

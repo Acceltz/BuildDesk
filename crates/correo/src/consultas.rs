@@ -63,7 +63,8 @@ macro_rules! fila_correo {
                 SUBSTR(c.texto, 1, 200) AS inicio, p.vence,
                 (SELECT COUNT(*) FROM adjuntos a WHERE a.correo_id = c.id) AS adjuntos,
                 c.enlace_web, c.ruta_eml,
-                (SELECT GROUP_CONCAT(e.nombre, ', ') FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
+                (SELECT GROUP_CONCAT(COALESCE(m.nombre || ' › ', '') || e.nombre, ', ')
+                  FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id LEFT JOIN etiquetas m ON m.id = e.madre_id
                   WHERE x.organizacion_id = c.organizacion_id AND x.objeto_tipo = 'correo'
                     AND x.objeto_id = c.id) AS etiquetas,
                 (SELECT nombre FROM personas WHERE id = c.a_cargo) AS a_cargo, c.estado,
@@ -110,7 +111,7 @@ pub async fn correos(pool: &SqlitePool, org: &str, f: &Filtro) -> Resultado<Vec<
               AND (? IS NULL OR cu.direccion = LOWER(?))
               AND (? IS NULL OR c.prioridad = UPPER(?))
               AND (? IS NULL OR c.origen = ?)
-              AND (? IS NULL OR EXISTS (SELECT 1 FROM etiquetados x WHERE x.organizacion_id = c.organizacion_id
+              AND (? IS NULL OR EXISTS (SELECT 1 FROM etiquetados_con_madre x WHERE x.organizacion_id = c.organizacion_id
                                           AND x.etiqueta_id = ? AND x.objeto_tipo = 'correo' AND x.objeto_id = c.id))
               AND (? IS NULL OR c.a_cargo = ?)
               AND (? IS NULL OR (c.carpeta = 'recibidos' AND c.origen = 'persona'

@@ -351,56 +351,101 @@ pub fn patron(ruta: &Path) -> String {
     }
 }
 
-/// Lo que Claude puede y no puede en la charla del panel (paso 4.5d). Escribe solo en sus carpetas de trabajo:
-/// `datos\claude` y las que el usuario le dio en Configuración → Claude (`--add-dir`), con
-/// `blockWritesOutsideWorkingDirectories` (docs: settings-reference, Claude Code 2.1.314 o más nuevo). Las reglas
-/// de abajo sobran mientras esa llave funcione; quedan por si acaso. Lee donde quiera, menos lo privado: las claves,
-/// la base, el correo, los adjuntos y WhatsApp del Tablero (eso lo lee por el conector, solo lo de trabajo), la
-/// copia externa de los respaldos, el conector viejo y lo de Claude Code (`~\.claude`, con su sesión).
-pub fn permisos(programa: &Path, datos: &Path, config: &Config) -> Value {
-    let mut niega: Vec<String> = vec!["Bash".into(), "PowerShell".into(), "NotebookEdit".into()];
-    let p = patron(programa);
-    // Los ejecutables y archivos sueltos del programa (las carpetas no: ahí está `datos`).
-    niega.extend([format!("Edit({p}/*.*)"), format!("Edit({p}/.*)")]);
-    if let Some(codigo) = carpeta_del_codigo(programa) {
-        let c = patron(&codigo);
-        niega.extend([format!("Edit({c}/*.*)"), format!("Edit({c}/.*)")]);
-        for carpeta in ["apps", "crates", "docs"] {
-            niega.push(format!("Edit({c}/{carpeta}/**)"));
+/// Lo que hay en `datos\` aunque todavía no exista (se niega por su nombre): lo privado de BuildDesk.
+const EN_DATOS: [&str; 18] = [
+    "claves",
+    "respaldos",
+    "correo",
+    "adjuntos",
+    "whatsapp",
+    "claude",
+    "claude-fijas",
+    "claude-terminal",
+    "claude-vigilante",
+    "exportes",
+    "listas",
+    "temporal",
+    "copia-temporal",
+    "config.toml",
+    "servicio.candado",
+    "tablero.db",
+    "tablero.db-wal",
+    "tablero.db-shm",
+];
+
+/// Las reglas que cierran `raiz` entera, menos el camino hasta `propia` (si está dentro), que queda libre. Claude
+/// Code hace ganar siempre a lo negado, así que no se puede negar la carpeta del programa y abrir una de adentro:
+/// se niega, en cada nivel del camino, cada cosa que no es el paso siguiente (lo que hay, lo que se sabe que habrá
+/// por su nombre, y los archivos sueltos `*.*` y `.*`). Devuelve los patrones (sin `Read(` ni `Edit(`).
+fn cerrar(
+    raiz: &Path,
+    propia: Option<&Path>,
+    conocidos: &dyn Fn(&Path) -> Vec<String>,
+) -> Vec<String> {
+    let Some(resto) = propia.and_then(|p| p.strip_prefix(raiz).ok()) else {
+        return vec![format!("{}/**", patron(raiz))];
+    };
+    let mut fuera = Vec::new();
+    let mut nivel = raiz.to_path_buf();
+    for paso in resto.components() {
+        let paso = paso.as_os_str().to_string_lossy().to_string();
+        let n = patron(&nivel);
+        if !paso.contains('.') {
+            fuera.push(format!("{n}/*.*"));
         }
+        if !paso.starts_with('.') {
+            fuera.push(format!("{n}/.*"));
+        }
+        let mut nombres: Vec<String> = std::fs::read_dir(&nivel)
+            .map(|d| {
+                d.flatten()
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        nombres.extend(conocidos(&nivel));
+        nombres.sort();
+        nombres.dedup();
+        for nombre in nombres.iter().filter(|x| !x.eq_ignore_ascii_case(&paso)) {
+            let p = patron(&nivel.join(nombre));
+            fuera.push(p.clone());
+            fuera.push(format!("{p}/**"));
+        }
+        nivel.push(&paso);
     }
-    let d = patron(datos);
-    for archivo in ["config.toml", "servicio.candado"] {
-        niega.push(format!("Edit({d}/{archivo})"));
+    fuera
+}
+
+/// Lo que se niega en toda conversación con herramientas (decisión 403): la consola y la carpeta del programa con
+/// todo lo que tiene (`datos` incluida: base, claves, WhatsApp, respaldos, correo, config.toml…), menos `propia`
+/// (la carpeta de trabajo de la conversación) y, en `datos\claude-fijas`, las de las otras conversaciones
+/// (`todas`). Fuera del programa se niega solo lo que es de BuildDesk o de Claude Code: la copia externa de los
+/// respaldos (la base entera), la carpeta del conector viejo (su sesión de WhatsApp) y `~\.claude` (la sesión de
+/// Claude Code y sus ajustes). Claude no puede cambiar los ajustes de su propia carpeta.
+fn negado(
+    programa: &Path,
+    datos: &Path,
+    config: &Config,
+    propia: Option<&Path>,
+    todas: &[String],
+) -> Vec<String> {
+    let mut niega: Vec<String> = vec!["Bash".into(), "PowerShell".into(), "NotebookEdit".into()];
+    let fijas = datos.join("claude-fijas");
+    let conocidos = |nivel: &Path| -> Vec<String> {
+        if nivel == datos {
+            EN_DATOS.iter().map(|x| x.to_string()).collect()
+        } else if nivel == fijas {
+            todas.to_vec()
+        } else {
+            Vec::new()
+        }
+    };
+    let mut fuera = cerrar(programa, propia, &conocidos);
+    if !datos.starts_with(programa) {
+        fuera.extend(cerrar(datos, propia, &conocidos));
     }
-    // Paso 4.5i: lo que Claude Desktop y la terminal leen de su carpeta (permisos, conectores e instrucciones) lo
-    // escribe solo el Tablero: Claude no puede aflojarse los permisos para la próxima vez.
-    let suya = patron(&datos.join("claude"));
-    for archivo in [".claude/**", ".mcp.json", "CLAUDE.md", "CLAUDE.local.md"] {
-        niega.push(format!("Edit({suya}/{archivo})"));
-    }
-    let mut privados: Vec<String> = [
-        "claves/**",
-        "*.db*",
-        "respaldos/**",
-        "correo/**",
-        "adjuntos/**",
-        "whatsapp/**",
-        // Paso 4.5i: lo que el Tablero deja para otras conversaciones o saca de todo lo de trabajo: las instrucciones
-        // de la terminal (con lo pendiente de todo), los exportes y las listas (hojas de vida, cotizaciones).
-        "claude-terminal/**",
-        "exportes/**",
-        "listas/**",
-        // Lo temporal del Tablero (la copia del celular abierta, lo de SQLite): pedido del 2026-12-16.
-        "temporal/**",
-        // Versión 3.1: la copia completa a medio armar (la base, las sesiones de WhatsApp y las claves de la copia).
-        "copia-temporal/**",
-        // Versión 3.3: las fotos de perfil de los chats (ya quedan dentro de whatsapp/**; aparte por si eso cambia).
-        "whatsapp/fotos/**",
-    ]
-    .iter()
-    .map(|x| format!("{d}/{x}"))
-    .collect();
+    // Las bases (y sus -wal y -shm) en datos, también las que se llamen distinto.
+    fuera.push(format!("{}/*.db*", patron(datos)));
     let externa = config.respaldo.copia_externa.trim();
     if !externa.is_empty() {
         // Versión 3.2: la carpeta de ahora y la de antes del nombre BuildDesk (si todavía no se le cambió).
@@ -408,7 +453,7 @@ pub fn permisos(programa: &Path, datos: &Path, config: &Config) -> Value {
             nucleo::respaldo::CARPETA_EXTERNA,
             nucleo::respaldo::CARPETA_EXTERNA_VIEJA,
         ] {
-            privados.push(format!("{}/**", patron(&Path::new(externa).join(c))));
+            fuera.push(format!("{}/**", patron(&Path::new(externa).join(c))));
         }
     }
     // shortcut (paso 4.5h): la carpeta del conector viejo, por traer (en la config) o ya traída (su marca), mientras
@@ -420,21 +465,38 @@ pub fn permisos(programa: &Path, datos: &Path, config: &Config) -> Value {
         .into_iter()
         .chain(traida)
     {
-        privados.push(format!("{}/**", patron(&c)));
+        fuera.push(format!("{}/**", patron(&c)));
     }
     if let Some(casa) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
-        privados.push(format!("{}/**", patron(&Path::new(&casa).join(".claude"))));
+        fuera.push(format!("{}/**", patron(&Path::new(&casa).join(".claude"))));
     }
-    for x in privados {
+    for x in fuera {
         niega.push(format!("Read({x})"));
         niega.push(format!("Edit({x})"));
     }
+    if let Some(p) = propia {
+        let suya = patron(p);
+        for archivo in [".claude/**", ".mcp.json", "CLAUDE.md", "CLAUDE.local.md"] {
+            niega.push(format!("Edit({suya}/{archivo})"));
+        }
+    }
+    niega
+}
+
+/// Lo que Claude puede en una conversación que maneja el usuario (decisión 403, «control total menos la carpeta del
+/// programa»): leer, crear, cambiar y borrar archivos en cualquier carpeta del PC, internet y el conector; sin
+/// consola. Sin carpeta propia todo el programa queda cerrado (la de cada conversación la abre [`permisos_fija`]).
+pub fn permisos(programa: &Path, datos: &Path, config: &Config) -> Value {
+    control_total(negado(programa, datos, config, None, &[]))
+}
+
+fn control_total(niega: Vec<String>) -> Value {
     json!({
         "autoMemoryEnabled": false,
         "permissions": {
             "allow": ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "Write", "Edit", format!("mcp__{}__*", crate::claude::CONECTOR)],
             "deny": niega,
-            "blockWritesOutsideWorkingDirectories": true,
+            "blockWritesOutsideWorkingDirectories": false,
         },
     })
 }
@@ -446,40 +508,53 @@ pub fn carpeta_fija(datos: &Path, clave: &str) -> PathBuf {
     datos.join("claude-fijas").join(clave)
 }
 
-/// Una conversación fija: su clave, si es de una etiqueta y las claves de todas (la principal y las etiquetas).
+/// Versión 3.5 (n.º 401): la carpeta de trabajo del Vigilante de una etiqueta (sus borradores, cada uno con su
+/// sesión), aparte de la conversación fija de esa etiqueta.
+pub fn carpeta_vigilante(datos: &Path, clave: &str) -> PathBuf {
+    datos.join("claude-vigilante").join(clave)
+}
+
+/// Una conversación fija: su clave y las claves de todas (la principal y las etiquetas).
 pub struct Fija<'a> {
     pub clave: &'a str,
-    pub etiqueta: bool,
     pub todas: &'a [String],
 }
 
-/// Los permisos de una conversación fija: los de [`permisos`], sin que Claude pueda cambiar los ajustes de su
-/// carpeta y, si es de una etiqueta, sin leer la carpeta del panel de antes (`datos\claude`), la del principal ni
-/// las de otras etiquetas: el Claude de una etiqueta solo ve lo suyo, también en archivos.
+/// Los permisos de una conversación fija (la maneja el usuario): control total menos la carpeta del programa, con su
+/// carpeta abierta y las de las demás conversaciones cerradas (el Claude de una etiqueta no ve lo que escribió otro).
 pub fn permisos_fija(programa: &Path, datos: &Path, config: &Config, fija: &Fija) -> Value {
-    let mut v = permisos(programa, datos, config);
-    let mut extra = Vec::new();
-    let suya = patron(&carpeta_fija(datos, fija.clave));
-    for archivo in [".claude/**", ".mcp.json", "CLAUDE.md", "CLAUDE.local.md"] {
-        extra.push(format!("Edit({suya}/{archivo})"));
-    }
-    if fija.etiqueta {
-        let mut ajenas = vec![patron(&datos.join("claude"))];
-        ajenas.extend(
-            fija.todas
-                .iter()
-                .filter(|c| c.as_str() != fija.clave)
-                .map(|c| patron(&carpeta_fija(datos, c))),
-        );
-        for a in ajenas {
-            extra.push(format!("Read({a}/**)"));
-            extra.push(format!("Edit({a}/**)"));
-        }
-    }
-    if let Some(niega) = v["permissions"]["deny"].as_array_mut() {
-        niega.extend(extra.into_iter().map(Value::from));
-    }
-    v
+    let propia = carpeta_fija(datos, fija.clave);
+    control_total(negado(programa, datos, config, Some(&propia), fija.todas))
+}
+
+/// Versión 3.5 (n.º 401 y 403): el Opus del Vigilante. Lo despierta el mensaje de otra persona, no el usuario: por eso
+/// SOLO LEE (las carpetas de referencia de su etiqueta, su propia carpeta, internet y el conector, que solo propone)
+/// y solo escribe en su carpeta. Lo mismo vale al abrir su sesión en la terminal. Las prohibiciones de siempre
+/// mandan aunque una carpeta de referencia las contenga.
+pub fn permisos_vigilante(
+    programa: &Path,
+    datos: &Path,
+    config: &Config,
+    propia: &Path,
+    carpetas: &[PathBuf],
+) -> Value {
+    let suya = patron(propia);
+    let mut deja = vec![
+        format!("Read({suya}/**)"),
+        format!("Edit({suya}/**)"),
+        "WebSearch".to_string(),
+        "WebFetch".to_string(),
+        format!("mcp__{}__*", crate::claude::CONECTOR),
+    ];
+    deja.extend(carpetas.iter().map(|c| format!("Read({}/**)", patron(c))));
+    json!({
+        "autoMemoryEnabled": false,
+        "permissions": {
+            "allow": deja,
+            "deny": negado(programa, datos, config, Some(propia), &[]),
+            "blockWritesOutsideWorkingDirectories": true,
+        },
+    })
 }
 
 /// Paso 4.5i: los ajustes de la carpeta de una conversación fija (`.claude\settings.json`), que leen Claude Desktop
@@ -668,83 +743,82 @@ mod pruebas {
         assert!(describir(&json!({"type": "result"})).is_empty());
     }
 
-    #[test]
-    fn claude_no_puede_cambiar_el_codigo_ni_la_config_ni_las_claves_ni_la_base() {
-        // Como en este PC: el código, y dentro programa\datos.
-        let tmp = ::pruebas::carpeta();
-        let codigo = tmp.path();
-        for d in ["apps", "crates", "docs", ".git", "programa/datos/claude"] {
-            std::fs::create_dir_all(codigo.join(d)).unwrap();
-        }
-        for f in ["Cargo.toml", "CLAUDE.md", "programa/builddesk-consola.exe"] {
-            std::fs::write(codigo.join(f), "").unwrap();
-        }
-        let datos = codigo.join("programa").join("datos");
-        let mut config = Config::de_fabrica();
-        config.respaldo.copia_externa = r"E:\USB".into();
-        config.whatsapp.carpeta_conector = r"C:\conector\store".into();
-        let v = permisos(&codigo.join("programa"), &datos, &config);
-        assert_eq!(
-            v["permissions"]["blockWritesOutsideWorkingDirectories"],
-            true
-        );
-        assert_eq!(v["autoMemoryEnabled"], false);
-        let niega: Vec<&str> = v["permissions"]["deny"]
+    fn lista(v: &Value, k: &str) -> Vec<String> {
+        v["permissions"][k]
             .as_array()
             .unwrap()
             .iter()
-            .map(|r| r.as_str().unwrap())
-            .collect();
-        let c = patron(codigo);
-        let d = patron(&datos);
-        for regla in [
-            "Bash".to_string(),
-            "PowerShell".to_string(),
-            format!("Edit({c}/apps/**)"),
-            format!("Edit({c}/crates/**)"),
-            format!("Edit({c}/docs/**)"),
-            format!("Edit({c}/*.*)"),
-            format!("Edit({c}/.*)"),
-            format!("Edit({c}/programa/*.*)"),
-            format!("Edit({d}/config.toml)"),
-            format!("Read({d}/claves/**)"),
-            format!("Edit({d}/claves/**)"),
-            format!("Read({d}/*.db*)"),
-            format!("Read({d}/whatsapp/**)"),
-            format!("Read({d}/respaldos/**)"),
-            // Paso 4.5i: lo pendiente de todo (terminal), los exportes y las listas.
-            format!("Read({d}/claude-terminal/**)"),
-            format!("Read({d}/exportes/**)"),
-            format!("Read({d}/listas/**)"),
-            format!("Read({d}/temporal/**)"),
-            format!("Read({d}/copia-temporal/**)"),
-            format!("Read({d}/whatsapp/fotos/**)"),
-            format!("Edit({d}/whatsapp/fotos/**)"),
-            "Read(//e/USB/BuildDesk/**)".to_string(),
-            "Read(//e/USB/Tablero/**)".to_string(),
-            "Read(//c/conector/store/**)".to_string(),
+            .map(|x| x.as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// Como en este PC: el código, y dentro programa\datos con lo de siempre.
+    fn pc_falso() -> (::pruebas::Temporal, PathBuf, PathBuf) {
+        let tmp = ::pruebas::carpeta();
+        let codigo = tmp.path();
+        for d in [
+            "apps",
+            "crates",
+            "docs",
+            ".git",
+            "programa/datos/claude",
+            "programa/datos/claves",
+            "programa/datos/whatsapp/motor",
+            "programa/datos/claude-fijas/principal",
+            "programa/datos/claude-fijas/etiqueta-cot",
+            "programa/datos/claude-fijas/etiqueta-a",
+            "programa/datos/sinpunto",
+            "programa/recursos",
         ] {
-            assert!(
-                niega.contains(&regla.as_str()),
-                "falta {regla} en {niega:#?}"
-            );
+            std::fs::create_dir_all(codigo.join(d)).unwrap();
         }
-        assert!(
-            niega
-                .iter()
-                .any(|r| r.starts_with("Read(") && r.ends_with("/.claude/**)"))
+        for f in [
+            "Cargo.toml",
+            "CLAUDE.md",
+            "programa/builddesk-consola.exe",
+            "programa/BuildDesk.exe",
+            "programa/datos/tablero.db",
+            "programa/datos/config.toml",
+        ] {
+            std::fs::write(codigo.join(f), "").unwrap();
+        }
+        let programa = codigo.join("programa");
+        let datos = programa.join("datos");
+        (tmp, programa, datos)
+    }
+
+    /// Decisión 403: en las conversaciones del usuario, control total de archivos fuera de la carpeta del programa
+    /// (escribir y borrar también), sin consola; dentro del programa, todo negado menos su propia carpeta.
+    #[test]
+    fn control_total_menos_la_carpeta_del_programa() {
+        let (_tmp, programa, datos) = pc_falso();
+        let codigo = programa.parent().unwrap().to_path_buf();
+        let mut config = Config::de_fabrica();
+        config.respaldo.copia_externa = r"E:\USB".into();
+        config.whatsapp.carpeta_conector = r"C:\conector\store".into();
+        let todas = [
+            "principal".to_string(),
+            "etiqueta-cot".into(),
+            "etiqueta-a".into(),
+            "etiqueta-b".into(),
+        ];
+        let v = permisos_fija(
+            &programa,
+            &datos,
+            &config,
+            &Fija {
+                clave: "etiqueta-a",
+                todas: &todas,
+            },
         );
-        // Su carpeta y el resto de datos quedan libres: ninguna regla toca programa\ ni datos\ enteros.
-        for libre in [
-            format!("Edit({c}/programa/**)"),
-            format!("Edit({c}/programa/datos/**)"),
-            format!("Edit({d}/claude/**)"),
-        ] {
-            assert!(!niega.contains(&libre.as_str()), "{libre}");
-        }
         assert_eq!(
-            v["permissions"]["allow"],
-            json!([
+            v["permissions"]["blockWritesOutsideWorkingDirectories"],
+            false
+        );
+        assert_eq!(v["autoMemoryEnabled"], false);
+        assert_eq!(
+            lista(&v, "allow"),
+            [
                 "Read",
                 "Glob",
                 "Grep",
@@ -753,67 +827,123 @@ mod pruebas {
                 "Write",
                 "Edit",
                 "mcp__builddesk__*"
-            ])
+            ]
         );
-        // Instalado en otra parte (sin Cargo.toml arriba): sin reglas del código.
+        let niega = lista(&v, "deny");
+        let (p, d) = (patron(&programa), patron(&datos));
+        let f = patron(&datos.join("claude-fijas"));
+        for regla in [
+            "Bash".to_string(),
+            "PowerShell".to_string(),
+            // La carpeta del programa: sus archivos y sus otras carpetas.
+            format!("Read({p}/*.*)"),
+            format!("Edit({p}/*.*)"),
+            format!("Read({p}/recursos/**)"),
+            format!("Edit({p}/BuildDesk.exe)"),
+            // Lo de datos, exista o no todavía.
+            format!("Read({d}/*.*)"),
+            format!("Edit({d}/config.toml)"),
+            format!("Read({d}/claves/**)"),
+            format!("Read({d}/whatsapp/**)"),
+            format!("Read({d}/respaldos/**)"),
+            format!("Read({d}/correo/**)"),
+            format!("Read({d}/adjuntos/**)"),
+            format!("Read({d}/exportes/**)"),
+            format!("Read({d}/listas/**)"),
+            format!("Read({d}/temporal/**)"),
+            format!("Read({d}/copia-temporal/**)"),
+            format!("Read({d}/claude-terminal/**)"),
+            format!("Read({d}/claude-vigilante/**)"),
+            format!("Read({d}/claude/**)"),
+            format!("Read({d}/sinpunto/**)"),
+            format!("Read({d}/*.db*)"),
+            format!("Read({d}/tablero.db)"),
+            // Las carpetas de las otras conversaciones, existan o no.
+            format!("Read({f}/principal/**)"),
+            format!("Edit({f}/etiqueta-cot/**)"),
+            format!("Read({f}/etiqueta-b/**)"),
+            // Claude no cambia los ajustes de su carpeta.
+            format!("Edit({f}/etiqueta-a/.claude/**)"),
+            // Fuera del programa, solo lo de BuildDesk y de Claude Code.
+            "Read(//e/USB/BuildDesk/**)".to_string(),
+            "Read(//e/USB/Tablero/**)".to_string(),
+            "Read(//c/conector/store/**)".to_string(),
+        ] {
+            assert!(niega.contains(&regla), "falta {regla} en {niega:#?}");
+        }
+        assert!(
+            niega
+                .iter()
+                .any(|r| r.starts_with("Read(") && r.ends_with("/.claude/**)"))
+        );
+        // Su carpeta queda libre (ninguna regla la toca entera ni toca el camino hasta ella), y el código no se niega
+        // (el usuario solo pidió cerrar la carpeta del programa).
+        let c = patron(&codigo);
+        for libre in [
+            format!("Read({p}/**)"),
+            format!("Read({d}/**)"),
+            format!("Read({d}/claude-fijas)"),
+            format!("Read({f}/etiqueta-a/**)"),
+            format!("Edit({f}/etiqueta-a/**)"),
+            format!("Edit({c}/apps/**)"),
+            format!("Edit({c}/*.*)"),
+        ] {
+            assert!(!niega.contains(&libre), "{libre}");
+        }
+        // Sin carpeta propia (lo que va antes de cambiarlo por el de la conversación): todo el programa cerrado.
+        let solo = lista(&permisos(&programa, &datos, &config), "deny");
+        assert!(solo.contains(&format!("Read({p}/**)")));
+        assert!(solo.contains(&format!("Edit({p}/**)")));
+        // Datos fuera del programa: el programa entero y datos menos la carpeta propia.
         let otro = ::pruebas::carpeta();
-        std::fs::create_dir_all(otro.path().join("p/datos")).unwrap();
-        let v = permisos(
-            &otro.path().join("p"),
-            &otro.path().join("p").join("datos"),
-            &Config::de_fabrica(),
+        let (p2, d2) = (otro.path().join("p"), otro.path().join("datos"));
+        std::fs::create_dir_all(&p2).unwrap();
+        std::fs::create_dir_all(d2.join("claves")).unwrap();
+        let v = lista(
+            &permisos_fija(
+                &p2,
+                &d2,
+                &Config::de_fabrica(),
+                &Fija {
+                    clave: "principal",
+                    todas: &todas,
+                },
+            ),
+            "deny",
         );
-        assert!(!v.to_string().contains("apps/**"));
+        assert!(v.contains(&format!("Read({}/**)", patron(&p2))));
+        assert!(v.contains(&format!("Read({}/claves/**)", patron(&d2))));
+        assert!(!v.contains(&format!("Read({}/**)", patron(&d2))));
         // Paso 4.5h: ya traído lo del conector viejo, su carpeta sale de la config pero sigue prohibida (su marca).
-        let datos = otro.path().join("p").join("datos");
-        std::fs::create_dir_all(datos.join("whatsapp")).unwrap();
+        std::fs::create_dir_all(d2.join("whatsapp")).unwrap();
         std::fs::write(
-            datos.join("whatsapp").join("conector-viejo.toml"),
+            d2.join("whatsapp").join("conector-viejo.toml"),
             "carpeta = 'C:\\conector\\store'\nfecha = 'x'\nmensajes = 0\narchivos = 0\nchats_saltados = 0\n",
         )
         .unwrap();
-        let v = permisos(&otro.path().join("p"), &datos, &Config::de_fabrica());
+        let v = permisos(&p2, &d2, &Config::de_fabrica());
         assert!(v.to_string().contains("Read(//c/conector/store/**)"), "{v}");
     }
 
-    /// Paso 4.5i: Claude Desktop y la terminal a mano leen el `.claude\settings.json` de la carpeta de cada conversación: lleva las mismas
-    /// prohibiciones del panel (salen de la misma función), sin el conector y sin memoria; Claude no puede cambiarlo.
+    /// Paso 4.5i: Claude Desktop y la terminal a mano leen el `.claude\settings.json` de la carpeta de cada
+    /// conversación: las mismas prohibiciones de la conversación (salen de la misma función), sin el conector y sin
+    /// memoria; Claude no puede cambiarlo.
     #[test]
     fn la_carpeta_de_claude_lleva_las_mismas_prohibiciones_que_el_panel() {
-        let tmp = ::pruebas::carpeta();
-        let codigo = tmp.path();
-        for d in ["apps", "programa/datos/claude"] {
-            std::fs::create_dir_all(codigo.join(d)).unwrap();
-        }
-        std::fs::write(codigo.join("Cargo.toml"), "").unwrap();
-        let programa = codigo.join("programa");
-        let datos = programa.join("datos");
+        let (_tmp, programa, datos) = pc_falso();
         let fuera = ::pruebas::carpeta();
         let mut config = Config::de_fabrica();
         config.claude.escribir = vec![
             fuera.path().display().to_string(),
             datos.display().to_string(),
         ];
-        let panel = permisos(&programa, &datos, &config);
-        let todas = [
-            "principal".to_string(),
-            "etiqueta-cot".into(),
-            "etiqueta-obra".into(),
-        ];
+        let todas = ["principal".to_string(), "etiqueta-cot".into()];
         let cot = Fija {
             clave: "etiqueta-cot",
-            etiqueta: true,
             todas: &todas,
         };
+        let panel = permisos_fija(&programa, &datos, &config, &cot);
         let carpeta = ajustes_de_carpeta(&programa, &datos, &config, &cot);
-        let lista = |v: &Value, k: &str| -> Vec<String> {
-            v["permissions"][k]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|x| x.as_str().unwrap().to_string())
-                .collect()
-        };
         let niega = lista(&carpeta, "deny");
         for regla in lista(&panel, "deny") {
             assert!(niega.contains(&regla), "falta {regla}");
@@ -825,50 +955,6 @@ mod pruebas {
             !lista(&carpeta, "allow")
                 .iter()
                 .any(|x| x.starts_with("mcp__builddesk") || x.starts_with("mcp__tablero"))
-        );
-        let suya = patron(&carpeta_fija(&datos, "etiqueta-cot"));
-        for regla in [
-            format!("Edit({suya}/.claude/**)"),
-            format!("Edit({suya}/.mcp.json)"),
-            format!("Edit({suya}/CLAUDE.md)"),
-        ] {
-            assert!(niega.contains(&regla), "falta {regla}");
-        }
-        assert!(
-            !niega.iter().any(|r| r.ends_with(&format!("{suya}/**)"))),
-            "su carpeta queda libre"
-        );
-        // El Claude de una etiqueta no lee la carpeta del panel de antes, la del principal ni la de otra etiqueta.
-        for ajena in [
-            patron(&datos.join("claude")),
-            patron(&carpeta_fija(&datos, "principal")),
-            patron(&carpeta_fija(&datos, "etiqueta-obra")),
-        ] {
-            assert!(
-                niega.contains(&format!("Read({ajena}/**)")),
-                "falta {ajena}"
-            );
-        }
-        // El principal sí (ve todo lo de trabajo), pero tampoco cambia los ajustes de su carpeta.
-        let principal = permisos_fija(
-            &programa,
-            &datos,
-            &config,
-            &Fija {
-                clave: "principal",
-                etiqueta: false,
-                todas: &todas,
-            },
-        );
-        let niega_p = lista(&principal, "deny");
-        assert!(!niega_p.iter().any(|r| r.contains("claude-fijas/etiqueta")));
-        assert!(niega_p.contains(&format!(
-            "Edit({}/.claude/**)",
-            patron(&carpeta_fija(&datos, "principal"))
-        )));
-        assert_eq!(
-            carpeta["permissions"]["blockWritesOutsideWorkingDirectories"],
-            true
         );
         assert_eq!(carpeta["autoMemoryEnabled"], false);
         assert_eq!(carpeta["env"]["CLAUDE_CODE_DISABLE_CLAUDE_MDS"], "1");
@@ -890,6 +976,53 @@ mod pruebas {
         )
         .unwrap();
         assert_eq!(escrito, carpeta);
+    }
+
+    /// Decisión 403: el Opus del Vigilante solo lee (sus carpetas de referencia y la suya) y solo escribe en su
+    /// carpeta; las prohibiciones de siempre ganan aunque una carpeta de referencia sea la de datos.
+    #[test]
+    fn el_vigilante_solo_lee_sus_carpetas() {
+        let (_tmp, programa, datos) = pc_falso();
+        let propia = carpeta_vigilante(&datos, "etiqueta-a");
+        let empresa = PathBuf::from(r"C:\Cotizaciones\Empresa A");
+        let v = permisos_vigilante(
+            &programa,
+            &datos,
+            &Config::de_fabrica(),
+            &propia,
+            &[empresa.clone(), datos.clone()],
+        );
+        let deja = lista(&v, "allow");
+        let suya = patron(&propia);
+        assert!(deja.contains(&format!("Read({})", "//c/Cotizaciones/Empresa A/**")));
+        assert!(deja.contains(&format!("Edit({suya}/**)")));
+        for nada in ["Read", "Write", "Edit", "Glob", "Grep", "Bash"] {
+            assert!(!deja.contains(&nada.to_string()), "{nada} a secas");
+        }
+        assert!(
+            !deja
+                .iter()
+                .any(|x| (x.starts_with("Edit(") || x.starts_with("Write("))
+                    && *x != format!("Edit({suya}/**)")),
+            "{deja:?}"
+        );
+        assert_eq!(
+            v["permissions"]["blockWritesOutsideWorkingDirectories"],
+            true
+        );
+        let niega = lista(&v, "deny");
+        let d = patron(&datos);
+        for regla in [
+            "Bash".to_string(),
+            format!("Read({d}/claves/**)"),
+            format!("Read({d}/*.db*)"),
+        ] {
+            assert!(niega.contains(&regla), "falta {regla}");
+        }
+        assert!(
+            deja.contains(&format!("Read({d}/**)")),
+            "la escogió, pero lo negado gana"
+        );
     }
 
     #[test]

@@ -125,24 +125,36 @@ async function cargarContratos() {
   [estado.contratos, estado.etiquetas] = await Promise.all([pedir("contratos"), pedir("etiquetas")]);
 }
 
+// Versión 3.5 (n.º 400): cada subetiqueta va con sangría debajo de su madre (la lista ya viene en ese orden); la marca
+// de un correo o un chat dice «Madre › Sub» (`ruta`).
+const enLista = (e) => (e.madre_id ? "\u2003\u21b3 " : "") + e.nombre;
+const rutaEtiqueta = (e) => e.ruta || e.nombre;
 const opcionesEtiqueta = (actual, vacio) =>
   `<option value="">${esc(vacio)}</option>` +
-  estado.etiquetas.map((e) => `<option value="${esc(e.id)}" ${e.id === actual ? "selected" : ""}>${esc(e.nombre)}</option>`).join("");
+  estado.etiquetas.map((e) => `<option value="${esc(e.id)}" ${e.id === actual ? "selected" : ""}>${esc(enLista(e))}</option>`).join("");
 const nombresEtiquetas = (texto) => (texto ? texto.split(", ") : []);
+// Versión 3.5 (n.º 399): un chat al que el usuario le pone o quita una etiqueta (o lo marca) se queda a la vista, en
+// su sitio y abierto, aunque ya no sea del filtro, hasta que el usuario cambie de filtro.
+function quedarVisible(tipo, id) {
+  if (tipo === "wa_chat") (estado.whatsapp.quedan ||= new Set()).add(id);
+}
 const chips = (texto) => nombresEtiquetas(texto).map((n) => `<span class="tag">${esc(n)}</span>`).join(" ");
 
 // Las etiquetas de un correo o un chat, para quitar (×) o poner (de la lista o una nueva).
 function editorEtiquetas(caja, tipo, id, texto, alCambiar) {
-  const puestas = nombresEtiquetas(texto).map((n) => estado.etiquetas.find((e) => e.nombre === n)).filter(Boolean);
+  const puestas = nombresEtiquetas(texto).map((n) => estado.etiquetas.find((e) => rutaEtiqueta(e) === n)).filter(Boolean);
   const libres = estado.etiquetas.filter((e) => !puestas.includes(e));
-  caja.innerHTML = `<span class="tags">${puestas.map((e) => `<span class="tag">${esc(e.nombre)} <button title="Quitar la etiqueta" data-quitar="${esc(e.id)}">×</button></span>`).join("")}</span>
+  caja.innerHTML = `<span class="tags">${puestas.map((e) => `<span class="tag">${esc(rutaEtiqueta(e))} <button title="Quitar la etiqueta" data-quitar="${esc(e.id)}">×</button></span>`).join("")}</span>
     <select class="poner" style="padding:3px 6px">
-      <option value="">+ Etiqueta…</option>${libres.map((e) => `<option value="${esc(e.id)}">${esc(e.nombre)}</option>`).join("")}<option value="__nueva">Nueva etiqueta…</option>
+      <option value="">+ Etiqueta…</option>${libres.map((e) => `<option value="${esc(e.id)}">${esc(enLista(e))}</option>`).join("")}<option value="__nueva">Nueva etiqueta…</option>
     </select>`;
   const cambiar = async (etiqueta_id, poner) => {
     try {
       await pedir("etiquetar", { etiqueta_id, objeto_tipo: tipo, objeto_id: id, poner });
+      quedarVisible(tipo, id);
       await cargarContratos();
+      const e = estado.etiquetas.find((x) => x.id === etiqueta_id);
+      if (poner && e) aviso(`Agregado a ${rutaEtiqueta(e)}`);
       alCambiar();
     } catch (e) {
       fallo(e);
@@ -1014,6 +1026,16 @@ async function verWhatsapp() {
   if (w.claude === undefined) w.claude = true;
   await cargarNumeros();
   const lista = (w.marca === "propuestos" ? await pedir("chats_propuestos") : await pedir("chats", { marca: w.marca || null, etiqueta: w.etiqueta || null })).filter((c) => pasaNumero(c, w.numero));
+  // Versión 3.5 (n.º 399): lo que se etiquetó o se marcó y ya no es de este filtro sigue en su sitio hasta cambiar de filtro.
+  const faltan = [...(w.quedan || [])].filter((id) => !lista.some((c) => c.id === id));
+  if (faltan.length) {
+    const todos = await pedir("chats", { marca: null, etiqueta: null });
+    for (const id of faltan) {
+      const c = todos.find((x) => x.id === id);
+      const antes = (w.lista || []).findIndex((x) => x.id === id);
+      if (c) lista.splice(antes < 0 ? lista.length : Math.min(antes, lista.length), 0, c);
+    }
+  }
   w.lista = lista; // menu.js (clic derecho)
   // Versión 3.1: sin ningún número ni chats (por ejemplo, después de borrarlo todo), lo único que hay que hacer.
   if (r.motor && !estado.numerosWa.length && !(r.trabajo + r.personales + r.sin_decidir)) {
@@ -1052,16 +1074,19 @@ async function verWhatsapp() {
     x.addEventListener("click", () => {
       w.marca = x.dataset.marca;
       w.sel = null;
+      w.quedan = null;
       verWhatsapp();
     })
   );
   $("w-etiqueta").addEventListener("change", (e) => {
     w.etiqueta = e.target.value;
+    w.quedan = null;
     verWhatsapp();
   });
   $("w-numero")?.addEventListener("change", (e) => {
     w.numero = e.target.value;
     w.sel = null;
+    w.quedan = null;
     verWhatsapp();
   });
   const buscar = $("w-buscar");
@@ -1329,7 +1354,7 @@ async function pintarBorradores(c) {
   caja.innerHTML = `<div class="cl-sub">Borradores de Claude</div>` + lista
     .map((p) => `<div class="cl-borrador ${p.urgente ? "urgente" : ""}" data-id="${esc(p.id)}">${p.objeto_id !== c.id ? `<div class="small cl-para">Para: <b>${esc(p.objeto || "(ya no está)")}</b></div>` : ""}${p.urgente || p.automatica ? `<div>${marcas(p)}</div>` : ""}<div>${textoClaude(p.valor)}</div>
       <div class="row mt"><button class="btn sm fantasma" data-no>Descartar</button><span class="grow"></span>
-      ${p.objeto_id !== c.id ? `<button class="btn sm" data-ir>Ir al chat</button>` : ""}<button class="btn sm" data-copiar>Copiar</button>${envio && p.objeto ? `<button class="btn sm primary" data-enviar>Enviar</button>` : ""}</div></div>`)
+      ${p.objeto_id !== c.id ? `<button class="btn sm" data-ir>Ir al chat</button>` : ""}${p.con_sesion ? `<button class="btn sm" data-terminal title="Abre en una ventana de Claude Code la sesión en que el Vigilante escribió este borrador, para preguntarle o pedirle otro (solo lee, como el Vigilante)">Abrir en terminal</button>` : ""}<button class="btn sm" data-copiar>Copiar</button>${envio && p.objeto ? `<button class="btn sm primary" data-enviar>Enviar</button>` : ""}</div></div>`)
     .join("");
   lista.forEach((p) => {
     const b = caja.querySelector(`[data-id="${CSS.escape(p.id)}"]`);
@@ -1351,6 +1376,15 @@ async function pintarBorradores(c) {
       }
       aviso("Texto copiado.");
       resolver(true);
+    });
+    // Versión 3.5 (n.º 401): la sesión del Vigilante en la terminal (la ventana pedida con el botón).
+    b.querySelector("[data-terminal]")?.addEventListener("click", async () => {
+      try {
+        await pedir("claude_terminal_borrador", { propuesta: p.id });
+        aviso("Se abrió la terminal con la sesión de este borrador.");
+      } catch (e) {
+        fallo(e);
+      }
     });
     // Un borrador para otro chat: abre ese chat con el texto ya puesto para revisarlo (no se envía nada).
     b.querySelector("[data-ir]")?.addEventListener("click", () => {
@@ -1549,7 +1583,8 @@ async function marcarChat(c, marca, contrato) {
       aviso("Chat de trabajo: sus fotos y archivos se bajan solos en unos segundos.");
       pedir("traer_ahora").catch(() => {});
     } else aviso("Contrato cambiado.");
-    estado.whatsapp.marca = marca;
+    // Versión 3.5 (n.º 399): no se cambia de pestaña; el chat se queda a la vista hasta cambiar de filtro.
+    quedarVisible("wa_chat", c.id);
     await alDia();
     verWhatsapp();
   } catch (e) {
@@ -1642,7 +1677,7 @@ async function verResumen() {
       </div>
       <div class="card"><h2>Por etiqueta</h2>
         ${estado.etiquetas.length ? `<table><thead><tr><th>Etiqueta</th><th>Correos</th><th>Chats</th></tr></thead><tbody>
-          ${estado.etiquetas.map((e) => `<tr><td><span class="tag">${esc(e.nombre)}</span></td><td><button class="btn sm" data-correo="${esc(e.id)}">${e.correos}</button></td><td><button class="btn sm" data-chats="${esc(e.id)}">${e.chats}</button></td></tr>`).join("")}
+          ${estado.etiquetas.map((e) => `<tr><td>${e.madre_id ? "\u2003" : ""}<span class="tag">${esc(rutaEtiqueta(e))}</span></td><td><button class="btn sm" data-correo="${esc(e.id)}">${e.correos}</button></td><td><button class="btn sm" data-chats="${esc(e.id)}">${e.chats}</button></td></tr>`).join("")}
         </tbody></table>` : `<div class="empty">Todavía no hay etiquetas. Créelas en Configuración.</div>`}
       </div>
     </div>
@@ -2197,13 +2232,22 @@ async function confEtiquetas() {
   const reglas = await pedir("reglas_etiqueta");
   const tipos = [["remitente", "Viene de (correo exacto)"], ["dominio", "Viene del dominio"], ["palabra", "Dice la palabra o frase"]];
   $("conf").innerHTML = `
-    <p class="sub">Las etiquetas ordenan el correo y los chats como usted quiera (Personal, Bancos, Familia, un proveedor…). Las reglas etiquetan solas los correos, los guardados y los que lleguen. A un chat se le pone la etiqueta desde WhatsApp. Un mismo correo o chat puede tener varias.</p>
+    <p class="sub">Las etiquetas ordenan el correo y los chats como usted quiera (Personal, Bancos, Familia, un proveedor…). Las reglas etiquetan solas los correos, los guardados y los que lleguen. A un chat se le pone la etiqueta desde WhatsApp. Un mismo correo o chat puede tener varias. Una etiqueta puede tener <b>subetiquetas</b> (por ejemplo Cotizaciones › Empresa A): filtrar por la etiqueta trae también lo de sus subetiquetas, y cada subetiqueta tiene su propio Claude.</p>
     <div class="card mb"><div class="row"><input id="e-nueva" class="buscar" style="margin:0;max-width:320px" placeholder="Nombre de la etiqueta nueva"><button class="btn primary" id="e-crear">Crear etiqueta</button></div></div>
     ${estado.etiquetas.length ? estado.etiquetas
       .map((e) => {
         const suyas = reglas.filter((r) => r.etiqueta_id === e.id);
-        return `<div class="card mb">
-          <div class="row"><span class="tag" style="font-size:13px">${esc(e.nombre)}</span><span class="muted small">${e.correos} correos · ${e.chats} chats</span><span class="grow"></span><button class="btn sm peligro" data-borrar="${esc(e.id)}">Borrar etiqueta</button></div>
+        const personal = e.nombre.toLowerCase() === "personal";
+        const hijas = estado.etiquetas.filter((x) => x.madre_id === e.id);
+        // Versión 3.5 (n.º 400): madres posibles: las de primer nivel (menos Personal y ella misma).
+        const madres = estado.etiquetas.filter((x) => !x.madre_id && x.id !== e.id && x.nombre.toLowerCase() !== "personal");
+        const mover = personal || hijas.length ? "" : `<select data-mover="${esc(e.id)}" style="padding:4px 6px" title="Ponerla debajo de otra etiqueta, o dejarla sola"><option value="">${e.madre_id ? "Sin madre (etiqueta sola)" : "Poner debajo de…"}</option>${madres.map((m) => `<option value="${esc(m.id)}" ${m.id === e.madre_id ? "selected" : ""}>${e.madre_id ? "Debajo de " : ""}${esc(m.nombre)}</option>`).join("")}</select>`;
+        const borrar = hijas.length
+          ? `<span class="small faint" title="Primero borre sus subetiquetas o cámbielas de madre">Tiene ${hijas.length} subetiqueta${hijas.length === 1 ? "" : "s"}: no se borra</span>`
+          : `<button class="btn sm peligro" data-borrar="${esc(e.id)}">Borrar ${e.madre_id ? "subetiqueta" : "etiqueta"}</button>`;
+        return `<div class="card mb" style="${e.madre_id ? "margin-left:36px" : ""}" data-tarjeta="${esc(e.id)}">
+          <div class="row wrap"><span class="tag" style="font-size:13px">${esc(rutaEtiqueta(e))}</span><span class="muted small">${e.correos} correos · ${e.chats} chats</span><span class="grow"></span>${personal ? "" : `<button class="btn sm" data-renombrar="${esc(e.id)}" data-nombre="${esc(e.nombre)}">Renombrar</button>`}${mover}${borrar}</div>
+          ${personal || e.madre_id ? "" : `<div class="row mt"><input data-sub-nombre="${esc(e.id)}" class="buscar" style="margin:0;max-width:260px" placeholder="Empresa A, Proyecto norte…"><button class="btn sm" data-sub="${esc(e.id)}">Agregar subetiqueta</button></div>`}
           <div class="mt">${suyas.length ? suyas.map((r) => `<div class="row small" style="margin:4px 0">${esc(tipos.find(([t]) => t === r.tipo)?.[1] || r.tipo)} <b>${esc(r.valor)}</b> <button class="btn sm" data-quitar-regla="${esc(r.id)}">Quitar</button></div>`).join("") : `<div class="small faint">Sin reglas: solo se pone a mano.</div>`}</div>
           <div class="row mt"><select data-tipo="${esc(e.id)}" style="padding:5px 8px">${tipos.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>
             <input data-valor="${esc(e.id)}" class="buscar" style="margin:0;max-width:300px" placeholder="banco.com, ana@empresa.com, extracto…">
@@ -2244,6 +2288,55 @@ async function confEtiquetas() {
       } catch (e) {
         fallo(e);
       }
+    })
+  );
+  // Versión 3.5 (n.º 400): subetiquetas: agregar, renombrar y cambiar de madre.
+  const repintar = async () => {
+    await cargarContratos();
+    confEtiquetas();
+  };
+  document.querySelectorAll("[data-sub]").forEach((b) => {
+    const caja = document.querySelector(`[data-sub-nombre="${CSS.escape(b.dataset.sub)}"]`);
+    const agregar = async () => {
+      if (!caja.value.trim()) return;
+      try {
+        await pedir("crear_subetiqueta", { madre_id: b.dataset.sub, nombre: caja.value });
+        await repintar();
+      } catch (e) {
+        fallo(e);
+      }
+    };
+    b.addEventListener("click", agregar);
+    caja.addEventListener("keydown", (ev) => ev.key === "Enter" && agregar());
+  });
+  document.querySelectorAll("[data-renombrar]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const fila = b.parentElement;
+      fila.insertAdjacentHTML("afterend", `<div class="row mt"><input class="buscar renombre" style="margin:0;max-width:260px" value="${esc(b.dataset.nombre)}"><button class="btn sm primary guardar-nombre">Guardar nombre</button></div>`);
+      b.disabled = true;
+      const caja = fila.parentElement.querySelector(".renombre");
+      caja.focus();
+      caja.select();
+      const guardar = async () => {
+        try {
+          await pedir("renombrar_etiqueta", { id: b.dataset.renombrar, nombre: caja.value });
+          await repintar();
+        } catch (e) {
+          fallo(e);
+        }
+      };
+      fila.parentElement.querySelector(".guardar-nombre").addEventListener("click", guardar);
+      caja.addEventListener("keydown", (ev) => ev.key === "Enter" && guardar());
+    })
+  );
+  document.querySelectorAll("[data-mover]").forEach((sel) =>
+    sel.addEventListener("change", async () => {
+      try {
+        await pedir("mover_etiqueta", { id: sel.dataset.mover, madre_id: sel.value || null });
+      } catch (e) {
+        fallo(e);
+      }
+      await repintar();
     })
   );
   window.interruptoresEtiquetas?.(confEtiquetas); // vigilante.js (versión 3.4)

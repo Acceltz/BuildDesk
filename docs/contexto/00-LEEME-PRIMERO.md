@@ -33,7 +33,8 @@ programa\datos\
   exportes\                   lo exportado a CSV (correo, WhatsApp o todo junto, 4.6f), los PDF de un chat (4.7a)
                               y los cuadros de las listas (4.7d)
   listas\<lista>\             copia de los documentos de cada lista (paso 4.7d)
-  claude-fijas\<conversación>\ carpeta de trabajo del Claude principal y de cada etiqueta (paso 4.5i)
+  claude-fijas\<conversación>\ carpeta de trabajo del Claude principal y de cada etiqueta (paso 4.5i) y subetiqueta (3.5)
+  claude-vigilante\<etiqueta>\ carpeta de trabajo del Opus del Vigilante (solo lee; versión 3.5)
   claude-terminal\            lo que necesita «Abrir en terminal» (paso 4.5i)
   respaldos\<AAAA-MM-DD>\     copia diaria de tablero.db (se guardan 14); antes-de-borrar-… (paso 4.5i);
                               antes-de-cargar-copia-<fecha>\ lo de antes entero al cargar una copia completa (3.1)
@@ -93,6 +94,7 @@ programa\datos\
 | Versión 3.1 | Arreglos pedidos por el usuario sobre la versión 3: nada en la carpeta temporal de Windows (`datos\temporal`), las pruebas borran su carpeta, botones de tamaño fijo, menú del clic derecho, menos lentitud, dos botones por cuenta y borrar sin reiniciar, «Exportar todo (copia completa)» y «Cargar una copia completa» (n.º 340-378) | Hecho en la versión 3.1 (2026-12-16, migración 0027), espera revisión del usuario |
 | Versión 3.2 | El programa se llama BuildDesk en todo lo que ve el usuario: ventana, textos, avisos de Windows, `BuildDesk.exe` y `builddesk-consola.exe`, conector «builddesk», copia `.builddesk` (carga también `.tablero`), copia externa en `BuildDesk\`, zip de descarga; el código por dentro no cambia (n.º 388) | Hecho 2026-12-16, espera revisión del usuario |
 | Versión 3.4 | El panel de Claude de cada chat ve solo lo suyo (un solo Claude que recuerda todo), un borrador para otro chat sale con «Para:» y «Enviar» donde se pidió, el **Vigilante** de Claude por etiqueta (Haiku lee lo nuevo, Opus deja un borrador; nunca envía; `asistente/vigilante.rs`, `ui/vigilante.js`) y sin tope diario de consultas (n.º 394-397, migración 0029) | Hecho 2026-12-17, espera revisión del usuario |
+| Versión 3.5 | WhatsApp a grupos sin «error 400» (whatsapp-rust desde git en un commit fijo, la sesión sigue sin volver a vincular), etiquetar sin moverse de la lista, **subetiquetas** de un nivel con un Claude propio cada una (la madre es el coordinador), el Opus del Vigilante como Claude Code de solo lectura con su sesión y «Abrir en terminal», carpetas de referencia por etiqueta, y **control total de archivos menos la carpeta del programa** en las conversaciones del usuario (n.º 398-403 en `decisiones-v3-grupos.md`, migración 0030) | Hecho 2026-12-17, espera revisión del usuario |
 
 Detalle de cada paso en el plan del proyecto (fuera del repositorio).
 

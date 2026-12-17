@@ -78,7 +78,7 @@ async function cardVigilante(caja) {
     return;
   }
   const v = s.vigilante;
-  const prendidas = s.etiquetas.filter((e) => e.vigilante).map((e) => e.nombre);
+  const prendidas = s.etiquetas.filter((e) => e.vigilante).map((e) => e.ruta || e.nombre);
   caja.innerHTML = `<h2>Vigilante de Claude</h2>
     <p class="small">Lee cada mensaje nuevo de los chats que tienen una etiqueta con el Vigilante prendido. Espera unos segundos por si llegan varios seguidos; un Claude rápido (Haiku) decide si hace falta responder y, si sí, otro (Opus) le deja un <b>borrador</b> en el panel de Claude del chat, en Propuestas y en Hoy. <b>Nunca envía nada</b>: usted lo revisa y lo envía o lo copia. No lee lo Personal ni los chats que Claude no puede leer, ni los que ya respondió usted o que tienen una regla que responde sola.</p>
     <p class="small">Etiquetas con el Vigilante: ${prendidas.length ? prendidas.map((n) => `<b>${esc(n)}</b>`).join(", ") : "ninguna"} <button class="btn sm fantasma" id="vg-etiquetas">Escoger etiquetas</button></p>
@@ -101,6 +101,7 @@ async function cardVigilante(caja) {
 window.cardVigilante = cardVigilante;
 
 // Configuración → Etiquetas: en cada etiqueta, «Claude para esta etiqueta» y «Vigilante» (Personal no tiene).
+// Versión 3.5: las subetiquetas con su Claude (que va con el de la madre) y las carpetas de referencia de cada una.
 window.interruptoresEtiquetas = async (volver) => {
   let s;
   try {
@@ -109,15 +110,15 @@ window.interruptoresEtiquetas = async (volver) => {
     return;
   }
   for (const e of s.etiquetas) {
-    const tarjeta = document.querySelector(`[data-borrar="${CSS.escape(e.id)}"]`)?.closest(".card");
-    if (!tarjeta || tarjeta.querySelector("[data-vg-claude]")) continue;
+    const tarjeta = document.querySelector(`[data-tarjeta="${CSS.escape(e.id)}"]`);
+    if (!tarjeta || tarjeta.querySelector(".vg-casillas")) continue;
     tarjeta.insertAdjacentHTML(
       "beforeend",
-      `<div class="row small mt" style="gap:14px">
-        <label title="Una conversación de Claude que solo ve lo de esta etiqueta"><input type="checkbox" data-vg-claude="${esc(e.id)}" ${e.prendida ? "checked" : ""} ${s.prendido ? "" : "disabled"}> Claude para esta etiqueta</label>
-        <label title="Lee cada mensaje nuevo de sus chats y le deja un borrador cuando hace falta responder (nunca envía)"><input type="checkbox" data-vg-vigilante="${esc(e.id)}" ${e.vigilante ? "checked" : ""}> Vigilante</label>
+      `<div class="row small mt vg-casillas" style="gap:14px">
+        ${casillasClaude(e, s, "data-vg-claude", "data-vg-vigilante")}
         ${s.prendido ? "" : '<span class="faint">(Claude no puede leer: se prende en Configuración → Claude)</span>'}
-      </div>`
+      </div>
+      <div class="small mt faint">Carpetas de referencia (lo de esta empresa o proyecto; Claude mira ahí primero):</div>${carpetasEtiqueta({ ...e, madre_id: null }, s)}`
     );
   }
   const cambiar = (comando, atributo) =>
@@ -130,8 +131,11 @@ window.interruptoresEtiquetas = async (volver) => {
           return volver();
         }
         pintarVigilante();
+        // Prender o apagar la madre cambia sus subetiquetas.
+        if (atributo === "data-vg-claude") volver();
       })
     );
+  engancharCarpetas(volver);
   cambiar("claude_etiqueta", "data-vg-claude");
   cambiar("vigilante_etiqueta", "data-vg-vigilante");
 };

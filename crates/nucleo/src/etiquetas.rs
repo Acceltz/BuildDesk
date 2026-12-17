@@ -17,9 +17,23 @@ const OBJETOS: [&str; 2] = ["correo", "wa_chat"];
 pub struct Etiqueta {
     pub id: String,
     pub nombre: String,
+    /// Cuántos correos y chats tiene, contando los de sus subetiquetas (versión 3.5).
     pub correos: i64,
     pub chats: i64,
+    /// Versión 3.5 (n.º 400): la etiqueta madre, si es una subetiqueta.
+    #[sqlx(default)]
+    pub madre_id: Option<String>,
+    /// Como se ve en la lista de chats y correos: «Madre › Sub», o solo el nombre.
+    #[sqlx(default)]
+    pub ruta: String,
 }
+
+/// Lo que separa la madre de la subetiqueta en lo que se ve («Cotizaciones › Empresa A»).
+pub const SEPARADOR: &str = " › ";
+
+/// El nombre como se ve, en SQL: «Madre › Sub» o solo el nombre (`e` es la etiqueta).
+pub const RUTA_SQL: &str =
+    "COALESCE((SELECT m.nombre FROM etiquetas m WHERE m.id = e.madre_id) || ' › ', '') || e.nombre";
 
 #[derive(Debug, Clone, PartialEq, FromRow, serde::Serialize)]
 pub struct ReglaEtiqueta {
@@ -30,14 +44,175 @@ pub struct ReglaEtiqueta {
     pub valor: String,
 }
 
+/// Las etiquetas, cada madre seguida de sus subetiquetas (en orden alfabético).
 pub async fn lista(pool: &SqlitePool, org: &str) -> Resultado<Vec<Etiqueta>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT e.id, e.nombre, e.madre_id, {RUTA_SQL} AS ruta,
+                (SELECT COUNT(*) FROM etiquetados_con_madre x WHERE x.organizacion_id = e.organizacion_id
+                   AND x.etiqueta_id = e.id AND x.objeto_tipo = 'correo') AS correos,
+                (SELECT COUNT(*) FROM etiquetados_con_madre x WHERE x.organizacion_id = e.organizacion_id
+                   AND x.etiqueta_id = e.id AND x.objeto_tipo = 'wa_chat') AS chats
+         FROM etiquetas e WHERE e.organizacion_id = ?
+         ORDER BY COALESCE((SELECT m.nombre FROM etiquetas m WHERE m.id = e.madre_id), e.nombre) COLLATE NOCASE,
+                  e.madre_id IS NOT NULL, e.nombre COLLATE NOCASE"
+    )))
+    .bind(org)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// El nombre de una etiqueta y su madre (si es subetiqueta), o error si no existe.
+async fn nombre_y_madre(
+    pool: &SqlitePool,
+    org: &str,
+    id: &str,
+) -> Resultado<(String, Option<String>)> {
+    sqlx::query_as("SELECT nombre, madre_id FROM etiquetas WHERE organizacion_id = ? AND id = ?")
+        .bind(org)
+        .bind(id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| Error::Datos("esa etiqueta ya no existe".into()))
+}
+
+fn es_personal(nombre: &str) -> bool {
+    nombre.trim().eq_ignore_ascii_case(PERSONAL)
+}
+
+/// Revisa que `madre_id` pueda tener subetiquetas: existe, es de primer nivel y no es Personal.
+async fn revisar_madre(pool: &SqlitePool, org: &str, madre_id: &str) -> Resultado<String> {
+    let (nombre, abuela) = nombre_y_madre(pool, org, madre_id).await?;
+    if abuela.is_some() {
+        return Err(Error::Datos(format!(
+            "«{nombre}» ya es una subetiqueta: una subetiqueta no tiene subetiquetas"
+        )));
+    }
+    if es_personal(&nombre) {
+        return Err(Error::Datos("Personal no tiene subetiquetas".into()));
+    }
+    Ok(nombre)
+}
+
+/// Otra etiqueta con ese nombre (sin importar mayúsculas), menos `menos`.
+async fn con_nombre(
+    pool: &SqlitePool,
+    org: &str,
+    nombre: &str,
+    menos: &str,
+) -> Resultado<Option<(String, Option<String>)>> {
     Ok(sqlx::query_as(
-        "SELECT e.id, e.nombre,
-                (SELECT COUNT(*) FROM etiquetados x WHERE x.etiqueta_id = e.id AND x.objeto_tipo = 'correo') AS correos,
-                (SELECT COUNT(*) FROM etiquetados x WHERE x.etiqueta_id = e.id AND x.objeto_tipo = 'wa_chat') AS chats
-         FROM etiquetas e WHERE e.organizacion_id = ? ORDER BY e.nombre COLLATE NOCASE",
+        "SELECT id, madre_id FROM etiquetas WHERE organizacion_id = ? AND LOWER(nombre) = LOWER(?) AND id <> ?",
     )
     .bind(org)
+    .bind(nombre)
+    .bind(menos)
+    .fetch_optional(pool)
+    .await?)
+}
+
+/// Versión 3.5 (n.º 400): crea una subetiqueta de `madre_id` (un solo nivel; Personal no tiene ni es subetiqueta).
+/// Si ya existe esa subetiqueta en esa madre, devuelve esa; si el nombre lo tiene otra etiqueta, no se repite.
+pub async fn crear_sub(
+    pool: &SqlitePool,
+    org: &str,
+    madre_id: &str,
+    nombre: &str,
+) -> Resultado<String> {
+    let nombre = nombre.trim();
+    if nombre.is_empty() {
+        return Err(Error::Datos("la subetiqueta necesita un nombre".into()));
+    }
+    if es_personal(nombre) {
+        return Err(Error::Datos("Personal no puede ser subetiqueta".into()));
+    }
+    revisar_madre(pool, org, madre_id).await?;
+    if let Some((id, madre)) = con_nombre(pool, org, nombre, "").await? {
+        if madre.as_deref() == Some(madre_id) {
+            return Ok(id);
+        }
+        return Err(Error::Datos(format!(
+            "ya hay una etiqueta «{nombre}»: use otro nombre, o cámbiela de madre en Configuración → Etiquetas"
+        )));
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(org)
+    .bind(nombre)
+    .bind(ahora())
+    .bind(madre_id)
+    .execute(pool)
+    .await?;
+    Ok(id)
+}
+
+/// Versión 3.5: le cambia el nombre a una etiqueta o subetiqueta (Personal se queda como está).
+pub async fn renombrar(pool: &SqlitePool, org: &str, id: &str, nombre: &str) -> Resultado<()> {
+    let nombre = nombre.trim();
+    if nombre.is_empty() {
+        return Err(Error::Datos("la etiqueta necesita un nombre".into()));
+    }
+    let (antes, _) = nombre_y_madre(pool, org, id).await?;
+    if es_personal(&antes) || es_personal(nombre) {
+        return Err(Error::Datos(
+            "Personal es especial: no se le cambia el nombre ni otra se llama así".into(),
+        ));
+    }
+    if con_nombre(pool, org, nombre, id).await?.is_some() {
+        return Err(Error::Datos(format!("ya hay una etiqueta «{nombre}»")));
+    }
+    sqlx::query("UPDATE etiquetas SET nombre = ? WHERE organizacion_id = ? AND id = ?")
+        .bind(nombre)
+        .bind(org)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Versión 3.5: la pone debajo de otra etiqueta (`Some`) o la deja de primer nivel (`None`). Una etiqueta con
+/// subetiquetas no puede pasar a ser subetiqueta (un solo nivel), ni Personal entra.
+pub async fn cambiar_madre(
+    pool: &SqlitePool,
+    org: &str,
+    id: &str,
+    madre_id: Option<&str>,
+) -> Resultado<()> {
+    let (nombre, _) = nombre_y_madre(pool, org, id).await?;
+    if let Some(m) = madre_id {
+        if m == id {
+            return Err(Error::Datos(
+                "una etiqueta no puede ser su propia madre".into(),
+            ));
+        }
+        if es_personal(&nombre) {
+            return Err(Error::Datos("Personal no puede ser subetiqueta".into()));
+        }
+        revisar_madre(pool, org, m).await?;
+        if !hijas(pool, org, id).await?.is_empty() {
+            return Err(Error::Datos(format!(
+                "«{nombre}» tiene subetiquetas: una subetiqueta no puede tener subetiquetas"
+            )));
+        }
+    }
+    sqlx::query("UPDATE etiquetas SET madre_id = ? WHERE organizacion_id = ? AND id = ?")
+        .bind(madre_id)
+        .bind(org)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Las subetiquetas de una etiqueta: (id, nombre).
+pub async fn hijas(pool: &SqlitePool, org: &str, id: &str) -> Resultado<Vec<(String, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT id, nombre FROM etiquetas WHERE organizacion_id = ? AND madre_id = ? ORDER BY nombre COLLATE NOCASE",
+    )
+    .bind(org)
+    .bind(id)
     .fetch_all(pool)
     .await?)
 }
@@ -69,13 +244,27 @@ pub async fn crear(pool: &SqlitePool, org: &str, nombre: &str) -> Resultado<Stri
     Ok(id)
 }
 
-/// Borra la etiqueta, sus reglas y a quién la tenía (los correos y chats no se tocan).
+/// Borra la etiqueta, sus reglas y a quién la tenía (los correos y chats no se tocan). Versión 3.5: una etiqueta
+/// con subetiquetas no se borra (primero se borran o se cambian de madre).
 pub async fn borrar(pool: &SqlitePool, org: &str, id: &str) -> Resultado<()> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let hijas: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM etiquetas WHERE organizacion_id = ? AND madre_id = ?",
+    )
+    .bind(org)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if hijas > 0 {
+        return Err(Error::Datos(format!(
+            "esta etiqueta tiene {hijas} subetiqueta(s): bórrelas o cámbielas de madre primero"
+        )));
+    }
     for sql in [
         "DELETE FROM etiquetados WHERE organizacion_id = ? AND etiqueta_id = ?",
         "DELETE FROM etiquetas_quitadas WHERE organizacion_id = ? AND etiqueta_id = ?",
         "DELETE FROM etiqueta_reglas WHERE organizacion_id = ? AND etiqueta_id = ?",
+        "DELETE FROM claude_etiqueta_carpetas WHERE organizacion_id = ? AND etiqueta_id = ?",
         "DELETE FROM etiquetas WHERE organizacion_id = ? AND id = ?",
     ] {
         sqlx::query(sql)
@@ -375,6 +564,89 @@ mod pruebas {
         .fetch_all(pool)
         .await
         .unwrap()
+    }
+
+    /// Versión 3.5 (n.º 400): un solo nivel, Personal no entra, una madre con hijas no se borra, y filtrar por la
+    /// madre (la vista `etiquetados_con_madre`) trae lo de sus subetiquetas.
+    #[tokio::test]
+    async fn subetiquetas_de_un_solo_nivel() {
+        let (_tmp, pool) = base_con_correos().await;
+        let cot = crear(&pool, ORG, "Cotizaciones").await.unwrap();
+        let a = crear_sub(&pool, ORG, &cot, "Empresa A").await.unwrap();
+        assert_eq!(
+            crear_sub(&pool, ORG, &cot, " empresa a ").await.unwrap(),
+            a,
+            "no se repite"
+        );
+        let b = crear_sub(&pool, ORG, &cot, "Empresa B").await.unwrap();
+        // Una subetiqueta no tiene hijas, ni otra etiqueta con ese nombre se repite.
+        assert!(crear_sub(&pool, ORG, &a, "Proyecto X").await.is_err());
+        let trabajo = crear(&pool, ORG, "Trabajo").await.unwrap();
+        assert!(crear_sub(&pool, ORG, &trabajo, "Empresa A").await.is_err());
+        // Personal: ni madre ni subetiqueta.
+        let personal = crear(&pool, ORG, PERSONAL).await.unwrap();
+        assert!(crear_sub(&pool, ORG, &personal, "Familia").await.is_err());
+        assert!(crear_sub(&pool, ORG, &cot, "personal").await.is_err());
+        assert!(
+            cambiar_madre(&pool, ORG, &personal, Some(&cot))
+                .await
+                .is_err()
+        );
+        assert!(renombrar(&pool, ORG, &personal, "Casa").await.is_err());
+        assert!(renombrar(&pool, ORG, &a, "Empresa B").await.is_err());
+        renombrar(&pool, ORG, &a, "Empresa Alfa").await.unwrap();
+        // Una madre con hijas no pasa a ser subetiqueta, ni se borra mientras las tenga.
+        assert!(
+            cambiar_madre(&pool, ORG, &cot, Some(&trabajo))
+                .await
+                .is_err()
+        );
+        assert!(borrar(&pool, ORG, &cot).await.is_err());
+        cambiar_madre(&pool, ORG, &b, Some(&trabajo)).await.unwrap();
+        // La lista: cada madre seguida de las suyas, con «Madre › Sub».
+        let rutas: Vec<String> = lista(&pool, ORG)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|e| e.ruta)
+            .collect();
+        assert_eq!(
+            rutas,
+            [
+                "Cotizaciones",
+                "Cotizaciones › Empresa Alfa",
+                "Personal",
+                "Trabajo",
+                "Trabajo › Empresa B"
+            ]
+        );
+        // Filtrar por la madre trae lo suyo y lo de sus subetiquetas, sin repetir; contar también.
+        poner(&pool, ORG, &a, "correo", "c1", "manual")
+            .await
+            .unwrap();
+        poner(&pool, ORG, &cot, "correo", "c1", "manual")
+            .await
+            .unwrap();
+        poner(&pool, ORG, &cot, "correo", "c2", "manual")
+            .await
+            .unwrap();
+        let de_madre: Vec<String> = sqlx::query_scalar(
+            "SELECT objeto_id FROM etiquetados_con_madre WHERE etiqueta_id = ? ORDER BY objeto_id",
+        )
+        .bind(&cot)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(de_madre, ["c1", "c2"]);
+        let l = lista(&pool, ORG).await.unwrap();
+        assert_eq!(l.iter().find(|e| e.id == cot).unwrap().correos, 2);
+        assert_eq!(
+            l.iter().find(|e| e.id == a).unwrap().madre_id.as_deref(),
+            Some(cot.as_str())
+        );
+        // Sin hijas ya se puede borrar.
+        cambiar_madre(&pool, ORG, &a, None).await.unwrap();
+        borrar(&pool, ORG, &cot).await.unwrap();
     }
 
     #[tokio::test]

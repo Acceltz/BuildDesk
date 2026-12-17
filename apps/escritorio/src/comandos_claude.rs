@@ -100,3 +100,34 @@ pub async fn vigilante_poner(e: Pedido<'_>, prendido: Option<bool>, avisar: Opti
 pub async fn vigilante_etiqueta(e: Pedido<'_>, etiqueta_id: String, prender: bool) -> R<()> {
     datos::claude::vigilante_etiqueta(e.datos()?, &etiqueta_id, prender).await
 }
+
+/// Versión 3.5 (n.º 401): «Abrir en terminal» en un borrador del Vigilante (su sesión, de solo lectura).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn claude_terminal_borrador(e: Pedido<'_>, propuesta: String) -> R<()> {
+    datos::claude::abrir_terminal_borrador(e.datos()?, &propuesta).await
+}
+
+/// Versión 3.5 (n.º 402): «Agregar carpeta…» a una etiqueta o subetiqueta, con la ventana de Windows para escoger
+/// carpetas (fuera del hilo de la ventana). Devuelve cuántas se agregaron (0 si canceló).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn claude_agregar_carpetas(e: Pedido<'_>, etiqueta_id: String) -> R<usize> {
+    let d = e.datos()?;
+    let rutas = tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(windows)]
+        {
+            crate::elegir::carpetas_de_etiqueta()
+        }
+        #[cfg(not(windows))]
+        {
+            Vec::<std::path::PathBuf>::new()
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    datos::claude::agregar_carpetas(d, &etiqueta_id, &rutas).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn claude_quitar_carpeta(e: Pedido<'_>, etiqueta_id: String, ruta: String) -> R<()> {
+    datos::claude::quitar_carpeta(e.datos()?, &etiqueta_id, &ruta).await
+}

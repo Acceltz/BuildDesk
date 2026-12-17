@@ -78,7 +78,8 @@ pub async fn lista(
                         AS borrador,
                     (SELECT GROUP_CONCAT(n.numero) FROM wa_chat_numeros n
                       WHERE n.organizacion_id = w.organizacion_id AND n.chat_jid = w.canal_id) AS numeros,
-                    (SELECT GROUP_CONCAT(e.nombre, ', ') FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
+                    (SELECT GROUP_CONCAT(COALESCE(m.nombre || ' › ', '') || e.nombre, ', ')
+                  FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id LEFT JOIN etiquetas m ON m.id = e.madre_id
                       WHERE x.organizacion_id = w.organizacion_id AND x.objeto_tipo = 'wa_chat'
                         AND x.objeto_id = w.id) AS etiquetas,
                     CASE WHEN w.marca = 'trabajo' THEN 'trabajo'
@@ -88,7 +89,7 @@ pub async fn lista(
                          THEN 'personal' ELSE 'sin_decidir' END AS marca
              FROM wa_chats w LEFT JOIN contratos c ON c.id = w.contrato_id
              WHERE w.organizacion_id = ?
-               AND (? IS NULL OR EXISTS (SELECT 1 FROM etiquetados x WHERE x.organizacion_id = w.organizacion_id
+               AND (? IS NULL OR EXISTS (SELECT 1 FROM etiquetados_con_madre x WHERE x.organizacion_id = w.organizacion_id
                                            AND x.etiqueta_id = ? AND x.objeto_tipo = 'wa_chat' AND x.objeto_id = w.id))
          ) WHERE ? IS NULL OR marca = ?
          ORDER BY ultimo_mensaje IS NULL, ultimo_mensaje DESC",
