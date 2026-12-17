@@ -22,8 +22,8 @@ document.head.insertAdjacentHTML(
 // ------------------------------------------------------------------ Configuración → Avisos
 
 const nivelesWhatsapp = [
+  ["trabajo", "Solo los de trabajo (así viene)", "Los chats de trabajo y los que usted vigila."],
   ["todos", "Todos los chats", "Cada mensaje nuevo de otra persona, de cualquier chat."],
-  ["trabajo", "Solo los de trabajo", "Los chats de trabajo y los que usted vigila."],
   ["vigilados", "Solo los vigilados", "Los chats que usted vigila (botón «Vigilar» del chat)."],
   ["ninguno", "Ninguno", "WhatsApp no avisa nada."],
 ];

@@ -61,7 +61,8 @@ pub struct Avisos {
 impl Default for Avisos {
     fn default() -> Self {
         Self {
-            whatsapp: "todos".into(),
+            // Versión 3.7 (n.º 467): solo los de trabajo (y los vigilados); el usuario lo puede cambiar a «todos».
+            whatsapp: "trabajo".into(),
             correo: "personas".into(),
         }
     }
@@ -602,8 +603,8 @@ palabras_obra = {palabras_obra}
 pdf_con_windows = {pdf_con_windows}
 
 [avisos]
-# Avisos de Windows de lo que llega en el momento (nunca del historial). WhatsApp: "todos", "trabajo" (de trabajo y
-# vigilados), "vigilados" o "ninguno". Correo: "personas", "urgentes" (solo P1) o "ninguno".
+# Avisos de Windows de lo que llega en el momento (nunca del historial). WhatsApp: "trabajo" (así viene: de trabajo
+# y vigilados), "todos", "vigilados" o "ninguno". Correo: "personas", "urgentes" (solo P1) o "ninguno".
 whatsapp = {avisos_wa}
 correo = {avisos_correo}
 "#,
@@ -887,14 +888,15 @@ mod pruebas {
             "los PDF se ven dentro de BuildDesk si no se dice otra cosa"
         );
         assert!(!Config::de_fabrica().visor.pdf_con_windows);
-        // Versión 3.7: los archivos se bajan solos y todo avisa, si no se dice otra cosa.
+        // Versión 3.7: los archivos se bajan solos y avisan los chats de trabajo y todo correo de una persona, si no
+        // se dice otra cosa (n.º 467).
         assert!(config.whatsapp.bajar_archivos);
         assert_eq!(
             (
                 config.avisos.whatsapp.as_str(),
                 config.avisos.correo.as_str()
             ),
-            ("todos", "personas")
+            ("trabajo", "personas")
         );
         // Versión 3.4: ya no hay tope del día (n.º 397); un config.toml que todavía lo trae se lee sin error.
         fs::write(

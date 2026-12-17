@@ -38,10 +38,11 @@ pub enum NivelWhatsapp {
 impl NivelWhatsapp {
     pub fn de(texto: &str) -> Self {
         match texto {
-            "trabajo" => Self::Trabajo,
+            "todos" => Self::Todos,
             "vigilados" => Self::Vigilados,
             "ninguno" => Self::Ninguno,
-            _ => Self::Todos,
+            // Versión 3.7 (n.º 467): si no se dice otra cosa, solo los de trabajo (y los vigilados).
+            _ => Self::Trabajo,
         }
     }
 }
@@ -567,7 +568,13 @@ mod pruebas {
             "silenciado nunca"
         );
         assert!(!avisa_whatsapp(Todos, T, true), "lo está viendo");
-        assert_eq!(NivelWhatsapp::de("raro"), Todos);
+        // N.º 467: lo que no se entiende (o falta) es «solo los de trabajo», como viene.
+        assert_eq!(NivelWhatsapp::de("raro"), Trabajo);
+        assert_eq!(NivelWhatsapp::de("todos"), Todos);
+        assert_eq!(
+            NivelWhatsapp::de(&nucleo::config::Avisos::default().whatsapp),
+            Trabajo
+        );
     }
 
     #[test]
@@ -786,7 +793,8 @@ mod pruebas {
     async fn los_niveles_se_guardan_sin_reabrir() {
         let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
-        assert_eq!(niveles(&d), (NivelWhatsapp::Todos, NivelCorreo::Personas));
+        // N.º 467: así viene, solo los de trabajo.
+        assert_eq!(niveles(&d), (NivelWhatsapp::Trabajo, NivelCorreo::Personas));
         poner_niveles(&d, "vigilados", "urgentes").unwrap();
         assert_eq!(
             niveles(&d),

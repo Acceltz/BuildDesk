@@ -679,7 +679,7 @@ fn contexto(
          hora de Colombia es 5 horas menos. También puedes leer, buscar, crear, cambiar y borrar archivos en las \
          carpetas del PC del usuario, buscar en internet y leer páginas, pero solo cuando el usuario te lo pide. \
          No puedes tocar la carpeta del programa BuildDesk ni sus datos (base, claves, WhatsApp, respaldos, \
-         config.toml): lo de BuildDesk se hace con sus herramientas. Tu carpeta de trabajo es {}. No tienes consola. \
+         config.toml), ni escribir en su código: lo de BuildDesk se hace con sus herramientas. Tu carpeta de trabajo es {}. No tienes consola. \
          Con BuildDesk solo lees y propones: no puedes enviar nada; lo que haya que cambiar o responder, déjalo con \
          la herramienta proponer y el usuario decide en BuildDesk. Antes de borrar o cambiar un archivo que no \
          creaste tú, confírmalo con el usuario. Cada chat puede tener una nota del usuario sobre cómo le habla a esa \

@@ -9,7 +9,9 @@
 //! registrar el nuevo, para que en la configuración de Windows no quede una app «Tablero de obras» suelta.
 //!
 //! Versión 3.7: el aviso lleva la foto de perfil de quien escribe (recortada en círculo) y una etiqueta por chat o
-//! correo: el aviso nuevo de un chat reemplaza al anterior («3 mensajes nuevos») en vez de apilarse.
+//! correo: el aviso nuevo de un chat reemplaza al anterior («3 mensajes nuevos») en vez de apilarse. N.º 467: la
+//! etiqueta va en un grupo (`tablero::avisos`: whatsapp, borrador o correo) para quitarlo al borrar lo que avisaba,
+//! y cada aviso vence solo a las 24 horas.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -25,13 +27,12 @@ use windows::Win32::System::Registry::{
 };
 use windows::core::{HSTRING, w};
 
-const APP: &str = "BuildDesk";
+const APP: &str = tablero::avisos::APP;
 /// El nombre que mostraba antes de la versión 3.2.
 const APP_VIEJA: &str = "TableroDeObras.Tablero";
 const NOMBRE: &str = "BuildDesk";
 const CLASES: &str = "Software\\Classes\\AppUserModelId\\";
-const POWERSHELL: &str =
-    "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe";
+const POWERSHELL: &str = tablero::avisos::POWERSHELL;
 
 /// Los avisos en pantalla: se guardan para que al tocarlos todavía llegue el clic (los últimos 20).
 static VIVOS: Mutex<VecDeque<ToastNotification>> = Mutex::new(VecDeque::new());
@@ -78,15 +79,6 @@ fn xml(texto: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// Muestra un aviso. `al_tocar` corre si el usuario lo toca (en otro hilo).
-pub fn mostrar(
-    titulo: &str,
-    texto: &str,
-    al_tocar: impl Fn() + Send + Sync + 'static,
-) -> windows::core::Result<()> {
-    mostrar_con(titulo, texto, None, None, al_tocar)
-}
-
 /// Versión 3.7: la dirección `file:///` de una imagen del disco, para el aviso.
 fn archivo_uri(ruta: &std::path::Path) -> String {
     let mut uri = String::from("file:///");
@@ -117,24 +109,26 @@ fn xml_aviso(titulo: &str, texto: &str, foto: Option<&std::path::Path>) -> Strin
     )
 }
 
-/// Versión 3.7: un aviso con la foto de quien escribe (`foto`, un archivo de `datos\whatsapp\fotos`) y una etiqueta
-/// (`etiqueta`: el chat o el correo): otro aviso con la misma etiqueta reemplaza a este.
+/// Versión 3.7: un aviso con la foto de quien escribe (`foto`, un archivo de `datos\whatsapp\fotos`) y su grupo y
+/// etiqueta (`etiqueta`: `(grupo, id del chat o del correo)`): otro aviso con la misma etiqueta reemplaza a este, y
+/// borrar ese chat o correo lo quita (n.º 467).
 pub fn mostrar_con(
     titulo: &str,
     texto: &str,
     foto: Option<&std::path::Path>,
-    etiqueta: Option<&str>,
+    etiqueta: Option<(&str, &str)>,
     al_tocar: impl Fn() + Send + Sync + 'static,
 ) -> windows::core::Result<()> {
     let contenido = XmlDocument::new()?;
     contenido.LoadXml(&HSTRING::from(xml_aviso(titulo, texto, foto)))?;
     let aviso = ToastNotification::CreateToastNotification(&contenido)?;
-    if let Some(e) = etiqueta {
-        // Windows acepta etiquetas de hasta 64 caracteres.
-        let corta: String = e.chars().take(64).collect();
-        aviso.SetTag(&HSTRING::from(corta))?;
-        aviso.SetGroup(&HSTRING::from("BuildDesk"))?;
+    if let Some((grupo, id)) = etiqueta {
+        aviso.SetTag(&HSTRING::from(tablero::avisos::etiqueta(id)))?;
+        aviso.SetGroup(&HSTRING::from(grupo))?;
     }
+    aviso.SetExpirationTime(&windows::Foundation::IReference::from(vence(
+        std::time::SystemTime::now(),
+    )))?;
     aviso.Activated(&TypedEventHandler::new(move |_, _| {
         al_tocar();
         Ok(())
@@ -155,9 +149,23 @@ pub fn mostrar_con(
     Ok(())
 }
 
+/// N.º 467: cuándo vence un aviso mostrado `ahora` (Windows lo quita solo de la lista).
+fn vence(ahora: std::time::SystemTime) -> windows::Foundation::DateTime {
+    let segundos = ahora
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    windows::Foundation::DateTime::from_unix_secs(segundos + tablero::avisos::VIGENCIA_SEGUNDOS)
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn los_avisos_vencen_en_un_dia() {
+        let ahora = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000);
+        assert_eq!(vence(ahora).unix_secs(), 1_800_000_000 + 24 * 60 * 60);
+    }
     use windows::Win32::System::Registry::{
         KEY_ALL_ACCESS, RRF_RT_REG_SZ, RegCloseKey, RegGetValueW, RegLoadAppKeyW,
     };

@@ -566,7 +566,11 @@ pub async fn hacer(
     confirmacion: Option<&str>,
 ) -> Result<Cuanto> {
     let claude = dir_de_claude_code();
-    hacer_con_claude(pool, carpeta, org, que, confirmacion, claude.as_deref()).await
+    // Versión 3.7 (n.º 467): lo borrado ya no se avisa (los avisos de Windows que quedaban se quitan).
+    let avisos = crate::avisos::que_quitar(&que);
+    let hecho = hacer_con_claude(pool, carpeta, org, que, confirmacion, claude.as_deref()).await?;
+    crate::avisos::quitar(&avisos);
+    Ok(hecho)
 }
 
 /// [`hacer`] con la carpeta de Claude Code donde se borran las sesiones de lo borrado (en las pruebas, una de

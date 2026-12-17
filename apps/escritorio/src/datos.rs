@@ -974,6 +974,50 @@ pub async fn poner_respuesta_auto(d: &Datos, chat_id: &str, texto: &str) -> R<()
         .map_err(|e| format!("{e:#}"))
 }
 
+/// Versión 3.7 (n.º 468): un chat donde algo sale solo (con el envío prendido): una respuesta automática del usuario
+/// (`que` = «respuesta») o una regla de Claude prendida (`que` = «regla»: lo escribe Claude y lo manda BuildDesk por
+/// `envio::por_regla`).
+#[derive(Debug, Serialize, sqlx::FromRow, PartialEq)]
+pub struct SaleSolo {
+    pub chat_id: String,
+    pub nombre: String,
+    pub que: String,
+    pub texto: String,
+}
+
+/// «Lo que hoy sale solo» (Configuración → Envío).
+pub async fn sale_solo(d: &Datos) -> R<Vec<SaleSolo>> {
+    sqlx::query_as(
+        "SELECT w.id AS chat_id, COALESCE(w.nombre, w.canal_id) AS nombre, 'respuesta' AS que, r.texto
+         FROM wa_respuestas_auto r JOIN wa_chats w ON w.organizacion_id = r.organizacion_id AND w.canal_id = r.chat_jid
+         WHERE r.organizacion_id = ?1
+         UNION ALL
+         SELECT w.id, COALESCE(w.nombre, w.canal_id), 'regla', g.instruccion
+         FROM wa_reglas_claude g JOIN wa_chats w ON w.organizacion_id = g.organizacion_id AND w.canal_id = g.chat_jid
+         WHERE g.organizacion_id = ?1 AND g.activa = 1
+         ORDER BY 2, 3",
+    )
+    .bind(d.org())
+    .fetch_all(&d.pool)
+    .await
+    .map_err(texto)
+}
+
+/// Apaga lo que sale solo en un chat, con las funciones de siempre: la respuesta automática se quita; la regla de
+/// Claude queda guardada pero apagada (se vuelve a prender en el chat).
+pub async fn apagar_sale_solo(d: &Datos, chat_id: &str, que: &str) -> R<()> {
+    match que {
+        "respuesta" => poner_respuesta_auto(d, chat_id, "").await,
+        "regla" => {
+            let Some(r) = regla_claude(d, chat_id).await?.regla else {
+                return Ok(());
+            };
+            poner_regla_claude(d, chat_id, &r.instruccion, r.limite_dia, false).await
+        }
+        _ => Err(format!("no se sabe apagar «{que}»")),
+    }
+}
+
 /// Una cuenta de Microsoft agregada antes vuelve a iniciar sesión para poder enviar.
 pub async fn autorizar_envio(
     d: &Datos,
@@ -1503,6 +1547,51 @@ mod pruebas {
         );
         poner_regla_claude(&d, "obra", "", 3, true).await.unwrap();
         assert!(regla_claude(&d, "obra").await.unwrap().regla.is_none());
+    }
+
+    /// Versión 3.7 (n.º 468): Configuración → Envío dice lo que hoy sale solo (respuestas automáticas y reglas de
+    /// Claude prendidas) y lo apaga chat por chat con las funciones de siempre.
+    #[tokio::test]
+    async fn lo_que_sale_solo_se_ve_y_se_apaga() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp).await;
+        sql(
+            &d,
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
+                 VALUES ('obra', ?1, '573000000001@s.whatsapp.net', 'Obra', 0, 'trabajo', '2026-12-14'),
+                        ('prov', ?1, '573000000003@s.whatsapp.net', 'Proveedor', 0, 'trabajo', '2026-12-14')",
+        )
+        .await;
+        assert!(sale_solo(&d).await.unwrap().is_empty());
+        poner_respuesta_auto(&d, "prov", "Estoy en obra, le respondo luego.")
+            .await
+            .unwrap();
+        poner_regla_claude(
+            &d,
+            "obra",
+            "Si piden el acta, di que va el viernes.",
+            3,
+            true,
+        )
+        .await
+        .unwrap();
+        let l = sale_solo(&d).await.unwrap();
+        assert_eq!(
+            l.iter()
+                .map(|s| (s.nombre.as_str(), s.que.as_str()))
+                .collect::<Vec<_>>(),
+            [("Obra", "regla"), ("Proveedor", "respuesta")]
+        );
+        apagar_sale_solo(&d, "obra", "regla").await.unwrap();
+        let r = regla_claude(&d, "obra").await.unwrap().regla.unwrap();
+        assert!(
+            !r.activa && r.instruccion.contains("acta"),
+            "queda guardada, apagada"
+        );
+        apagar_sale_solo(&d, "prov", "respuesta").await.unwrap();
+        assert!(sale_solo(&d).await.unwrap().is_empty());
+        assert!(respuesta_auto(&d, "prov").await.unwrap().is_none());
+        assert!(apagar_sale_solo(&d, "prov", "otra").await.is_err());
     }
 
     #[tokio::test]

@@ -3,6 +3,7 @@
 //! ([`envio`], paso 4.3d, apagado hasta que el usuario lo prenda).
 
 pub mod asistente;
+pub mod avisos;
 pub mod borrar;
 pub mod claude;
 pub mod copia;

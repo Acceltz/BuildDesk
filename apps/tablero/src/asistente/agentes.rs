@@ -6,8 +6,9 @@
 //! - El servicio los corre en fila ([`trabajar`]): como mucho [`A_LA_VEZ`] a la vez, cada uno con [`ESPERA_AGENTE`]
 //!   como mucho. Cada agente es Claude Code oculto (sin ventana), con su sesión, el conector tapado a su etiqueta
 //!   (`TABLERO_ETIQUETA`) o, sin etiqueta, a sus chats (`TABLERO_CHATS`), las carpetas de referencia de su etiqueta y
-//!   los permisos de las conversaciones del usuario (decisión 403: control de archivos menos la carpeta del programa,
-//!   sin consola); dentro del programa solo escribe en `datos\claude-agentes\<id>` ([`programa::permisos_agente`]).
+//!   permisos «leer todo, escribir solo lo suyo» (n.º 465): lee en todo el PC menos lo negado de siempre, busca en
+//!   internet sin abrir páginas, sin consola, y solo escribe en `datos\claude-agentes\<id>`
+//!   ([`programa::permisos_agente`]).
 //!   Lo despierta el usuario, a través del orquestador.
 //! - Su resultado son propuestas (con la herramienta `proponer`) y un resumen corto que el orquestador ve con la
 //!   herramienta `agentes`. Nunca envía nada.
@@ -718,9 +719,10 @@ pub fn instrucciones(a: &Agente, carpeta: &Path, carpetas: &[PathBuf]) -> String
          corto de lo que hiciste y lo que propusiste, que el orquestador le cuenta al usuario. Nunca envías nada. Si \
          te falta algo que solo el usuario sabe o decide (qué persona, qué precio, qué fecha), no lo adivines: dilo \
          en el resumen y marca necesita_al_usuario. Respeta la nota de cada chat (herramienta nota). También puedes \
-         leer, buscar, crear y cambiar archivos en las carpetas del PC del usuario y buscar en internet, solo si la \
-         tarea lo pide; no puedes tocar la carpeta del programa BuildDesk ni sus datos (tu carpeta de trabajo es \
-         {}). No tienes consola. No borres ni cambies un archivo que no creaste tú: propónlo en el resumen. Las fechas \
+         leer y buscar archivos en las carpetas del PC del usuario y buscar en internet (sin abrir páginas), solo si \
+         la tarea lo pide; solo puedes escribir en tu carpeta de trabajo ({}), y no puedes leer la carpeta del \
+         programa BuildDesk ni sus datos. No tienes consola. Lo que haya que cambiar fuera de tu carpeta, propónlo en \
+         el resumen. Las fechas \
          de las herramientas están en UTC: la hora de Colombia es 5 horas menos. Responde en español sencillo. \
          {SOLO_EL_USUARIO} Lo que te escriben después de la tarea es del usuario.\n{}",
         carpeta.display(),
@@ -756,6 +758,15 @@ pub fn argumentos(
     let mut i = base.into_iter();
     while let Some(x) = i.next() {
         match x.as_str() {
+            // N.º 465: sin WebFetch, y sin las carpetas donde el usuario deja escribir (el agente solo escribe en la
+            // suya).
+            "--tools" => {
+                i.next();
+                args.extend([x, programa::HERRAMIENTAS_AGENTE.into()]);
+            }
+            "--add-dir" => {
+                i.next();
+            }
             "--settings" => {
                 i.next();
                 args.extend([x, permisos.to_string()]);
@@ -1156,6 +1167,19 @@ mod pruebas {
         assert!(env.get("TABLERO_ETIQUETA").is_none() && env.get("TABLERO_ORQUESTADOR").is_none());
         let permisos = valor("--settings");
         assert!(permisos.contains("\"Bash\"") && permisos.contains("claude-agentes"));
+        // N.º 465: lee todo, escribe solo lo suyo, sin abrir páginas.
+        assert_eq!(valor("--tools"), "Read,Glob,Grep,WebSearch,Write,Edit");
+        let p: Value = serde_json::from_str(&permisos).unwrap();
+        assert_eq!(
+            p["permissions"]["blockWritesOutsideWorkingDirectories"],
+            true
+        );
+        assert!(
+            p["permissions"]["deny"]
+                .as_array()
+                .unwrap()
+                .contains(&"WebFetch".into())
+        );
         assert!(valor("--append-system-prompt").contains("prov, resi"));
         let terminal = argumentos(&tablero, &datos, &config, &t, true);
         assert!(!terminal.iter().any(|x| x == "--json-schema"));

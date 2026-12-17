@@ -1541,7 +1541,8 @@ mod pruebas {
             programa::permisos(&codigo.join("programa"), &datos, &config)
         );
         // Decisión 403: escribe en todo el PC menos la carpeta del programa (que aquí queda entera cerrada: la carpeta
-        // de cada conversación la abre `permisos_fija`), sin consola y sin memoria propia. El código ya no se niega.
+        // de cada conversación la abre `permisos_fija`), sin consola y sin memoria propia. Versión 3.7 (n.º 466): el
+        // código se lee pero no se escribe (todo el repositorio).
         assert_eq!(
             ajustes["permissions"]["blockWritesOutsideWorkingDirectories"],
             false
@@ -1561,8 +1562,8 @@ mod pruebas {
             assert!(niega.contains(&regla), "falta {regla}");
         }
         assert!(
-            !niega.contains(&format!("Edit({c}/apps/**)")),
-            "el código no se niega"
+            niega.contains(&format!("Edit({c}/**)")) && !niega.contains(&format!("Read({c}/**)")),
+            "el código se lee pero no se escribe"
         );
         assert!(valor(&a, "--append-system-prompt").starts_with("sis"));
         assert_eq!(valor(&a, "--session-id"), "id-1");

@@ -2481,6 +2481,7 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
       respaldos (la base entera), la carpeta del conector viejo (su sesión de WhatsApp) y `~\.claude` (la sesión y los
       ajustes de Claude Code); y Claude no puede cambiar los ajustes de su propia carpeta (`.claude`, `.mcp.json`,
       `CLAUDE.md`). **La carpeta del código ya no se niega**: en este PC Claude podría cambiar el código fuente.
+      *Cambia en la versión 3.7 (n.º 466): el repositorio entero se puede leer pero no escribir.*
     - **Regla de seguridad: el Vigilante NO recibe control total.** Lo despierta el mensaje de otra persona, no el
       usuario; si un mensaje lograra engañarlo, no debe poder escribir ni borrar nada. Solo lee (sus carpetas de
       referencia, internet y el conector) y escribe solo en su carpeta (`datos\claude-vigilante\<etiqueta>`), con
@@ -2826,10 +2827,10 @@ también».
     queda «falló»). Cada agente es Claude Code oculto (sin ventana, `programa::correr_con_pid`), con su sesión, el
     conector tapado a su etiqueta (`TABLERO_ETIQUETA`) o a sus chats (`TABLERO_CHATS`: `claude_chats` solo esos y
     ningún correo), las carpetas de referencia de su etiqueta en sus instrucciones y el modelo de «agentes». Lo
-    despierta el usuario (a través del orquestador), así que tiene los permisos de las conversaciones del usuario (n.º
-    403): control de archivos menos la carpeta del programa, sin consola, y dentro del programa solo escribe en
-    `datos\claude-agentes\<id>` (`programa::permisos_agente`; `claude-agentes` se agregó a lo que se niega de
-    `datos`). Su resultado son propuestas (herramienta `proponer`) y un resumen corto con forma fija (`--json-schema`:
+    despierta el usuario (a través del orquestador). Permisos: «leer todo, escribir solo lo suyo» (n.º 465; antes de
+    juntar la versión eran los de las conversaciones del usuario): lee en todo el PC menos lo negado de siempre, busca
+    en internet sin abrir páginas, sin consola, y solo escribe en `datos\claude-agentes\<id>`
+    (`programa::permisos_agente`; `claude-agentes` se agregó a lo que se niega de `datos`). Su resultado son propuestas (herramienta `proponer`) y un resumen corto con forma fija (`--json-schema`:
     `resumen`, `necesita_al_usuario`) que queda en la base: «Espera su respuesta» si necesita al usuario, si no
     «terminado». El usuario le puede escribir después: vuelve a la fila con eso y sigue su sesión (`--resume`) o, si
     la sesión ya no está en el PC, una nueva con lo hablado (`con_historial`). Al arrancar el servicio, uno que quedó
@@ -2946,8 +2947,8 @@ envían».
       últimos 2 días y que no venga de una cuenta propia.
 
 454. *Versión 3.7.* **Configuración → Avisos y «Silenciar avisos».**
-    - `[avisos]` en `config.toml`, se guarda sin reabrir. WhatsApp: «Todos los chats» (así viene), «Solo los de
-      trabajo» (trabajo y vigilados), «Solo los vigilados» o «Ninguno». Correo: «Los que escribe una persona» (así
+    - `[avisos]` en `config.toml`, se guarda sin reabrir. WhatsApp: «Solo los de trabajo» (trabajo y vigilados; así
+      viene desde el n.º 467), «Todos los chats», «Solo los vigilados» o «Ninguno». Correo: «Los que escribe una persona» (así
       viene; nunca los automáticos ni los boletines), «Solo los urgentes» (P1) o «Ninguno». Botón «Probar un aviso»
       (texto de ejemplo y una foto de perfil guardada, si hay).
     - «Silenciar avisos» por chat (`wa_chats.silenciado`, 0033), en el menú del chat: gana sobre todo.
@@ -3047,3 +3048,54 @@ envían».
       trabajo. Sin resumen del día en el primer turno (lo más simple).
     - La nota del chat la lee Claude con la herramienta `nota` (el bloque solo dice que tiene); el contrato va en la
       línea del chat.
+
+465. *Versión 3.7.* **Los agentes del orquestador: «leer todo, escribir solo lo suyo»** (cambia el n.º 441; lo escogió
+    el usuario al revisar la versión, «Leer todo, escribir solo lo suyo»).
+    - Read, Glob y Grep en todo el PC, menos lo negado de siempre (la carpeta del programa con sus datos, lo de
+      BuildDesk y Claude Code fuera de ella, y, desde el n.º 466, escribir en el repositorio).
+    - WebSearch sí; WebFetch no (sacado de sus herramientas y negado, como el Vigilante, n.º 404: una dirección armada
+      con lo que leyó sacaría datos del PC).
+    - Write y Edit solo en `datos\claude-agentes\<id>` (`Edit(<su carpeta>/**)` permitido y
+      `blockWritesOutsideWorkingDirectories: true`); sin las carpetas donde el usuario deja escribir (`--add-dir`). El
+      conector tapado como antes, sin consola. Lo que produce son propuestas; lo que haya que cambiar fuera de su
+      carpeta lo dice en el resumen. «Abrir en terminal» de un agente usa los mismos permisos.
+    - Probado a mano con el CLI real (Haiku, en una carpeta falsa): lee un archivo de otra carpeta, crea uno en la
+      suya, y no puede escribir en otra carpeta, abrir una página con WebFetch ni cambiar el código.
+
+466. *Versión 3.7.* **El repositorio completo es «la carpeta del programa» para escribir** (cambia el n.º 403; lo
+    escogió el usuario: «Sí, toda la carpeta Tablero»).
+    - En todas las conversaciones de Claude de BuildDesk (panel, sección Claude, barra, terminal, agentes, Vigilante)
+      se niega escribir en todo el repositorio: el código, `.git`, `build.rs`, `instalar.cmd`, `tools`, `local`,
+      `.worktrees` y `.claude` (`programa::negado`, `Edit(…)` cerrando nivel por nivel con `programa::cerrar`, para
+      que la carpeta propia de cada conversación, que está dentro, siga libre).
+    - Leer el código sí se puede, menos lo que ya se negaba: el programa con sus datos y claves.
+    - El repositorio se reconoce porque el programa está en `<repositorio>\programa` (o
+      `<repositorio>\target\debug` al probar) junto a un `Cargo.toml` (`carpeta_del_codigo`). Fuera de este PC (sin
+      el código al lado) no hay nada que negar.
+    - La tarjeta de Configuración → Claude «Carpetas donde Claude puede escribir» ya no decía la verdad desde el n.º
+      403: queda «Dónde lee y escribe Claude», solo para leer (todo el PC menos la carpeta de BuildDesk: programa,
+      datos y código; los agentes solo en su carpeta; el Vigilante solo sus carpetas de referencia).
+    - Probado a mano con el CLI real: leer un archivo del repositorio funciona; cambiarlo o crear uno nuevo queda
+      bloqueado; la carpeta propia y una carpeta de afuera se siguen escribiendo.
+
+467. *Versión 3.7.* **Avisos: solo los chats de trabajo si no se dice otra cosa, y se quitan al borrar** (lo escogió
+    el usuario: «Solo trabajo por defecto»; cambia el n.º 454).
+    - El nivel de WhatsApp de fábrica pasa a «Solo los de trabajo» (y los vigilados). El usuario lo cambia a «Todos
+      los chats» en Configuración → Avisos. Un valor que no se entiende también es «trabajo».
+    - Cada aviso lleva etiqueta y grupo (`tablero::avisos`): grupo `whatsapp` o `borrador` (el del Vigilante) con el
+      id del chat, grupo `correo` con el id del correo.
+    - Al borrar un chat o un correo se quitan sus avisos de la lista de Windows
+      (`ToastNotificationHistory.RemoveGroupedTagWithId`); al borrar una cuenta de correo, todos los de correo; un
+      número o todo WhatsApp, todos los de WhatsApp (el aviso no sabe de qué número era). Va en `borrar::hacer`, así
+      vale también desde la consola. Lo que no está no es error.
+    - Los avisos vencen solos a las 24 horas (`ExpirationTime`).
+    - Se prueba lo que no necesita a Windows: qué se quita en cada borrado, el nivel de fábrica y el vencimiento.
+
+468. *Versión 3.7.* **Textos que engañaban** (revisión del usuario, puntos B3 y B6).
+    - Configuración → Envío decía «Nada sale sin que usted lo haya escrito o puesto. Claude nunca envía», pero con una
+      regla de Claude («Responder solo») BuildDesk manda lo que Claude escribe (`envio::por_regla`). Ahora la lista lo
+      dice, la casilla de «Entiendo» también, y debajo hay una tarjeta «Lo que hoy sale solo»: cada chat con respuesta
+      automática o regla de Claude prendida, con «Apagar» (la respuesta automática se quita; la regla queda guardada
+      pero apagada, con las funciones de siempre). Comandos `sale_solo` y `apagar_sale_solo`, con su prueba.
+    - El botón «Exportar todo junto» de Configuración → Exportar, que saca solo lo de trabajo a CSV, pasa a llamarse
+      «Sacar a Excel: correo y WhatsApp juntos», para que no se confunda con la copia completa (.builddesk).

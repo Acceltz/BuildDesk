@@ -2225,7 +2225,7 @@ async function confWhatsapp() {
 
 // Paso 4.3d: el envío viene apagado; se prende aquí, a propósito y en dos pasos.
 async function confEnvio() {
-  const [c, i, auto] = await Promise.all([pedir("config"), pedir("inicio"), pedir("con_respuesta")]);
+  const [c, i, auto, solo] = await Promise.all([pedir("config"), pedir("inicio"), pedir("con_respuesta"), pedir("sale_solo")]);
   const prendido = c.envio.prendido;
   const ms = i.cuentas.filter((x) => x.proveedor === "microsoft");
   $("conf").innerHTML = `
@@ -2236,12 +2236,13 @@ async function confEnvio() {
         <li><b>WhatsApp</b>: escribir en un chat y tocar <b>Enviar</b> (por el motor propio, con el número que recibe ese chat).</li>
         <li><b>Correo</b>: <b>Responder</b> un correo o <b>Escribir correo</b>, desde la cuenta que usted escoja. Queda en Enviados de esa cuenta.</li>
         <li><b>Respuestas automáticas</b> de WhatsApp, solo en los chats de una persona donde usted las ponga (nunca en grupos), solo a lo que acaba de llegar y como mucho una vez cada 12 horas por chat.</li>
-        <li>Nada sale sin que usted lo haya escrito o puesto. Claude nunca envía: sus borradores usted los revisa y los envía.</li>
+        <li><b>Responder solo</b> con Claude, en los chats de trabajo de una persona donde usted lo prenda (pestaña «Responder solo» del panel de Claude): Claude escribe la respuesta siguiendo su instrucción y BuildDesk la envía sola, sin que usted la vea antes, hasta el límite del día que usted puso.</li>
+        <li>Fuera de eso, nada sale sin que usted lo escriba y toque Enviar: los borradores de Claude y del Vigilante usted los revisa y los envía.</li>
         <li>WhatsApp no es oficial aquí: escribir desde un programa no oficial aumenta el riesgo de que Meta suspenda el número.</li>
       </ul>
       ${prendido
         ? `<div class="row mt"><span class="grow"></span><button class="btn" id="v-apagar">Apagar el envío</button></div>`
-        : `<label class="row mt small"><input type="checkbox" id="v-entiendo"> Entiendo que, prendido, lo que yo escriba y las respuestas automáticas que ponga salen de verdad en mi nombre.</label>
+        : `<label class="row mt small"><input type="checkbox" id="v-entiendo"> Entiendo que, prendido, lo que yo escriba, las respuestas automáticas que ponga y lo que Claude responda solo donde yo lo prenda salen de verdad en mi nombre.</label>
            <div class="row mt"><span class="grow"></span><button class="btn primary" id="v-prender" disabled>Prender el envío</button></div>`}
       <p class="small muted">Al cambiarlo, BuildDesk se cierra y se abre solo.</p>
     </div>
@@ -2251,6 +2252,11 @@ async function confEnvio() {
       ${ms.map((x) => `<div class="row mt"><span class="grow">${esc(x.direccion)}</span><button class="btn sm" data-autorizar="${esc(x.id)}">Autorizar envío</button></div>`).join("")}
       <div id="v-ms" class="mt"></div>
     </div>` : ""}
+    <div class="card mt" style="max-width:760px">
+      <h2>Lo que hoy sale solo</h2>
+      <p class="small muted">${prendido ? "Con el envío prendido, esto sale sin que usted toque Enviar." : "Con el envío apagado no sale nada; si lo prende, esto saldría solo."}</p>
+      ${solo.length ? solo.map((s) => `<div class="row mt"><span class="grow"><b>${esc(s.nombre)}</b> <span class="small muted">· ${s.que === "regla" ? "Claude responde solo" : "respuesta automática"}</span><span class="small" style="display:block;overflow-wrap:anywhere">${esc(s.texto)}</span></span><button class="btn sm" data-apagar-solo="${esc(s.chat_id)}" data-que="${esc(s.que)}">Apagar</button></div>`).join("") : `<p class="small">Nada: hoy no sale nada solo.</p>`}
+    </div>
     <div class="card mt" style="max-width:760px">
       <h2>Respuestas automáticas</h2>
       ${auto.length ? auto.map((a) => `<div class="mt"><b>${esc(a.nombre)}</b> <span class="small muted">${a.enviada ? `· salió por última vez ${esc(fechaLarga(a.enviada))}` : "· no ha salido"}</span><div class="small">${esc(a.texto)}</div></div>`).join("") : `<p class="small muted">Ninguna. Se ponen en cada chat de WhatsApp, con el botón «Respuesta automática».</p>`}
@@ -2264,6 +2270,20 @@ async function confEnvio() {
     }
   };
   $("v-entiendo")?.addEventListener("change", (e) => ($("v-prender").disabled = !e.target.checked));
+  // Versión 3.7 (n.º 468): apagar lo que sale solo, chat por chat (la regla de Claude queda guardada, apagada).
+  document.querySelectorAll("[data-apagar-solo]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      try {
+        await pedir("apagar_sale_solo", { chat_id: b.dataset.apagarSolo, que: b.dataset.que });
+        aviso("Listo: ese chat ya no responde solo.");
+        await confEnvio();
+      } catch (e) {
+        fallo(e);
+        b.disabled = false;
+      }
+    })
+  );
   if ($("v-prender")) conConfirmacion($("v-prender"), "Sí, prender el envío (BuildDesk se reabre)", () => cambiar(true));
   $("v-apagar")?.addEventListener("click", () => cambiar(false));
   document.querySelectorAll("[data-autorizar]").forEach((b) =>
@@ -2460,7 +2480,7 @@ async function confExportar() {
       <h2>Sacar a Excel lo de trabajo</h2>
       <p class="sub">Saca el correo o WhatsApp, cada uno por separado o los dos juntos, en tablas para Excel o para pasarlo a la app completa. No sirve para cargarlo en otro BuildDesk (para eso, la copia completa de arriba). Solo lo de trabajo: los correos con la etiqueta Personal y los chats que no son de trabajo no salen.</p>
       <p class="small muted">Queda en una carpeta nueva dentro de la carpeta de datos («exportes»): cada tabla en un archivo que abre Excel (.csv) y, al lado, los archivos (los correos originales, los adjuntos, las fotos y documentos de WhatsApp). Nada sale de su PC.</p>
-      <div class="row"><button class="btn primary" data-exportar="correo">Exportar el correo</button><button class="btn primary" data-exportar="whatsapp">Exportar WhatsApp</button><button class="btn primary" data-exportar="todo" title="El correo y WhatsApp en una sola carpeta, con una tabla (contenido.csv) que dice qué hay">Exportar todo junto</button></div>
+      <div class="row"><button class="btn primary" data-exportar="correo">Exportar el correo</button><button class="btn primary" data-exportar="whatsapp">Exportar WhatsApp</button><button class="btn primary" data-exportar="todo" title="Lo de trabajo del correo y de WhatsApp en una sola carpeta, con una tabla (contenido.csv) que dice qué hay. No es la copia completa de BuildDesk">Sacar a Excel: correo y WhatsApp juntos</button></div>
       <div id="x-res" class="mt"></div>
     </div>`;
   pintarCopia();

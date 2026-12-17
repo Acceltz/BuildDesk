@@ -97,7 +97,8 @@ apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras es
                   versión 3.7: ui/orquestador.js (la sección Claude y el modelo de cada uso), ui/barra.js (la barra
                   lateral) y ui/clasificar.js (Por clasificar), con src/datos/orquestador.rs y src/comandos_orquestador.rs;
                   ui/avisos.js y ui/correo_html.js con src/datos/archivos.rs, avisos.rs, correo_html.rs y
-                  src/comandos_avisos.rs (archivos por chat, avisos de Windows, correo con formato)
+                  src/comandos_avisos.rs (archivos por chat, avisos de Windows, correo con formato); el grupo y la
+                  etiqueta de cada aviso, para quitarlo al borrar, en apps/tablero/src/avisos.rs
 ```
 
 ## La app (paso 4)
@@ -150,7 +151,8 @@ total de archivos menos la carpeta del programa** (decisión 403): Read, Glob, G
 y el conector en cualquier carpeta del PC, sin consola (Bash, PowerShell negados), con `dontAsk` y los permisos de
 `programa::permisos_fija`. Se niega toda la carpeta del programa con `datos` (base, claves, WhatsApp, respaldos,
 config.toml…) salvo la carpeta propia de cada una (`datos\claude-fijas\<conversación>`), y fuera solo la copia externa
-de respaldos, la carpeta del conector viejo y `~\.claude`. El código del repositorio NO se niega. Desde la 3.6
+de respaldos, la carpeta del conector viejo y `~\.claude`. Desde la 3.7 (n.º 466) el repositorio entero (código,
+`.git`, `local`, `.worktrees`, `.claude`…) se lee pero no se escribe, en todas las conversaciones. Desde la 3.6
 (n.º 405) «sin consola» tampoco tiene puerta de atrás: Write/Edit negados en `~\.claude.json`, `CLAUDE_CONFIG_DIR`,
 las carpetas de Inicio de Windows, todo `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`, `.claude\` y los perfiles de
 PowerShell (`programa::de_claude_y_de_windows`). Solo el usuario les da órdenes (`SOLO_EL_USUARIO`): lo que dicen
@@ -176,11 +178,12 @@ mucho. Lo pendiente de Claude en un chat que ya no puede leer se descarta en `pr
 (3.6, n.º 414). Desde la 3.7 el modelo de cada uso se escoge en Configuración → Claude (`[claude.modelos]`; los de
 fábrica son Haiku y Opus en el Vigilante y el de Claude Code en lo demás) y se guarda sin reabrir BuildDesk: cada
 llamada a Claude lee config.toml (`Config::modelos`, n.º 462); las pruebas usan un Claude y una hora de mentira.
-Versión 3.7 (n.º 437-447 y 462-464): el Claude principal es el **orquestador**: su conector
+Versión 3.7 (n.º 437-447 y 462-468): el Claude principal es el **orquestador**: su conector
 (`TABLERO_ORQUESTADOR`) tiene además `desplegar_agente`, `agentes`, `etiquetas` y `pendientes`. Los **agentes**
-(`asistente/agentes.rs`, migración 0032) corren en fila en el servicio, dos a la vez, cada uno Claude Code oculto con
-los permisos de las conversaciones del usuario, tapado a su etiqueta o a sus chats (`TABLERO_CHATS`), escribiendo solo
-en `datos\claude-agentes\<id>`; «Detener» los cierra por su número de proceso. Borrar un chat lo saca de sus agentes;
+(`asistente/agentes.rs`, migración 0032) corren en fila en el servicio, dos a la vez, cada uno Claude Code oculto,
+tapado a su etiqueta o a sus chats (`TABLERO_CHATS`), con «leer todo, escribir solo lo suyo» (n.º 465,
+`programa::permisos_agente`: lee todo el PC menos lo negado, WebSearch sin WebFetch, escribe solo en
+`datos\claude-agentes\<id>`, también al abrirlo en la terminal); «Detener» los cierra por su número de proceso. Borrar un chat lo saca de sus agentes;
 uno sin etiqueta que se queda sin chats queda «terminado» sin lo hablado ni su sesión (`borrar::agentes_sin_chats`). La sección Claude lista el
 orquestador, los agentes, los borradores del Vigilante, las etiquetas y lo guardado (`ui/orquestador.js`); la barra
 lateral (`ui/barra.js`, Ctrl+J) es la conversación del orquestador en todas las secciones y el panel del chat en

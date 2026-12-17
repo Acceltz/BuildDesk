@@ -461,7 +461,8 @@ fn cerrar(
 /// Lo que se niega en toda conversación con herramientas (decisión 403): la consola y la carpeta del programa con
 /// todo lo que tiene (`datos` incluida: base, claves, WhatsApp, respaldos, correo, config.toml…), menos `propia`
 /// (la carpeta de trabajo de la conversación) y, en `datos\claude-fijas`, las de las otras conversaciones
-/// (`todas`). Fuera del programa se niega solo lo que es de BuildDesk o de Claude Code: la copia externa de los
+/// (`todas`). Versión 3.7 (n.º 466): el repositorio entero (el código, `.git`, `local`, `.worktrees`, `.claude`,
+/// `tools`…) tampoco se escribe; leerlo sí, menos el programa y los datos. Fuera del programa se niega solo lo que es de BuildDesk o de Claude Code: la copia externa de los
 /// respaldos (la base entera), la carpeta del conector viejo (su sesión de WhatsApp) y `~\.claude` (la sesión de
 /// Claude Code y sus ajustes). Claude no puede cambiar los ajustes de su propia carpeta. Versión 3.6 (n.º 405): ni
 /// escribir lo que se saltaría el «sin consola» ([`de_claude_y_de_windows`]).
@@ -487,6 +488,10 @@ fn negado(
     if !datos.starts_with(programa) {
         fuera.extend(cerrar(datos, propia, &conocidos));
     }
+    // Versión 3.7 (n.º 466): el repositorio, solo para escribir (con el camino hasta la carpeta propia libre).
+    let codigo = carpeta_del_codigo(programa)
+        .map(|c| cerrar(&c, propia, &conocidos))
+        .unwrap_or_default();
     // Las bases (y sus -wal y -shm) en datos, también las que se llamen distinto.
     fuera.push(format!("{}/*.db*", patron(datos)));
     let externa = config.respaldo.copia_externa.trim();
@@ -518,6 +523,12 @@ fn negado(
     }
     // `Edit(…)` niega también Write (probado a mano con el CLI, versión 3.6).
     niega.extend(sin_escribir.into_iter().map(|x| format!("Edit({x})")));
+    for x in codigo {
+        let regla = format!("Edit({x})");
+        if !niega.contains(&regla) {
+            niega.push(regla);
+        }
+    }
     if let Some(p) = propia {
         let suya = patron(p);
         for archivo in [".claude/**", ".mcp.json", "CLAUDE.md", "CLAUDE.local.md"] {
@@ -644,12 +655,27 @@ pub fn carpeta_agente(datos: &Path, id: &str) -> PathBuf {
     datos.join("claude-agentes").join(limpio)
 }
 
-/// Versión 3.7: los permisos de un agente que desplegó el orquestador. Lo despierta el usuario (a través del
-/// orquestador), así que tiene los de las conversaciones del usuario (decisión 403): control de archivos menos la
-/// carpeta del programa y sin consola; dentro del programa solo su carpeta.
+/// Versión 3.7 (n.º 465, «leer todo, escribir solo lo suyo»): los permisos de un agente que desplegó el orquestador.
+/// Lee en todo el PC (Read, Glob, Grep) menos lo negado de siempre, busca en internet sin abrir páginas (sin
+/// WebFetch, como el Vigilante: una dirección armada con lo que leyó sacaría datos del PC), escribe solo en su carpeta
+/// (`datos\claude-agentes\<id>`), el conector tapado y sin consola. Lo que produce son propuestas. «Abrir en
+/// terminal» de un agente usa estos mismos.
 pub fn permisos_agente(programa: &Path, datos: &Path, config: &Config, propia: &Path) -> Value {
-    control_total(negado(programa, datos, config, Some(propia), &[]))
+    let suya = patron(propia);
+    let mut niega = negado(programa, datos, config, Some(propia), &[]);
+    niega.push("WebFetch".into());
+    json!({
+        "autoMemoryEnabled": false,
+        "permissions": {
+            "allow": ["Read", "Glob", "Grep", "WebSearch", format!("Edit({suya}/**)"), format!("mcp__{}__*", crate::claude::CONECTOR)],
+            "deny": niega,
+            "blockWritesOutsideWorkingDirectories": true,
+        },
+    })
 }
+
+/// Las herramientas de un agente (n.º 465): las de la charla sin WebFetch.
+pub const HERRAMIENTAS_AGENTE: &str = "Read,Glob,Grep,WebSearch,Write,Edit";
 
 /// Una conversación fija: su clave y las claves de todas (la principal y las etiquetas).
 pub struct Fija<'a> {
@@ -750,11 +776,14 @@ pub fn escribir_ajustes_de_carpeta(
     Ok(())
 }
 
-/// La carpeta del código fuente, si el programa está dentro de ella (`<código>\programa`, con `Cargo.toml`).
+/// La carpeta del código fuente, si el programa está dentro de ella (`<código>\programa`, o `<código>\target\debug`
+/// al probar, con `Cargo.toml`).
 fn carpeta_del_codigo(programa: &Path) -> Option<PathBuf> {
     programa
-        .parent()
-        .filter(|c| c.join("Cargo.toml").is_file())
+        .ancestors()
+        .skip(1)
+        .take(2)
+        .find(|c| c.join("Cargo.toml").is_file())
         .map(Path::to_path_buf)
 }
 
@@ -1035,8 +1064,8 @@ mod pruebas {
                 .iter()
                 .any(|r| r.starts_with("Read(") && r.ends_with("/.claude.json)"))
         );
-        // Su carpeta queda libre (ninguna regla la toca entera ni toca el camino hasta ella), y el código no se niega
-        // (el usuario solo pidió cerrar la carpeta del programa).
+        // Su carpeta queda libre (ninguna regla la toca entera ni toca el camino hasta ella). Versión 3.7 (n.º 466):
+        // el repositorio entero no se escribe (el código, .git, sus archivos sueltos), pero se lee.
         let c = patron(&codigo);
         for libre in [
             format!("Read({p}/**)"),
@@ -1044,15 +1073,30 @@ mod pruebas {
             format!("Read({d}/claude-fijas)"),
             format!("Read({f}/etiqueta-a/**)"),
             format!("Edit({f}/etiqueta-a/**)"),
-            format!("Edit({c}/apps/**)"),
-            format!("Edit({c}/*.*)"),
+            format!("Edit({c}/programa/**)"),
+            format!("Edit({c}/**)"),
+            format!("Read({c}/apps/**)"),
+            format!("Read({c}/*.*)"),
         ] {
             assert!(!niega.contains(&libre), "{libre}");
         }
-        // Sin carpeta propia (lo que va antes de cambiarlo por el de la conversación): todo el programa cerrado.
+        for cerrada in [
+            format!("Edit({c}/apps/**)"),
+            format!("Edit({c}/crates/**)"),
+            format!("Edit({c}/docs/**)"),
+            format!("Edit({c}/.git/**)"),
+            format!("Edit({c}/*.*)"),
+            format!("Edit({c}/.*)"),
+        ] {
+            assert!(niega.contains(&cerrada), "falta {cerrada}");
+        }
+        // Sin carpeta propia (lo que va antes de cambiarlo por el de la conversación): todo el programa cerrado, y
+        // todo el repositorio sin escribir.
         let solo = lista(&permisos(&programa, &datos, &config), "deny");
         assert!(solo.contains(&format!("Read({p}/**)")));
         assert!(solo.contains(&format!("Edit({p}/**)")));
+        assert!(solo.contains(&format!("Edit({c}/**)")));
+        assert!(!solo.contains(&format!("Read({c}/**)")));
         // Datos fuera del programa: el programa entero y datos menos la carpeta propia.
         let otro = ::pruebas::carpeta();
         let (p2, d2) = (otro.path().join("p"), otro.path().join("datos"));
@@ -1238,6 +1282,49 @@ mod pruebas {
             deja.contains(&format!("Read({d}/**)")),
             "la escogió, pero lo negado gana"
         );
+    }
+
+    /// Versión 3.7 (n.º 465, «leer todo, escribir solo lo suyo»): un agente del orquestador lee en todo el PC (menos lo
+    /// negado), busca en internet sin abrir páginas y solo escribe en su carpeta; el repositorio no lo escribe.
+    #[test]
+    fn el_agente_lee_todo_y_escribe_solo_lo_suyo() {
+        let (_tmp, programa, datos) = pc_falso();
+        let codigo = programa.parent().unwrap().to_path_buf();
+        let propia = carpeta_agente(&datos, "ag-1");
+        let v = permisos_agente(&programa, &datos, &Config::de_fabrica(), &propia);
+        let suya = patron(&propia);
+        assert_eq!(
+            lista(&v, "allow"),
+            [
+                "Read",
+                "Glob",
+                "Grep",
+                "WebSearch",
+                &format!("Edit({suya}/**)"),
+                "mcp__builddesk__*"
+            ]
+        );
+        assert_eq!(
+            v["permissions"]["blockWritesOutsideWorkingDirectories"],
+            true
+        );
+        let niega = lista(&v, "deny");
+        let (d, c) = (patron(&datos), patron(&codigo));
+        for regla in [
+            "Bash".to_string(),
+            "WebFetch".to_string(),
+            format!("Read({d}/claves/**)"),
+            format!("Read({d}/*.db*)"),
+            format!("Read({d}/claude-fijas/**)"),
+            format!("Edit({c}/apps/**)"),
+            format!("Edit({c}/.git/**)"),
+        ] {
+            assert!(niega.contains(&regla), "falta {regla}");
+        }
+        for libre in [format!("Edit({suya}/**)"), format!("Read({c}/apps/**)")] {
+            assert!(!niega.contains(&libre), "{libre}");
+        }
+        assert!(!HERRAMIENTAS_AGENTE.contains("WebFetch"));
     }
 
     #[test]

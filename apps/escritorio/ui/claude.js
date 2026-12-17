@@ -165,36 +165,14 @@ async function cardProgramaClaude(c) {
       <div class="row"><span class="grow small faint">Si lo instaló en otro lugar (por ejemplo con npm, «claude.cmd»), escójalo aquí. Se prueba antes de guardarlo.</span><button class="btn" id="cl-buscar">Buscar Claude Code…</button></div>
     </div>
     <div class="card mt" style="max-width:820px">
-      <h2>Carpetas donde Claude puede escribir</h2>
-      <p class="small">Claude escribe solo en su carpeta de trabajo (datos\\claude) y en las carpetas que usted ponga aquí, por ejemplo una de informes. Ninguna de BuildDesk (programa, código o datos).</p>
-      ${(c.claude.escribir || []).map((r, i) => `<div class="row small"><span class="grow">${esc(r)}</span><button class="btn sm" data-quitar-carpeta="${i}">Quitar</button></div>`).join("") || '<p class="small faint">Ninguna por ahora.</p>'}
-      <div class="row mt"><input id="cl-carpeta" class="grow" placeholder="Pegue la ruta de la carpeta (en el Explorador: clic en la barra de arriba y Copiar)"><button class="btn" id="cl-agregar-carpeta">Agregar</button></div>
-      <p class="small muted">Al cambiarlo, BuildDesk se cierra y se abre solo.</p>
+      <h2>Dónde lee y escribe Claude</h2>
+      <p class="small">Cuando usted le pregunta (panel del chat, sección Claude, barra lateral o terminal), Claude puede leer y escribir archivos en todo el PC, menos la carpeta de BuildDesk (programa, datos y código). Los agentes del orquestador leen todo, pero solo escriben en su propia carpeta y no abren páginas de internet. El Vigilante solo lee las carpetas de referencia de su etiqueta. Ninguno tiene consola ni envía nada.</p>
     </div>
     <div class="card mt" style="max-width:820px" id="cl-vigilante"></div>
     <div class="card mt" style="max-width:820px" id="cl-modelos"></div>`
   );
   window.cardVigilante?.($("cl-vigilante")); // vigilante.js (versión 3.4)
   cardModelos($("cl-modelos"), c); // orquestador.js (versión 3.7)
-  $("cl-agregar-carpeta").addEventListener("click", async () => {
-    try {
-      const ruta = await pedir("carpeta_claude", { carpeta: $("cl-carpeta").value });
-      c.claude.escribir = [...(c.claude.escribir || []).filter((r) => r !== ruta), ruta];
-      await pedir("guardar_config", { config: c });
-    } catch (e) {
-      fallo(e);
-    }
-  });
-  document.querySelectorAll("[data-quitar-carpeta]").forEach((b) =>
-    b.addEventListener("click", async () => {
-      c.claude.escribir.splice(Number(b.dataset.quitarCarpeta), 1);
-      try {
-        await pedir("guardar_config", { config: c });
-      } catch (e) {
-        fallo(e);
-      }
-    })
-  );
   $("cl-buscar").addEventListener("click", async () => {
     try {
       const r = await pedir("buscar_claude");

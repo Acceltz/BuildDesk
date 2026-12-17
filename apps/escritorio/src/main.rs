@@ -243,9 +243,12 @@ fn avisar_borradores(app: &AppHandle) {
             let _ = app.emit("abrir-chat", &chat_id);
         };
         #[cfg(windows)]
-        if let Err(e) = avisos::mostrar(
+        // N.º 467: en el grupo «borrador» con la etiqueta del chat (borrar el chat lo quita).
+        if let Err(e) = avisos::mostrar_con(
             &titulo,
             "Claude le dejó un borrador de respuesta (no se ha enviado nada).",
+            None,
+            Some((tablero::avisos::BORRADOR, a.chat_id.as_str())),
             al_tocar,
         ) {
             tracing::error!("No se pudo mostrar el aviso de un borrador: {e}");
@@ -372,6 +375,8 @@ fn main() {
             poner_regla_claude,
             para_responder,
             con_respuesta,
+            sale_solo,
+            apagar_sale_solo,
             autorizar_envio,
             comandos_borrar::cuanto_borrar,
             comandos_borrar::borrar_suelto,
@@ -723,6 +728,17 @@ async fn para_responder(e: Pedido<'_>, id: String) -> R<tablero::envio::ParaResp
 #[tauri::command(rename_all = "snake_case")]
 async fn con_respuesta(e: Pedido<'_>) -> R<Vec<tablero::envio::ConRespuesta>> {
     datos::con_respuesta(e.datos()?).await
+}
+
+/// Versión 3.7 (n.º 468): lo que hoy sale solo, y apagarlo chat por chat.
+#[tauri::command(rename_all = "snake_case")]
+async fn sale_solo(e: Pedido<'_>) -> R<Vec<datos::SaleSolo>> {
+    datos::sale_solo(e.datos()?).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+async fn apagar_sale_solo(e: Pedido<'_>, chat_id: String, que: String) -> R<()> {
+    datos::apagar_sale_solo(e.datos()?, &chat_id, &que).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

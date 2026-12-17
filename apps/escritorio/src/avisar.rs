@@ -74,7 +74,7 @@ fn mostrar(
     titulo: &str,
     texto: &str,
     foto: Option<&std::path::Path>,
-    etiqueta: &str,
+    etiqueta: (&str, &str),
     tocar: impl Fn() + Send + Sync + 'static,
 ) {
     if let Err(e) = crate::avisos::mostrar_con(titulo, texto, foto, Some(etiqueta), tocar) {
@@ -87,7 +87,7 @@ fn mostrar(
     _: &str,
     _: &str,
     _: Option<&std::path::Path>,
-    _: &str,
+    _: (&str, &str),
     _: impl Fn() + Send + Sync + 'static,
 ) {
 }
@@ -162,7 +162,7 @@ async fn whatsapp(app: &AppHandle, d: &Datos, panel: &Panel, nivel: regla::Nivel
             &titulo,
             &texto,
             l.foto.as_deref(),
-            &l.chat_id,
+            (tablero::avisos::WHATSAPP, &l.chat_id),
             al_tocar(app, "abrir-chat", l.chat_id.clone()),
         );
     }
@@ -192,7 +192,7 @@ async fn correo(app: &AppHandle, d: &Datos, nivel: regla::NivelCorreo) {
             &titulo,
             &c.asunto,
             foto.as_deref(),
-            &c.id,
+            (tablero::avisos::CORREO, &c.id),
             al_tocar(app, "abrir-correo", c.id.clone()),
         );
     }
@@ -207,7 +207,7 @@ pub async fn probar(app: &AppHandle, d: &Datos) -> Result<bool, String> {
         "BuildDesk · así se ve un aviso",
         "Ejemplo: Residente de obra: Llegó el concreto al frente 2",
         foto.as_deref(),
-        "prueba",
+        ("prueba", "prueba"),
         al_tocar(app, "abrir-avisos", String::new()),
     );
     Ok(hay)
