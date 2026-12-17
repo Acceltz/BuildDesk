@@ -2,7 +2,7 @@
 //! Un correo se guarda una sola vez por su Message-ID, aunque esté en dos buzones propios.
 
 use nucleo::base::ahora;
-use nucleo::carpeta::{Carpeta, nombre_seguro};
+use nucleo::carpeta::{Carpeta, invisible, nombre_seguro};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use sqlx::SqlitePool;
 
@@ -89,16 +89,6 @@ pub fn carpeta_de_cuenta(direccion: &str) -> String {
             }
         })
         .collect()
-}
-
-/// Caracteres que no se ven o que cambian la dirección del texto (categoría Cf de Unicode). El RLO (U+202E) hace
-/// que «factura\u{202E}fdp.exe» se vea como «facturaexe.pdf»: un ejecutable disfrazado de PDF.
-fn invisible(c: char) -> bool {
-    matches!(c,
-        '\u{AD}' | '\u{600}'..='\u{605}' | '\u{61C}' | '\u{6DD}' | '\u{70F}' | '\u{180E}'
-        | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}'
-        | '\u{2066}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{1BCA0}'..='\u{1BCA3}'
-        | '\u{1D173}'..='\u{1D17A}' | '\u{E0001}' | '\u{E0020}'..='\u{E007F}')
 }
 
 /// Largo máximo del nombre de un adjunto en unidades de UTF-16 (como cuenta Windows), con espacio para el
@@ -474,5 +464,16 @@ mod pruebas {
             "obra@ejemplo.invalid"
         );
         assert_eq!(carpeta_de_cuenta("a\\b@c"), "a_b@c");
+    }
+
+    /// Hallazgo 9: el nombre de un adjunto se limpia con la misma lista de invisibles que los demás nombres (la de
+    /// `nucleo`, más completa: también U+0890, U+110BD y los de formato de jeroglíficos). Antes, esos invisibles
+    /// contaban para el largo y el nombre se cortaba de más.
+    #[test]
+    fn el_adjunto_usa_la_lista_de_invisibles_de_nucleo() {
+        let nombre = nombre_de_adjunto("fac\u{890}tu\u{110BD}ra\u{13430}\u{202E}.pdf", "adjunto");
+        assert_eq!(nombre, "factura.pdf");
+        let largo = format!("{}{}fin.pdf", "b".repeat(110), "\u{13430}".repeat(20));
+        assert_eq!(nombre_de_adjunto(&largo, "adjunto"), format!("{}fin.pdf", "b".repeat(110)));
     }
 }

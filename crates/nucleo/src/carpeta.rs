@@ -202,8 +202,9 @@ pub fn marcar_de_internet(ruta: &Path) -> bool {
 }
 
 /// Caracteres invisibles de formato (categoría Cf de Unicode): los de dirección (RLO, U+202E) hacen que
-/// «factura\u{202E}fdp.exe» se vea como «factura exe.pdf»; los demás (U+200B, U+FEFF…) esconden letras.
-fn invisible(c: char) -> bool {
+/// «factura\u{202E}fdp.exe» se vea como «factura exe.pdf»; los demás (U+200B, U+FEFF…) esconden letras. Es la única
+/// lista para nombres de archivo (versión 3.6, hallazgo 9: la de los adjuntos usa esta).
+pub fn invisible(c: char) -> bool {
     matches!(c,
         '\u{AD}' | '\u{600}'..='\u{605}' | '\u{61C}' | '\u{6DD}' | '\u{70F}' | '\u{890}'..='\u{891}'
         | '\u{8E2}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
