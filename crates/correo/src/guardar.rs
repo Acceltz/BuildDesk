@@ -340,8 +340,8 @@ async fn nuevo(
     sqlx::query(
         "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, remitente_nombre,
              para, cc, asunto, fecha, texto, ruta_eml, enlace_web, hilo, contrato_id, contrato_razon,
-             prioridad, prioridad_razon, plazo_id, estado, origen, creado)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             prioridad, prioridad_razon, plazo_id, estado, origen, creado, html)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&correo_id)
     .bind(d.org)
@@ -366,6 +366,8 @@ async fn nuevo(
     .bind(c.estado)
     .bind(leido.origen())
     .bind(ahora())
+    // Versión 3.7: el HTML tal como llegó; se limpia al mostrarlo.
+    .bind(&leido.html)
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -383,8 +385,8 @@ async fn nuevo(
     .await?;
     for (a, nombre, ruta) in adjuntos {
         sqlx::query(
-            "INSERT INTO adjuntos (id, organizacion_id, correo_id, nombre, tamano, tipo, ruta, huella)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO adjuntos (id, organizacion_id, correo_id, nombre, tamano, tipo, ruta, huella, content_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(uuid::Uuid::new_v4().to_string())
         .bind(d.org)
@@ -394,6 +396,7 @@ async fn nuevo(
         .bind(&a.tipo)
         .bind(ruta)
         .bind(huella(&a.contenido))
+        .bind(&a.content_id)
         .execute(&mut *tx)
         .await?;
     }

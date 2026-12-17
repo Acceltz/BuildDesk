@@ -1,17 +1,22 @@
 //! Lectura del correo original (MIME): los campos que van a la base y los adjuntos.
 
 use chrono::{DateTime, Utc};
-use mail_parser::{Message, MessageParser};
+use mail_parser::{Message, MessageParser, PartKind};
 use sha2::{Digest, Sha256};
 
 /// Máximo de caracteres del texto que se guarda en la base (el original completo queda en el .eml).
 const MAX_TEXTO: usize = 200_000;
+/// Versión 3.7: máximo de bytes del HTML que se guarda en la base. Uno más grande se ve como texto (está entero en
+/// el .eml).
+const MAX_HTML: usize = 2_000_000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Adjunto {
     pub nombre: String,
     pub tipo: Option<String>,
     pub contenido: Vec<u8>,
+    /// Versión 3.7: el Content-ID (sin «<>») de una parte que va dentro del correo (una imagen «cid:» del HTML).
+    pub content_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +33,8 @@ pub struct Leido {
     /// Cuando llegó a su servidor (el último «Received»), si se sabe.
     pub llegada: Option<DateTime<Utc>>,
     pub texto: String,
+    /// Versión 3.7: el HTML del correo, tal como llegó (sin limpiar), si trae una parte HTML.
+    pub html: Option<String>,
     /// Message-ID del primer correo de la conversación.
     pub hilo: String,
     pub adjuntos: Vec<Adjunto>,
@@ -89,6 +96,7 @@ pub fn leer(crudo: &[u8]) -> Leido {
             fecha: None,
             llegada: None,
             texto: String::new(),
+            html: None,
             adjuntos: vec![],
             boletin: false,
             automatico: false,
@@ -127,6 +135,14 @@ pub fn leer(crudo: &[u8]) -> Leido {
     if let Some((corte, _)) = texto.char_indices().nth(MAX_TEXTO) {
         texto.truncate(corte);
     }
+    // Solo las partes que de verdad son HTML (no el texto que mail-parser pasa a HTML cuando falta).
+    let html: String = m
+        .html_body()
+        .filter(|p| matches!(p.kind(), PartKind::Html))
+        .filter_map(|p| p.text())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let html = (!html.trim().is_empty() && html.len() <= MAX_HTML).then_some(html);
 
     Leido {
         para: direcciones(m.to()),
@@ -141,6 +157,7 @@ pub fn leer(crudo: &[u8]) -> Leido {
         boletin: es_boletin(&m),
         automatico: es_automatico(&m, remitente.as_deref()),
         texto,
+        html,
         hilo,
         message_id,
         remitente,
@@ -158,8 +175,16 @@ fn direcciones(lista: Option<mail_parser::AddressList<'_>>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Los adjuntos y, desde la versión 3.7, también las partes que van dentro del cuerpo (una imagen con Content-ID
+/// que no está entre los adjuntos), cada parte una vez.
 fn adjuntos(m: &Message<'_>) -> Vec<Adjunto> {
+    let mut vistas = std::collections::HashSet::new();
     m.attachments()
+        .chain(m.html_body().chain(m.text_body()).filter(|p| {
+            matches!(p.kind(), PartKind::Binary | PartKind::InlineBinary)
+                && p.content_id().is_some()
+        }))
+        .filter(|p| vistas.insert(p.id()))
         .enumerate()
         .map(|(i, parte)| {
             let tipo = parte.content_type().map(|t| match t.subtype() {
@@ -174,6 +199,7 @@ fn adjuntos(m: &Message<'_>) -> Vec<Adjunto> {
                 nombre,
                 tipo,
                 contenido: parte.decoded().into_owned(),
+                content_id: parte.content_id().map(limpiar_id).filter(|c| !c.is_empty()),
             }
         })
         .collect()

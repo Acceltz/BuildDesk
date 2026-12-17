@@ -5,8 +5,10 @@
 // Sin ventana de consola detrás de la app (en la versión de pruebas sí, para ver el registro).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod avisar;
 #[cfg(windows)]
 mod avisos;
+mod comandos_avisos;
 mod comandos_borrar;
 mod comandos_cable;
 mod comandos_cada_chat;
@@ -157,6 +159,9 @@ fn arrancar_con(
     };
     #[cfg(windows)]
     avisos::preparar();
+    // Versión 3.7: el correo avisa lo que entre desde ahora.
+    let para_marca = datos.clone();
+    tauri::async_runtime::spawn(async move { avisar::preparar(&para_marca).await });
     let para_claude = datos.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(e) = datos::claude::al_abrir(&para_claude).await {
@@ -178,15 +183,21 @@ fn lanzar(app: &AppHandle, e: &Estado, escritor: tablero::sesion::Escritor, dato
     let (ahora, motor) = (e.ahora.clone(), e.motor.clone());
     let ventana = app.clone();
     let para_avisos = datos.clone();
+    let para_motor = motor.clone();
     let enlace = tablero::servicio::Enlace {
         ahora: ahora.clone(),
         motor: motor.clone(),
-        // Llegó algo: la pantalla se pone al día sola (evento `datos-nuevos`), y lo de los chats vigilados sale
-        // como aviso de Windows.
+        // Llegó algo: la pantalla se pone al día sola (evento `datos-nuevos`), y lo nuevo de otras personas sale
+        // como aviso de Windows (versión 3.7, `avisar`).
         aviso: Some(Box::new(move |que| {
             let _ = ventana.emit("datos-nuevos", que);
-            if que == "whatsapp" {
-                tauri::async_runtime::spawn(avisar_vigilados(ventana.clone(), para_avisos.clone()));
+            if que == "whatsapp" || que == "correo" {
+                tauri::async_runtime::spawn(avisar::al_llegar(
+                    ventana.clone(),
+                    para_avisos.clone(),
+                    para_motor.clone(),
+                    que,
+                ));
             }
             // Versión 3.4: un borrador nuevo del Vigilante de Claude (aviso de Windows solo si el usuario lo prendió).
             if que == "borrador" {
@@ -211,37 +222,6 @@ fn lanzar(app: &AppHandle, e: &Estado, escritor: tablero::sesion::Escritor, dato
         let _ = aviso.emit("servicio-caido", error);
     });
     *e.servicio.lock().unwrap() = Some((cerrar, tarea));
-}
-
-/// Un aviso de Windows por chat vigilado con algo nuevo; al tocarlo, la ventana sale al frente con ese chat.
-async fn avisar_vigilados(app: AppHandle, d: Datos) {
-    let avisos = match datos::avisos(&d).await {
-        Ok(a) => a,
-        Err(e) => return tracing::error!("No se pudieron revisar los chats vigilados: {e}"),
-    };
-    for a in avisos {
-        let titulo = if a.cuantos > 1 {
-            format!("{} · {} mensajes nuevos", a.chat, a.cuantos)
-        } else {
-            a.chat.clone()
-        };
-        let app = app.clone();
-        let chat_id = a.chat_id.clone();
-        let al_tocar = move || {
-            if let Some(v) = app.get_webview_window("main") {
-                let _ = v.unminimize();
-                let _ = v.show();
-                let _ = v.set_focus();
-            }
-            let _ = app.emit("abrir-chat", &chat_id);
-        };
-        #[cfg(windows)]
-        if let Err(e) = avisos::mostrar(&titulo, &format!("{}: {}", a.quien, a.texto), al_tocar) {
-            tracing::error!("No se pudo mostrar el aviso de un chat vigilado: {e}");
-        }
-        #[cfg(not(windows))]
-        let _ = (titulo, al_tocar);
-    }
 }
 
 /// Versión 3.4: un aviso de Windows por cada borrador nuevo del Vigilante (si es urgente, lo dice); al tocarlo, se
@@ -452,6 +432,19 @@ fn main() {
             comandos_cada_chat::fotos_chats,
             comandos_cada_chat::foto_chat,
             comandos_cada_chat::claude_lee_chat,
+            comandos_avisos::archivos_por_chat,
+            comandos_avisos::archivos_cuanto_libera,
+            comandos_avisos::archivos_borrar_de_chat,
+            comandos_avisos::ajustes_avisos,
+            comandos_avisos::bajar_archivos_solos,
+            comandos_avisos::archivos_de_chat,
+            comandos_avisos::silenciar_chat,
+            comandos_avisos::poner_avisos,
+            comandos_avisos::probar_aviso,
+            comandos_avisos::chat_abierto,
+            comandos_avisos::fotos_remitentes,
+            comandos_avisos::correo_html,
+            comandos_avisos::permitir_imagenes,
             comandos_claude::claude_seccion,
             comandos_claude::claude_mensajes,
             comandos_claude::claude_preguntar,
@@ -608,7 +601,9 @@ fn traer_ahora(e: Pedido<'_>) -> R<()> {
 
 #[tauri::command(rename_all = "snake_case")]
 fn config(e: Pedido<'_>) -> R<nucleo::config::Config> {
-    Ok(e.datos()?.config.clone())
+    // Versión 3.7: lo que hay en config.toml ahora (algunos ajustes se guardan sin reabrir la app).
+    let d = e.datos()?;
+    Ok(nucleo::config::Config::cargar(&d.carpeta.config()).unwrap_or_else(|_| d.config.clone()))
 }
 
 /// Guarda la configuración y reabre la app para que el servicio arranque con ella (si algo falla

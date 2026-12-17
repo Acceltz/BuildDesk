@@ -205,6 +205,7 @@ function itemsChat(c) {
         await verWhatsapp();
       },
     },
+    ...(window.itemsAvisosChat?.(c) || []), // avisos.js (versión 3.7)
     c.marca !== "trabajo" && { t: c.claude_lee ? "Que Claude ya no lo lea" : "Claude puede leer este chat", f: () => cambiarClaudeLee(c) },
     { t: "Claude de su etiqueta", f: () => claudeDelChat(c) },
     c.marca === "trabajo" && window.formularioPdf && { t: "Sacar a PDF de evidencia…", f: () => formularioPdf(c) },

@@ -56,7 +56,13 @@ pub struct Panel {
     pedidos: Mutex<BTreeMap<String, bool>>,
     /// Paso 4.6b: respuestas del celular a un pedido de historial (aunque vengan vacías), ya anotadas en el buzón.
     respuestas: std::sync::atomic::AtomicU64,
+    /// Versión 3.7: los mensajes de otros que llegaron en vivo (chat y mensaje, como en el buzón), para los avisos de
+    /// Windows de la app: nunca el historial ni lo importado. Como mucho [`PARA_AVISAR`].
+    para_avisar: Mutex<Vec<(String, String)>>,
 }
+
+/// Versión 3.7: cuántos mensajes en vivo se guardan para avisar si nadie los toma (la app cerrada: la consola).
+const PARA_AVISAR: usize = 500;
 
 impl Panel {
     /// La tablilla de un número (de `wa_cuentas`); se crea si no estaba.
@@ -175,6 +181,21 @@ impl Panel {
     /// Los chats a los que les escribieron en vivo desde la última vez, y se vacía.
     pub fn tomar_vivos(&self) -> BTreeSet<String> {
         std::mem::take(&mut *self.vivos.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Versión 3.7: anota un mensaje de otro que llegó en vivo (chat y mensaje del buzón), para su aviso de Windows.
+    pub fn anotar_para_avisar(&self, chat: &str, mensaje: &str) {
+        let mut lista = self.para_avisar.lock().unwrap_or_else(|e| e.into_inner());
+        lista.push((chat.to_string(), mensaje.to_string()));
+        if lista.len() > PARA_AVISAR {
+            let sobran = lista.len() - PARA_AVISAR;
+            lista.drain(..sobran);
+        }
+    }
+
+    /// Versión 3.7: los mensajes en vivo que faltan por avisar (chat y mensaje del buzón), y se vacía.
+    pub fn tomar_para_avisar(&self) -> Vec<(String, String)> {
+        std::mem::take(&mut *self.para_avisar.lock().unwrap_or_else(|e| e.into_inner()))
     }
 }
 
@@ -884,6 +905,10 @@ async fn anotar_llegados<'a>(
     };
     for f in filas.iter().filter(|f| !f.mio && !f.es_grupo) {
         b.panel.anotar_vivo(&f.chat);
+    }
+    // Versión 3.7: también los grupos, para los avisos de Windows.
+    for f in filas.iter().filter(|f| !f.mio) {
+        b.panel.anotar_para_avisar(&f.chat, &f.id);
     }
     if !filas.is_empty() {
         b.panel.llego.notify_one();

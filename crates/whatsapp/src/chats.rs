@@ -32,6 +32,12 @@ pub struct FilaChat {
     /// Versión 3.4: tiene un borrador de respuesta de Claude sin enviar (1) o uno urgente del Vigilante (2); 0: no.
     #[sqlx(default)]
     pub borrador: i64,
+    /// Versión 3.7: «Bajar archivos solos» de este chat: «siempre», «nunca» o vacío («Como lo general»).
+    #[sqlx(default)]
+    pub archivos: Option<String>,
+    /// Versión 3.7: «Silenciar avisos»: nunca sale un aviso de Windows de este chat.
+    #[sqlx(default)]
+    pub silenciado: bool,
 }
 
 /// Un aviso de un chat vigilado: lo nuevo desde el último aviso.
@@ -70,7 +76,7 @@ pub async fn lista(
     Ok(sqlx::query_as(
         "SELECT * FROM (
              SELECT w.id, w.canal_id, w.nombre, w.es_grupo, c.codigo AS contrato, w.ultimo_mensaje, w.vigilado,
-                    w.claude_lee,
+                    w.claude_lee, w.archivos, w.silenciado,
                     (SELECT COUNT(*) FROM wa_mensajes m WHERE m.chat_id = w.id) AS mensajes,
                     COALESCE((SELECT MAX(1 + p.urgente) FROM propuestas p
                               WHERE p.organizacion_id = w.organizacion_id AND p.estado = 'pendiente'
@@ -223,6 +229,65 @@ pub async fn vigilar(pool: &SqlitePool, org: &str, chat_id: &str, si: bool) -> R
     Ok(())
 }
 
+/// Versión 3.7: «Silenciar avisos» de un chat (o quitarlo): ningún aviso de Windows sale de él.
+pub async fn silenciar(pool: &SqlitePool, org: &str, chat_id: &str, si: bool) -> Resultado<()> {
+    sqlx::query("UPDATE wa_chats SET silenciado = ? WHERE organizacion_id = ? AND id = ?")
+        .bind(si)
+        .bind(org)
+        .bind(chat_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Versión 3.7: «Bajar archivos solos» de un chat: `Some("siempre")`, `Some("nunca")` o `None` («Como lo general»).
+/// Lo que estaba pendiente de ese chat se pone al día con lo nuevo ([`poner_al_dia_archivos`]).
+pub async fn archivos_de_chat(
+    pool: &SqlitePool,
+    org: &str,
+    chat_id: &str,
+    modo: Option<&str>,
+    bajar_solos: bool,
+) -> Resultado<()> {
+    if modo.is_some_and(|m| m != "siempre" && m != "nunca") {
+        return Err(Error::Canal(
+            "los archivos de un chat: siempre, nunca o como lo general".into(),
+        ));
+    }
+    sqlx::query("UPDATE wa_chats SET archivos = ? WHERE organizacion_id = ? AND id = ?")
+        .bind(modo)
+        .bind(org)
+        .bind(chat_id)
+        .execute(pool)
+        .await?;
+    poner_al_dia_archivos(pool, org, Some(chat_id), bajar_solos).await
+}
+
+/// Versión 3.7: después de cambiar «Bajar archivos solos» (el general o el de un chat), lo pendiente queda como
+/// diga ahora: en un chat que baja sus archivos solos, en la cola; en uno que no, con «Bajar» (también lo que ya iba
+/// a bajarse). Lo que el usuario borró para liberar espacio no se toca. `chat_id` vacío: todos los chats.
+pub async fn poner_al_dia_archivos(
+    pool: &SqlitePool,
+    org: &str,
+    chat_id: Option<&str>,
+    bajar_solos: bool,
+) -> Resultado<()> {
+    sqlx::query(
+        "UPDATE wa_adjuntos SET a_pedido = (
+             SELECT NOT (IFNULL(w.archivos, '') = 'siempre' OR (w.archivos IS NULL AND w.marca = 'trabajo' AND ?1))
+             FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id WHERE m.id = wa_adjuntos.mensaje_id)
+         WHERE organizacion_id = ?2 AND huella IS NULL AND borrado IS NULL
+           AND mensaje_id IN (SELECT m.id FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id
+                              WHERE w.organizacion_id = ?2 AND (?3 IS NULL OR w.id = ?3))",
+    )
+    .bind(bajar_solos)
+    .bind(org)
+    .bind(chat_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// Lo que llegó a los chats vigilados desde el último aviso (mensajes de otros, por orden de llegada a la base;
 /// el historial viejo, de hace más de un día, no avisa). Cada aviso se da una sola vez, aunque dos lo pidan a la vez.
 /// Lo nuevo de cada chat vigilado. Corre con cada mensaje que llega: primero los chats vigilados y después solo
@@ -286,10 +351,11 @@ pub async fn marcar_personal(pool: &SqlitePool, org: &str, chat: &FilaChat) -> R
     Ok(())
 }
 
-/// Pide un archivo que quedó «a pedido» (o que no se pudo bajar): la próxima revisión lo baja.
+/// Pide un archivo que quedó «a pedido» (o que no se pudo bajar, o que el usuario borró para liberar espacio:
+/// «Bajar de nuevo», versión 3.7): la próxima revisión lo baja.
 pub async fn pedir_archivo(pool: &SqlitePool, org: &str, adjunto_id: &str) -> Resultado<()> {
     sqlx::query(
-        "UPDATE wa_adjuntos SET a_pedido = 0, intentos = 0, error = NULL, proximo = NULL
+        "UPDATE wa_adjuntos SET a_pedido = 0, intentos = 0, error = NULL, proximo = NULL, borrado = NULL
          WHERE organizacion_id = ? AND id = ? AND huella IS NULL",
     )
     .bind(org)
@@ -331,6 +397,9 @@ pub struct FilaMensaje {
     pub reacciones: Option<String>,
     /// Paso 4.6c: por dónde llegó primero: «motor», «exportacion» (chat exportado) o «cable».
     pub origen: String,
+    /// Versión 3.7: el usuario borró el archivo para liberar espacio («Bajar de nuevo» lo trae otra vez).
+    #[sqlx(default)]
+    pub borrado: bool,
 }
 
 /// Los últimos `limite` mensajes de un chat, del más viejo al más nuevo; con `hasta`, los que llegan hasta esa
@@ -357,7 +426,8 @@ pub async fn mensajes(
 /// La consulta de `mensajes` (aparte para revisar su plan en las pruebas).
 const SQL_MENSAJES: &str = "SELECT m.id, m.fecha, m.remitente, m.remitente_nombre, m.mio, m.texto, m.tipo,
                 a.id AS adjunto_id, a.nombre AS adjunto, a.tamano, a.ruta, a.error, a.huella IS NOT NULL AS bajado,
-                COALESCE(a.a_pedido = 1 AND a.huella IS NULL, 0) AS a_pedido, m.transcripcion, m.transcripcion_estado,
+                COALESCE(a.a_pedido = 1 AND a.huella IS NULL, 0) AS a_pedido, a.borrado IS NOT NULL AS borrado,
+                m.transcripcion, m.transcripcion_estado,
                 m.editado, m.eliminado, m.eliminado_por, m.origen,
                 (SELECT GROUP_CONCAT(r.texto, ' ') FROM wa_cambios r
                  WHERE r.organizacion_id = m.organizacion_id AND r.chat_canal_id = w.canal_id

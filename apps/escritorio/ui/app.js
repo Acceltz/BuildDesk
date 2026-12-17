@@ -754,7 +754,7 @@ function itemCorreo(x) {
   ].filter(Boolean).join(" ");
   return `<div class="mitem ${estado.correo.sel === x.id ? "sel" : ""} ${x.estado === "nuevo" && x.carpeta === "recibidos" ? "nuevo" : ""} ${esHecho(x) ? "hecho" : ""}" data-id="${esc(x.id)}" tabindex="0">
     <span class="lvl">${nivel}</span>
-    <span class="who">${esc(x.carpeta === "recibidos" ? x.remitente_nombre || x.remitente || "" : `Para: ${x.remitente_nombre || x.remitente || ""}`)}</span><span class="when">${x.adjuntos ? `<span title="${x.adjuntos} adjunto(s)">${ico("clip")}</span>` : ""}${esc(fechaCorta(x.fecha))}</span>
+    <span class="who">${window.avatarCorreo?.(x) || ""}${esc(x.carpeta === "recibidos" ? x.remitente_nombre || x.remitente || "" : `Para: ${x.remitente_nombre || x.remitente || ""}`)}</span><span class="when">${x.adjuntos ? `<span title="${x.adjuntos} adjunto(s)">${ico("clip")}</span>` : ""}${esc(fechaCorta(x.fecha))}</span>
     <span class="subj">${esc(x.asunto || "(sin asunto)")}</span>
     <span class="sum">${extras ? extras + " " : ""}${esc(x.inicio || "")}</span>
   </div>`;
@@ -872,6 +872,7 @@ async function abrirCorreo(x, op = {}) {
   });
   await cargarImagenes(lector);
   lector.querySelectorAll("[data-relativa],[data-enlace]").forEach((b) => b.addEventListener("click", () => abrir(b.dataset)));
+  await window.correoConFormato?.(lector, x); // correo_html.js (versión 3.7)
 }
 
 const esImagen = (a) => /\.(jpe?g|png|gif|webp|bmp)$/i.test(a.nombre || "");
@@ -1231,6 +1232,7 @@ async function abrirChat(c) {
   window.botonPdf?.(c); // pdf.js (paso 4.7a)
   window.botonHistorial?.(c); // historial.js (paso 4.6b)
   window.botonSticker?.(c); // stickers.js (paso 4.6e)
+  window.botonAvisosChat?.(c); // avisos.js (versión 3.7)
   $("w-vigilar").addEventListener("click", async () => {
     try {
       await pedir("vigilar_chat", { id: c.id, si: !c.vigilado });
@@ -1567,7 +1569,7 @@ async function pintarMensajes(mensajes, chat) {
     antes = d;
     let medio = "";
     const nombre = m.tipo === "sticker" ? "sticker" : m.adjunto;
-    if (m.a_pedido) medio = `<button class="att" data-pedir="${esc(m.adjunto_id)}" title="Este chat no es de trabajo: sus archivos se bajan solo si los pide">📥 Bajar ${esc(nombre)} <span class="faint">${tamano(m.tamano)}</span></button>`;
+    if (m.a_pedido) medio = m.borrado ? `<button class="att" data-pedir="${esc(m.adjunto_id)}" title="Se borró para liberar espacio: se vuelve a bajar de WhatsApp, si WhatsApp todavía lo tiene">📥 Bajar de nuevo ${esc(nombre)} <span class="faint">${tamano(m.tamano)}</span></button>` : `<button class="att" data-pedir="${esc(m.adjunto_id)}" title="Los archivos de este chat se bajan solo si los pide (Configuración → WhatsApp y el menú del chat)">📥 Bajar ${esc(nombre)} <span class="faint">${tamano(m.tamano)}</span></button>`;
     else if (m.adjunto && !m.bajado && !m.error) medio = `<div class="faint small">${m.tipo === "sticker" ? "[sticker]" : esc(m.adjunto)} (bajando…)</div>`;
     else if (m.tipo === "sticker") medio = m.adjunto && !m.error ? `<img class="sticker" alt="sticker" data-relativa="${esc(m.ruta)}">` : `<div class="faint small">[sticker]</div>`;
     else if (m.adjunto && m.error) medio = `<div class="small" style="color:var(--p1)">${esc(m.adjunto)}: no se pudo bajar (${esc(m.error)}) <button class="btn sm" data-pedir="${esc(m.adjunto_id)}">Intentar otra vez</button>${estado.whatsapp.motor ? ` <button class="btn sm" data-denuevo="${esc(m.adjunto_id)}" title="Si ya no está en WhatsApp: el teléfono de quien lo envió lo vuelve a subir (a esa persona no le llega ningún mensaje)">Pedir a quien lo envió</button>` : ""}</div>`;
@@ -1948,7 +1950,7 @@ const opciones = (pares, actual) => {
   return pares.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(actual) ? "selected" : ""}>${esc(t)}</option>`).join("");
 };
 
-const secciones = [["cuentas", "Cuentas de correo", "cuentas"], ["whatsapp", "WhatsApp", "whatsapp"], ["audios", "Visor y audios a texto", "escribir"], ["envio", "Envío", "enviar"], ["claude", "Claude", "propuestas"], ["etiquetas", "Etiquetas y sus reglas", "etiqueta"], ["reglas", "Reglas de contrato", "reglas"], ["general", "General", "configuracion"], ["espacio", "Espacio en disco", "disco"], ["respaldos", "Respaldos", "disco"], ["exportar", "Exportar", "exportar"]];
+const secciones = [["cuentas", "Cuentas de correo", "cuentas"], ["whatsapp", "WhatsApp", "whatsapp"], ["avisos", "Avisos", "campana"], ["audios", "Visor y audios a texto", "escribir"], ["envio", "Envío", "enviar"], ["claude", "Claude", "propuestas"], ["etiquetas", "Etiquetas y sus reglas", "etiqueta"], ["reglas", "Reglas de contrato", "reglas"], ["general", "General", "configuracion"], ["espacio", "Espacio en disco", "disco"], ["respaldos", "Respaldos", "disco"], ["exportar", "Exportar", "exportar"]];
 
 // ------------------------------------------------------------------ propuestas de Claude (paso 4.3a)
 
@@ -2112,7 +2114,7 @@ async function verConfiguracion() {
       verConfiguracion();
     })
   );
-  await { cuentas: confCuentas, general: confGeneral, whatsapp: confWhatsapp, audios: confAudios, claude: confClaude, etiquetas: confEtiquetas, reglas: confReglas, espacio: confEspacio, exportar: confExportar, envio: confEnvio, respaldos: confRespaldos }[estado.conf]();
+  await { cuentas: confCuentas, general: confGeneral, whatsapp: confWhatsapp, avisos: () => window.confAvisos(), audios: confAudios, claude: confClaude, etiquetas: confEtiquetas, reglas: confReglas, espacio: confEspacio, exportar: confExportar, envio: confEnvio, respaldos: confRespaldos }[estado.conf]();
 }
 
 // Un botón que pide un segundo clic antes de hacer algo que no se deshace: conConfirmacion, en botones.js.
@@ -2165,6 +2167,7 @@ async function confWhatsapp() {
       <p class="small muted">Escriba cómo lo quiere llamar; ese nombre es el que se ve en los chats y en los avisos.</p>
       <div class="row wrap"><input id="m-nombre" placeholder="Cómo lo llama: Celular de obra, Personal…" style="flex:1;min-width:240px"><button class="btn primary" id="m-agregar" disabled>Agregar número</button></div>
     </div>`;
+  window.tarjetaArchivos?.(); // avisos.js (versión 3.7): «Bajar archivos solos»
   $("m-nombre").addEventListener("input", (e) => ($("m-agregar").disabled = !e.target.value.trim()));
   $("m-agregar").addEventListener("click", async () => {
     try {
