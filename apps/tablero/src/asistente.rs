@@ -270,6 +270,7 @@ async fn seguir_en<F, Fut>(
     chat_id: Option<&str>,
     sesion: Option<String>,
     antes: &[MensajeClaude],
+    turno: &str,
     pregunta: &str,
     pedir: F,
 ) -> Result<Charla>
@@ -277,18 +278,19 @@ where
     F: Fn(Option<String>, String) -> Fut,
     Fut: Future<Output = Result<(String, String)>>,
 {
+    // Hallazgo 10: se guarda solo la pregunta; a Claude va con el bloque de este turno (`turno`) delante.
     guardar_mensaje(pool, org, conv, chat_id, "usuario", pregunta).await?;
     let r = match sesion {
-        Some(s) => match pedir(Some(s), pregunta.to_string()).await {
+        Some(s) => match pedir(Some(s), format!("{turno}{pregunta}")).await {
             Err(e) if format!("{e:#}").contains("No conversation found") => {
                 warn!(
                     "Claude: la sesión ya no está en este PC; se sigue con la conversación guardada"
                 );
-                pedir(None, con_historial(antes, pregunta)).await
+                pedir(None, format!("{turno}{}", con_historial(antes, pregunta))).await
             }
             r => r,
         },
-        None => pedir(None, con_historial(antes, pregunta)).await,
+        None => pedir(None, format!("{turno}{}", con_historial(antes, pregunta))).await,
     };
     match r {
         Ok((texto, sesion)) => {
@@ -1429,7 +1431,7 @@ mod pruebas {
                 .fetch_one(pool)
                 .await?;
         let antes = conversacion(pool, org, "obra").await?;
-        seguir_en(pool, org, "c", None, sesion, &antes, pregunta, pedir).await
+        seguir_en(pool, org, "c", None, sesion, &antes, "", pregunta, pedir).await
     }
 
     /// La conversación queda en la base (migración 0015): se sigue con la sesión de Claude Code y, si ya no está en

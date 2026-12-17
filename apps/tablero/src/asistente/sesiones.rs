@@ -17,6 +17,25 @@ pub struct Dicho {
     pub fecha: String,
 }
 
+/// Versión 3.6 (hallazgo 10): el bloque que BuildDesk pone antes de cada pregunta del panel con lo que cambia en cada
+/// turno (el chat abierto, su nota, lo pendiente). Va en el mensaje y no en `--append-system-prompt`, porque al seguir
+/// una sesión con `--resume` Claude Code se queda con las instrucciones de la primera vez.
+pub const BLOQUE: &str = "contexto_de_buildDesk";
+
+/// La pregunta sin el bloque de BuildDesk (lo que se trae de la sesión y se muestra en el panel).
+pub fn sin_bloque(texto: &str) -> &str {
+    let t = texto.trim_start();
+    let abre = format!("<{BLOQUE}>");
+    let cierra = format!("</{BLOQUE}>");
+    if !t.starts_with(&abre) {
+        return texto;
+    }
+    match t.find(&cierra) {
+        Some(i) => t[i + cierra.len()..].trim_start(),
+        None => texto,
+    }
+}
+
 /// Una sesión es un UUID: nada de rutas.
 pub fn sesion_valida(sesion: &str) -> bool {
     !sesion.is_empty()
@@ -94,6 +113,7 @@ pub fn leer(ruta: &Path, desde: &str) -> Vec<Dicho> {
         let Some(t) = texto(&v["message"]["content"]) else {
             continue;
         };
+        let t = if rol == "usuario" { sin_bloque(&t) } else { &t };
         let t = t.trim();
         let interno = [
             "<command-",
@@ -133,7 +153,7 @@ mod pruebas {
         let lineas = [
             r#"{"type":"custom-title","customTitle":"Tablero · principal","sessionId":"x"}"#,
             r#"{"type":"user","message":{"role":"user","content":"Lo del panel"},"timestamp":"2026-12-16T10:00:00.000Z"}"#,
-            r#"{"type":"user","message":{"role":"user","content":"¿Qué falta en la obra?"},"timestamp":"2026-12-16T12:00:00.000Z"}"#,
+            r#"{"type":"user","message":{"role":"user","content":"<contexto_de_buildDesk>\nEl chat abierto es X.\n</contexto_de_buildDesk>\n\n¿Qué falta en la obra?"},"timestamp":"2026-12-16T12:00:00.000Z"}"#,
             r#"{"type":"api-request-blob","message":{"role":"user","content":"<system-reminder>datos</system-reminder>"}}"#,
             r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Voy a mirar."},{"type":"tool_use","name":"Read","input":{}}]},"timestamp":"2026-12-16T12:00:01.000Z"}"#,
             r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"secreto"}]},"timestamp":"2026-12-16T12:00:02.000Z"}"#,
@@ -164,5 +184,19 @@ mod pruebas {
         assert!(archivo(tmp.path(), "0b1f6a3e-0000-4000-8000-000000000002").is_none());
         assert!(archivo(tmp.path(), "../../x").is_none());
         assert!(archivo(&tmp.path().join("no-hay"), s).is_none());
+    }
+
+    /// Hallazgo 10: el bloque de BuildDesk no se muestra; un texto sin bloque (o con uno sin cerrar) queda igual.
+    #[test]
+    fn el_bloque_de_buildesk_no_se_muestra() {
+        assert_eq!(
+            sin_bloque("<contexto_de_buildDesk>\nchat\n</contexto_de_buildDesk>\n\nHola"),
+            "Hola"
+        );
+        assert_eq!(sin_bloque("Hola"), "Hola");
+        assert_eq!(
+            sin_bloque("<contexto_de_buildDesk> sin cerrar"),
+            "<contexto_de_buildDesk> sin cerrar"
+        );
     }
 }
