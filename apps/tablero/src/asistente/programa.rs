@@ -504,12 +504,15 @@ fn cerrar_nivel(
     }
 }
 
-/// Las carpetas de `datos\` donde cada conversación tiene la suya, con un nombre que pone BuildDesk.
-const DE_CADA_CONVERSACION: [&str; 4] = [
+/// Las carpetas de `datos\` donde cada conversación tiene la suya, con un nombre que pone BuildDesk. Versión 3.8:
+/// también `listas` (los documentos de cada lista, con su id): el agente de una lista abre la de su lista y las de
+/// las demás quedan negadas aunque se creen después.
+const DE_CADA_CONVERSACION: [&str; 5] = [
     "claude-agentes",
     "claude-fijas",
     "claude-terminal",
     "claude-vigilante",
+    "listas",
 ];
 
 /// Un nombre como los que pone BuildDesk a esas carpetas: letras sin tilde, números y `-`.
