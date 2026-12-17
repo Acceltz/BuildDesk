@@ -3099,3 +3099,15 @@ envían».
       pero apagada, con las funciones de siempre). Comandos `sale_solo` y `apagar_sale_solo`, con su prueba.
     - El botón «Exportar todo junto» de Configuración → Exportar, que saca solo lo de trabajo a CSV, pasa a llamarse
       «Sacar a Excel: correo y WhatsApp juntos», para que no se confunda con la copia completa (.builddesk).
+
+469. *Versión 3.7.* **Arreglos de pantalla al juntar las dos partes** (prueba en pantalla con datos inventados).
+    - Con la barra lateral abierta, el correo con formato quedaba en una columna de 150 px: ahora el correo toma el
+      ancho de una ventana más angosta (se esconden los filtros y la lista se angosta), como hacía ya sin barra.
+    - Por clasificar partía el asunto letra por letra con la barra abierta: el asunto tiene un ancho mínimo y la
+      cuenta pasa debajo del asunto.
+    - El botón «Sacar a Excel: correo y WhatsApp juntos» se salía de su tarjeta: los botones de Exportar bajan de
+      renglón si no caben. La fecha de «Lo de hoy» se cortaba: la búsqueda arranca un poco más angosta con la barra.
+    - El marco del correo con formato se vuelve a medir en el cuadro siguiente; antes salía en rojo «ResizeObserver
+      loop…», que es un aviso del navegador y no un error (ya no se muestra).
+    - El aviso de cada agente en la sección Claude dice lo de la n.º 465: lee archivos del PC, escribe solo en su
+      carpeta.

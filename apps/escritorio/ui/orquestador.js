@@ -103,7 +103,7 @@ async function pintarOtra(clave) {
     const ag = a.agente;
     const chats = JSON.parse(ag.chats || "[]");
     const alcance = ag.etiqueta ? `la etiqueta «${esc(ag.etiqueta)}»` : (chats.length === 1 ? "el chat que le dio el orquestador" : `los ${chats.length} chats que le dio el orquestador`);
-    intro = `<div class="cl-intro small muted">Lo desplegó el orquestador. Solo ve ${alcance}; deja propuestas (nunca envía). ${ag.modelo ? `Modelo: <b>${esc(ag.modelo)}</b>.` : ""}</div>`;
+    intro = `<div class="cl-intro small muted">Lo desplegó el orquestador. De BuildDesk solo ve ${alcance}; puede leer archivos del PC, pero solo escribe en su propia carpeta; deja propuestas (nunca envía). ${ag.modelo ? `Modelo: <b>${esc(ag.modelo)}</b>.` : ""}</div>`;
   } else if (tipo === "vigilante") {
     intro = `<div class="cl-intro small muted">El Vigilante leyó un mensaje nuevo de este chat y escribió este borrador. El borrador está en el chat y en «Propuestas»; no se envía solo.</div>`;
   } else if (tipo === "conv") {

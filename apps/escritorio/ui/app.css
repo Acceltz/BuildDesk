@@ -309,7 +309,7 @@ body.con-barra .barra-claude{display:flex;flex-direction:column}
 .orq-etiquetas summary{cursor:pointer;padding:10px 12px}
 #cf-panel .cl-cab{flex-wrap:wrap;row-gap:6px}
 .pc-sugerida .pill .ico{width:11px;height:11px}
-body.con-barra .busca-global{width:auto;flex:0 1 300px;min-width:120px}
+body.con-barra .busca-global{width:auto;flex:0 1 240px;min-width:120px}
 body.con-barra .busca-global kbd{display:none}
 .pc-tabla td{vertical-align:top}
 .pc-tabla tr.pc-props td{padding-top:0;border-top:0}
@@ -318,6 +318,15 @@ body.con-barra .busca-global kbd{display:none}
 .pc-quien{min-width:150px;max-width:230px;overflow-wrap:break-word;word-break:normal}
 .pc-tabla select{width:100%;max-width:220px}
 .pc-contrato{min-width:200px}
+/* Al juntar la 3.7: el asunto nunca se parte letra por letra; con la barra abierta la cuenta va debajo del asunto. */
+.pc-asunto-celda{min-width:160px}
+.pc-tabla td.pc-cuenta{overflow-wrap:anywhere}
+.pc-cuenta-bajo{display:none}
+@media (max-width:1800px){body.con-barra .pc-tabla th:nth-child(4),body.con-barra .pc-tabla td.pc-cuenta{display:none} body.con-barra .pc-cuenta-bajo{display:block;margin-top:2px}}
 @media (max-width:1500px){body.con-barra{grid-template-columns:236px minmax(0,1fr) 320px}}
 @media (max-width:1250px){body.con-barra{grid-template-columns:236px minmax(0,1fr) 300px}}
 @media (max-width:1000px){body.con-barra{grid-template-columns:64px minmax(0,1fr) 280px}}
+/* Al juntar la 3.7: con la barra abierta, el correo tiene el ancho de una ventana más angosta (el correo con formato
+   quedaba en una columna de 150 px). Lo mismo que hace la pantalla sin barra al achicarse. */
+@media (max-width:2100px){body.con-barra .mail:not(.dos){grid-template-columns:190px 340px minmax(0,1fr)}}
+@media (max-width:1800px){body.con-barra .mail:not(.dos){grid-template-columns:300px minmax(0,1fr)} body.con-barra .mail .mfilters{display:none}}

@@ -78,7 +78,9 @@ window.correoConFormato = async function correoConFormato(lector, x, estaVez = f
       ev.preventDefault();
       enlaceDelCorreo(a.getAttribute("href"));
     });
-    new ResizeObserver(medir).observe(doc.body);
+    // En el cuadro siguiente: medir dentro del aviso del ResizeObserver lo vuelve a disparar en el mismo cuadro
+    // («ResizeObserver loop…», que salía en rojo).
+    new ResizeObserver(() => requestAnimationFrame(medir)).observe(doc.body);
   });
   marco.srcdoc = documentoMarco(c.html);
   cuerpo.replaceWith(caja);

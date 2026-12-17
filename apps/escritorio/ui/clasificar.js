@@ -28,8 +28,8 @@ async function verPorCorreo() {
   const fila = (c, n) => `<tr data-n="${n}">
       <td class="small" style="white-space:nowrap" title="${esc(fechaLarga(c.fecha))}">${esc(fechaCorta(c.fecha))}</td>
       <td class="pc-quien"><b>${esc(c.nombre || c.remitente || "(sin remitente)")}</b>${c.nombre ? `<div class="small faint">${esc(c.remitente)}</div>` : ""}</td>
-      <td><a href="#" class="pc-asunto" data-abrir title="Abrir el correo">${esc(c.asunto || "(sin asunto)")}</a></td>
-      <td class="small pc-quien">${esc(c.cuenta || "—")}</td>
+      <td class="pc-asunto-celda"><a href="#" class="pc-asunto" data-abrir title="Abrir el correo">${esc(c.asunto || "(sin asunto)")}</a><div class="small faint pc-cuenta-bajo">${esc(c.cuenta || "")}</div></td>
+      <td class="small pc-quien pc-cuenta">${esc(c.cuenta || "—")}</td>
       <td class="pc-contrato"><select data-contrato style="padding:4px 8px">${opcionesContrato("", "Escoja…")}<option value="-">Ninguno (no es de un contrato)</option></select>
         ${c.remitente ? `<label class="small muted" style="display:block;margin-top:4px" title="Pone este contrato también a los demás correos de esta persona que esperan aquí y a los que lleguen"><input type="checkbox" data-aprender> y los próximos de esta persona</label>` : ""}</td>
       <td><button class="btn sm primary" data-poner>Poner</button></td></tr>
@@ -45,7 +45,7 @@ async function verPorCorreo() {
       ${propuestas ? `<button class="btn" id="pc-todas" title="Acepta todas las propuestas de Claude de esta lista">Aceptar todas (${propuestas})</button>` : ""}
     </div>
     ${vistos.length
-      ? `<div class="card" style="padding:0"><table class="pc-tabla"><thead><tr><th>Fecha</th><th>Quién</th><th>Asunto</th><th>Cuenta</th><th>Contrato</th><th></th></tr></thead><tbody>${vistos.map(fila).join("")}</tbody></table></div>`
+      ? `<div class="card" style="padding:0;overflow-x:auto"><table class="pc-tabla"><thead><tr><th>Fecha</th><th>Quién</th><th>Asunto</th><th>Cuenta</th><th>Contrato</th><th></th></tr></thead><tbody>${vistos.map(fila).join("")}</tbody></table></div>`
       : `<div class="card"><div class="empty">${lista.length ? "No hay correos de esa cuenta esperando su contrato." : "No hay correos de trabajo esperando su contrato."}</div></div>`}`;
   $("p-contratos")?.addEventListener("click", () => ir("contratos"));
   $("pc-cuenta").addEventListener("change", (ev) => ((p.cuenta = ev.target.value), verPorCorreo()));

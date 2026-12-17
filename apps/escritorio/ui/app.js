@@ -30,7 +30,8 @@ function aviso(texto, mal) {
 // Un error se ve en rojo y más tiempo. Lo que falle sin que nadie lo atrape también se avisa (no queda mudo).
 const fallo = (e) => aviso(e?.message || e, true);
 window.addEventListener("unhandledrejection", (e) => fallo(e.reason));
-window.addEventListener("error", (e) => fallo(e.message));
+// «ResizeObserver loop…» es un aviso del navegador, no un error: no se muestra (al juntar la 3.7).
+window.addEventListener("error", (e) => /ResizeObserver loop/.test(e.message || "") || fallo(e.message));
 
 // Iconos de línea, dibujados aquí (sin librerías).
 const I = {
@@ -2480,7 +2481,7 @@ async function confExportar() {
       <h2>Sacar a Excel lo de trabajo</h2>
       <p class="sub">Saca el correo o WhatsApp, cada uno por separado o los dos juntos, en tablas para Excel o para pasarlo a la app completa. No sirve para cargarlo en otro BuildDesk (para eso, la copia completa de arriba). Solo lo de trabajo: los correos con la etiqueta Personal y los chats que no son de trabajo no salen.</p>
       <p class="small muted">Queda en una carpeta nueva dentro de la carpeta de datos («exportes»): cada tabla en un archivo que abre Excel (.csv) y, al lado, los archivos (los correos originales, los adjuntos, las fotos y documentos de WhatsApp). Nada sale de su PC.</p>
-      <div class="row"><button class="btn primary" data-exportar="correo">Exportar el correo</button><button class="btn primary" data-exportar="whatsapp">Exportar WhatsApp</button><button class="btn primary" data-exportar="todo" title="Lo de trabajo del correo y de WhatsApp en una sola carpeta, con una tabla (contenido.csv) que dice qué hay. No es la copia completa de BuildDesk">Sacar a Excel: correo y WhatsApp juntos</button></div>
+      <div class="row" style="flex-wrap:wrap"><button class="btn primary" data-exportar="correo">Exportar el correo</button><button class="btn primary" data-exportar="whatsapp">Exportar WhatsApp</button><button class="btn primary" data-exportar="todo" title="Lo de trabajo del correo y de WhatsApp en una sola carpeta, con una tabla (contenido.csv) que dice qué hay. No es la copia completa de BuildDesk">Sacar a Excel: correo y WhatsApp juntos</button></div>
       <div id="x-res" class="mt"></div>
     </div>`;
   pintarCopia();
