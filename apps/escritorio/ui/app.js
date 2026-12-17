@@ -1344,7 +1344,7 @@ async function pintarClaude(c) {
       <textarea id="cl-texto" rows="2" placeholder="Pregúntele a Claude (Enter envía, Mayús+Enter salto de línea)" ${charla.pensando ? "disabled" : ""}>${esc(charla.escrito || "")}</textarea>
       <button class="btn primary" id="cl-enviar" ${charla.pensando ? "disabled" : ""}>${ico("enviar")}</button>
     </div>
-    ${charla.mensajes.length && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cl-nueva" title="Es un solo Claude para todos los chats: empieza de cero en todos (esta queda guardada en la sección Claude)">Empezar otra conversación</button></div>` : ""}`;
+    ${charla.mensajes.length && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cl-nueva" title="Es un solo Claude para todos los chats: empieza de cero en todos (esta queda en «Guardadas», en la sección Claude)">Archivar y empezar otra</button></div>` : ""}`;
   enganchar();
   engancharNota(c, charla);
   const conv = $("cl-conv");

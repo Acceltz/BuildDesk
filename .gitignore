@@ -26,3 +26,6 @@ config.toml
 # Notas y ajustes propios de cada PC (rutas, cuentas de Windows): nunca al repositorio
 CLAUDE.local.md
 .claude/settings.local.json
+
+# Lo de Claude Code en este PC (ajustes y copias de trabajo de agentes viejos en .claude/worktrees): nunca al repositorio
+.claude/
