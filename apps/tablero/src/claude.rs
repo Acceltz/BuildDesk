@@ -504,12 +504,17 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
                     pool,
                     sqlx::query(
                         "SELECT b.tipo, CASE b.tipo WHEN 'wa' THEN v.chat_id ELSE b.objeto_id END AS id,
-                                b.fecha, b.quien,
+                                b.fecha,
+                                -- 0.3.6 (n.º 424): quien escribió con su nombre de hoy, no el número (o el LID)
+                                -- con que entró al buscador.
+                                CASE WHEN b.tipo = 'wa' AND v.mio = 0 THEN COALESCE(v.remitente_nombre, b.quien)
+                                     ELSE b.quien END AS quien,
                                 CASE b.tipo WHEN 'wa' THEN COALESCE(w.nombre, w.canal_id, b.titulo)
                                      ELSE b.titulo END AS titulo,
                                 snippet(busqueda, 6, '**', '**', '…', 16) AS fragmento,
                                 v.editado, v.eliminado, v.eliminado_por
-                         FROM (SELECT c.fila, c.fecha, m.chat_id, m.editado, m.eliminado, m.eliminado_por
+                         FROM (SELECT c.fila, c.fecha, m.chat_id, m.editado, m.eliminado, m.eliminado_por,
+                                      m.mio, m.remitente_nombre
                                FROM (SELECT h.r AS fila,
                                             COALESCE(f.tipo, (SELECT x.tipo FROM busqueda x WHERE x.rowid = h.r))
                                                 AS tipo,

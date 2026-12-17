@@ -48,7 +48,47 @@ pub struct Resumen {
     pub mensajes: usize,
     pub adjuntos: usize,
     pub adjuntos_fallidos: usize,
+    /// Versión 0.3.6 (n.º 425): archivos que WhatsApp ya borró de sus servidores (no se vuelven a pedir solos).
+    pub adjuntos_vencidos: usize,
 }
+
+impl Resumen {
+    /// La línea del registro: «3 chats nuevos, 10 mensajes, 2 archivos (1 no se pudo bajar, 28 ya no están en
+    /// WhatsApp)».
+    pub fn texto(&self) -> String {
+        let mut fallas = Vec::new();
+        if self.adjuntos_fallidos > 0 {
+            fallas.push(format!("{} no se pudieron bajar", self.adjuntos_fallidos));
+        }
+        if self.adjuntos_vencidos > 0 {
+            fallas.push(format!(
+                "{} ya no están en WhatsApp",
+                self.adjuntos_vencidos
+            ));
+        }
+        let fallas = if fallas.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", fallas.join(", "))
+        };
+        format!(
+            "{} chats nuevos, {} mensajes, {} archivos{fallas}",
+            self.chats_nuevos, self.mensajes, self.adjuntos
+        )
+    }
+
+    /// Trajo algo nuevo (chats, mensajes o archivos), no solo fallas.
+    pub fn trajo_algo(&self) -> bool {
+        self.chats_nuevos + self.mensajes + self.adjuntos > 0
+    }
+}
+
+/// Por qué no se bajó un archivo: el texto que ve el usuario y si ya no está en WhatsApp (no se reintenta solo).
+type Falla = (String, bool);
+
+/// Lo que se anota de un archivo que ya no está en WhatsApp.
+const YA_NO_ESTA: &str =
+    "ya no está en WhatsApp (se borró de sus servidores); se puede pedir a quien lo envió";
 
 /// Dónde se guarda.
 pub struct Destino<'a> {
@@ -154,6 +194,8 @@ pub async fn revisar<C: Canal>(d: &Destino<'_>, canal: &mut C) -> Resultado<Resu
     .fetch_all(d.pool)
     .await?;
     let mut otros = 0;
+    // Versión 0.3.6 (n.º 424): quienes escribieron lo nuevo, para ponerles su nombre al final.
+    let mut remitentes: HashSet<String> = HashSet::new();
     for (chat_id, canal_id, trabajo, leido_hasta, ultimo) in chats {
         let leido = leido_hasta.as_deref().and_then(de_iso);
         let ultimo = ultimo.as_deref().and_then(de_iso);
@@ -201,6 +243,9 @@ pub async fn revisar<C: Canal>(d: &Destino<'_>, canal: &mut C) -> Resultado<Resu
                 .await?;
                 // El canal puede repetir un mensaje en la misma lista.
                 guardados.insert(m.id.clone());
+                if !m.mio {
+                    remitentes.insert(m.remitente.clone());
+                }
                 if !trabajo {
                     otros += 1;
                 }
@@ -230,6 +275,12 @@ pub async fn revisar<C: Canal>(d: &Destino<'_>, canal: &mut C) -> Resultado<Resu
     }
     // Paso 4.6e: las ediciones y borrados que llegaron, ya con sus mensajes guardados.
     crate::ediciones::aplicar(d.pool, d.org).await?;
+    if !remitentes.is_empty() {
+        let lista: Vec<String> = remitentes.into_iter().collect();
+        if let Err(e) = crate::contactos::poner_remitentes(d.pool, d.org, Some(&lista)).await {
+            tracing::warn!("WhatsApp: no se pudo poner el nombre de quien escribió: {e}");
+        }
+    }
     Ok(resumen)
 }
 
@@ -256,7 +307,7 @@ async fn bajar<C: Canal>(
     mensaje: &str,
     ruta: &str,
     resumen: &mut Resumen,
-) -> Resultado<Option<Result<(String, i64, String), String>>> {
+) -> Resultado<Option<Result<(String, i64, String), Falla>>> {
     // Paso 4.6a: con poco espacio en el disco, el archivo espera (sin gastar intentos) a que haya.
     if nucleo::disco::poco_para_bajar(d.datos.raiz()) {
         return Ok(None);
@@ -275,7 +326,7 @@ async fn bajar<C: Canal>(
                             tracing::warn!("WhatsApp: no se pudo guardar un archivo: {fuente}");
                         }
                         resumen.adjuntos_fallidos += 1;
-                        return Ok(Some(Err(e.to_string())));
+                        return Ok(Some(Err((e.to_string(), false))));
                     }
                     ruta.to_string()
                 }
@@ -283,10 +334,16 @@ async fn bajar<C: Canal>(
             resumen.adjuntos += 1;
             Ok(Some(Ok((huella, bytes.len() as i64, ruta))))
         }
+        // Versión 0.3.6 (n.º 425): WhatsApp ya lo borró (410, 403…): no se vuelve a pedir solo. Sin registro por
+        // cada uno (eran decenas cada 15 segundos): la cuenta va en el resumen de la vuelta.
+        Err(Error::Vencido(_)) => {
+            resumen.adjuntos_vencidos += 1;
+            Ok(Some(Err((YA_NO_ESTA.to_string(), true))))
+        }
         Err(e) => {
             tracing::warn!("WhatsApp: no se pudo bajar un archivo: {e}");
             resumen.adjuntos_fallidos += 1;
-            Ok(Some(Err(e.to_string())))
+            Ok(Some(Err((e.to_string(), false))))
         }
     }
 }
@@ -345,7 +402,14 @@ async fn reintentar<C: Canal>(
             .bind(huella)
             .bind(tamano)
             .bind(ruta),
-            Err(error) => sqlx::query(
+            // Ya no está en WhatsApp: se gastan sus intentos (solo «Intentar otra vez» o «Pedir a quien lo envió»
+            // lo vuelven a la cola).
+            Err((error, true)) => sqlx::query(
+                "UPDATE wa_adjuntos SET error = ?, intentos = MAX(intentos + 1, ?), proximo = NULL WHERE id = ?",
+            )
+            .bind(error)
+            .bind(INTENTOS),
+            Err((error, false)) => sqlx::query(
                 "UPDATE wa_adjuntos SET error = ?, intentos = intentos + 1, proximo = ? WHERE id = ?",
             )
             .bind(error)
@@ -458,10 +522,14 @@ async fn guardar<C: Canal>(
     if let Some((x, nombre, ruta, bajado)) = adjunto {
         let (huella, tamano, ruta, error, intentos) = match bajado {
             Some(Ok((huella, tamano, ruta))) => (Some(huella), Some(tamano), ruta, None, 1),
-            Some(Err(error)) => (None, x.tamano, ruta, Some(error), 1),
+            Some(Err((error, false))) => (None, x.tamano, ruta, Some(error), 1),
+            Some(Err((error, true))) => (None, x.tamano, ruta, Some(error), INTENTOS),
             None => (None, x.tamano, ruta, None, 0),
         };
-        let proximo = error.as_ref().map(|_| proximo_intento(1));
+        let proximo = error
+            .as_ref()
+            .filter(|_| intentos < INTENTOS)
+            .map(|_| proximo_intento(1));
         sqlx::query(
             "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella, error,
                  intentos, a_pedido, huella_canal, proximo)

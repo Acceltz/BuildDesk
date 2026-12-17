@@ -534,7 +534,7 @@ fn linea_para_claude(l: Linea) -> String {
 /// El pedido a Claude para decidir: la instrucción y la nota del usuario, y los últimos mensajes, como datos.
 async fn pedido(pool: &SqlitePool, org: &str, p: &PorDecidir) -> Result<String> {
     let mut mensajes: Vec<Linea> = sqlx::query_as(
-        "SELECT mm.mio, mm.remitente_nombre, mm.fecha, COALESCE(x.texto, mm.texto), mm.medio_tipo, mm.medio_nombre,
+        "SELECT mm.mio, COALESCE(x.remitente_nombre, mm.remitente_nombre), mm.fecha, COALESCE(x.texto, mm.texto), mm.medio_tipo, mm.medio_nombre,
                 CASE WHEN x.eliminado IS NOT NULL THEN ' (eliminado para todos: ya no vale como dicho)'
                      WHEN x.editado = x.fecha THEN ' (editado)'
                      WHEN x.editado IS NOT NULL THEN ' (editado ' || x.editado || ')' ELSE '' END,

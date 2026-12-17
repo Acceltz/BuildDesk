@@ -113,6 +113,10 @@ pub struct Falso {
     pub archivos: HashMap<String, Vec<u8>>,
     /// Como el motor desconectado: los mensajes se leen, los archivos esperan.
     pub archivos_despues: bool,
+    /// Archivos que WhatsApp ya borró de sus servidores (el 410 del motor), por id de mensaje.
+    pub vencidos: Vec<String>,
+    /// Cuántas veces se pidió cada archivo.
+    pub bajados: HashMap<String, usize>,
     /// Desde cuándo pidió mensajes cada chat (para revisar la relectura).
     pub pedidos: Vec<(String, DateTime<Utc>)>,
 }
@@ -149,6 +153,10 @@ impl Canal for Falso {
     }
 
     async fn medio(&mut self, _chat: &str, mensaje: &str) -> Resultado<Vec<u8>> {
+        *self.bajados.entry(mensaje.into()).or_default() += 1;
+        if self.vencidos.iter().any(|v| v == mensaje) {
+            return Err(Error::Vencido("el servidor dijo 410".into()));
+        }
         if self.archivos_despues {
             return Err(Error::Despues("desconectado en la prueba".into()));
         }

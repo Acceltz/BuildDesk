@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use tablero::propuestas::{self, Propuesta};
 use whatsapp::chats::{self, FilaChat, FilaMensaje};
+use whatsapp::contactos;
 
 pub mod borrar;
 pub mod cable;
@@ -920,45 +921,84 @@ pub async fn buscar(
 }
 
 /// Quién escribe: personas que mandaron correo (sin notificaciones ni boletines) o WhatsApp. Lo que está en una
-/// misma ficha sale junto (paso 4.3b).
+/// misma ficha sale junto (paso 4.3b), y el identificador interno de WhatsApp («LID») con el número de la misma
+/// persona también (versión 0.3.6, n.º 424).
 #[derive(Debug, Serialize, FromRow)]
 pub struct Persona {
     /// Su ficha, si ya tiene.
     pub id: Option<String>,
-    /// Uno de sus contactos: correo o wa, y la dirección o número (para abrirle ficha o juntarlo con otra).
+    /// Uno de sus contactos: correo o wa, y la dirección o número (para abrirle ficha o juntarlo con otra). En
+    /// WhatsApp, el número de teléfono si se sabe (aunque haya escrito con su LID).
     pub canal: String,
     pub quien: String,
+    /// Lo que se busca en «Ver todo»: el contacto con que están guardados sus mensajes.
+    pub buscar: String,
     /// Por dónde escribe: «correo», «wa» o los dos separados por coma.
     pub canales: String,
-    /// Sus direcciones y números, separados por coma.
+    /// Sus direcciones y números, separados por coma (los números con formato, nunca un LID crudo).
     pub contactos: String,
+    #[sqlx(default)]
     pub nombre: Option<String>,
+    /// Sin nombre de verdad (sale su número o «Contacto de WhatsApp (…1234)»): WhatsApp no ha mandado su nombre.
+    #[sqlx(default)]
+    pub sin_nombre: bool,
     pub equipo: bool,
     pub cuantos: i64,
     pub ultimo: Option<String>,
+    /// El nombre de su ficha y el que traen sus mensajes (de ahí sale `nombre`).
+    #[serde(skip)]
+    ficha: Option<String>,
+    #[serde(skip)]
+    visto: Option<String>,
 }
 
 pub async fn personas(d: &Datos) -> R<Vec<Persona>> {
-    sqlx::query_as(
-        "WITH gente AS (
-             SELECT 'correo' AS canal, LOWER(remitente) AS quien, MAX(remitente_nombre) AS nombre,
-                    COUNT(*) AS cuantos, MAX(fecha) AS ultimo
+    let mut gente: Vec<Persona> = sqlx::query_as(
+        "WITH wa AS (
+             SELECT remitente AS r, MAX(remitente_nombre) AS nombre, COUNT(*) AS cuantos, MAX(fecha) AS ultimo
+             FROM wa_mensajes WHERE organizacion_id = ?1 AND mio = 0 AND remitente IS NOT NULL GROUP BY remitente
+         ),
+         -- 0.3.6 (n.º 424): el LID y el número de la misma persona (wa_contactos.alterno) van en una sola fila, con
+         -- el número.
+         wa_num AS (
+             SELECT w.*, COALESCE(
+                 (SELECT SUBSTR(c.alterno, 1, INSTR(c.alterno, '@') - 1) FROM wa_contactos c
+                  WHERE c.organizacion_id = ?1 AND c.jid = w.r || '@lid' AND c.alterno LIKE '%@s.whatsapp.net'
+                  LIMIT 1),
+                 (SELECT SUBSTR(c.jid, 1, INSTR(c.jid, '@') - 1) FROM wa_contactos c
+                  WHERE c.organizacion_id = ?1 AND c.alterno = w.r || '@lid' AND c.jid LIKE '%@s.whatsapp.net'
+                  LIMIT 1),
+                 w.r) AS numero
+             FROM wa w
+         ),
+         gente AS (
+             SELECT 'correo' AS canal, LOWER(remitente) AS quien, NULL AS otro, LOWER(remitente) AS buscar,
+                    MAX(remitente_nombre) AS nombre, COUNT(*) AS cuantos, MAX(fecha) AS ultimo
              FROM correos INDEXED BY correos_personas -- 0027: sale todo del índice, sin leer cada correo
              WHERE organizacion_id = ?1 AND carpeta = 'recibidos' AND origen = 'persona'
                AND remitente IS NOT NULL GROUP BY LOWER(remitente)
              UNION ALL
-             SELECT 'wa', remitente, MAX(remitente_nombre), COUNT(*), MAX(fecha)
-             FROM wa_mensajes WHERE organizacion_id = ?1 AND mio = 0 AND remitente IS NOT NULL GROUP BY remitente
+             SELECT 'wa', numero, MAX(NULLIF(r, numero)), CASE WHEN MAX(r = numero) THEN numero ELSE MAX(r) END,
+                    MAX(nombre), SUM(cuantos), MAX(ultimo)
+             FROM wa_num GROUP BY numero
          )
          SELECT id, SUBSTR(clave, 1, INSTR(clave, ':') - 1) AS canal, SUBSTR(clave, INSTR(clave, ':') + 1) AS quien,
-                canales, contactos, nombre, equipo, cuantos, ultimo
+                SUBSTR(busca, INSTR(busca, ':') + 1) AS buscar, canales, contactos, ficha, visto, equipo, cuantos,
+                ultimo
          FROM (
              SELECT pc.persona_id AS id, MIN(g.canal || ':' || g.quien) AS clave,
+                    MIN(g.canal || ':' || g.buscar) AS busca,
                     GROUP_CONCAT(DISTINCT g.canal) AS canales, GROUP_CONCAT(g.quien, ', ') AS contactos,
-                    COALESCE(p.nombre, MAX(g.nombre)) AS nombre, COALESCE(p.equipo, 0) AS equipo,
+                    p.nombre AS ficha, MAX(g.nombre) AS visto, COALESCE(p.equipo, 0) AS equipo,
                     SUM(g.cuantos) AS cuantos, MAX(g.ultimo) AS ultimo
              FROM gente g
-             LEFT JOIN persona_contactos pc ON pc.organizacion_id = ?1 AND pc.tipo = g.canal AND pc.valor = g.quien
+             -- La ficha puede tener el número o (si la abrieron así) el LID.
+             LEFT JOIN persona_contactos pc ON pc.organizacion_id = ?1 AND pc.tipo = g.canal AND pc.valor = COALESCE(
+                 (SELECT x.valor FROM persona_contactos x
+                  WHERE x.organizacion_id = ?1 AND x.tipo = g.canal AND x.valor = g.quien),
+                 (SELECT x.valor FROM persona_contactos x
+                  WHERE x.organizacion_id = ?1 AND x.tipo = g.canal AND x.valor = g.otro),
+                 g.quien)
              LEFT JOIN personas p ON p.id = pc.persona_id
              GROUP BY COALESCE(pc.persona_id, g.canal || ':' || g.quien)
          )
@@ -967,7 +1007,36 @@ pub async fn personas(d: &Datos) -> R<Vec<Persona>> {
     .bind(d.org())
     .fetch_all(&d.pool)
     .await
-    .map_err(texto)
+    .map_err(texto)?;
+    // Lo que se sabe de los contactos de WhatsApp, por si a alguno todavía no le llegó su nombre a los mensajes.
+    let remitentes = {
+        let mut con = d.pool.acquire().await.map_err(texto)?;
+        contactos::Remitentes::cargar(&mut con, d.org())
+            .await
+            .map_err(texto)?
+    };
+    for p in &mut gente {
+        let wa = p.canales.split(',').any(|c| c == "wa");
+        let real = |n: &Option<String>| n.clone().filter(|n| !wa || !contactos::de_relleno(n));
+        p.nombre = real(&p.ficha).or_else(|| real(&p.visto));
+        p.sin_nombre = wa && p.nombre.is_none();
+        if p.nombre.is_none() {
+            p.nombre = match remitentes.nombre(&p.quien, None) {
+                Some((n, de_verdad)) if p.canal == "wa" => {
+                    p.sin_nombre = !de_verdad;
+                    Some(n)
+                }
+                _ => p.ficha.clone().or_else(|| p.visto.clone()),
+            };
+        }
+        p.contactos = p
+            .contactos
+            .split(", ")
+            .map(contactos::legible)
+            .collect::<Vec<_>>()
+            .join(", ");
+    }
+    Ok(gente)
 }
 
 /// La ficha de alguien: por su id, o por un correo o número (si no tiene, se le abre).
@@ -978,11 +1047,22 @@ pub async fn ficha_persona(
     quien: Option<&str>,
 ) -> R<personas::Ficha> {
     match (id, canal, quien) {
-        (Some(id), _, _) => personas::por_id(&d.pool, d.org(), id).await,
-        (None, Some(canal), Some(quien)) => personas::ver(&d.pool, d.org(), canal, quien).await,
+        (Some(id), _, _) => personas::por_id(&d.pool, d.org(), id).await.map_err(texto),
+        (None, Some(canal), Some(quien)) => {
+            let mut f = personas::ver(&d.pool, d.org(), canal, quien)
+                .await
+                .map_err(texto)?;
+            // 0.3.6 (n.º 424): una ficha nueva de WhatsApp sale con el nombre que se le conoce (agenda, el que se
+            // puso, su LID…), no con el número crudo.
+            if f.id.is_empty() && canal == "wa" && contactos::de_relleno(&f.nombre) {
+                f.nombre = contactos::nombre_remitente(&d.pool, d.org(), quien)
+                    .await
+                    .map_err(texto)?;
+            }
+            Ok(f)
+        }
         _ => return Err("falta de quién es la ficha".into()),
     }
-    .map_err(texto)
 }
 
 /// La ficha guardada: la del id, o (si solo se había mirado, id vacío) una nueva para ese correo o número.
@@ -2183,5 +2263,90 @@ mod pruebas {
             .await
             .unwrap();
         assert_eq!(quedan, 0);
+    }
+
+    /// Versión 0.3.6 (n.º 424): en Personas nadie sale con su código. El LID y el número de la misma persona van en
+    /// una sola fila con el nombre de la agenda; un LID del que no se sabe nada sale como «Contacto de WhatsApp
+    /// (…1234)» y cuenta entre los que no tienen nombre; su ficha nueva sale con el nombre que se le conoce.
+    #[tokio::test]
+    async fn personas_junta_el_lid_con_su_numero_y_nunca_muestra_el_codigo() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp).await;
+        sql(
+            &d,
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+                 VALUES ('g', ?, '120363000000000001@g.us', 'Obra · comité', 1, '2026-12-01')",
+        )
+        .await;
+        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
+                     creado) VALUES
+                 ('a1', ?1, 'g', 'A1', '100000000000011', 0, '2026-12-16T10:00:00Z', 'hola', 'texto', 'x'),
+                 ('a2', ?1, 'g', 'A2', '100000000000011', 0, '2026-12-16T10:01:00Z', 'hola', 'texto', 'x'),
+                 ('a3', ?1, 'g', 'A3', '573000000011', 0, '2026-12-16T10:02:00Z', 'hola', 'texto', 'x'),
+                 ('x1', ?1, 'g', 'X1', '100000000000042', 0, '2026-12-16T10:03:00Z', 'hola', 'texto', 'x')").await;
+        sql(&d, "INSERT INTO wa_contactos (organizacion_id, propio, jid, alterno, agenda, actualizado)
+                 VALUES (?, '573000000002', '573000000011@s.whatsapp.net', '100000000000011@lid', 'Ana Ruiz', 'x')").await;
+        // Sin haber pasado todavía el nombre a los mensajes: igual sale bien.
+        for vuelta in 0..2 {
+            let gente = personas(&d).await.unwrap();
+            assert_eq!(gente.len(), 2, "vuelta {vuelta}");
+            let ana = gente.iter().find(|p| p.quien == "573000000011").unwrap();
+            assert_eq!(ana.nombre.as_deref(), Some("Ana Ruiz"));
+            assert_eq!((ana.cuantos, ana.sin_nombre), (3, false));
+            assert_eq!(ana.contactos, "+57 300 000 0011");
+            assert_eq!(ana.buscar, "573000000011");
+            let otro = gente.iter().find(|p| p.quien == "100000000000042").unwrap();
+            assert_eq!(otro.nombre.as_deref(), Some("Contacto de WhatsApp (…0042)"));
+            assert_eq!(otro.contactos, "Contacto de WhatsApp (…0042)");
+            assert!(otro.sin_nombre);
+            for p in &gente {
+                let a_la_vista = format!("{:?} {}", p.nombre, p.contactos);
+                assert!(
+                    !a_la_vista.contains("1000000000000"),
+                    "nunca el código crudo: {a_la_vista}"
+                );
+            }
+            whatsapp::contactos::poner_todos(&d.pool, d.org())
+                .await
+                .unwrap();
+        }
+        // Su ficha nueva sale con su nombre y guarda el número (no el LID).
+        let ficha = ficha_persona(&d, None, Some("wa"), Some("573000000011"))
+            .await
+            .unwrap();
+        assert_eq!(ficha.nombre, "Ana Ruiz");
+        let id = guardar_persona(
+            &d,
+            "",
+            Some(("wa", "573000000011")),
+            &ficha.nombre,
+            false,
+            None,
+        )
+        .await
+        .unwrap();
+        let gente = personas(&d).await.unwrap();
+        assert_eq!(gente.len(), 2, "con ficha sigue siendo una sola fila");
+        let ana = gente
+            .iter()
+            .find(|p| p.id.as_deref() == Some(id.as_str()))
+            .unwrap();
+        assert_eq!((ana.cuantos, ana.nombre.as_deref()), (3, Some("Ana Ruiz")));
+        // Una ficha vieja abierta con el LID también junta las dos formas.
+        sql(
+            &d,
+            "UPDATE persona_contactos SET valor = '100000000000011' WHERE valor = '573000000011'",
+        )
+        .await;
+        let gente = personas(&d).await.unwrap();
+        assert_eq!(gente.len(), 2);
+        assert_eq!(
+            gente
+                .iter()
+                .find(|p| p.id.as_deref() == Some(id.as_str()))
+                .unwrap()
+                .cuantos,
+            3
+        );
     }
 }

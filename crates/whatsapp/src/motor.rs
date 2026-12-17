@@ -1697,15 +1697,20 @@ async fn guardar(
         if !f.es_grupo && contactos::es_persona(numeros::jid_de(&f.chat)) {
             personas.insert(f.chat.clone());
         }
+        // Versión 0.3.6 (n.º 424): también sin el nombre que se puso, el par LID ↔ número que sabía la sesión al
+        // recibirlo, para los mensajes que quedaron con el LID.
         let jid = f.remitente_jid.as_deref().and_then(nombres::jid_limpio);
-        if let (false, Some(n), Some(jid)) = (f.mio, &f.remitente_nombre, jid) {
+        if let (false, Some(jid)) = (f.mio, jid) {
             let numero = !f.remitente.is_empty() && !jid.starts_with(&format!("{}@", f.remitente));
-            gente.push(Contacto {
-                alterno: numero.then(|| format!("{}@s.whatsapp.net", f.remitente)),
-                pushname: Some(n.clone()),
-                jid,
-                ..Default::default()
-            });
+            let pushname = contactos::limpio(f.remitente_nombre.as_deref());
+            if numero || pushname.is_some() {
+                gente.push(Contacto {
+                    alterno: numero.then(|| format!("{}@s.whatsapp.net", f.remitente)),
+                    pushname,
+                    jid,
+                    ..Default::default()
+                });
+            }
         }
     }
     contactos::anotar(&mut tx, org, propio.as_deref().unwrap_or_default(), &gente).await?;
@@ -1839,6 +1844,11 @@ impl Canal for Buzon {
             // del archivo: espera a que vuelva la conexión, sin gastar un intento.
             Err(e) if !cliente.is_logged_in() || self.panel.cualquiera().is_none() => Err(
                 Error::Despues(format!("se cortó la conexión; se baja cuando vuelva: {e}")),
+            ),
+            // Versión 0.3.6 (n.º 425): el servidor de WhatsApp rechaza el archivo mismo (401, 403, 404 o 410, ya
+            // después de renovar la ruta): lo borró. Pedirlo otra vez cada rato no sirve.
+            Err(e @ whatsapp_rust::download::ClientDownloadError::ReferenceRejected(_)) => Err(
+                Error::Vencido(format!("el archivo ya no está en WhatsApp: {e}")),
             ),
             Err(e) => Err(Error::Canal(format!("no se pudo bajar el archivo: {e}"))),
         }
@@ -3038,6 +3048,84 @@ mod pruebas {
         assert_eq!(panel.tablilla("n1").situacion().historial, 0);
         t.sumar_historial(5);
         assert_eq!(t.situacion().historial, 0, "solo cuenta recién vinculado");
+        pool.close().await;
+    }
+
+    /// Versión 0.3.6 (n.º 424), sin conectar nada: quien escribe en un grupo con su identificador interno («@lid»)
+    /// queda anotado con su número: el que traía el mensaje (aunque no venga con el nombre que se puso) y, para lo
+    /// viejo que quedó con el LID, el que sabe la sesión. Con eso su nombre sale en los mensajes.
+    #[tokio::test]
+    async fn quien_escribe_con_su_lid_queda_con_su_numero() {
+        use whatsapp_rust::wacore::types::LearningSource;
+        let (tmp, _carpeta, pool, org) = banco_motor().await;
+        sqlx::query(
+            "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
+             VALUES ('n1', ?, 'Obra', '573000000002', 'x')",
+        )
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let buzon = Buzon::nuevo(pool.clone(), org.clone(), Arc::new(Panel::default()));
+        let bot = armar(&tmp.path().join("sesion-prueba.db"), &buzon, "n1")
+            .await
+            .unwrap();
+        let cliente = bot.client();
+        let par = |jid: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, Option<String>>(
+                    "SELECT alterno FROM wa_contactos WHERE jid = ?",
+                )
+                .bind(jid)
+                .fetch_optional(&pool)
+                .await
+                .unwrap()
+                .flatten()
+            }
+        };
+        // 1. En vivo: llegó con el LID y la sesión ya sabía su número; no trae el nombre que se puso.
+        let mut f = de("120363000000000001@g.us", "G1", "2026-12-14T10:00:00Z");
+        f.remitente = "573000000011".into();
+        f.remitente_jid = Some("100000000000011@lid".into());
+        guardar(&pool, &org, "n1", &[f]).await.unwrap();
+        assert_eq!(
+            par("100000000000011@lid").await.as_deref(),
+            Some("573000000011@s.whatsapp.net")
+        );
+        // 2. Lo viejo en BuildDesk quedó con otro LID; la sesión sabe su número.
+        for q in [
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, es_grupo, creado)
+             VALUES ('g', ?, '120363000000000001@g.us', 1, 'x')",
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
+                 creado)
+             VALUES ('v', ?, 'g', 'V1', '100000000000022', 0, '2026-12-01T10:00:00Z', 'viejo', 'texto', 'x')",
+            "INSERT INTO wa_contactos (organizacion_id, propio, jid, agenda, actualizado)
+             VALUES (?, '573000000002', '573000000022@s.whatsapp.net', 'Beto Maestro', 'x')",
+        ] {
+            sqlx::query(q).bind(&org).execute(&pool).await.unwrap();
+        }
+        cliente
+            .add_lid_pn_mapping("100000000000022", "573000000022", LearningSource::Usync)
+            .await
+            .unwrap();
+        assert!(
+            nombres::numeros_de_remitentes(&buzon, "n1", &cliente)
+                .await
+                .unwrap()
+                >= 1
+        );
+        assert_eq!(
+            par("573000000022@s.whatsapp.net").await.as_deref(),
+            Some("100000000000022@lid")
+        );
+        contactos::poner_todos(&pool, &org).await.unwrap();
+        let nombre: Option<String> =
+            sqlx::query_scalar("SELECT remitente_nombre FROM wa_mensajes WHERE id = 'v'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(nombre.as_deref(), Some("Beto Maestro"));
         pool.close().await;
     }
 

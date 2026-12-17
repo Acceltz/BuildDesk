@@ -580,3 +580,57 @@ async fn con_poco_espacio_los_mensajes_siguen_y_los_archivos_esperan() {
     let r = revisar(&b.destino(), &mut c).await.unwrap();
     assert_eq!(r.adjuntos, 2);
 }
+
+/// Versión 0.3.6 (n.º 425): un archivo que WhatsApp ya borró (410 o 403) no se vuelve a pedir en cada vuelta; queda
+/// para «Pedir a quien lo envió» o «Intentar otra vez». Los demás errores se reintentan con espera creciente.
+#[tokio::test]
+async fn un_archivo_que_whatsapp_ya_borro_no_se_pide_otra_vez() {
+    let b = banco().await;
+    let mut c = canal();
+    // M2 ya no está en WhatsApp; el acta (M3) falla por otra cosa (como sin señal).
+    c.archivos.remove("M2");
+    c.vencidos.push("M2".into());
+    revisar(&b.destino(), &mut c).await.unwrap();
+    let grupo = chats::buscar(&b.pool, ORG, "comité").await.unwrap();
+    chats::marcar_trabajo(&b.pool, ORG, &grupo, Some(&b.contrato("C001").await))
+        .await
+        .unwrap();
+    let r = revisar(&b.destino(), &mut c).await.unwrap();
+    assert_eq!(
+        r,
+        Resumen {
+            adjuntos: 1,
+            adjuntos_fallidos: 1,
+            adjuntos_vencidos: 1,
+            ..Resumen::default()
+        }
+    );
+    let (error, intentos, proximo): (String, i64, Option<String>) = sqlx::query_as(
+        "SELECT a.error, a.intentos, a.proximo FROM wa_adjuntos a JOIN wa_mensajes m ON m.id = a.mensaje_id
+         WHERE m.canal_id = 'M2'",
+    )
+    .fetch_one(&b.pool)
+    .await
+    .unwrap();
+    assert!(error.contains("ya no está en WhatsApp"), "{error}");
+    assert_eq!((intentos, proximo), (5, None), "no se reintenta solo");
+    // Pasa el tiempo varias veces: el acta se reintenta (con su espera), el vencido nunca.
+    for _ in 0..3 {
+        b.paso_el_tiempo().await;
+        revisar(&b.destino(), &mut c).await.unwrap();
+    }
+    assert_eq!(c.bajados["M2"], 1, "pedido una sola vez");
+    assert_eq!(c.bajados["M3"], 4, "el otro error sí se reintenta");
+    // «Pedir a quien lo envió» (o «Intentar otra vez») lo vuelve a la cola, y si WhatsApp lo volvió a subir, baja.
+    let id: String = sqlx::query_scalar(
+        "SELECT a.id FROM wa_adjuntos a JOIN wa_mensajes m ON m.id = a.mensaje_id WHERE m.canal_id = 'M2'",
+    )
+    .fetch_one(&b.pool)
+    .await
+    .unwrap();
+    chats::pedir_archivo(&b.pool, ORG, &id).await.unwrap();
+    c.vencidos.clear();
+    c.archivos.insert("M2".into(), b"\xFF\xD8foto".to_vec());
+    let r = revisar(&b.destino(), &mut c).await.unwrap();
+    assert_eq!((r.adjuntos, r.adjuntos_vencidos), (1, 0));
+}
