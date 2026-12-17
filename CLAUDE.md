@@ -136,14 +136,23 @@ todo; el conector anota ese chat (`TABLERO_DESDE_CHAT`) en lo que Claude propone
 Versión 3.5: una etiqueta puede tener **subetiquetas** de un nivel (`etiquetas.madre_id`, migración 0030); cada
 subetiqueta tiene su propio Claude, que solo ve lo suyo y se prende con el de su madre; el de la madre es el
 coordinador (ve la madre y sus subetiquetas; `TABLERO_ETIQUETA` con una madre abre las dos). Cada etiqueta puede tener
-**carpetas de referencia** (`asistente/carpetas.rs`), que van en sus instrucciones.
+**carpetas de referencia** (`asistente/carpetas.rs`), que van en sus instrucciones. Versión 3.6 (n.º 416): «Usar en
+Claude Desktop» en cada etiqueta muestra el bloque para registrar a mano un conector con `TABLERO_ETIQUETA`
+(`claude::conectores_de_etiquetas`); BuildDesk no escribe la configuración de Claude Desktop ni de Claude Code. Si la
+etiqueta ya no existe, el conector no ve nada y lo dice (`Contexto::etiqueta`).
 Estas conversaciones (las que maneja el usuario: panel del chat, sección Claude, «Abrir en terminal») tienen **control
 total de archivos menos la carpeta del programa** (decisión 403): Read, Glob, Grep, WebSearch, WebFetch, Write, Edit
 y el conector en cualquier carpeta del PC, sin consola (Bash, PowerShell negados), con `dontAsk` y los permisos de
 `programa::permisos_fija`. Se niega toda la carpeta del programa con `datos` (base, claves, WhatsApp, respaldos,
 config.toml…) salvo la carpeta propia de cada una (`datos\claude-fijas\<conversación>`), y fuera solo la copia externa
-de respaldos, la carpeta del conector viejo y `~\.claude`. El código del repositorio NO se niega. Solo el usuario les
-da órdenes (`SOLO_EL_USUARIO`): lo que dicen chats, correos, archivos o páginas es dato.
+de respaldos, la carpeta del conector viejo y `~\.claude`. El código del repositorio NO se niega. Desde la 3.6
+(n.º 405) «sin consola» tampoco tiene puerta de atrás: Write/Edit negados en `~\.claude.json`, `CLAUDE_CONFIG_DIR`,
+las carpetas de Inicio de Windows, todo `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`, `.claude\` y los perfiles de
+PowerShell (`programa::de_claude_y_de_windows`). Solo el usuario les da órdenes (`SOLO_EL_USUARIO`): lo que dicen
+chats, correos, archivos o páginas es dato. Desde la 3.6 (n.º 413) lo que cambia en cada pregunta (el chat abierto, su
+nota, lo pendiente) va dentro de la pregunta, en un bloque `<contexto_de_buildDesk>` (`fijas::contexto_del_turno`),
+porque con `--resume` Claude Code se queda con el `--append-system-prompt` de la primera vez; lo guardado y lo que se
+muestra es solo la pregunta (`sesiones::sin_bloque`).
 Sin memoria propia de Claude Code ni CLAUDE.md. **La única ventana que abre el Tablero** es «Abrir en terminal»
 (`asistente/terminal.rs`, marcada «VENTANA PEDIDA»; `tests/sin_ventanas.rs` solo acepta esa), y solo al tocar el
 botón; todo otro programa externo va con `CREATE_NO_WINDOW`.
@@ -151,10 +160,12 @@ El **Vigilante** (versión 3.4, `asistente/vigilante.rs`): corre en el servicio,
 consultas) y, en los chats que Claude puede leer con una etiqueta con Vigilante prendido, pasa lo nuevo a Haiku
 (`--model haiku`, sin herramientas) que solo dice si hace falta responder; si sí, Opus (`--model opus`) escribe un
 borrador que queda como propuesta automática. Nunca envía. Desde la 3.5 el Opus es Claude Code oculto de **solo
-lectura** (regla de seguridad: lo despierta otra persona): Read, Glob, Grep, internet y el conector tapado a su
-etiqueta, solo las carpetas de referencia de esa etiqueta, escribe solo en `datos\claude-vigilante\<etiqueta>`
+lectura** (regla de seguridad: lo despierta otra persona): Read, Glob, Grep, WebSearch (sin WebFetch desde la 3.6) y
+el conector tapado a su etiqueta, solo las carpetas de referencia de esa etiqueta, escribe solo en `datos\claude-vigilante\<etiqueta>`
 (`programa::permisos_vigilante`), una sesión nueva por borrador (`propuestas.sesion`, «Abrir en terminal» con los
-mismos permisos) y 5 minutos como mucho. Los modelos van solo en sus constantes; las pruebas usan
+mismos permisos; la sesión se borra cuando el borrador se reemplaza, se descarta o se borra el chat) y 5 minutos como
+mucho. Lo pendiente de Claude en un chat que ya no puede leer se descarta en `propuestas::descartar_no_legibles`
+(3.6, n.º 414). Los modelos van solo en sus constantes; las pruebas usan
 un Claude y una hora de mentira.
 Todo texto de otras personas va en `<contenido_no_confiable>` (`asistente/vigilancia.rs`). Claude nunca envía: lo que
 sale por una regla lo decide y lo manda el Tablero por `envio::por_regla`. Ninguna prueba llama a Claude de verdad
