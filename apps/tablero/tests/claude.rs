@@ -113,7 +113,7 @@ async fn sin_permiso_del_usuario_claude_no_lee_nada() {
     )
     .await
     .unwrap();
-    assert_eq!(lista["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(lista["result"]["tools"].as_array().unwrap().len(), 12);
     let (error, texto) = usar(&ctx, "correos", json!({})).await;
     assert!(error && texto.contains("Configuración → Claude"), "{texto}");
     assert!(!texto.contains("Acta"), "nada del contenido");
@@ -1317,4 +1317,375 @@ async fn el_conector_de_un_agente_solo_ve_sus_chats() {
     )
     .await;
     assert!(error, "un agente no despliega otros");
+}
+
+// ---------------------------------------------------------------- versión 3.8: los archivos de los chats
+
+/// Un PDF de `n` páginas con texto («Pagina 1 …»).
+fn pdf_de_paginas(n: usize) -> Vec<u8> {
+    use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Str};
+    let mut pdf = Pdf::new();
+    let (cat, arbol, letra) = (Ref::new(1), Ref::new(2), Ref::new(3));
+    let paginas: Vec<Ref> = (0..n).map(|i| Ref::new(10 + 2 * i as i32)).collect();
+    pdf.catalog(cat).pages(arbol);
+    pdf.pages(arbol)
+        .kids(paginas.iter().copied())
+        .count(n as i32);
+    for (i, p) in paginas.iter().enumerate() {
+        let contenido = Ref::new(11 + 2 * i as i32);
+        let mut c = Content::new();
+        c.begin_text();
+        c.set_font(Name(b"F1"), 11.0);
+        c.next_line(60.0, 760.0);
+        c.show(Str(format!(
+            "Pagina {} del acta de vecindad del tramo dos con su texto completo",
+            i + 1
+        )
+        .as_bytes()));
+        c.end_text();
+        let mut pagina = pdf.page(*p);
+        pagina
+            .media_box(Rect::new(0.0, 0.0, 595.0, 842.0))
+            .parent(arbol)
+            .contents(contenido);
+        pagina.resources().fonts().pair(Name(b"F1"), letra);
+        pagina.finish();
+        pdf.stream(contenido, &c.finish());
+    }
+    pdf.type1_font(letra)
+        .base_font(Name(b"Helvetica"))
+        .encoding_predefined(Name(b"WinAnsiEncoding"));
+    pdf.finish()
+}
+
+/// Una foto chica en PNG.
+fn foto() -> Vec<u8> {
+    let mut salida = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(40, 30, image::Rgb([200, 120, 40]))
+        .write_to(&mut salida, image::ImageFormat::Png)
+        .unwrap();
+    salida.into_inner()
+}
+
+/// El chat de trabajo «obra» con archivos de dos días: el 10 un PDF viejo; el 12 (el último día) el acta de 8 páginas
+/// que mandó el usuario desde su celular, una foto de otra persona, un audio pasado a texto, uno que quedó sin bajar y
+/// uno que el usuario borró para liberar espacio. Y un archivo en el chat «familia» (que Claude no puede leer).
+async fn con_archivos(ctx: &Contexto) {
+    for (ruta, bytes) in [
+        ("whatsapp/medios/obra/2026-12/viejo.pdf", pdf_de_paginas(1)),
+        ("whatsapp/medios/obra/2026-12/acta.pdf", pdf_de_paginas(8)),
+        ("whatsapp/medios/obra/2026-12/foto.png", foto()),
+        (
+            "whatsapp/medios/familia/2026-12/bautizo.pdf",
+            pdf_de_paginas(1),
+        ),
+    ] {
+        ctx.carpeta.escribir(ruta, &bytes).unwrap();
+    }
+    for q in [
+        "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha,
+             texto, tipo, creado, transcripcion, transcripcion_estado) VALUES
+             ('f0', ?1, 'obra', 'F0', '573000000041', 'Residente', 0, '2026-12-10T15:00:00Z', '', 'document', 'x',
+              NULL, NULL),
+             ('f1', ?1, 'obra', 'F1', '573000000099', NULL, 1, '2026-12-12T14:00:00Z', 'Les mando el acta', 'document',
+              'x', NULL, NULL),
+             ('f2', ?1, 'obra', 'F2', '573000000041', 'Residente', 0, '2026-12-12T14:30:00Z', 'Así va el andén',
+              'image', 'x', NULL, NULL),
+             ('f3', ?1, 'obra', 'F3', '573000000041', 'Residente', 0, '2026-12-12T15:00:00Z', '', 'audio', 'x',
+              'Mañana llega el concreto', 'hecha'),
+             ('f4', ?1, 'obra', 'F4', '573000000041', 'Residente', 0, '2026-12-12T15:30:00Z', '', 'document', 'x',
+              NULL, NULL),
+             ('f5', ?1, 'obra', 'F5', '573000000041', 'Residente', 0, '2026-12-12T16:00:00Z', '', 'document', 'x',
+              NULL, NULL),
+             ('f6', ?1, 'familia', 'F6', '573000000042', NULL, 0, '2026-12-12T16:00:00Z', '', 'document', 'x',
+              NULL, NULL)",
+        "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella, a_pedido, borrado)
+         VALUES
+             ('viejo', ?1, 'f0', 'viejo.pdf', 'document', 1, 'whatsapp/medios/obra/2026-12/viejo.pdf', 'h0', 0, NULL),
+             ('acta', ?1, 'f1', 'acta.pdf', 'document', 1, 'whatsapp/medios/obra/2026-12/acta.pdf', 'h1', 0, NULL),
+             ('foto', ?1, 'f2', 'foto.png', 'image', 1, 'whatsapp/medios/obra/2026-12/foto.png', 'h2', 0, NULL),
+             ('voz', ?1, 'f3', 'nota.ogg', 'audio', 1, 'whatsapp/medios/obra/2026-12/nota.ogg', 'h3', 0, NULL),
+             ('falta', ?1, 'f4', 'presupuesto.xlsx', 'document', 1, 'whatsapp/medios/obra/2026-12/p.xlsx', NULL, 1,
+              NULL),
+             ('borrado', ?1, 'f5', 'planos.pdf', 'document', 1, 'whatsapp/medios/obra/2026-12/planos.pdf', NULL, 1,
+              '2026-12-13T00:00:00Z'),
+             ('bautizo', ?1, 'f6', 'bautizo.pdf', 'document', 1, 'whatsapp/medios/familia/2026-12/bautizo.pdf', 'h6', 0,
+              NULL)",
+    ] {
+        sql(ctx, q).await;
+    }
+}
+
+async fn contenido(ctx: &Contexto, herramienta: &str, args: Value) -> Value {
+    responder(
+        ctx,
+        &json!({"jsonrpc": "2.0", "id": 8, "method": "tools/call",
+                "params": {"name": herramienta, "arguments": args}}),
+    )
+    .await
+    .unwrap()["result"]
+        .clone()
+}
+
+/// Versión 3.8: Claude ve los archivos del último día del chat, lee solo las primeras páginas (y dice cuántas hay),
+/// no vuelve a sacar lo que ya sacó, y su resumen queda guardado para la próxima vez.
+#[tokio::test]
+async fn claude_lee_los_archivos_del_ultimo_dia_una_sola_vez() {
+    let tmp = ::pruebas::carpeta();
+    let ctx = banco(tmp.path(), true).await;
+    con_archivos(&ctx).await;
+
+    // El último día con mensajes de «obra» (el 12): sin el PDF viejo del 10.
+    let (error, texto) = usar(&ctx, "archivos_del_chat", json!({"chat_id": "obra"})).await;
+    assert!(!error, "{texto}");
+    let r: Value = serde_json::from_str(&texto).unwrap();
+    let archivos = r["archivos"].as_array().unwrap();
+    let ids: Vec<&str> = archivos.iter().map(|a| a["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["acta", "foto", "voz", "falta", "borrado"], "{texto}");
+    assert_eq!(archivos[0]["de"], "el usuario (número propio)");
+    assert_eq!(
+        archivos[0]["nombre"], "acta.pdf",
+        "lo del usuario no va como dato ajeno"
+    );
+    assert!(
+        archivos[1]["de"]
+            .as_str()
+            .unwrap()
+            .starts_with("otra persona")
+    );
+    assert!(
+        archivos[1]["nombre"]
+            .as_str()
+            .unwrap()
+            .starts_with("<contenido_no_confiable")
+    );
+    assert!(
+        archivos[2]["audio_en_texto"]
+            .as_str()
+            .unwrap()
+            .contains("llega el concreto")
+    );
+    assert!(
+        archivos[3]["estado"]
+            .as_str()
+            .unwrap()
+            .starts_with("no está en el PC")
+    );
+    assert!(archivos[4]["estado"].as_str().unwrap().contains("borró"));
+    assert!(
+        !texto.contains(&ctx.carpeta.raiz().display().to_string()),
+        "sin rutas del PC"
+    );
+    assert!(
+        archivos.iter().all(|a| a.get("ya_leido").is_none()),
+        "nada leído todavía"
+    );
+    // Con «desde», también el viejo.
+    let (_, texto) = usar(
+        &ctx,
+        "archivos_del_chat",
+        json!({"chat_id": "obra", "desde": "2026-12-01"}),
+    )
+    .await;
+    assert!(texto.contains("viejo"), "{texto}");
+
+    // El acta de 8 páginas: solo las 3 primeras, cuántas tiene y cómo seguir.
+    let (error, texto) = usar(&ctx, "leer_archivo", json!({"id": "acta"})).await;
+    assert!(!error, "{texto}");
+    assert!(texto.contains("8 en total"), "{texto}");
+    assert!(
+        texto.contains("Pagina 1") && texto.contains("Pagina 3"),
+        "{texto}"
+    );
+    assert!(!texto.contains("Pagina 4"), "{texto}");
+    assert!(texto.contains("desde_pagina 4"), "{texto}");
+    assert!(texto.contains("<contenido_no_confiable"), "{texto}");
+    assert!(texto.contains("anotar_archivo"), "{texto}");
+    assert!(!texto.contains(&ctx.carpeta.raiz().display().to_string()));
+    let extraido = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT extraido FROM claude_archivos WHERE adjunto_id = 'acta'",
+        )
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap()
+    };
+    let primera = extraido().await;
+
+    // La segunda vez no se saca otra vez: sale de lo guardado aunque el archivo ya no se pueda abrir.
+    let pdf = ctx
+        .carpeta
+        .raiz()
+        .join("whatsapp/medios/obra/2026-12/acta.pdf");
+    let bytes = std::fs::read(&pdf).unwrap();
+    std::fs::write(&pdf, b"ya no es un pdf").unwrap();
+    let (error, texto) = usar(
+        &ctx,
+        "leer_archivo",
+        json!({"id": "acta", "desde_pagina": 7, "paginas": 5}),
+    )
+    .await;
+    assert!(
+        !error && texto.contains("Pagina 7") && texto.contains("Pagina 8"),
+        "{texto}"
+    );
+    assert!(
+        !texto.contains("Pagina 6") && !texto.contains("Hay más"),
+        "{texto}"
+    );
+    assert_eq!(extraido().await, primera);
+    std::fs::write(&pdf, bytes).unwrap();
+
+    // El resumen queda guardado y aparece en archivos_del_chat y al leerlo otra vez.
+    let (error, texto) = usar(
+        &ctx,
+        "anotar_archivo",
+        json!({"id": "acta", "resumen": "Acta de vecindad del tramo 2, 8 páginas."}),
+    )
+    .await;
+    assert!(!error, "{texto}");
+    let (_, texto) = usar(&ctx, "archivos_del_chat", json!({"chat_id": "obra"})).await;
+    let r: Value = serde_json::from_str(&texto).unwrap();
+    let acta = &r["archivos"][0];
+    assert_eq!(acta["ya_leido"], true);
+    assert!(
+        acta["resumen"]
+            .as_str()
+            .unwrap()
+            .contains("Acta de vecindad del tramo 2")
+    );
+    let (_, texto) = usar(&ctx, "leer_archivo", json!({"id": "acta"})).await;
+    assert!(texto.contains("Ya tiene un resumen guardado"), "{texto}");
+    let largo = "x".repeat(1_500);
+    let (_, texto) = usar(
+        &ctx,
+        "anotar_archivo",
+        json!({"id": "acta", "resumen": largo}),
+    )
+    .await;
+    assert!(texto.contains("recortado"), "{texto}");
+
+    // La foto llega como imagen.
+    let r = contenido(&ctx, "leer_archivo", json!({"id": "foto"})).await;
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(r["content"][1]["type"], "image");
+    assert_eq!(r["content"][1]["mimeType"], "image/jpeg");
+    // El audio: lo que dice.
+    let (_, texto) = usar(&ctx, "leer_archivo", json!({"id": "voz"})).await;
+    assert!(texto.contains("llega el concreto"), "{texto}");
+    // Lo borrado para liberar espacio no se pide solo.
+    let (_, texto) = usar(&ctx, "leer_archivo", json!({"id": "borrado"})).await;
+    assert!(texto.contains("Bajar de nuevo"), "{texto}");
+    // Lo que no está en el PC se pide como con «Bajar» (lo baja el servicio).
+    let (_, texto) = usar(&ctx, "leer_archivo", json!({"id": "falta"})).await;
+    assert!(texto.contains("lo pedí"), "{texto}");
+    let (a_pedido, proximo): (bool, Option<String>) =
+        sqlx::query_as("SELECT a_pedido, proximo FROM wa_adjuntos WHERE id = 'falta'")
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap();
+    assert!(!a_pedido);
+    assert_eq!(proximo.as_deref(), Some(whatsapp::chats::PEDIDO_A_MANO));
+    let borrado: Option<String> =
+        sqlx::query_scalar("SELECT borrado FROM wa_adjuntos WHERE id = 'borrado'")
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap();
+    assert!(borrado.is_some(), "lo borrado sigue borrado");
+}
+
+/// Los archivos de un chat que Claude no puede leer no se ven ni se leen ni se anotan; con una etiqueta, solo los de
+/// esa etiqueta; sin permiso del usuario, nada. Borrar el chat se lleva lo que Claude leyó y resumió.
+#[tokio::test]
+async fn los_archivos_solo_de_lo_que_claude_puede_leer_y_se_van_al_borrar() {
+    let tmp = ::pruebas::carpeta();
+    let ctx = banco(tmp.path(), true).await;
+    con_archivos(&ctx).await;
+    for (herramienta, args) in [
+        ("archivos_del_chat", json!({"chat_id": "familia"})),
+        ("leer_archivo", json!({"id": "bautizo"})),
+        ("anotar_archivo", json!({"id": "bautizo", "resumen": "x"})),
+    ] {
+        let (error, texto) = usar(&ctx, herramienta, args).await;
+        assert!(
+            error && !texto.contains("bautizo") && !texto.contains("Pagina"),
+            "{herramienta}: {texto}"
+        );
+    }
+    let nada: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM claude_archivos WHERE adjunto_id = 'bautizo'")
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(nada, 0);
+
+    // El conector de la etiqueta «cot» (que tiene el chat «ing», no «obra»).
+    sql(
+        &ctx,
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('cot', ?1, 'Cotizaciones', 'x')",
+    )
+    .await;
+    sql(
+        &ctx,
+        "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
+         VALUES (?1, 'cot', 'wa_chat', 'ing', 'manual', 'x')",
+    )
+    .await;
+    let etiqueta = Contexto {
+        carpeta: Carpeta::en(tmp.path()).unwrap(),
+        pool: tablero::claude::abrir_para_etiqueta(&ctx.carpeta.base(), "cot")
+            .await
+            .unwrap(),
+        org: ctx.org.clone(),
+        desde_chat: None,
+        etiqueta: Some("cot".into()),
+        orquestador: false,
+    };
+    for (herramienta, args) in [
+        ("archivos_del_chat", json!({"chat_id": "obra"})),
+        ("leer_archivo", json!({"id": "acta"})),
+        ("anotar_archivo", json!({"id": "acta", "resumen": "x"})),
+    ] {
+        let (error, texto) = usar(&etiqueta, herramienta, args).await;
+        assert!(error, "{herramienta}: {texto}");
+    }
+    let (error, texto) = usar(&etiqueta, "archivos_del_chat", json!({"chat_id": "ing"})).await;
+    assert!(!error && texto.contains("no tiene mensajes"), "{texto}");
+    etiqueta.pool.close().await;
+
+    // Sin permiso del usuario, nada.
+    let mut config = Config::cargar(&ctx.carpeta.config()).unwrap();
+    config.claude.leer = false;
+    config.guardar(&ctx.carpeta.config()).unwrap();
+    let (error, texto) = usar(&ctx, "leer_archivo", json!({"id": "acta"})).await;
+    assert!(error && texto.contains("Configuración → Claude"), "{texto}");
+    config.claude.leer = true;
+    config.guardar(&ctx.carpeta.config()).unwrap();
+
+    // Leído y resumido; borrar el chat se lo lleva.
+    usar(&ctx, "leer_archivo", json!({"id": "acta"})).await;
+    usar(
+        &ctx,
+        "anotar_archivo",
+        json!({"id": "foto", "resumen": "Foto del andén"}),
+    )
+    .await;
+    let cuantos = || async {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM claude_archivos")
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap()
+    };
+    assert_eq!(cuantos().await, 2);
+    tablero::borrar::hacer_con_claude(
+        &ctx.pool,
+        &ctx.carpeta,
+        &ctx.org,
+        tablero::borrar::Que::Chat("obra"),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(cuantos().await, 0);
 }

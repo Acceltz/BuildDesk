@@ -124,9 +124,8 @@ pub async fn por_paginas(ruta: PathBuf) -> Result<Paginado, String> {
         .to_string();
     match extension(&nombre).as_str() {
         "pdf" => {
-            let tarea = tokio::task::spawn_blocking(move || {
-                leer_pdf(&ruta).and_then(|b| pdf_paginado(&b))
-            });
+            let tarea =
+                tokio::task::spawn_blocking(move || leer_pdf(&ruta).and_then(|b| pdf_paginado(&b)));
             match tokio::time::timeout(TIEMPO_PDF, tarea).await {
                 Ok(Ok(c)) => c,
                 Ok(Err(_)) => Err("El PDF está dañado.".into()),
@@ -156,7 +155,11 @@ pub async fn por_paginas(ruta: PathBuf) -> Result<Paginado, String> {
 
 /// Las fotos de un archivo de fotos (`Paginado::imagenes`): la foto, o las de las páginas de un PDF escaneado desde
 /// la página `desde` (desde 0), hasta `cuantas`.
-pub async fn imagenes_de(ruta: PathBuf, desde: usize, cuantas: usize) -> Result<Vec<Imagen>, String> {
+pub async fn imagenes_de(
+    ruta: PathBuf,
+    desde: usize,
+    cuantas: usize,
+) -> Result<Vec<Imagen>, String> {
     let nombre = ruta
         .file_name()
         .unwrap_or_default()
@@ -181,7 +184,8 @@ pub async fn imagenes_de(ruta: PathBuf, desde: usize, cuantas: usize) -> Result<
             }
             Ok(imagenes)
         } else {
-            let bytes = std::fs::read(&ruta).map_err(|_| "No se pudo abrir la foto.".to_string())?;
+            let bytes =
+                std::fs::read(&ruta).map_err(|_| "No se pudo abrir la foto.".to_string())?;
             reducir(&bytes)
                 .map(|i| vec![i])
                 .ok_or_else(|| "La foto está dañada.".to_string())
@@ -251,7 +255,10 @@ fn paginado_de(d: Documento) -> Result<Paginado, String> {
             ("página de unas 4.000 letras", partes, total, vec![])
         }
         Documento::Diapositivas { diapositivas, .. } => {
-            let partes: Vec<String> = diapositivas.iter().map(|d| sin_etiquetas(&d.html)).collect();
+            let partes: Vec<String> = diapositivas
+                .iter()
+                .map(|d| sin_etiquetas(&d.html))
+                .collect();
             let total = partes.len();
             ("diapositiva", partes, total, vec![])
         }
@@ -281,14 +288,12 @@ fn paginado_de(d: Documento) -> Result<Paginado, String> {
                 }
             }
             let total = partes.len();
-            (
-                "página de 50 filas de una hoja",
-                partes,
-                total,
-                inicios,
-            )
+            ("página de 50 filas de una hoja", partes, total, inicios)
         }
-        Documento::Lista { archivos, recortado } => {
+        Documento::Lista {
+            archivos,
+            recortado,
+        } => {
             let mut t = format!("Es un .zip con {} archivos:\n", archivos.len());
             for a in &archivos {
                 t.push_str(&format!("- {} ({} KB)\n", a.nombre, a.tamano / 1024));

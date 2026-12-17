@@ -67,7 +67,11 @@ mod pruebas {
         std::fs::write(raiz.join("entrega.zip"), zip_prueba()).unwrap();
         std::fs::write(tmp.path().join("..").join("fuera-visor.txt"), "fuera").ok();
 
-        let h = html(ver_documento(&d, "adjuntos/2026/informe.txt").await.unwrap());
+        let h = html(
+            ver_documento(&d, "adjuntos/2026/informe.txt")
+                .await
+                .unwrap(),
+        );
         assert!(h.contains("Informe de interventoría"));
         let h = html(
             ver_documento(&d, "whatsapp\\medios\\ab12cd34_avance.csv")
@@ -111,5 +115,14 @@ mod pruebas {
             Documento::NoSePuede { razon } => assert!(razon.contains("muy grande"), "{razon}"),
             otro => panic!("{otro:?}"),
         }
+    }
+
+    /// La celda unida hacia abajo no recupera su raya en la última fila (la regla de la última fila pesa más).
+    #[test]
+    fn la_celda_unida_tambien_en_la_ultima_fila() {
+        let css = include_str!("../../ui/documentos.css");
+        assert!(
+            css.contains(".doc-tabla tbody tr:last-child td.doc-sigue{border-top-style:hidden}")
+        );
     }
 }

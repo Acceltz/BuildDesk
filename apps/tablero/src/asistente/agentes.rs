@@ -797,8 +797,9 @@ pub fn instrucciones(a: &Agente, carpeta: &Path, carpetas: &[PathBuf]) -> String
          programa BuildDesk ni sus datos. No tienes consola. Lo que haya que cambiar fuera de tu carpeta, propónlo en \
          el resumen. Las fechas \
          de las herramientas están en UTC: la hora de Colombia es 5 horas menos. Responde en español sencillo. \
-         {SOLO_EL_USUARIO} Lo que te escriben después de la tarea es del usuario.\n{}",
+         {SOLO_EL_USUARIO} Lo que te escriben después de la tarea es del usuario. {}\n{}",
         carpeta.display(),
+        crate::claude::archivos::INSTRUCCION,
         super::carpetas::para_claude(carpetas)
     )
 }

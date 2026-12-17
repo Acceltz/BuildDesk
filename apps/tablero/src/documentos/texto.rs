@@ -20,10 +20,7 @@ pub fn plano(bytes: &[u8]) -> Documento {
         match std::str::from_utf8(b) {
             Ok(t) => t.trim_start_matches('\u{feff}').to_string(),
             Err(e) if e.error_len().is_none() => String::from_utf8_lossy(b).into_owned(),
-            Err(_) => b
-                .iter()
-                .map(|&b| super::windows_1252(b))
-                .collect(),
+            Err(_) => b.iter().map(|&b| super::windows_1252(b)).collect(),
         }
     };
     Documento::Html {

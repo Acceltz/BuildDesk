@@ -684,8 +684,9 @@ fn contexto(
          la herramienta proponer y el usuario decide en BuildDesk. Antes de borrar o cambiar un archivo que no \
          creaste tú, confírmalo con el usuario. Cada chat puede tener una nota del usuario sobre cómo le habla a esa \
          persona y qué le puede contar (herramienta nota): respétala siempre. {SOLO_EL_USUARIO} {TURNO} \
-         {CHAT_ABIERTO}\n{referencia}",
-        carpeta.display()
+         {CHAT_ABIERTO} {}\n{referencia}",
+        carpeta.display(),
+        crate::claude::archivos::INSTRUCCION
     )
 }
 

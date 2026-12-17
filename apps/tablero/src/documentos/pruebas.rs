@@ -1082,10 +1082,3 @@ fn sin_tiempo_no_se_leen_mas_hojas() {
     let (hojas, recortado) = hojas_de(&libro, "a.xlsx");
     assert!(recortado && hojas.len() == 1);
 }
-
-/// La celda unida hacia abajo no recupera su raya en la última fila (la regla de la última fila pesa más).
-#[test]
-fn la_celda_unida_tambien_en_la_ultima_fila() {
-    let css = include_str!("../../../ui/documentos.css");
-    assert!(css.contains(".doc-tabla tbody tr:last-child td.doc-sigue{border-top-style:hidden}"));
-}
