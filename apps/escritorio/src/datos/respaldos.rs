@@ -21,9 +21,28 @@ pub async fn recuperar_respaldo(d: &Datos, nombre: &str) -> R<String> {
         .map_err(texto)
 }
 
-/// «Borrar» un respaldo, para liberar espacio (nunca el único completo ni el más reciente sano).
-pub async fn borrar_respaldo(d: &Datos, nombre: &str) -> R<()> {
-    respaldo::borrar(&d.carpeta, nombre).await.map_err(texto)
+/// Cómo le fue a «Borrar» un respaldo: borrado, o cuidado (`protegido`: `ultimo_completo` o `mas_reciente_sano`) y la
+/// pantalla pregunta si se borra de todos modos.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Borrado {
+    pub borrado: bool,
+    pub protegido: Option<&'static str>,
+}
+
+/// «Borrar» un respaldo, para liberar espacio. El único completo y el más reciente sano solo con `aun_asi`
+/// (hallazgo 19: el usuario lo confirma después de leer el aviso).
+pub async fn borrar_respaldo(d: &Datos, nombre: &str, aun_asi: bool) -> R<Borrado> {
+    match respaldo::borrar(&d.carpeta, nombre, aun_asi).await {
+        Ok(()) => Ok(Borrado {
+            borrado: true,
+            protegido: None,
+        }),
+        Err(nucleo::Error::RespaldoProtegido { codigo, .. }) => Ok(Borrado {
+            borrado: false,
+            protegido: Some(codigo),
+        }),
+        Err(e) => Err(texto(e)),
+    }
 }
 
 /// Cómo va la copia a otro disco (para Configuración y para el aviso de «Hoy»).
@@ -86,11 +105,15 @@ mod pruebas {
                 .unwrap();
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert!(
-            borrar_respaldo(&d, "2026-12-13").await.is_err(),
-            "el más reciente sano"
+        let cuidado = |codigo| Borrado {
+            borrado: false,
+            protegido: Some(codigo),
+        };
+        assert_eq!(
+            borrar_respaldo(&d, "2026-12-13", false).await.unwrap(),
+            cuidado("mas_reciente_sano")
         );
-        borrar_respaldo(&d, "2026-12-12").await.unwrap();
+        assert!(borrar_respaldo(&d, "2026-12-12", false).await.unwrap().borrado);
         assert_eq!(
             respaldos(&d)
                 .unwrap()
@@ -99,7 +122,15 @@ mod pruebas {
                 .collect::<Vec<_>>(),
             ["2026-12-13"]
         );
-        assert!(borrar_respaldo(&d, "2026-12-13").await.is_err(), "el único");
+        assert_eq!(
+            borrar_respaldo(&d, "2026-12-13", false).await.unwrap(),
+            cuidado("ultimo_completo")
+        );
+        assert!(respaldos(&d).unwrap().len() == 1, "sin «aun así» no se borra");
+        // Hallazgo 19: con «aun así» (el usuario confirmó el aviso) se borra.
+        assert!(borrar_respaldo(&d, "2026-12-13", true).await.unwrap().borrado);
+        assert!(respaldos(&d).unwrap().is_empty());
+        assert!(borrar_respaldo(&d, "no-existe", true).await.is_err());
     }
 
     #[tokio::test]

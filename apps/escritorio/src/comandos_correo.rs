@@ -27,8 +27,12 @@ pub async fn recuperar_respaldo(app: AppHandle, e: Pedido<'_>, nombre: String) -
 
 /// «Borrar» un respaldo (para liberar espacio). Revisa el más reciente, así que va fuera del hilo de la ventana.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn borrar_respaldo(e: Pedido<'_>, nombre: String) -> R<()> {
-    datos::respaldos::borrar_respaldo(e.datos()?, &nombre).await
+pub async fn borrar_respaldo(
+    e: Pedido<'_>,
+    nombre: String,
+    aun_asi: Option<bool>,
+) -> R<datos::respaldos::Borrado> {
+    datos::respaldos::borrar_respaldo(e.datos()?, &nombre, aun_asi.unwrap_or(false)).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

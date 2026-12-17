@@ -39,6 +39,14 @@ pub enum Error {
     )]
     CarpetaSincronizada { ruta: PathBuf, servicio: String },
 
+    /// Versión 3.6 (hallazgo 19): un respaldo que BuildDesk cuida (`codigo`: `ultimo_completo` o
+    /// `mas_reciente_sano`); la pantalla lo reconoce por el código y pregunta si se borra de todos modos.
+    #[error("{mensaje}")]
+    RespaldoProtegido {
+        codigo: &'static str,
+        mensaje: String,
+    },
+
     #[error(
         "TABLERO_DATOS debe ser una ruta completa (por ejemplo D:\\BuildDesk\\datos); se recibió «{0}»"
     )]

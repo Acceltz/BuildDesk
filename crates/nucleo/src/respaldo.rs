@@ -371,17 +371,20 @@ pub async fn antes_de_borrar(
 
 /// «Borrar» un respaldo (Configuración → Respaldos), para liberar espacio. Nunca el único completo ni el más reciente
 /// que está sano (el más nuevo que pasa `quick_check`); uno a medias sí.
-pub async fn borrar(carpeta: &Carpeta, nombre: &str) -> Resultado<()> {
+pub async fn borrar(carpeta: &Carpeta, nombre: &str, aun_asi: bool) -> Resultado<()> {
     let todos = lista(carpeta)?;
     let Some(escogido) = todos.iter().find(|c| c.nombre == nombre) else {
         return Err(Error::Datos(format!("no hay un respaldo «{nombre}»")));
     };
-    if escogido.completo {
+    // Versión 3.6 (hallazgo 19): el único completo y el sano más reciente se cuidan, pero el usuario los puede borrar
+    // si lo confirma (`aun_asi`).
+    if escogido.completo && !aun_asi {
         let completos: Vec<&Copia> = todos.iter().filter(|c| c.completo).collect();
         if completos.len() <= 1 {
-            return Err(Error::Datos(
-                "es el único respaldo completo: no se borra".into(),
-            ));
+            return Err(Error::RespaldoProtegido {
+                codigo: "ultimo_completo",
+                mensaje: "es el único respaldo completo".into(),
+            });
         }
         // La lista va del más nuevo al más viejo.
         for c in completos {
@@ -390,9 +393,10 @@ pub async fn borrar(carpeta: &Carpeta, nombre: &str) -> Resultado<()> {
                 .is_ok()
             {
                 if c.nombre == nombre {
-                    return Err(Error::Datos(
-                        "es el respaldo sano más reciente: no se borra".into(),
-                    ));
+                    return Err(Error::RespaldoProtegido {
+                        codigo: "mas_reciente_sano",
+                        mensaje: "es el respaldo sano más reciente".into(),
+                    });
                 }
                 break;
             }
@@ -946,7 +950,16 @@ mod pruebas {
         respaldar(&pool, &carpeta, d("2026-12-01"), 14)
             .await
             .unwrap();
-        assert!(borrar(&carpeta, "2026-12-01").await.is_err(), "el único");
+        assert!(
+            matches!(
+                borrar(&carpeta, "2026-12-01", false).await,
+                Err(Error::RespaldoProtegido {
+                    codigo: "ultimo_completo",
+                    ..
+                })
+            ),
+            "el único"
+        );
         std::thread::sleep(std::time::Duration::from_millis(20));
         respaldar(&pool, &carpeta, d("2026-12-02"), 14)
             .await
@@ -958,12 +971,24 @@ mod pruebas {
             b"esto no es una base",
         )
         .unwrap();
-        let e = borrar(&carpeta, "2026-12-01").await.unwrap_err();
-        assert!(e.to_string().contains("sano más reciente"), "{e}");
-        borrar(&carpeta, "2026-12-02").await.unwrap();
+        let e = borrar(&carpeta, "2026-12-01", false).await.unwrap_err();
+        assert!(
+            matches!(
+                e,
+                Error::RespaldoProtegido {
+                    codigo: "mas_reciente_sano",
+                    ..
+                }
+            ),
+            "{e}"
+        );
+        borrar(&carpeta, "2026-12-02", false).await.unwrap();
         assert!(!carpeta.respaldos().join("2026-12-02").exists());
         assert!(existe(&carpeta, d("2026-12-01")));
-        assert!(borrar(&carpeta, "no-existe").await.is_err());
+        assert!(borrar(&carpeta, "no-existe", true).await.is_err());
+        // Hallazgo 19: con «aun así» se borra también el único.
+        borrar(&carpeta, "2026-12-01", true).await.unwrap();
+        assert!(!existe(&carpeta, d("2026-12-01")));
     }
 
     #[tokio::test]
