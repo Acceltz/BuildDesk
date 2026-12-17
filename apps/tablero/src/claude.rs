@@ -195,8 +195,11 @@ fn herramientas() -> Vec<Value> {
             "chats",
             "Los chats de WhatsApp de trabajo, del que tuvo el último mensaje más nuevo al más viejo. Con «nombre», \
              solo los que tienen ese pedazo en su nombre (sin importar mayúsculas): así se encuentra el id de un chat \
-             por su nombre.",
-            json!({"nombre": texto("Opcional: un pedazo del nombre del chat o de la persona.")}),
+             por su nombre. Trae los más recientes (50 si no se dice, hasta 300): para uno viejo, búsquelo por nombre.",
+            json!({
+                "nombre": texto("Opcional: un pedazo del nombre del chat o de la persona."),
+                "limite": numero("Cuántos (hasta 300; 50 si no se dice)."),
+            }),
             &[],
         ),
         herramienta(
@@ -414,29 +417,30 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
             correo
         }
         "chats" => {
+            // Versión 3.6 (hallazgo 8): con tope (`limite`, 50 si no se dice, hasta 300). Primero se escogen los chats
+            // (más recientes, o los del nombre) y solo de esos se cuentan los mensajes.
             let mut lista = filas(
                 pool,
                 sqlx::query(
                     "SELECT w.id, COALESCE(w.nombre, w.canal_id) AS nombre, w.es_grupo, ct.codigo AS contrato,
                             w.ultimo_mensaje,
                             (SELECT COUNT(*) FROM wa_mensajes m WHERE m.chat_id = w.id) AS mensajes,
-                            CASE WHEN w.es_grupo = 0 THEN
-                                (SELECT p.nombre FROM persona_contactos pc JOIN personas p ON p.id = pc.persona_id
-                                 WHERE pc.organizacion_id = w.organizacion_id AND pc.tipo = 'wa'
-                                   AND pc.valor = SUBSTR(w.canal_id, 1, INSTR(w.canal_id || '@', '@') - 1))
-                            END AS persona
-                     FROM claude_chats w LEFT JOIN contratos ct ON ct.id = w.contrato_id
-                     WHERE w.organizacion_id = ?1
-                       AND (?2 IS NULL OR INSTR(LOWER(COALESCE(w.nombre, w.canal_id)), LOWER(?2)) > 0
-                            OR INSTR(LOWER(COALESCE(
-                                (SELECT p.nombre FROM persona_contactos pc JOIN personas p ON p.id = pc.persona_id
-                                 WHERE pc.organizacion_id = w.organizacion_id AND pc.tipo = 'wa'
-                                   AND pc.valor = SUBSTR(w.canal_id, 1, INSTR(w.canal_id || '@', '@') - 1)), '')),
-                                LOWER(?2)) > 0)
+                            CASE WHEN w.es_grupo = 0 THEN w.persona END AS persona
+                     FROM (SELECT * FROM (SELECT x.id, x.nombre, x.canal_id, x.es_grupo, x.contrato_id, x.ultimo_mensaje,
+                                  (SELECT p.nombre FROM persona_contactos pc JOIN personas p ON p.id = pc.persona_id
+                                   WHERE pc.organizacion_id = x.organizacion_id AND pc.tipo = 'wa'
+                                     AND pc.valor = SUBSTR(x.canal_id, 1, INSTR(x.canal_id || '@', '@') - 1))
+                                      AS persona
+                           FROM claude_chats x WHERE x.organizacion_id = ?1) y
+                     WHERE ?2 IS NULL OR INSTR(LOWER(COALESCE(y.nombre, y.canal_id)), LOWER(?2)) > 0
+                           OR INSTR(LOWER(COALESCE(y.persona, '')), LOWER(?2)) > 0
+                     ORDER BY y.ultimo_mensaje DESC LIMIT ?3) w
+                     LEFT JOIN contratos ct ON ct.id = w.contrato_id
                      ORDER BY w.ultimo_mensaje DESC",
                 )
                 .bind(org)
-                .bind(cadena(args, "nombre")),
+                .bind(cadena(args, "nombre"))
+                .bind(limite(args, 50, 300)),
             )
             .await?;
             envolver(&mut lista, &["nombre", "persona"]);

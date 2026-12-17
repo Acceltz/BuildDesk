@@ -1023,3 +1023,37 @@ async fn un_borrador_para_otro_chat_sabe_desde_que_chat_se_pidio() {
         .unwrap();
     assert_eq!(p.iter().filter(|x| x.pedido_en.is_none()).count(), 1);
 }
+
+/// Versión 3.6 (hallazgo 8): la lista de chats trae los 50 más recientes si no se dice otra cosa (hasta 300), y uno
+/// viejo se encuentra por su nombre.
+#[tokio::test]
+async fn la_lista_de_chats_tiene_tope_y_se_busca_por_nombre() {
+    let tmp = ::pruebas::carpeta();
+    let ctx = banco(tmp.path(), true).await;
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 320)
+         INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, ultimo_mensaje, creado)
+         SELECT 'c' || i, ?1, '5730' || i || '@s.whatsapp.net', 'Frente ' || i, 0, 'trabajo',
+                printf('2026-11-01T00:%02d:%02dZ', i / 60, i % 60), '2026-12-01'
+         FROM n",
+    )
+    .bind(&ctx.org)
+    .execute(&ctx.pool)
+    .await
+    .unwrap();
+    let cuantos = |texto: &str| serde_json::from_str::<Vec<Value>>(texto).unwrap().len();
+    let (error, chats) = usar(&ctx, "chats", json!({})).await;
+    assert!(!error, "{chats}");
+    assert_eq!(cuantos(&chats), 50);
+    assert!(
+        chats.contains("\"c320\"") && !chats.contains("\"c1\""),
+        "los más recientes"
+    );
+    let (_, chats) = usar(&ctx, "chats", json!({"limite": 5})).await;
+    assert_eq!(cuantos(&chats), 5);
+    let (_, chats) = usar(&ctx, "chats", json!({"limite": 5000})).await;
+    assert_eq!(cuantos(&chats), 300, "nunca más de 300");
+    let (_, chats) = usar(&ctx, "chats", json!({"nombre": "obra TRAMO"})).await;
+    assert_eq!(cuantos(&chats), 1);
+    assert!(chats.contains("\"obra\""), "el viejo se encuentra por nombre: {chats}");
+}
