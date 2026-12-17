@@ -2530,8 +2530,8 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     WhatsApp ya borró de sus servidores, pedidos una y otra vez (gasta red, llena el registro y se ve raro ante
     WhatsApp).
     - Cuando el servidor rechaza el archivo mismo (401, 403, 404 o 410, después de que la librería renovó la ruta),
-      el motor lo dice aparte (`Error::Vencido`) y el archivo queda «ya no está en WhatsApp (se borró de sus
-      servidores); se puede pedir a quien lo envió», con sus intentos gastados: no se reintenta solo. «Intentar otra
+      el motor lo dice aparte (`Error::Vencido`) y el archivo queda «ya no está en WhatsApp: se borró de sus
+      servidores» (con los botones «Intentar otra vez» y «Pedir a quien lo envió»), con sus intentos gastados: no se reintenta solo. «Intentar otra
       vez» y «Pedir a quien lo envió» (4.2b) lo vuelven a la cola, como antes. Sin migración: es el mismo estado de
       un archivo que agotó sus intentos.
     - Los demás errores (red, 5xx, tiempo) se siguen reintentando con espera creciente (1, 5, 30 minutos, 2 horas;

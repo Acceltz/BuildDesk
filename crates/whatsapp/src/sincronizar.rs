@@ -87,8 +87,7 @@ impl Resumen {
 type Falla = (String, bool);
 
 /// Lo que se anota de un archivo que ya no está en WhatsApp.
-const YA_NO_ESTA: &str =
-    "ya no está en WhatsApp (se borró de sus servidores); se puede pedir a quien lo envió";
+const YA_NO_ESTA: &str = "ya no está en WhatsApp: se borró de sus servidores";
 
 /// Dónde se guarda.
 pub struct Destino<'a> {

@@ -1061,7 +1061,7 @@ pub async fn ficha_persona(
             }
             Ok(f)
         }
-        _ => return Err("falta de quién es la ficha".into()),
+        _ => Err("falta de quién es la ficha".into()),
     }
 }
 
