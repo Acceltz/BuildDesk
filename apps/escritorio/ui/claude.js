@@ -73,8 +73,8 @@ function escogerClaude(charla) {
   const ver = `<button class="btn sm fantasma" id="cl-ver-seccion">Ver en Claude</button>`;
   if (et.length < 2)
     return `<div class="row small faint">Conversación: <b>${e ? nombreClaude(e) : "Claude principal"}</b><span class="grow"></span>${ver}</div>`;
-  return `<div class="row small"><label for="cl-ambito" class="faint">Este chat tiene varias etiquetas con Claude: ¿con cuál conversa?</label>
-    <select id="cl-ambito">${et.map((x) => `<option value="etiqueta:${esc(x.id)}" ${charla.ambito === `etiqueta:${x.id}` ? "selected" : ""}>${nombreClaude(x)}</option>`).join("")}<option value="principal" ${charla.ambito === "principal" ? "selected" : ""}>Claude principal</option></select>${ver}</div>`;
+  return `<div class="row small wrap"><label for="cl-ambito" class="faint" style="flex-basis:100%">Este chat tiene varias etiquetas con Claude: ¿con cuál conversa?</label>
+    <select id="cl-ambito" style="flex:1;min-width:0;max-width:100%">${et.map((x) => `<option value="etiqueta:${esc(x.id)}" ${charla.ambito === `etiqueta:${x.id}` ? "selected" : ""}>${nombreClaude(x)}</option>`).join("")}<option value="principal" ${charla.ambito === "principal" ? "selected" : ""}>Claude principal</option></select>${ver}</div>`;
 }
 
 function engancharNota(c, charla) {
@@ -225,12 +225,12 @@ function queVe(s, ambito) {
 
 // Las casillas «Claude» y «Vigilante» de una etiqueta. Una subetiqueta no tiene interruptor de Claude propio: su
 // Claude va con el de su madre; su Vigilante puede ir prendido por ella o por la madre.
-function casillasClaude(e, s, claude, vigilante) {
+function casillasClaude(e, s, claude, vigilante, corto) {
   const madre = e.madre_id && s.etiquetas.find((x) => x.id === e.madre_id);
   const c = madre
-    ? `<label title="Cada subetiqueta tiene su propio Claude, que solo ve lo suyo. Se prende y se apaga con el de «${esc(madre.nombre)}»."><input type="checkbox" ${e.prendida ? "checked" : ""} disabled> Claude (va con «${esc(madre.nombre)}»)</label>`
+    ? `<label title="Cada subetiqueta tiene su propio Claude, que solo ve lo suyo. Se prende y se apaga con el de «${esc(madre.nombre)}»."><input type="checkbox" ${e.prendida ? "checked" : ""} disabled> Claude${corto ? "" : ` (va con «${esc(madre.nombre)}»)`}</label>`
     : `<label title="Una conversación de Claude que solo ve lo de esta etiqueta${s.etiquetas.some((x) => x.madre_id === e.id) ? " y sus subetiquetas (cada subetiqueta tiene además la suya)" : ""}"><input type="checkbox" ${claude}="${esc(e.id)}" ${e.prendida ? "checked" : ""} ${s.prendido ? "" : "disabled"}> Claude</label>`;
-  const v = `<label title="Lee cada mensaje nuevo de sus chats y le deja un borrador cuando hace falta responder (nunca envía)"><input type="checkbox" ${vigilante}="${esc(e.id)}" ${e.vigilante ? "checked" : ""}> Vigilante</label>${e.vigilante_madre ? ` <span class="faint" title="La etiqueta madre tiene el Vigilante prendido: vale también para esta subetiqueta">(prendido por «${esc(madre?.nombre || "")}»)</span>` : ""}`;
+  const v = `<label title="Lee cada mensaje nuevo de sus chats y le deja un borrador cuando hace falta responder (nunca envía)"><input type="checkbox" ${vigilante}="${esc(e.id)}" ${e.vigilante ? "checked" : ""}> Vigilante</label>${e.vigilante_madre && !corto ? ` <span class="faint" title="La etiqueta madre tiene el Vigilante prendido: vale también para esta subetiqueta">(prendido por «${esc(madre?.nombre || "")}»)</span>` : ""}`;
   return c + v;
 }
 
@@ -294,7 +294,7 @@ async function verClaude() {
   // Versión 3.4: junto a «Claude para esta etiqueta», el Vigilante de esa etiqueta (lee lo nuevo y propone respuestas).
   // Versión 3.5: las subetiquetas con sangría; su Claude va con el de la madre; cada una con sus carpetas.
   const etiquetas = s.etiquetas.length
-    ? s.etiquetas.map((e) => `<div class="fopt small" style="${e.madre_id ? "padding-left:22px" : ""}"><span>${esc(enLista(e))}</span><span class="row" style="gap:10px">${casillasClaude(e, s, "data-etiqueta", "data-vigilante")}</span></div>${carpetasEtiqueta(e, s)}`).join("")
+    ? s.etiquetas.map((e) => `<div class="fopt small" style="${e.madre_id ? "padding-left:22px" : ""}"><span>${esc(enLista(e))}</span><span class="row" style="gap:10px">${casillasClaude(e, s, "data-etiqueta", "data-vigilante", true)}</span></div>${carpetasEtiqueta(e, s)}`).join("")
     : `<p class="small faint" style="padding:0 8px">Todavía no hay etiquetas. Se crean en Configuración → Etiquetas.</p>`;
   const nombreAnterior = (a) => (a.tipo === "principal" ? "Claude principal" : a.tipo === "chat" ? `Chat «${esc(a.nombre || "?")}»` : `Etiqueta «${esc(a.nombre || "(borrada)")}»`);
   const anteriores = s.anteriores.length
