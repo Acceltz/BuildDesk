@@ -38,6 +38,7 @@ async fn banco(datos: &Path, leer: bool) -> Contexto {
         desde_chat: None,
         etiqueta: None,
         orquestador: false,
+        lista: None,
     };
     for q in [
         "INSERT INTO contratos (id, organizacion_id, codigo, nombre, lado, creado)
@@ -729,6 +730,7 @@ async fn un_chat_personal_con_permiso_lo_lee_claude() {
         desde_chat: None,
         etiqueta: Some("cot".into()),
         orquestador: false,
+        lista: None,
     };
     let (_, chats) = usar(&sin, "chats", json!({})).await;
     assert!(!ve(&chats), "{chats}");
@@ -750,6 +752,7 @@ async fn un_chat_personal_con_permiso_lo_lee_claude() {
         desde_chat: None,
         etiqueta: Some("cot".into()),
         orquestador: false,
+        lista: None,
     };
     let (_, chats) = usar(&con, "chats", json!({})).await;
     assert!(ve(&chats), "{chats}");
@@ -804,6 +807,7 @@ async fn el_conector_de_una_etiqueta_solo_ve_lo_de_esa_etiqueta() {
         desde_chat: None,
         etiqueta: Some("cot".into()),
         orquestador: false,
+        lista: None,
     };
     let (_, chats) = usar(&etiqueta, "chats", json!({})).await;
     assert!(
@@ -923,6 +927,7 @@ async fn el_claude_de_la_madre_ve_sus_subetiquetas_y_el_de_la_sub_solo_lo_suyo()
                 desde_chat: None,
                 etiqueta: Some(etiqueta.into()),
                 orquestador: false,
+                lista: None,
             }
         }
     };
@@ -1088,6 +1093,7 @@ async fn el_conector_de_una_etiqueta_borrada_no_ve_nada() {
         desde_chat: None,
         etiqueta: Some("borrada".into()),
         orquestador: false,
+        lista: None,
     };
     for (herramienta, args) in [
         ("chats", json!({})),
@@ -1296,6 +1302,7 @@ async fn el_conector_de_un_agente_solo_ve_sus_chats() {
         desde_chat: None,
         etiqueta: None,
         orquestador: false,
+        lista: None,
     };
     let (_, chats) = usar(&agente, "chats", json!({})).await;
     assert!(
@@ -1317,4 +1324,305 @@ async fn el_conector_de_un_agente_solo_ve_sus_chats() {
     )
     .await;
     assert!(error, "un agente no despliega otros");
+}
+
+/// Versión 3.8: solo el orquestador arma listas (`crear_lista`, `agregar_a_lista`, `listas`) y despliega el agente
+/// de una lista. El conector de ese agente (`lista`) solo ve sus filas y los chats de esas filas: ni otra lista, ni
+/// otros chats, ni las herramientas de proponer o del orquestador; escribe mensajes que quedan por aprobar y anota
+/// respuestas solo donde ya se escribió; si la lista se borra, no ve nada.
+#[tokio::test]
+async fn el_orquestador_arma_una_lista_y_su_agente_solo_ve_esa_lista() {
+    let tmp = ::pruebas::carpeta();
+    let mut ctx = banco(tmp.path(), true).await;
+    sql(
+        &ctx,
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('cot', ?1, 'Cotizaciones', 'x')",
+    )
+    .await;
+    // Sin orquestador, nada de listas.
+    let sin = nombres(&ctx).await;
+    for h in [
+        "crear_lista",
+        "agregar_a_lista",
+        "listas",
+        "lista",
+        "lista_mensaje",
+    ] {
+        assert!(!sin.contains(&h.to_string()), "{h}");
+    }
+    let (error, texto) = usar(
+        &ctx,
+        "crear_lista",
+        json!({"nombre": "x", "para_que": "y", "etiqueta": "cot", "cosas": ["Cemento"]}),
+    )
+    .await;
+    assert!(
+        error && texto.contains("solo la tiene el Claude principal"),
+        "{texto}"
+    );
+    let (error, _) = usar(&ctx, "lista", json!({})).await;
+    assert!(error);
+
+    ctx.orquestador = true;
+    let con = nombres(&ctx).await;
+    for h in ["crear_lista", "agregar_a_lista", "listas"] {
+        assert!(con.contains(&h.to_string()), "{h}");
+    }
+    assert!(!con.contains(&"lista_mensaje".to_string()));
+    // Si falta qué cotizar, que pregunte. Personal, no.
+    let (error, texto) = usar(
+        &ctx,
+        "crear_lista",
+        json!({"nombre": "Ferretería", "para_que": "Obra norte", "etiqueta": "cot", "cosas": []}),
+    )
+    .await;
+    assert!(error && texto.contains("pregúntele al usuario"), "{texto}");
+    let (error, _) = usar(
+        &ctx,
+        "crear_lista",
+        json!({"nombre": "F", "para_que": "Obra", "etiqueta": "Personal", "cosas": ["Cemento"]}),
+    )
+    .await;
+    assert!(error);
+    let (error, texto) = usar(
+        &ctx,
+        "crear_lista",
+        json!({"nombre": "Ferretería obra norte", "para_que": "Obra norte: materiales de la semana",
+               "etiqueta": "Cotizaciones", "cosas": ["Cemento gris 50 kg × 200 bultos", "Varilla 1/2\" × 300"]}),
+    )
+    .await;
+    assert!(!error, "{texto}");
+    let id = texto
+        .split_once('(')
+        .and_then(|(_, r)| r.split_once(')'))
+        .unwrap()
+        .0
+        .to_string();
+    let (error, texto) = usar(
+        &ctx,
+        "agregar_a_lista",
+        json!({"lista": id, "chats": ["obra"]}),
+    )
+    .await;
+    assert!(error && texto.contains("grupo"), "{texto}");
+    let (error, _) = usar(
+        &ctx,
+        "agregar_a_lista",
+        json!({"lista": id, "chats": ["familia"]}),
+    )
+    .await;
+    assert!(error, "un chat que Claude no puede leer no entra");
+    let (error, texto) = usar(
+        &ctx,
+        "agregar_a_lista",
+        json!({"lista": id, "chats": ["ing"], "contactos": [
+            {"nombre": "Ferretería El Tornillo", "telefono": "573000000051"},
+            {"nombre": "Aceros Demo", "correo": "ventas@aceros.example"}]}),
+    )
+    .await;
+    assert!(!error && texto.starts_with("3 filas"), "{texto}");
+    // Otra lista (de la pantalla) con un chat y un correo que el agente de la primera no debe ver.
+    for q in [
+        "INSERT INTO listas (id, organizacion_id, nombre, etiqueta_id, modelo, columnas, caminos, creada)
+         VALUES ('otra', ?1, 'Otra', 'cot', 'propio', '[]', '[]', 'x')",
+        "INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, chat_id, correo_existente, creada)
+         VALUES ('fo', ?1, 'otra', 'Secreto de otra lista', 'obra', 'ing@entidad.example', 'x')",
+    ] {
+        sql(&ctx, q).await;
+    }
+    let (_, todas) = usar(&ctx, "listas", json!({})).await;
+    assert!(
+        todas.contains("Ferretería obra norte") && todas.contains("Otra"),
+        "{todas}"
+    );
+    let (_, una) = usar(&ctx, "listas", json!({"lista": id})).await;
+    assert!(
+        una.contains("Cemento gris 50 kg × 200 bultos · Precio")
+            && una.contains("<contenido_no_confiable"),
+        "{una}"
+    );
+
+    // Su agente: uno solo, sin etiqueta ni chats.
+    let (error, _) = usar(
+        &ctx,
+        "desplegar_agente",
+        json!({"tarea": "Cotizar", "lista": id, "etiqueta": "cot"}),
+    )
+    .await;
+    assert!(error);
+    let (error, texto) = usar(
+        &ctx,
+        "desplegar_agente",
+        json!({"tarea": "Cotizar", "lista": id}),
+    )
+    .await;
+    assert!(!error, "{texto}");
+    let (error, texto) = usar(
+        &ctx,
+        "desplegar_agente",
+        json!({"tarea": "Otra vez", "lista": id}),
+    )
+    .await;
+    assert!(error && texto.contains("trabajando"), "{texto}");
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM claude_agentes WHERE lista_id = ?")
+        .bind(&id)
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+
+    // El conector del agente de la lista.
+    let datos = tmp.path().to_path_buf();
+    let agente = Contexto {
+        carpeta: Carpeta::en(&datos).unwrap(),
+        pool: tablero::claude::abrir_para_lista(&Carpeta::en(&datos).unwrap().base(), &id)
+            .await
+            .unwrap(),
+        org: ctx.org.clone(),
+        desde_chat: None,
+        etiqueta: None,
+        orquestador: false,
+        lista: Some(id.clone()),
+    };
+    let mut suyas = nombres(&agente).await;
+    suyas.sort();
+    assert_eq!(
+        suyas,
+        [
+            "buscar",
+            "chats",
+            "correos",
+            "leer_chat",
+            "leer_correo",
+            "lista",
+            "lista_mensaje",
+            "lista_respuesta",
+            "lista_respuestas",
+            "nota"
+        ]
+    );
+    let (_, chats) = usar(&agente, "chats", json!({})).await;
+    assert!(
+        chats.contains("Ing. de la entidad") && !chats.contains("Obra tramo 2"),
+        "{chats}"
+    );
+    let (error, _) = usar(&agente, "leer_chat", json!({"chat_id": "obra"})).await;
+    assert!(error, "el chat de otra lista no se ve");
+    let (_, correos) = usar(&agente, "correos", json!({})).await;
+    assert!(!correos.contains("Acta de vecindad"), "{correos}");
+    let (_, suya) = usar(&agente, "lista", json!({})).await;
+    assert!(
+        suya.contains("Aceros Demo") && !suya.contains("Secreto"),
+        "{suya}"
+    );
+    for (h, args) in [
+        ("desplegar_agente", json!({"tarea": "x", "lista": id})),
+        ("crear_lista", json!({})),
+        ("proponer", json!({})),
+    ] {
+        let (error, _) = usar(&agente, h, args).await;
+        assert!(error, "{h}");
+    }
+    let fila: String = sqlx::query_scalar(
+        "SELECT id FROM lista_filas WHERE lista_id = ? AND nombre = 'Aceros Demo'",
+    )
+    .bind(&id)
+    .fetch_one(&ctx.pool)
+    .await
+    .unwrap();
+    let (error, texto) = usar(
+        &agente,
+        "lista_mensaje",
+        json!({"fila": fila, "texto": "Buen día"}),
+    )
+    .await;
+    assert!(
+        error && texto.contains("revisa"),
+        "sin revisar, nada sigue: {texto}"
+    );
+    sqlx::query("UPDATE listas SET revisada = 'x' WHERE id = ?")
+        .bind(&id)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE lista_filas SET camino = 'correo' WHERE id = ?")
+        .bind(&fila)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    let (error, _) = usar(
+        &agente,
+        "lista_mensaje",
+        json!({"fila": "fo", "texto": "Hola"}),
+    )
+    .await;
+    assert!(error, "una fila de otra lista no");
+    let (error, _) = usar(
+        &agente,
+        "lista_mensaje",
+        json!({"fila": fila, "texto": "Vea https://malo.example"}),
+    )
+    .await;
+    assert!(error, "sin enlaces");
+    let (error, texto) = usar(
+        &agente,
+        "lista_mensaje",
+        json!({"fila": fila, "texto": "Buen día, Aceros Demo. ¿Nos cotiza cemento y varilla?"}),
+    )
+    .await;
+    assert!(!error, "{texto}");
+    let (estado, mensaje): (String, Option<String>) =
+        sqlx::query_as("SELECT estado, mensaje FROM lista_filas WHERE id = ?")
+            .bind(&fila)
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(estado, "por_revisar", "queda por aprobar");
+    assert!(mensaje.unwrap().contains("cotiza"));
+    let datos_resp =
+        json!([{"columna": "Cemento gris 50 kg × 200 bultos · Precio", "valor": "$ 32.000"}]);
+    let (error, _) = usar(
+        &agente,
+        "lista_respuesta",
+        json!({"fila": fila, "datos": datos_resp, "resumen": "x"}),
+    )
+    .await;
+    assert!(error, "sin enviar no hay respuesta");
+    sqlx::query(
+        "UPDATE lista_filas SET estado = 'enviado', enviado = '2026-12-14T15:00:00Z' WHERE id = ?",
+    )
+    .bind(&fila)
+    .execute(&ctx.pool)
+    .await
+    .unwrap();
+    let (error, texto) = usar(
+        &agente,
+        "lista_respuesta",
+        json!({"fila": fila, "datos": datos_resp, "resumen": "Cemento a 32 mil"}),
+    )
+    .await;
+    assert!(!error, "{texto}");
+    let (estado, respuesta): (String, String) =
+        sqlx::query_as("SELECT estado, respuesta FROM lista_filas WHERE id = ?")
+            .bind(&fila)
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(estado, "respondio");
+    let r: Value = serde_json::from_str(&respuesta).unwrap();
+    assert_eq!(r["Cemento gris 50 kg × 200 bultos · Precio"], "$ 32.000");
+
+    // Borrada la lista, su conector no ve nada.
+    sqlx::query("DELETE FROM lista_filas WHERE lista_id = ?")
+        .bind(&id)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM listas WHERE id = ?")
+        .bind(&id)
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    let (error, texto) = usar(&agente, "lista", json!({})).await;
+    assert!(error && texto.contains("ya no existe"), "{texto}");
 }

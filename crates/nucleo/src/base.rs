@@ -295,10 +295,11 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 33,
+            ultima, 34,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
-             0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato"
+             0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato, \
+             0034 el agente de una lista"
         );
         // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
         let (archivos, silenciado): (Option<String>, bool) =
@@ -353,6 +354,77 @@ mod pruebas {
         ] {
             sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
         }
+    }
+
+    /// Versión 3.8: la 0034 sobre una base de la 0.3.7 (hasta la 0033) con una lista, sus filas y un agente: todo se
+    /// queda; la lista no es «por cosas», el agente no es de ninguna lista y la fila no tiene aviso. Una lista tiene
+    /// un solo agente.
+    #[tokio::test]
+    async fn la_0034_deja_lo_de_antes_y_un_agente_por_lista() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(33, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO listas (id, organizacion_id, nombre, etiqueta_id, modelo, columnas, caminos, creada)
+             VALUES ('l', ?1, 'Cotizaciones', 'e', 'cotizacion', '[\"Valor\"]', '[]', 'x')",
+            "INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, estado, enviado, creada)
+             VALUES ('f', ?1, 'l', 'Ferretería Uno', 'enviado', '2026-12-01T15:00:00Z', 'x')",
+            "INSERT INTO claude_agentes (id, organizacion_id, chats, tarea, estado, creado)
+             VALUES ('a', ?1, '[\"w\"]', 'Revisar', 'terminado', 'x')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let (cosas, columnas): (bool, String) =
+            sqlx::query_as("SELECT por_cosas, columnas FROM listas WHERE id = 'l'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!((cosas, columnas.as_str()), (false, "[\"Valor\"]"));
+        let (estado, avisado): (String, Option<String>) =
+            sqlx::query_as("SELECT estado, avisado_hasta FROM lista_filas WHERE id = 'f'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!((estado.as_str(), avisado), ("enviado", None));
+        let (lista, aviso, chats): (Option<String>, bool, String) =
+            sqlx::query_as("SELECT lista_id, aviso, chats FROM claude_agentes WHERE id = 'a'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!((lista, aviso, chats.as_str()), (None, false, "[\"w\"]"));
+        // Uno por lista; los que no son de una lista, los que sean.
+        for (id, lista, vale) in [
+            ("b", Some("l"), true),
+            ("c", Some("l"), false),
+            ("d", None, true),
+        ] {
+            let r = sqlx::query(
+                "INSERT INTO claude_agentes (id, organizacion_id, tarea, estado, creado, lista_id)
+                 VALUES (?, ?, 't', 'en_fila', 'x', ?)",
+            )
+            .bind(id)
+            .bind(&o)
+            .bind(lista)
+            .execute(&pool)
+            .await;
+            assert_eq!(r.is_ok(), vale, "{id}");
+        }
+        assert!(
+            sqlx::query("UPDATE claude_agentes SET aviso = 2 WHERE id = 'a'")
+                .execute(&pool)
+                .await
+                .is_err()
+        );
     }
 
     /// La 0015 sobre una base con propuestas: las conserva, acepta las de la nota de cada chat y deja una sola
