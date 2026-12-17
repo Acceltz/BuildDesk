@@ -10,6 +10,7 @@ pub mod copia;
 pub mod envio;
 pub mod evidencia;
 pub mod exportar;
+pub mod listas;
 pub mod propuestas;
 pub mod servicio;
 pub mod sesion;

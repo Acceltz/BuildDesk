@@ -408,60 +408,100 @@ const EN_DATOS: [&str; 20] = [
     "tablero.db-shm",
 ];
 
-/// Las reglas que cierran `raiz` entera, menos el camino hasta `propia` (si está dentro), que queda libre. Claude
-/// Code hace ganar siempre a lo negado, así que no se puede negar la carpeta del programa y abrir una de adentro:
-/// se niega, en cada nivel del camino, cada cosa que no es el paso siguiente (lo que hay, lo que se sabe que habrá
-/// por su nombre, y los archivos sueltos `*.*` y `.*`). Devuelve los patrones (sin `Read(` ni `Edit(`).
+/// Las reglas que cierran `raiz` entera, menos el camino hasta cada una de `propias` (las que estén dentro), que queda
+/// libre. Claude Code hace ganar siempre a lo negado, así que no se puede negar la carpeta del programa y abrir una de
+/// adentro: se niega, en cada nivel del camino, cada cosa que no es un paso siguiente (lo que hay, lo que se sabe que
+/// habrá por su nombre, y los archivos sueltos `*.*` y `.*`). Devuelve los patrones (sin `Read(` ni `Edit(`).
+/// Versión 3.8: varias carpetas abiertas (la del agente de una lista y los documentos de su lista); con una sola,
+/// las mismas reglas de antes.
 fn cerrar(
     raiz: &Path,
-    propia: Option<&Path>,
+    propias: &[&Path],
     conocidos: &dyn Fn(&Path) -> Vec<String>,
     de_buildesk: &dyn Fn(&Path) -> bool,
 ) -> Vec<String> {
-    let Some(resto) = propia.and_then(|p| p.strip_prefix(raiz).ok()) else {
+    let restos: Vec<Vec<String>> = propias
+        .iter()
+        .filter_map(|p| p.strip_prefix(raiz).ok())
+        .map(|r| {
+            r.components()
+                .map(|c| c.as_os_str().to_string_lossy().to_string())
+                .collect()
+        })
+        .collect();
+    if restos.is_empty() {
         return vec![format!("{}/**", patron(raiz))];
-    };
+    }
     let mut fuera = Vec::new();
-    let mut nivel = raiz.to_path_buf();
-    for paso in resto.components() {
-        let paso = paso.as_os_str().to_string_lossy().to_string();
-        let n = patron(&nivel);
-        if !paso.contains('.') {
-            fuera.push(format!("{n}/*.*"));
+    cerrar_nivel(raiz, &restos, conocidos, de_buildesk, &mut fuera);
+    fuera
+}
+
+/// Un nivel de [`cerrar`]: `restos` son los caminos que faltan desde `nivel` hasta cada carpeta abierta.
+fn cerrar_nivel(
+    nivel: &Path,
+    restos: &[Vec<String>],
+    conocidos: &dyn Fn(&Path) -> Vec<String>,
+    de_buildesk: &dyn Fn(&Path) -> bool,
+    fuera: &mut Vec<String>,
+) {
+    // Una carpeta abierta es este mismo nivel: todo lo de adentro queda libre.
+    if restos.iter().any(Vec::is_empty) {
+        return;
+    }
+    let mut pasos: Vec<String> = Vec::new();
+    for r in restos {
+        if !pasos.iter().any(|p| p.eq_ignore_ascii_case(&r[0])) {
+            pasos.push(r[0].clone());
         }
-        if !paso.starts_with('.') {
-            fuera.push(format!("{n}/.*"));
-        }
+    }
+    let n = patron(nivel);
+    if !pasos.iter().any(|p| p.contains('.')) {
+        fuera.push(format!("{n}/*.*"));
+    }
+    if !pasos.iter().any(|p| p.starts_with('.')) {
+        fuera.push(format!("{n}/.*"));
+    }
+    match pasos.as_slice() {
         // Versión 3.7 (n.º 470): donde los nombres los pone solo BuildDesk (las carpetas de cada conversación), no se
         // lista lo que hay: con decenas de agentes la lista no cabía, y una carpeta nueva quedaba abierta.
-        if de_buildesk(&nivel) && nombre_de_buildesk(&paso) {
+        [paso] if de_buildesk(nivel) && nombre_de_buildesk(paso) => {
             // Lo de adentro de lo que tiene punto (arriba se niega solo el nombre), y todo lo que no es `paso`.
             fuera.extend([format!("{n}/*.*/**"), format!("{n}/.*/**")]);
-            for p in todo_menos(&n, &paso) {
+            for p in todo_menos(&n, paso) {
                 fuera.push(format!("{p}/**"));
                 fuera.push(p);
             }
-            nivel.push(&paso);
-            continue;
         }
-        let mut nombres: Vec<String> = std::fs::read_dir(&nivel)
-            .map(|d| {
-                d.flatten()
-                    .map(|e| e.file_name().to_string_lossy().to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
-        nombres.extend(conocidos(&nivel));
-        nombres.sort();
-        nombres.dedup();
-        for nombre in nombres.iter().filter(|x| !x.eq_ignore_ascii_case(&paso)) {
-            let p = patron(&nivel.join(nombre));
-            fuera.push(p.clone());
-            fuera.push(format!("{p}/**"));
+        _ => {
+            let mut nombres: Vec<String> = std::fs::read_dir(nivel)
+                .map(|d| {
+                    d.flatten()
+                        .map(|e| e.file_name().to_string_lossy().to_string())
+                        .collect()
+                })
+                .unwrap_or_default();
+            nombres.extend(conocidos(nivel));
+            nombres.sort();
+            nombres.dedup();
+            for nombre in nombres
+                .iter()
+                .filter(|x| !pasos.iter().any(|p| x.eq_ignore_ascii_case(p)))
+            {
+                let p = patron(&nivel.join(nombre));
+                fuera.push(p.clone());
+                fuera.push(format!("{p}/**"));
+            }
         }
-        nivel.push(&paso);
     }
-    fuera
+    for paso in &pasos {
+        let siguen: Vec<Vec<String>> = restos
+            .iter()
+            .filter(|r| r[0].eq_ignore_ascii_case(paso))
+            .map(|r| r[1..].to_vec())
+            .collect();
+        cerrar_nivel(&nivel.join(paso), &siguen, conocidos, de_buildesk, fuera);
+    }
 }
 
 /// Las carpetas de `datos\` donde cada conversación tiene la suya, con un nombre que pone BuildDesk.
@@ -532,6 +572,19 @@ fn menos(c: char) -> String {
 /// Claude Code y sus ajustes). Claude no puede cambiar los ajustes de su propia carpeta. Versión 3.6 (n.º 405): ni
 /// escribir lo que se saltaría el «sin consola» ([`de_claude_y_de_windows`]).
 fn negado(programa: &Path, datos: &Path, config: &Config, propia: Option<&Path>) -> Vec<String> {
+    negado_con(programa, datos, config, propia, &[])
+}
+
+/// Como [`negado`], con más carpetas abiertas para leer (`mas`: los documentos de una lista, versión 3.8), que no se
+/// niegan aquí; quien las abre decide qué se puede hacer en ellas.
+fn negado_con(
+    programa: &Path,
+    datos: &Path,
+    config: &Config,
+    propia: Option<&Path>,
+    mas: &[&Path],
+) -> Vec<String> {
+    let abiertas: Vec<&Path> = propia.into_iter().chain(mas.iter().copied()).collect();
     let mut niega: Vec<String> = vec!["Bash".into(), "PowerShell".into(), "NotebookEdit".into()];
     let conocidos = |nivel: &Path| -> Vec<String> {
         if nivel == datos {
@@ -548,13 +601,13 @@ fn negado(programa: &Path, datos: &Path, config: &Config, propia: Option<&Path>)
                     .any(|c| f.eq_ignore_ascii_case(*c))
             })
     };
-    let mut fuera = cerrar(programa, propia, &conocidos, &de_buildesk);
+    let mut fuera = cerrar(programa, &abiertas, &conocidos, &de_buildesk);
     if !datos.starts_with(programa) {
-        fuera.extend(cerrar(datos, propia, &conocidos, &de_buildesk));
+        fuera.extend(cerrar(datos, &abiertas, &conocidos, &de_buildesk));
     }
     // Versión 3.7 (n.º 466): el repositorio, solo para escribir (con el camino hasta la carpeta propia libre).
     let codigo = carpeta_del_codigo(programa)
-        .map(|c| cerrar(&c, propia, &conocidos, &de_buildesk))
+        .map(|c| cerrar(&c, &abiertas, &conocidos, &de_buildesk))
         .unwrap_or_default();
     // Las bases (y sus -wal y -shm) en datos, también las que se llamen distinto.
     fuera.push(format!("{}/*.db*", patron(datos)));
@@ -813,6 +866,42 @@ pub fn permisos_vigilante(
     propia: &Path,
     carpetas: &[PathBuf],
 ) -> Value {
+    solo_lectura(programa, datos, config, propia, carpetas, None)
+}
+
+/// Versión 3.8: el agente de una lista. Lo despierta la respuesta de OTRA persona (un proveedor), como al Vigilante,
+/// así que tiene sus mismos permisos de solo lectura: su carpeta (`datos\claude-agentes\<id>`, la única donde
+/// escribe), las carpetas de referencia de la etiqueta de la lista y, además, los documentos de su lista
+/// (`datos\listas\<lista>`, solo leer). Sin WebFetch, sin consola; el conector tapado a su lista (`TABLERO_LISTA`).
+/// «Abrir en terminal» usa estos mismos.
+pub fn permisos_lista(
+    programa: &Path,
+    datos: &Path,
+    config: &Config,
+    propia: &Path,
+    carpetas: &[PathBuf],
+    documentos: &Path,
+) -> Value {
+    solo_lectura(programa, datos, config, propia, carpetas, Some(documentos))
+}
+
+/// La carpeta de los documentos de una lista (`datos\listas\<lista>`).
+pub fn carpeta_lista(datos: &Path, lista: &str) -> PathBuf {
+    let limpio: String = lista
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    datos.join("listas").join(limpio)
+}
+
+fn solo_lectura(
+    programa: &Path,
+    datos: &Path,
+    config: &Config,
+    propia: &Path,
+    carpetas: &[PathBuf],
+    documentos: Option<&Path>,
+) -> Value {
     let suya = patron(propia);
     let mut deja = vec![
         format!("Read({suya}/**)"),
@@ -821,10 +910,19 @@ pub fn permisos_vigilante(
         format!("mcp__{}__*", crate::claude::CONECTOR),
     ];
     deja.extend(carpetas.iter().map(|c| format!("Read({}/**)", patron(c))));
+    deja.extend(documentos.map(|d| format!("Read({}/**)", patron(d))));
     // Versión 3.6 (n.º 404): sin WebFetch, y negado aunque alguien lo agregue a sus herramientas: una dirección web
     // armada con lo que leyó (`https://…/?d=<datos>`) sacaría los datos del usuario del PC.
-    let mut niega = negado(programa, datos, config, Some(propia));
+    let mut niega = negado_con(
+        programa,
+        datos,
+        config,
+        Some(propia),
+        documentos.as_slice(),
+    );
     niega.push("WebFetch".into());
+    // Los documentos de la lista se leen, nunca se escriben.
+    niega.extend(documentos.map(|d| format!("Edit({}/**)", patron(d))));
     json!({
         "autoMemoryEnabled": false,
         "permissions": {

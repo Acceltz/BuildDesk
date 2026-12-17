@@ -97,6 +97,7 @@ async function verLista(id) {
       <button class="btn" id="l-claude" ${v.etiqueta ? "" : "disabled"} title="El Claude de la etiqueta de la lista">${ico("propuestas")}Claude de esta lista</button>
       <button class="btn peligro" id="l-borrar" ${ocupado}>Borrar lista</button></div>
     ${v.trabajando ? `<div class="info mb">Claude está trabajando en esta lista. Puede seguir usando BuildDesk; vuelva en un momento.</div>` : ""}
+    ${bloqueAgente(v)}
 
     <div class="card mb"><h2>1. Documentos</h2>
       <div class="row wrap">
@@ -165,8 +166,22 @@ async function verLista(id) {
   }
 }
 
+// Versión 3.8: el agente de la lista (lo despliega el Claude principal). Su resumen lo escribió un Claude que leyó a
+// los proveedores: siempre escapado.
+const estadoAgente = { en_fila: ["AZUL", "En fila"], trabajando: ["AZUL", "Trabajando"], espera_usuario: ["MAL", "Le pregunta algo"], terminado: ["OK", "Al día"], fallo: ["MAL", "Falló"], detenido: ["GRIS", "Detenido"] };
+function bloqueAgente(v) {
+  const cosas = v.por_cosas && v.columnas.length ? `<div class="small mt"><b>Se cotiza:</b> ${v.columnas.map((c) => esc(c)).join(" · ")}</div>` : "";
+  if (!v.agente) return cosas ? `<div class="card mb">${cosas}</div>` : "";
+  const [color, texto] = estadoAgente[v.agente.estado] || ["GRIS", v.agente.estado];
+  return `<div class="card mb"><div class="row"><b class="grow">Agente de esta lista</b><span class="pill ${color}">${esc(texto)}</span></div>
+    <p class="small muted">Escribe el mensaje de cada uno (usted los aprueba), lee las respuestas y llena el cuadro. Solo ve esta lista y nunca envía nada. Lo de cada proveedor que no contesta en 3 días hábiles vuelve con un recordatorio por aprobar.</p>
+    ${v.agente.resumen ? `<div class="small" style="white-space:pre-wrap">${esc(v.agente.resumen)}</div>` : ""}${cosas}</div>`;
+}
+
 function tablaFilas(v) {
-  if (!v.filas.length) return vacio("reglas", "La tabla está vacía", "Agregue documentos y toque «Leer con Claude».");
+  if (!v.filas.length) return vacio("reglas", "La tabla está vacía", v.por_cosas ? "El Claude principal agrega a quiénes escribirles." : "Agregue documentos y toque «Leer con Claude».");
+  // Versión 3.8: en una lista por cosas, las cosas no son datos de cada fila.
+  v = v.por_cosas ? { ...v, columnas: [] } : v;
   const yaHay = (f) =>
     [f.chat_id ? `<span class="pill OK" title="${esc(f.chat_nombre || "")}">Ya hay chat</span>` : "", f.correo_existente ? `<span class="pill OK" title="${esc(f.correo_existente)}">Ya hay correos</span>` : "", f.whatsapp ? `<span class="pill AZUL">Tiene WhatsApp</span>` : f.whatsapp === "" ? `<span class="pill GRIS">Sin WhatsApp</span>` : ""].join(" ");
   return `<table><thead><tr><th title="Para juntar">Sel.</th><th title="Escribirle">Escribirle</th><th>Nombre</th><th>Teléfonos</th><th>Correos</th>${v.columnas.map((c) => `<th>${esc(c)}</th>`).join("")}<th>De dónde</th>${v.revisada ? "<th>Ya hay</th><th>Camino</th><th>Estado</th>" : ""}<th></th></tr></thead><tbody>
@@ -191,6 +206,7 @@ function eventosTabla(v) {
 }
 
 function editarFila(v, f) {
+  v = v.por_cosas ? { ...v, columnas: [] } : v;
   const campo = (id, rotulo, valor) => `<label class="small mt">${esc(rotulo)}</label><input id="${id}" value="${esc(valor || "")}" style="width:100%">`;
   cajon(
     f ? "Corregir fila" : "Agregar una fila",
@@ -232,7 +248,7 @@ function seccionesRevisada(v) {
       <label class="small mt">Mensaje base (Claude lo adapta a cada uno: su nombre, de dónde salió su contacto y lo de su fila). Sin enlaces.</label>
       <textarea id="l-base" rows="5" style="width:100%">${esc(v.mensaje_base)}</textarea>
       <div class="row wrap mt"><button class="btn" id="l-guardar-base">Guardar</button><button class="btn" id="l-base-claude" ${v.trabajando ? "disabled" : ""}>Pedirle el mensaje base a Claude</button><span class="grow"></span><button class="btn primary" id="l-adaptar" ${v.trabajando ? "disabled" : ""}>Que Claude adapte cada mensaje</button></div>
-      ${conMensaje.length ? `<div class="row mt"><span class="small muted grow">${envioApagado ? "El envío está apagado: copie cada mensaje, envíelo a mano y toque «Ya lo envié»." : "Las listas todavía no envían solas: copie cada mensaje y envíelo a mano."}</span><button class="btn" id="l-aprobar-todos">Aprobar todos</button></div>
+      ${conMensaje.length ? `<div class="row mt"><span class="small muted grow">${envioApagado ? "El envío está apagado: copie cada mensaje, envíelo a mano y toque «Ya lo envié»." : "«Enviar poco a poco» manda los aprobados de a uno, con pausas. También puede copiar cada mensaje y enviarlo a mano."}</span><button class="btn" id="l-aprobar-todos">Aprobar todos</button><button class="btn primary" id="l-poco-a-poco" ${envioApagado || !v.filas.some((f) => f.estado === "listo" && f.mensaje) ? "disabled" : ""}>${ico("enviar")}Enviar poco a poco</button></div>
         ${conMensaje.map((f) => `<div class="card mt" style="padding:10px 12px"><div class="row"><b class="grow">${esc(f.nombre)}</b><span class="small muted">${esc(caminoNombre[f.camino || "sin_camino"])}${f.camino === "whatsapp" ? `: ${esc(f.whatsapp)}` : f.camino === "correo" ? `: ${esc(f.correos[0] || "")}` : f.camino === "correo_existente" ? `: ${esc(f.correo_existente)}` : ""}</span><span class="pill ${estadoFila[f.estado][0]}">${estadoFila[f.estado][1]}</span></div>
           <textarea data-mensaje="${esc(f.id)}" rows="4" style="width:100%;margin-top:6px" ${["enviado", "respondio"].includes(f.estado) ? "disabled" : ""}>${esc(f.mensaje)}</textarea>
           <div class="row wrap">${f.estado === "por_revisar" ? `<button class="btn sm" data-guardar-msj="${esc(f.id)}">Guardar cambio</button><button class="btn sm primary" data-aprobar="${esc(f.id)}">Aprobar</button>` : ""}
@@ -294,6 +310,18 @@ function eventosRevisada(v) {
       }
     })
   );
+  // Versión 3.8: los aprobados («listo» con mensaje y camino) los manda la cola de envío, de a uno; ella marca cada
+  // fila «Enviado» al salir.
+  $("l-poco-a-poco")?.addEventListener("click", async () => {
+    try {
+      await pedir("cola_encolar_lista", { listaId: id });
+      aviso("En cola: BuildDesk los envía de a uno, con pausas. Cada uno queda «Enviado» al salir.");
+      verLista(id);
+    } catch (err) {
+      const msj = String(err?.message ?? err);
+      fallo(/not found|no encontr|unknown|desconoc/i.test(msj) ? "Esta versión de BuildDesk todavía no envía listas poco a poco: copie cada mensaje y envíelo a mano." : err);
+    }
+  });
   document.querySelectorAll("[data-enviar]").forEach((b) => b.addEventListener("click", () => pedir("enviar_fila_lista").catch(fallo)));
   document.querySelectorAll("[data-enviado]").forEach((b) => b.addEventListener("click", () => pedirParaLista(b, "enviado_lista", { fila: b.dataset.enviado }, () => "Anotado: ahora se esperan sus respuestas.")));
   $("l-respuestas").addEventListener("click", (e) => {

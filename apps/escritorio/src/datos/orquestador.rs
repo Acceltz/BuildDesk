@@ -98,9 +98,12 @@ fn item_de_agente(
         (false, "fallo") => ("abierta", Some("Falló")),
         (false, _) => ("abierta", Some("Detenido")),
     };
+    // Versión 3.8: el de una lista lleva el nombre de la lista.
     let alcance = a
-        .etiqueta
-        .clone()
+        .lista
+        .as_ref()
+        .map(|l| format!("lista «{l}»"))
+        .or_else(|| a.etiqueta.clone())
         .unwrap_or_else(|| match a.lista_chats().as_slice() {
             [uno] => chats.get(uno).cloned().unwrap_or_else(|| "1 chat".into()),
             v => format!("{} chats", v.len()),
