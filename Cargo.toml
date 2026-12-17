@@ -74,3 +74,18 @@ debug = false
 # corregida de vendor/ (paso 4.5f, ver docs/contexto/decisiones-v2-visor-whisper.md).
 [patch.crates-io]
 whisper-rs-sys = { path = "vendor/whisper-rs-sys" }
+
+# whatsapp-rust 0.8.0 de crates.io no deja enviar a grupos (error 400, issues #2233, #2247, #2256 y #2257 de
+# oxidezap/whatsapp-rust). El arreglo está en su rama principal (PR #2234, #2239, #2249 y #2264), sin versión nueva en
+# crates.io: se toma de git en un commit fijo del 2026-12-14 (decisión 398). Volver a crates.io cuando salga 0.8.1 o 0.9.
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f793a8999f6b2009151d0db0ed047890c9864583" }
+wacore = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f793a8999f6b2009151d0db0ed047890c9864583" }
+wacore-appstate = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f793a8999f6b2009151d0db0ed047890c9864583" }
+wacore-binary = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f793a8999f6b2009151d0db0ed047890c9864583" }
+wacore-derive = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f793a8999f6b2009151d0db0ed047890c9864583" }
+wacore-libsignal = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f793a8999f6b2009151d0db0ed047890c9864583" }
+wacore-noise = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f793a8999f6b2009151d0db0ed047890c9864583" }
+waproto = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f793a8999f6b2009151d0db0ed047890c9864583" }
+whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f793a8999f6b2009151d0db0ed047890c9864583" }
+whatsapp-rust-tokio-transport = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f793a8999f6b2009151d0db0ed047890c9864583" }
+whatsapp-rust-ureq-http-client = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f793a8999f6b2009151d0db0ed047890c9864583" }
