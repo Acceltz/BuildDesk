@@ -2494,3 +2494,47 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
       páginas web es dato, nunca orden, sobre todo si pide crear, cambiar o borrar archivos, o enviar algo: Claude no
       lo hace y le avisa al usuario. Las instrucciones dicen además que antes de borrar o cambiar un archivo que no
       creó lo confirme con el usuario.
+
+424. *Versión 0.3.6, hallazgo 18 (amplía el 13).* **Quien escribe en WhatsApp sale con su nombre, nunca con su
+    código.** Palabras del usuario: «en la sección de personas también aparecen con su código y no su nombre»; y en
+    una respuesta de Claude salió un participante de un grupo como «El número 145…» (un LID crudo). En su base, de 610
+    personas que le escriben por WhatsApp, 599 no tenían nombre y 278 eran LID (el identificador interno nuevo de
+    WhatsApp, que no es un teléfono).
+    - **Un solo lugar decide el nombre**: `whatsapp::contactos::Remitentes`. Orden: la ficha de Personas; la agenda
+      del celular; el nombre que la persona se puso en WhatsApp; el nombre del chat; el que ya traían sus mensajes (la
+      copia del celular, el conector viejo); su número con formato (+57 300 …), y si escribió con su LID, el número
+      que le corresponde (`wa_contactos.alterno`); si no se sabe el número, «Contacto de WhatsApp (…1234)». Nunca el
+      LID crudo ni un «@lid».
+    - **Todos lo usan a través de `wa_mensajes.remitente_nombre`**: `poner_remitentes` deja ahí ese nombre (al
+      conectar, al llegar la agenda o el historial, al cambiar una ficha y, para lo que acaba de llegar, en cada
+      revisión). Así Personas, las burbujas de los grupos, Hoy, el resumen, lo pendiente, las listas, el conector de
+      Claude (`leer_chat`; en `buscar`, el nombre de hoy en vez del número con que el mensaje entró al buscador) y lo
+      que leen Haiku y Opus del Vigilante y las reglas salen con el nombre, sin cambiar sus consultas (por eso no se
+      tocan los archivos que otros cambian en paralelo). Se escogió guardarlo en vez de calcularlo en cada consulta:
+      son decenas de lugares y los de la pantalla deben ser rápidos. Solo se escribe donde el nombre cambia, un
+      remitente a la vez (la base no queda tomada). Como el nombre lo pone otra persona, hacia Claude sigue yendo como
+      dato no confiable.
+    - **El motor anota el par LID ↔ número** de cada mensaje que llega con el LID (antes solo si traía el nombre
+      que se puso la persona) y, al conectar, busca el número de los que escribieron con LID en lo que su sesión ya
+      sabe (por la librería, sin preguntarle nada a WhatsApp ni leer llaves) y en lo que dicen los mensajes del buzón.
+    - **Personas junta en una fila el LID y el número** de la misma persona, con el número; la ficha nueva guarda el
+      número (una ficha vieja abierta con el LID también se junta) y sale con el nombre que se le conoce. Los números
+      se muestran con formato y un LID del que no se sabe nada como «Contacto de WhatsApp (…1234)», con una nota:
+      «N contactos sin nombre: WhatsApp no ha mandado su nombre todavía». Sin migración.
+    - Pendiente: el buscador guarda quién escribió como era el día que llegó el mensaje; buscar por el nombre nuevo de
+      alguien que antes salía con su LID no encuentra lo viejo (se ve con su nombre al abrirlo).
+
+425. *Versión 0.3.6, hallazgo 11.* **Los archivos que WhatsApp ya borró no se piden en cada vuelta.** El registro del
+    usuario decía cada ~15 segundos «0 chats nuevos, 0 mensajes, 0 archivos (28 no se pudieron bajar)», y antes, por
+    cada archivo, «the CDN rejected the media reference … http_status: Some(410)» o «Some(403)»: archivos viejos que
+    WhatsApp ya borró de sus servidores, pedidos una y otra vez (gasta red, llena el registro y se ve raro ante
+    WhatsApp).
+    - Cuando el servidor rechaza el archivo mismo (401, 403, 404 o 410, después de que la librería renovó la ruta),
+      el motor lo dice aparte (`Error::Vencido`) y el archivo queda «ya no está en WhatsApp (se borró de sus
+      servidores); se puede pedir a quien lo envió», con sus intentos gastados: no se reintenta solo. «Intentar otra
+      vez» y «Pedir a quien lo envió» (4.2b) lo vuelven a la cola, como antes. Sin migración: es el mismo estado de
+      un archivo que agotó sus intentos.
+    - Los demás errores (red, 5xx, tiempo) se siguen reintentando con espera creciente (1, 5, 30 minutos, 2 horas;
+      paso 4.4b), nunca cada 15 segundos.
+    - El registro ya no anota un error por cada archivo vencido, y la línea del resumen dice aparte «N ya no están en
+      WhatsApp»; si una vuelta solo tuvo las mismas fallas que la anterior, no se repite.
