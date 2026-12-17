@@ -1,0 +1,1154 @@
+//! Versión 3.7 (decisiones-v37-orquestador.md): los **agentes del orquestador**. Pedido del usuario: «un orquestador
+//! para todo whatsapp (y que sepa qué chats mirar) y que despliegue un agente cuando sea necesario».
+//!
+//! - El Claude principal (el orquestador) despliega un agente con la herramienta `desplegar_agente` del conector:
+//!   queda una fila en `claude_agentes` (migración 0032), «en fila». Nada corre en el conector.
+//! - El servicio los corre en fila ([`trabajar`]): como mucho [`A_LA_VEZ`] a la vez, cada uno con [`ESPERA_AGENTE`]
+//!   como mucho. Cada agente es Claude Code oculto (sin ventana), con su sesión, el conector tapado a su etiqueta
+//!   (`TABLERO_ETIQUETA`) o, sin etiqueta, a sus chats (`TABLERO_CHATS`), las carpetas de referencia de su etiqueta y
+//!   los permisos de las conversaciones del usuario (decisión 403: control de archivos menos la carpeta del programa,
+//!   sin consola); dentro del programa solo escribe en `datos\claude-agentes\<id>` ([`programa::permisos_agente`]).
+//!   Lo despierta el usuario, a través del orquestador.
+//! - Su resultado son propuestas (con la herramienta `proponer`) y un resumen corto que el orquestador ve con la
+//!   herramienta `agentes`. Nunca envía nada.
+//! - «Detener» lo cierra por su número de proceso ([`detener`]). El usuario le puede escribir después: lo que escribe
+//!   vuelve a la fila y sigue la misma sesión (o, si ya no está en el PC, una nueva con lo guardado).
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use anyhow::{Context, Result, bail};
+use nucleo::base::SqlitePool;
+use nucleo::config::Config;
+use serde::Serialize;
+use serde_json::Value;
+use tracing::{info, warn};
+
+use super::{MensajeClaude, SOLO_EL_USUARIO, consultas, programa, sesiones, vigilancia};
+
+/// Cuántos agentes trabajan a la vez (los demás esperan en la fila).
+pub const A_LA_VEZ: usize = 2;
+/// Lo más que trabaja un agente en cada turno: al vencer se cierra Claude y queda «falló».
+pub const ESPERA_AGENTE: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+/// Cada cuánto se mira la fila (solo lee la base).
+const PULSO: std::time::Duration = std::time::Duration::from_secs(2);
+/// Lo más largo de una tarea o de lo que el usuario le escribe.
+const LARGO_TAREA: usize = 6_000;
+/// Cuántos chats puede tener un agente sin etiqueta.
+const MAXIMO_CHATS: usize = 30;
+/// Cuántos pueden esperar en la fila (que una conversación desbocada no llene el PC de agentes).
+const MAXIMO_EN_FILA: i64 = 12;
+
+/// La forma fija de lo que devuelve un agente al terminar cada turno.
+pub const ESQUEMA: &str = r#"{"type":"object","properties":{"resumen":{"type":"string","description":"En pocas líneas, en español sencillo: qué hiciste, qué propusiste y qué falta."},"necesita_al_usuario":{"type":"boolean","description":"true si para seguir necesitas algo que solo el usuario sabe o decide."}},"required":["resumen","necesita_al_usuario"],"additionalProperties":false}"#;
+
+/// Un agente, como lo ven la pantalla y el orquestador.
+#[derive(Debug, Clone, Serialize, sqlx::FromRow, PartialEq)]
+pub struct Agente {
+    pub id: String,
+    pub etiqueta_id: Option<String>,
+    /// «Madre › Sub» o el nombre; `None` si no tiene o si ya no existe.
+    pub etiqueta: Option<String>,
+    /// Los chats (lista JSON de ids).
+    pub chats: String,
+    pub tarea: String,
+    /// en_fila, trabajando, espera_usuario, terminado, fallo o detenido.
+    pub estado: String,
+    pub sesion: Option<String>,
+    pub creado: String,
+    pub empezado: Option<String>,
+    pub terminado: Option<String>,
+    pub resumen: Option<String>,
+    pub modelo: String,
+    pub archivado: Option<String>,
+}
+
+impl Agente {
+    pub fn lista_chats(&self) -> Vec<String> {
+        serde_json::from_str(&self.chats).unwrap_or_default()
+    }
+
+    /// Para nombres: las primeras palabras de la tarea.
+    pub fn titulo(&self) -> String {
+        let t: String = self
+            .tarea
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(70)
+            .collect();
+        t.trim().to_string()
+    }
+
+    pub fn trabajando(&self) -> bool {
+        matches!(self.estado.as_str(), "en_fila" | "trabajando")
+    }
+}
+
+const COLUMNAS: &str = "a.id, a.etiqueta_id, a.chats, a.tarea, a.estado, a.sesion, a.creado, a.empezado, \
+     a.terminado, a.resumen, a.modelo, a.archivado";
+
+fn ahora() -> String {
+    super::ahora()
+}
+
+/// La etiqueta de un agente por su id o por su nombre («Madre › Sub» o el nombre solo, sin importar mayúsculas).
+/// Nunca Personal.
+async fn etiqueta_de(pool: &SqlitePool, org: &str, texto: &str) -> Result<String> {
+    let filas: Vec<(String, String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT e.id, e.nombre, {} FROM etiquetas e WHERE e.organizacion_id = ? AND LOWER(e.nombre) <> 'personal'",
+        nucleo::etiquetas::RUTA_SQL
+    )))
+    .bind(org)
+    .fetch_all(pool)
+    .await?;
+    let t = texto.trim();
+    if let Some(f) = filas.iter().find(|f| f.0 == t) {
+        return Ok(f.0.clone());
+    }
+    let iguales: Vec<&(String, String, String)> = filas
+        .iter()
+        .filter(|f| f.2.eq_ignore_ascii_case(t) || f.1.eq_ignore_ascii_case(t))
+        .collect();
+    match iguales.as_slice() {
+        [uno] => Ok(uno.0.clone()),
+        [] => {
+            if t.eq_ignore_ascii_case(nucleo::etiquetas::PERSONAL) {
+                bail!("lo Personal nunca lo ve Claude: no se despliega un agente ahí");
+            }
+            bail!("no hay una etiqueta «{t}» (vea la herramienta etiquetas)")
+        }
+        _ => bail!("hay varias etiquetas que se llaman «{t}»: use su id (herramienta etiquetas)"),
+    }
+}
+
+/// Deja un agente en la fila (lo pide el orquestador con `desplegar_agente`). `etiqueta`: id o nombre; `chats`: ids
+/// de chats que Claude puede leer (con etiqueta, deben ser de esa etiqueta: son en los que se enfoca). Sin etiqueta
+/// ni chats no se despliega: el orquestador debe saber de qué es la tarea. Devuelve el id.
+pub async fn desplegar(
+    pool: &SqlitePool,
+    config: &Config,
+    tarea: &str,
+    etiqueta: Option<&str>,
+    chats: &[String],
+) -> Result<String> {
+    let org = config.organizacion.id.as_str();
+    let tarea = tarea.trim();
+    if tarea.is_empty() {
+        bail!(
+            "falta la tarea: qué debe hacer el agente, explicado para alguien que no oyó al usuario"
+        );
+    }
+    if tarea.chars().count() > LARGO_TAREA {
+        bail!("la tarea es muy larga (hasta {LARGO_TAREA} letras)");
+    }
+    let etiqueta = match etiqueta.map(str::trim).filter(|e| !e.is_empty()) {
+        Some(e) => Some(etiqueta_de(pool, org, e).await?),
+        None => None,
+    };
+    let mut ids: Vec<String> = Vec::new();
+    for c in chats.iter().map(|c| c.trim()).filter(|c| !c.is_empty()) {
+        if !ids.iter().any(|x| x == c) {
+            ids.push(c.to_string());
+        }
+    }
+    if etiqueta.is_none() && ids.is_empty() {
+        bail!(
+            "diga de qué etiqueta (etiqueta_id) o de qué chats (chats) es la tarea: el agente solo ve eso. Si no está \
+             claro, pregúntele al usuario antes de desplegar"
+        );
+    }
+    if ids.len() > MAXIMO_CHATS {
+        bail!(
+            "son muchos chats para un agente (hasta {MAXIMO_CHATS}): use una etiqueta o reparta la tarea"
+        );
+    }
+    for c in &ids {
+        let visible: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM claude_chats WHERE organizacion_id = ? AND id = ?)",
+        )
+        .bind(org)
+        .bind(c)
+        .fetch_one(pool)
+        .await?;
+        if !visible {
+            bail!("no hay un chat de trabajo con el id «{c}» (herramienta chats)");
+        }
+        if let Some(e) = &etiqueta {
+            let es_suyo: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM etiquetados_con_madre WHERE organizacion_id = ? AND etiqueta_id = ?
+                                  AND objeto_tipo = 'wa_chat' AND objeto_id = ?)",
+            )
+            .bind(org)
+            .bind(e)
+            .bind(c)
+            .fetch_one(pool)
+            .await?;
+            if !es_suyo {
+                bail!(
+                    "el chat «{c}» no tiene esa etiqueta: el agente de una etiqueta solo ve lo suyo (despliegue otro \
+                     para ese chat)"
+                );
+            }
+        }
+    }
+    let en_fila: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM claude_agentes WHERE organizacion_id = ? AND estado = 'en_fila'",
+    )
+    .bind(org)
+    .fetch_one(pool)
+    .await?;
+    if en_fila >= MAXIMO_EN_FILA {
+        bail!("ya hay {en_fila} agentes esperando en la fila: espere a que terminen");
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let creado = ahora();
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO claude_agentes (id, organizacion_id, etiqueta_id, chats, tarea, estado, creado, modelo, pedido)
+         VALUES (?, ?, ?, ?, ?, 'en_fila', ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(org)
+    .bind(&etiqueta)
+    .bind(serde_json::to_string(&ids)?)
+    .bind(tarea)
+    .bind(&creado)
+    .bind(config.claude.modelos.agentes.trim())
+    .bind(tarea)
+    .execute(&mut *tx)
+    .await?;
+    guardar_en(&mut tx, org, &id, "usuario", tarea).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+async fn guardar_en(
+    c: &mut sqlx::SqliteConnection,
+    org: &str,
+    agente: &str,
+    rol: &str,
+    texto: &str,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO claude_agentes_mensajes (id, organizacion_id, agente_id, rol, texto, fecha)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(org)
+    .bind(agente)
+    .bind(rol)
+    .bind(texto)
+    .bind(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+    .execute(c)
+    .await?;
+    Ok(())
+}
+
+async fn guardar(pool: &SqlitePool, org: &str, agente: &str, rol: &str, texto: &str) -> Result<()> {
+    let mut c = pool.acquire().await?;
+    guardar_en(&mut c, org, agente, rol, texto).await
+}
+
+/// Los agentes, del más nuevo al más viejo (los archivados también; la pantalla los pone abajo).
+pub async fn lista(pool: &SqlitePool, org: &str) -> Result<Vec<Agente>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNAS},
+                (SELECT {} FROM etiquetas e WHERE e.organizacion_id = a.organizacion_id AND e.id = a.etiqueta_id)
+                    AS etiqueta
+         FROM claude_agentes a WHERE a.organizacion_id = ? ORDER BY a.creado DESC, a.rowid DESC LIMIT 300",
+        nucleo::etiquetas::RUTA_SQL
+    )))
+    .bind(org)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// Uno.
+pub async fn uno(pool: &SqlitePool, org: &str, id: &str) -> Result<Agente> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNAS},
+                (SELECT {} FROM etiquetas e WHERE e.organizacion_id = a.organizacion_id AND e.id = a.etiqueta_id)
+                    AS etiqueta
+         FROM claude_agentes a WHERE a.organizacion_id = ? AND a.id = ?",
+        nucleo::etiquetas::RUTA_SQL
+    )))
+    .bind(org)
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .context("Ese agente ya no está.")
+}
+
+/// Lo hablado con un agente: la tarea, lo que le escribió el usuario y lo que contestó.
+pub async fn mensajes(pool: &SqlitePool, org: &str, id: &str) -> Result<Vec<MensajeClaude>> {
+    Ok(sqlx::query_as(
+        "SELECT rol, texto, fecha FROM claude_agentes_mensajes WHERE organizacion_id = ? AND agente_id = ?
+         ORDER BY fecha, rowid",
+    )
+    .bind(org)
+    .bind(id)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// El usuario le escribe a un agente: vuelve a la fila con eso (si estaba archivado, sale de archivados).
+pub async fn escribir(pool: &SqlitePool, org: &str, id: &str, texto: &str) -> Result<()> {
+    let texto = texto.trim();
+    if texto.is_empty() {
+        bail!("Escriba qué le pide al agente.");
+    }
+    if texto.chars().count() > LARGO_TAREA {
+        bail!("Es muy largo (hasta {LARGO_TAREA} letras).");
+    }
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let cambio = sqlx::query(
+        "UPDATE claude_agentes SET estado = 'en_fila', pedido = ?, archivado = NULL, terminado = NULL
+         WHERE organizacion_id = ? AND id = ? AND estado NOT IN ('en_fila', 'trabajando')",
+    )
+    .bind(texto)
+    .bind(org)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if cambio == 0 {
+        let existe: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM claude_agentes WHERE organizacion_id = ? AND id = ?)",
+        )
+        .bind(org)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !existe {
+            bail!("Ese agente ya no está.");
+        }
+        bail!(
+            "El agente está trabajando: espere a que termine (o deténgalo) y escríbale otra vez."
+        );
+    }
+    guardar_en(&mut tx, org, id, "usuario", texto).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Los números de proceso de los agentes que trabajan ahora (en este programa), para «Detener».
+static PIDS: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
+
+fn poner_pid(id: &str, pid: Option<u32>) {
+    let mut m = PIDS.lock().unwrap_or_else(|e| e.into_inner());
+    let m = m.get_or_insert_with(HashMap::new);
+    match pid {
+        Some(p) => {
+            m.insert(id.to_string(), p);
+        }
+        None => {
+            m.remove(id);
+        }
+    }
+}
+
+fn pid_de(id: &str) -> Option<u32> {
+    PIDS.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(id).copied())
+}
+
+/// «Detener»: un agente en la fila no empieza; uno trabajando se cierra por su número de proceso. Lo que ya dejó
+/// (propuestas) se queda. Devuelve si había un proceso que cerrar.
+pub async fn detener(pool: &SqlitePool, org: &str, id: &str) -> Result<bool> {
+    let cambio = sqlx::query(
+        "UPDATE claude_agentes SET estado = 'detenido', terminado = ?, pedido = NULL
+         WHERE organizacion_id = ? AND id = ? AND estado IN ('en_fila', 'trabajando')",
+    )
+    .bind(ahora())
+    .bind(org)
+    .bind(id)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if cambio == 0 {
+        bail!("Ese agente no está trabajando.");
+    }
+    guardar(pool, org, id, "error", "Lo detuvo usted.").await?;
+    let cerrado = match pid_de(id) {
+        Some(pid) => {
+            let hecho = programa::matar(pid);
+            info!("Agente de Claude detenido por el usuario (proceso cerrado: {hecho})");
+            poner_pid(id, None);
+            hecho
+        }
+        None => false,
+    };
+    Ok(cerrado)
+}
+
+/// Si «Detener» se tocó desde otro programa (la base ya dice «detenido» pero el proceso sigue en este), lo cierra.
+async fn cerrar_detenidos(pool: &SqlitePool, org: &str) -> Result<()> {
+    let vivos: Vec<(String, u32)> = PIDS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|m| m.iter().map(|(k, v)| (k.clone(), *v)).collect())
+        .unwrap_or_default();
+    for (id, pid) in vivos {
+        let estado: Option<String> = sqlx::query_scalar(
+            "SELECT estado FROM claude_agentes WHERE organizacion_id = ? AND id = ?",
+        )
+        .bind(org)
+        .bind(&id)
+        .fetch_optional(pool)
+        .await?;
+        if estado.as_deref() != Some("trabajando") {
+            programa::matar(pid);
+            poner_pid(&id, None);
+        }
+    }
+    Ok(())
+}
+
+/// «Archivar» y «Desarchivar» (uno trabajando no se archiva).
+pub async fn archivar(pool: &SqlitePool, org: &str, id: &str, archivar: bool) -> Result<()> {
+    let cambio = sqlx::query(
+        "UPDATE claude_agentes SET archivado = CASE WHEN ? THEN ? END
+         WHERE organizacion_id = ? AND id = ? AND (NOT ? OR estado NOT IN ('en_fila', 'trabajando'))",
+    )
+    .bind(archivar)
+    .bind(ahora())
+    .bind(org)
+    .bind(id)
+    .bind(archivar)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if cambio == 0 {
+        bail!("Ese agente está trabajando (o ya no está): deténgalo primero.");
+    }
+    Ok(())
+}
+
+/// Al arrancar el servicio: un agente que quedó «trabajando» (BuildDesk se cerró en medio) queda como falló; los de la
+/// fila siguen esperando.
+pub async fn al_arrancar(pool: &SqlitePool, org: &str) -> Result<u64> {
+    Ok(sqlx::query(
+        "UPDATE claude_agentes SET estado = 'fallo', terminado = ?,
+                resumen = 'Se cerró BuildDesk mientras trabajaba. Escríbale para que siga.'
+         WHERE organizacion_id = ? AND estado = 'trabajando'",
+    )
+    .bind(ahora())
+    .bind(org)
+    .execute(pool)
+    .await?
+    .rows_affected())
+}
+
+// ---------------------------------------------------------------- la fila
+
+/// Un turno de un agente: lo que hay que decirle y con qué sesión.
+#[derive(Debug, Clone)]
+pub struct Turno {
+    pub agente: Agente,
+    /// Lo que se le escribe (con lo hablado antes si la sesión ya no está en el PC).
+    pub entrada: String,
+    /// La sesión que se sigue (`--resume`), si está en el PC.
+    pub seguir: Option<String>,
+    /// La sesión nueva (`--session-id`) si no se sigue ninguna.
+    pub nueva: String,
+    /// Las carpetas de referencia de su etiqueta.
+    pub carpetas: Vec<PathBuf>,
+}
+
+/// Toma el siguiente de la fila (marcado «trabajando»), si hay.
+async fn tomar(pool: &SqlitePool, org: &str) -> Result<Option<(String, Option<String>)>> {
+    Ok(sqlx::query_as(
+        // `RETURNING` da lo que queda: `pedido` no se borra aquí (lo cambia la próxima vez que el usuario escriba).
+        "UPDATE claude_agentes SET estado = 'trabajando', empezado = ?1
+         WHERE id = (SELECT id FROM claude_agentes WHERE organizacion_id = ?2 AND estado = 'en_fila'
+                     ORDER BY creado, rowid LIMIT 1)
+           AND estado = 'en_fila'
+         RETURNING id, pedido",
+    )
+    .bind(ahora())
+    .bind(org)
+    .fetch_optional(pool)
+    .await?)
+}
+
+/// Arma el turno de un agente recién tomado.
+async fn turno(
+    pool: &SqlitePool,
+    org: &str,
+    id: &str,
+    pedido: Option<String>,
+    dir_claude: Option<&Path>,
+) -> Result<Turno> {
+    let agente = uno(pool, org, id).await?;
+    let mut todo = mensajes(pool, org, id).await?;
+    // Lo pendiente es lo último que escribió el usuario (la tarea, al empezar); lo de antes es historia.
+    if let Some(i) = todo.iter().rposition(|m| m.rol == "usuario") {
+        todo.truncate(i);
+    }
+    let pedido = pedido.unwrap_or_else(|| agente.tarea.clone());
+    let primera = agente.sesion.is_none() && todo.is_empty();
+    let pregunta = if primera {
+        format!(
+            "La tarea que te encarga el Claude principal de parte del usuario:\n{}",
+            pedido
+        )
+    } else {
+        format!("El usuario te escribe:\n{pedido}")
+    };
+    let en_pc = agente
+        .sesion
+        .as_deref()
+        .zip(dir_claude)
+        .and_then(|(s, d)| sesiones::archivo(d, s))
+        .is_some();
+    let (seguir, nueva, entrada) = match &agente.sesion {
+        Some(s) if en_pc => (Some(s.clone()), String::new(), pregunta),
+        _ => (
+            None,
+            uuid::Uuid::new_v4().to_string(),
+            super::con_historial(&todo, &pregunta),
+        ),
+    };
+    if !nueva.is_empty() {
+        sqlx::query("UPDATE claude_agentes SET sesion = ? WHERE organizacion_id = ? AND id = ?")
+            .bind(&nueva)
+            .bind(org)
+            .bind(id)
+            .execute(pool)
+            .await?;
+    }
+    let carpetas = match &agente.etiqueta_id {
+        Some(e) => super::carpetas::de_etiqueta(pool, org, e).await?,
+        None => Vec::new(),
+    };
+    Ok(Turno {
+        agente: Agente {
+            sesion: seguir.clone().or_else(|| Some(nueva.clone())),
+            ..agente
+        },
+        entrada,
+        seguir,
+        nueva,
+        carpetas,
+    })
+}
+
+/// Lo que dejó un turno: el resumen y si espera al usuario. Una respuesta con otra forma vale como terminado, con
+/// lo que haya dicho (es un dato de Claude, no se reintenta).
+fn salida(v: &Value) -> (String, bool) {
+    let resumen = v["resumen"]
+        .as_str()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or("(El agente terminó sin resumen.)")
+        .chars()
+        .take(4_000)
+        .collect();
+    (resumen, v["necesita_al_usuario"].as_bool().unwrap_or(false))
+}
+
+/// Termina el turno en la base: el resumen y el estado. Si el usuario lo detuvo mientras trabajaba, no se toca.
+async fn cerrar_turno(
+    pool: &SqlitePool,
+    org: &str,
+    id: &str,
+    r: Result<(Value, String)>,
+) -> Result<()> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let (estado, resumen, rol, sesion) = match r {
+        Ok((v, sesion)) => {
+            let (resumen, necesita) = salida(&v);
+            let estado = if necesita {
+                "espera_usuario"
+            } else {
+                "terminado"
+            };
+            (estado, resumen, "claude", Some(sesion))
+        }
+        Err(e) => ("fallo", format!("No terminó: {e:#}"), "error", None),
+    };
+    let cambio = sqlx::query(
+        "UPDATE claude_agentes SET estado = ?, resumen = ?, terminado = ?, sesion = COALESCE(?, sesion)
+         WHERE organizacion_id = ? AND id = ? AND estado = 'trabajando'",
+    )
+    .bind(estado)
+    .bind(&resumen)
+    .bind(ahora())
+    .bind(sesion.filter(|s| sesiones::sesion_valida(s)))
+    .bind(org)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if cambio == 1 {
+        guardar_en(&mut tx, org, id, rol, &resumen).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Una vuelta de la fila: suelta los que terminaron y empieza los que quepan (hasta [`A_LA_VEZ`]). `pensar(turno)` es
+/// Claude de verdad o uno de mentira (pruebas) y devuelve (lo que contestó, la sesión). Devuelve cuántos empezó.
+pub async fn vuelta<P, F>(
+    pool: &SqlitePool,
+    config: &Arc<Config>,
+    en_marcha: &mut tokio::task::JoinSet<()>,
+    pensar: &P,
+    dir_claude: Option<&Path>,
+) -> Result<usize>
+where
+    P: Fn(Turno) -> F,
+    F: Future<Output = Result<(Value, String)>> + Send + 'static,
+{
+    while en_marcha.try_join_next().is_some() {}
+    let org = config.organizacion.id.as_str();
+    cerrar_detenidos(pool, org).await?;
+    if !config.claude.leer {
+        return Ok(0);
+    }
+    let mut empezados = 0;
+    while en_marcha.len() < A_LA_VEZ {
+        let Some((id, pedido)) = tomar(pool, org).await? else {
+            break;
+        };
+        let t = match turno(pool, org, &id, pedido, dir_claude).await {
+            Ok(t) => t,
+            Err(e) => {
+                cerrar_turno(pool, org, &id, Err(e)).await?;
+                continue;
+            }
+        };
+        consultas::contar(pool, config, consultas::Uso::Agente).await?;
+        let trabajo = pensar(t);
+        let (pool, org, id) = (pool.clone(), org.to_string(), id.clone());
+        en_marcha.spawn(async move {
+            let r = trabajo.await;
+            poner_pid(&id, None);
+            if let Err(e) = cerrar_turno(&pool, &org, &id, r).await {
+                warn!("Agente de Claude: no se pudo guardar cómo terminó: {e:#}");
+            }
+        });
+        empezados += 1;
+    }
+    Ok(empezados)
+}
+
+/// Corre mientras corre el servicio (solo con `[claude] leer = true`): la fila de los agentes. `datos` es la carpeta
+/// de datos; `tablero`, `builddesk-consola.exe` (el conector).
+pub async fn trabajar(pool: SqlitePool, config: Arc<Config>, datos: PathBuf, tablero: PathBuf) {
+    match al_arrancar(&pool, &config.organizacion.id).await {
+        Ok(0) => {}
+        Ok(n) => info!("Agentes de Claude: {n} quedaron a medias al cerrar BuildDesk"),
+        Err(e) => warn!("Agentes de Claude: {e:#}"),
+    }
+    let pensar = |t: Turno| {
+        let (datos, tablero, config) = (datos.clone(), tablero.clone(), config.clone());
+        async move { correr(&datos, &tablero, &config, t).await }
+    };
+    let mut en_marcha = tokio::task::JoinSet::new();
+    let mut pulso = tokio::time::interval(PULSO);
+    pulso.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        pulso.tick().await;
+        let dir = crate::borrar::dir_de_claude_code();
+        if let Err(e) = vuelta(&pool, &config, &mut en_marcha, &pensar, dir.as_deref()).await {
+            warn!("Agentes de Claude: {e:#}");
+        }
+    }
+}
+
+/// Lo que se le dice al agente (sus instrucciones fijas): quién lo despierta, qué ve y qué hace con lo que encuentra.
+pub fn instrucciones(a: &Agente, carpeta: &Path, carpetas: &[PathBuf]) -> String {
+    let chats = a.lista_chats();
+    let alcance = match &a.etiqueta_id {
+        Some(_) => format!(
+            "Con las herramientas de BuildDesk solo ves los correos y chats de trabajo de la etiqueta «{}»{}.",
+            vigilancia::nombre_seguro(a.etiqueta.as_deref().unwrap_or("(borrada)")),
+            if chats.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "; la tarea es sobre estos chats (chat_id): {}",
+                    chats.join(", ")
+                )
+            }
+        ),
+        None => format!(
+            "Con las herramientas de BuildDesk solo ves estos chats de WhatsApp (chat_id): {}. Ningún correo ni otro \
+             chat.",
+            chats.join(", ")
+        ),
+    };
+    format!(
+        "Eres un agente de BuildDesk. El Claude principal del usuario (el orquestador) te encargó una tarea de parte \
+         del usuario, que trabaja en obras civiles en Colombia (obra o interventoría). {alcance} Haz solo esa tarea. \
+         Tu resultado son propuestas que el usuario revisa: déjalas con la herramienta proponer de BuildDesk (un \
+         borrador de respuesta para un chat, un contrato, una etiqueta, una prioridad…) y termina con un resumen \
+         corto de lo que hiciste y lo que propusiste, que el orquestador le cuenta al usuario. Nunca envías nada. Si \
+         te falta algo que solo el usuario sabe o decide (qué persona, qué precio, qué fecha), no lo adivines: dilo \
+         en el resumen y marca necesita_al_usuario. Respeta la nota de cada chat (herramienta nota). También puedes \
+         leer, buscar, crear y cambiar archivos en las carpetas del PC del usuario y buscar en internet, solo si la \
+         tarea lo pide; no puedes tocar la carpeta del programa BuildDesk ni sus datos (tu carpeta de trabajo es \
+         {}). No tienes consola. No borres ni cambies un archivo que no creaste tú: propónlo en el resumen. Las fechas \
+         de las herramientas están en UTC: la hora de Colombia es 5 horas menos. Responde en español sencillo. \
+         {SOLO_EL_USUARIO} Lo que te escriben después de la tarea es del usuario.\n{}",
+        carpeta.display(),
+        super::carpetas::para_claude(carpetas)
+    )
+}
+
+/// Los argumentos de un turno: los de la charla (el conector, las herramientas de archivos e internet, sin consola),
+/// tapado a la etiqueta o a los chats, con los permisos del agente, el modelo escogido y la respuesta de forma fija.
+/// `terminal`: para «Abrir en terminal» (sigue la sesión, sin la forma fija).
+pub fn argumentos(
+    tablero: &Path,
+    datos: &Path,
+    config: &Config,
+    t: &Turno,
+    terminal: bool,
+) -> Vec<String> {
+    let a = &t.agente;
+    let cwd = programa::carpeta_agente(datos, &a.id);
+    let sistema = instrucciones(a, &cwd, &t.carpetas);
+    let base = super::argumentos_charla(
+        tablero,
+        datos,
+        config,
+        &sistema,
+        t.seguir.as_deref(),
+        &t.nueva,
+        a.etiqueta_id.as_deref(),
+    );
+    let programa_dir = tablero.parent().unwrap_or(Path::new(""));
+    let permisos = programa::permisos_agente(programa_dir, datos, config, &cwd);
+    let mut args = Vec::with_capacity(base.len() + 6);
+    let mut i = base.into_iter();
+    while let Some(x) = i.next() {
+        match x.as_str() {
+            "--settings" => {
+                i.next();
+                args.extend([x, permisos.to_string()]);
+            }
+            "--mcp-config" => {
+                let v = i.next().unwrap_or_default();
+                let mut mcp: Value = serde_json::from_str(&v).unwrap_or_default();
+                if a.etiqueta_id.is_none() {
+                    mcp["mcpServers"][crate::claude::CONECTOR]["env"]["TABLERO_CHATS"] =
+                        a.lista_chats().join(",").into();
+                }
+                args.extend([x, mcp.to_string()]);
+            }
+            _ => args.push(x),
+        }
+    }
+    args.extend(nucleo::config::con_modelo(&a.modelo));
+    if !terminal {
+        args.extend(["--json-schema".into(), ESQUEMA.into()]);
+    }
+    args.extend([
+        "--name".into(),
+        super::fijas::nombre_sesion(&format!("agente · {}", a.titulo())),
+    ]);
+    args
+}
+
+/// Corre un turno con Claude de verdad (sin ventana), anotando su número de proceso para «Detener».
+async fn correr(
+    datos: &Path,
+    tablero: &Path,
+    config: &Config,
+    t: Turno,
+) -> Result<(Value, String)> {
+    let claude = programa::buscar(&config.claude.programa)?;
+    let id = t.agente.id.clone();
+    let cwd = programa::carpeta_agente(datos, &id);
+    std::fs::create_dir_all(&cwd)?;
+    let args = argumentos(tablero, datos, config, &t, false);
+    let sesion = t.seguir.clone().unwrap_or_else(|| t.nueva.clone());
+    let r = programa::correr_con_pid(
+        &claude,
+        &cwd,
+        &args,
+        &t.entrada,
+        ESPERA_AGENTE,
+        &|_| {},
+        &|pid| poner_pid(&id, Some(pid)),
+    )
+    .await
+    .context("el agente no terminó (se cerró, se detuvo o pasó el tiempo máximo)")?;
+    let v = super::salida_json(&r)?;
+    Ok((
+        v,
+        r["session_id"].as_str().map(String::from).unwrap_or(sesion),
+    ))
+}
+
+/// «Abrir en terminal» de un agente: su sesión en una ventana de Claude Code, con sus mismos permisos y su mismo
+/// alcance. No abre nada (eso es `terminal::abrir`).
+pub async fn orden_terminal(
+    pool: &SqlitePool,
+    datos: &Path,
+    config: &Config,
+    tablero: &Path,
+    id: &str,
+) -> Result<super::terminal::Orden> {
+    if !config.claude.leer {
+        bail!(
+            "Claude todavía no puede leer BuildDesk: se prende en Configuración → Claude («Dejar que Claude lea»)."
+        );
+    }
+    let org = config.organizacion.id.as_str();
+    let a = uno(pool, org, id).await?;
+    if a.trabajando() {
+        bail!("El agente está trabajando: ábralo en la terminal cuando termine.");
+    }
+    let sesion = a
+        .sesion
+        .clone()
+        .filter(|s| sesiones::sesion_valida(s))
+        .context("Este agente todavía no tiene una sesión de Claude para abrir.")?;
+    let carpetas = match &a.etiqueta_id {
+        Some(e) => super::carpetas::de_etiqueta(pool, org, e).await?,
+        None => Vec::new(),
+    };
+    // Si su sesión ya no está en este PC, la terminal empieza una con el mismo número (lo hablado sigue en BuildDesk).
+    let en_pc = crate::borrar::dir_de_claude_code()
+        .and_then(|d| sesiones::archivo(&d, &sesion))
+        .is_some();
+    let (seguir, nueva) = if en_pc {
+        (Some(sesion), String::new())
+    } else {
+        (None, sesion)
+    };
+    let t = Turno {
+        agente: a,
+        entrada: String::new(),
+        seguir,
+        nueva,
+        carpetas,
+    };
+    let claude = programa::buscar(&config.claude.programa)?;
+    let cwd = programa::carpeta_agente(datos, id);
+    std::fs::create_dir_all(&cwd)?;
+    super::terminal::armar(
+        &claude,
+        &argumentos(tablero, datos, config, &t, true),
+        &cwd,
+        &datos.join("claude-terminal"),
+        &format!("agente-{}", t.agente.id),
+        &super::terminal::buscar_terminales(),
+    )
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use std::sync::Mutex as Cerrojo;
+    use tokio::sync::Notify;
+
+    async fn base() -> (::pruebas::Temporal, SqlitePool, Arc<Config>) {
+        let tmp = ::pruebas::carpeta();
+        let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
+        let mut config = Config::de_fabrica();
+        config.claude.leer = true;
+        config.claude.modelos.agentes = "sonnet".into();
+        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
+        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
+            .await
+            .unwrap();
+        for q in [
+            "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES
+                 ('cot', ?1, 'Cotizaciones', 'x'), ('per', ?1, 'Personal', 'x'), ('obra', ?1, 'Obra norte', 'x')",
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
+                 ('prov', ?1, '573000000001@s.whatsapp.net', 'Proveedor', 0, 'trabajo', 'x'),
+                 ('resi', ?1, '573000000002@s.whatsapp.net', 'Residente', 0, 'trabajo', 'x'),
+                 ('casa', ?1, '573000000003@s.whatsapp.net', 'Casa', 0, 'sin_decidir', 'x')",
+            "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
+                 (?1, 'cot', 'wa_chat', 'prov', 'manual', 'x')",
+        ] {
+            sqlx::query(q)
+                .bind(&config.organizacion.id)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        (tmp, pool, Arc::new(config))
+    }
+
+    /// El orquestador solo despliega con alcance claro: una etiqueta (por id o nombre, nunca Personal) o chats que
+    /// Claude puede leer; con etiqueta, los chats deben ser suyos.
+    #[tokio::test]
+    async fn desplegar_pide_etiqueta_o_chats_que_claude_lee() {
+        let (_tmp, pool, config) = base().await;
+        let c = &config;
+        assert!(desplegar(&pool, c, "  ", Some("cot"), &[]).await.is_err());
+        let e = desplegar(&pool, c, "Revisar", None, &[]).await.unwrap_err();
+        assert!(e.to_string().contains("pregúntele al usuario"), "{e}");
+        assert!(
+            desplegar(&pool, c, "x", Some("Personal"), &[])
+                .await
+                .is_err()
+        );
+        assert!(desplegar(&pool, c, "x", Some("no-hay"), &[]).await.is_err());
+        assert!(
+            desplegar(&pool, c, "x", None, &["casa".into()])
+                .await
+                .is_err(),
+            "lo personal no"
+        );
+        assert!(
+            desplegar(&pool, c, "x", Some("obra"), &["prov".into()])
+                .await
+                .is_err(),
+            "el chat no es de esa etiqueta"
+        );
+        let a = desplegar(&pool, c, "Revisar cotizaciones", Some("cotizaciones"), &[])
+            .await
+            .unwrap();
+        let b = desplegar(&pool, c, "Contestar", None, &["resi".into(), "resi".into()])
+            .await
+            .unwrap();
+        let org = c.organizacion.id.as_str();
+        let a = uno(&pool, org, &a).await.unwrap();
+        assert_eq!(
+            (a.estado.as_str(), a.etiqueta.as_deref(), a.modelo.as_str()),
+            ("en_fila", Some("Cotizaciones"), "sonnet")
+        );
+        assert_eq!(uno(&pool, org, &b).await.unwrap().lista_chats(), ["resi"]);
+        assert_eq!(
+            mensajes(&pool, org, &a.id).await.unwrap()[0].texto,
+            "Revisar cotizaciones"
+        );
+    }
+
+    /// La fila: como mucho dos a la vez; el tercero espera y empieza cuando uno termina. Cada uno queda con su
+    /// resumen y su estado (terminado o espera su respuesta), y el usuario le puede escribir para que siga su sesión.
+    #[tokio::test]
+    async fn la_fila_corre_dos_a_la_vez_y_detener_lo_para() {
+        let (_tmp, pool, config) = base().await;
+        let org = config.organizacion.id.clone();
+        let mut ids = Vec::new();
+        for t in ["uno", "dos", "tres"] {
+            ids.push(
+                desplegar(&pool, &config, t, None, &["prov".into()])
+                    .await
+                    .unwrap(),
+            );
+        }
+        let soltar = Arc::new(Notify::new());
+        let vistos: Arc<Cerrojo<Vec<Turno>>> = Arc::new(Cerrojo::new(Vec::new()));
+        let pensar = {
+            let (soltar, vistos) = (soltar.clone(), vistos.clone());
+            move |t: Turno| {
+                let (soltar, vistos) = (soltar.clone(), vistos.clone());
+                async move {
+                    vistos.lock().unwrap().push(t.clone());
+                    soltar.notified().await;
+                    let necesita = t.entrada.contains("dos");
+                    Ok((
+                        serde_json::json!({"resumen": format!("Hecho: {}", t.agente.tarea), "necesita_al_usuario": necesita}),
+                        t.nueva.clone(),
+                    ))
+                }
+            }
+        };
+        let mut en_marcha = tokio::task::JoinSet::new();
+        assert_eq!(
+            vuelta(&pool, &config, &mut en_marcha, &pensar, None)
+                .await
+                .unwrap(),
+            2
+        );
+        let estados = |pool: SqlitePool, org: String| async move {
+            let mut v = Vec::new();
+            for a in lista(&pool, &org).await.unwrap().into_iter().rev() {
+                v.push(a.estado);
+            }
+            v
+        };
+        assert_eq!(
+            estados(pool.clone(), org.clone()).await,
+            ["trabajando", "trabajando", "en_fila"]
+        );
+        // Otra vuelta no empieza un tercero mientras los dos sigan.
+        assert_eq!(
+            vuelta(&pool, &config, &mut en_marcha, &pensar, None)
+                .await
+                .unwrap(),
+            0
+        );
+        // «Detener» el primero: queda detenido aunque después termine (su resultado no lo pisa).
+        detener(&pool, &org, &ids[0]).await.unwrap();
+        assert!(
+            detener(&pool, &org, &ids[0]).await.is_err(),
+            "ya no trabaja"
+        );
+        // Uno en la fila también se detiene (no empieza).
+        soltar.notify_waiters();
+        while en_marcha.join_next().await.is_some() {}
+        assert_eq!(
+            estados(pool.clone(), org.clone()).await,
+            ["detenido", "espera_usuario", "en_fila"]
+        );
+        let primero = vistos.lock().unwrap()[0].clone();
+        assert!(
+            primero
+                .entrada
+                .starts_with("La tarea que te encarga el Claude principal")
+        );
+        assert!(primero.seguir.is_none() && !primero.nueva.is_empty());
+        // El tercero empieza ahora.
+        assert_eq!(
+            vuelta(&pool, &config, &mut en_marcha, &pensar, None)
+                .await
+                .unwrap(),
+            1
+        );
+        soltar.notify_waiters();
+        while en_marcha.join_next().await.is_some() {}
+        let tercero = uno(&pool, &org, &ids[2]).await.unwrap();
+        assert_eq!(
+            (tercero.estado.as_str(), tercero.resumen.as_deref()),
+            ("terminado", Some("Hecho: tres"))
+        );
+        // El usuario le escribe al segundo (esperaba su respuesta): vuelve a la fila; como la sesión no está en este
+        // PC (no hay carpeta de Claude Code en la prueba), sigue en una nueva con lo hablado antes.
+        assert!(escribir(&pool, &org, &ids[1], " ").await.is_err());
+        escribir(&pool, &org, &ids[1], "Es el de concreto")
+            .await
+            .unwrap();
+        assert!(
+            escribir(&pool, &org, &ids[1], "otra").await.is_err(),
+            "en la fila no se le escribe otra vez"
+        );
+        vistos.lock().unwrap().clear();
+        vuelta(&pool, &config, &mut en_marcha, &pensar, None)
+            .await
+            .unwrap();
+        soltar.notify_waiters();
+        while en_marcha.join_next().await.is_some() {}
+        let t = vistos.lock().unwrap()[0].clone();
+        assert!(t.entrada.contains("<conversacion_anterior>") && t.entrada.contains("Hecho: dos"));
+        assert!(
+            t.entrada
+                .ends_with("El usuario te escribe:\nEs el de concreto")
+        );
+        let m = mensajes(&pool, &org, &ids[1]).await.unwrap();
+        assert_eq!(
+            m.iter().map(|x| x.rol.as_str()).collect::<Vec<_>>(),
+            ["usuario", "claude", "usuario", "claude"]
+        );
+        // Archivar: uno trabajando no; uno terminado sí, y desarchivar.
+        archivar(&pool, &org, &ids[2], true).await.unwrap();
+        assert!(uno(&pool, &org, &ids[2]).await.unwrap().archivado.is_some());
+        archivar(&pool, &org, &ids[2], false).await.unwrap();
+        assert!(uno(&pool, &org, &ids[2]).await.unwrap().archivado.is_none());
+        // Si Claude falla, queda «falló» con el motivo; si se cierra BuildDesk trabajando, al abrir queda «falló».
+        escribir(&pool, &org, &ids[2], "otra cosa").await.unwrap();
+        let mal = |_t: Turno| async { Err::<(Value, String), _>(anyhow::anyhow!("sin red")) };
+        vuelta(&pool, &config, &mut en_marcha, &mal, None)
+            .await
+            .unwrap();
+        while en_marcha.join_next().await.is_some() {}
+        let f = uno(&pool, &org, &ids[2]).await.unwrap();
+        assert_eq!(f.estado, "fallo");
+        assert!(f.resumen.unwrap().contains("sin red"));
+        assert!(archivar(&pool, &org, &ids[2], true).await.is_ok());
+        sqlx::query("UPDATE claude_agentes SET estado = 'trabajando' WHERE id = ?")
+            .bind(&ids[1])
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(al_arrancar(&pool, &org).await.unwrap(), 1);
+        assert!(archivar(&pool, &org, &ids[1], true).await.is_ok());
+    }
+
+    /// «Detener» cierra por su número el proceso que está corriendo el agente.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn detener_cierra_el_proceso_por_su_numero() {
+        use std::os::windows::process::CommandExt;
+        let (_tmp, pool, config) = base().await;
+        let org = config.organizacion.id.clone();
+        let id = desplegar(&pool, &config, "uno", None, &["prov".into()])
+            .await
+            .unwrap();
+        tomar(&pool, &org).await.unwrap();
+        let mut hijo = std::process::Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .spawn()
+            .unwrap();
+        poner_pid(&id, Some(hijo.id()));
+        assert!(detener(&pool, &org, &id).await.unwrap());
+        let fin = std::time::Instant::now();
+        loop {
+            if hijo.try_wait().unwrap().is_some() {
+                break;
+            }
+            assert!(fin.elapsed().as_secs() < 10, "el proceso siguió vivo");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert_eq!(uno(&pool, &org, &id).await.unwrap().estado, "detenido");
+    }
+
+    /// Los argumentos: el conector tapado a la etiqueta o a los chats, los permisos del agente (su carpeta, sin
+    /// consola), el modelo escogido al desplegarlo y la forma fija (no en la terminal).
+    #[tokio::test]
+    async fn los_argumentos_del_agente() {
+        let (tmp, pool, config) = base().await;
+        let org = config.organizacion.id.clone();
+        let a = desplegar(
+            &pool,
+            &config,
+            "Revisar",
+            None,
+            &["prov".into(), "resi".into()],
+        )
+        .await
+        .unwrap();
+        let t = turno(&pool, &org, &a, None, None).await.unwrap();
+        let datos = tmp.path().join("programa").join("datos");
+        let tablero = tmp.path().join("programa").join("builddesk-consola.exe");
+        let args = argumentos(&tablero, &datos, &config, &t, false);
+        let valor = |k: &str| {
+            let i = args.iter().position(|x| x == k).unwrap();
+            args[i + 1].clone()
+        };
+        assert_eq!(valor("--model"), "sonnet");
+        assert!(valor("--json-schema").contains("necesita_al_usuario"));
+        assert_eq!(valor("--session-id"), t.nueva);
+        let mcp: Value = serde_json::from_str(&valor("--mcp-config")).unwrap();
+        let env = &mcp["mcpServers"]["builddesk"]["env"];
+        assert_eq!(env["TABLERO_CHATS"], "prov,resi");
+        assert!(env.get("TABLERO_ETIQUETA").is_none() && env.get("TABLERO_ORQUESTADOR").is_none());
+        let permisos = valor("--settings");
+        assert!(permisos.contains("\"Bash\"") && permisos.contains("claude-agentes"));
+        assert!(valor("--append-system-prompt").contains("prov, resi"));
+        let terminal = argumentos(&tablero, &datos, &config, &t, true);
+        assert!(!terminal.iter().any(|x| x == "--json-schema"));
+        // Con etiqueta: el conector va tapado a ella; sin modelo escogido, sin --model.
+        let mut c2 = (*config).clone();
+        c2.claude.modelos.agentes = String::new();
+        let b = desplegar(&pool, &c2, "Otra", Some("cot"), &[])
+            .await
+            .unwrap();
+        let t = turno(&pool, &org, &b, None, None).await.unwrap();
+        let args = argumentos(&tablero, &datos, &c2, &t, false);
+        assert!(!args.iter().any(|x| x == "--model"));
+        let i = args.iter().position(|x| x == "--mcp-config").unwrap();
+        let mcp: Value = serde_json::from_str(&args[i + 1]).unwrap();
+        assert_eq!(
+            mcp["mcpServers"]["builddesk"]["env"]["TABLERO_ETIQUETA"],
+            "cot"
+        );
+    }
+}

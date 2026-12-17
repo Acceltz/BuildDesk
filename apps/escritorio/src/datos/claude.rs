@@ -90,11 +90,26 @@ pub async fn mensajes(d: &Datos, a: &str, chat_id: Option<&str>) -> R<Vec<Mensaj
     .map_err(texto)
 }
 
-/// Una pregunta a la principal o a la de una etiqueta (desde la sección, o desde un chat con `chat_id`).
+/// Una pregunta a la principal o a la de una etiqueta (desde la sección, o desde un chat con `chat_id`). Desde la
+/// versión 3.7 la pantalla usa [`preguntar_con`]; esta queda para las pruebas.
+#[cfg(test)]
 pub async fn preguntar(
     d: &Datos,
     a: &str,
     chat_id: Option<&str>,
+    pregunta: &str,
+    paso: &(dyn Fn(String) + Send + Sync),
+) -> R<Charla> {
+    preguntar_con(d, a, chat_id, None, pregunta, paso).await
+}
+
+/// Versión 3.7: como [`preguntar`], con lo que el usuario mira en la pantalla (la barra lateral) en el bloque del
+/// turno.
+pub async fn preguntar_con(
+    d: &Datos,
+    a: &str,
+    chat_id: Option<&str>,
+    pantalla: Option<&str>,
     pregunta: &str,
     paso: &(dyn Fn(String) + Send + Sync),
 ) -> R<Charla> {
@@ -106,6 +121,7 @@ pub async fn preguntar(
         &tablero,
         &ambito(a)?,
         chat_id.filter(|c| !c.is_empty()),
+        pantalla,
         pregunta,
         paso,
     )

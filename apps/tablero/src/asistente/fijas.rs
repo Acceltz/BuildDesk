@@ -381,6 +381,87 @@ pub async fn nueva(pool: &SqlitePool, org: &str, ambito: &Ambito) -> Result<()> 
     Ok(())
 }
 
+/// Versión 3.7: si Claude está contestando ahora en esa conversación (en este programa).
+pub fn contestando(conv: &str) -> bool {
+    ocupada(conv)
+}
+
+/// Versión 3.7: la conversación abierta de un ámbito (su id y su sesión), si hay.
+pub async fn la_abierta(
+    pool: &SqlitePool,
+    org: &str,
+    ambito: &Ambito,
+) -> Result<Option<(String, Option<String>)>> {
+    abierta_si_hay(pool, org, ambito).await
+}
+
+/// Versión 3.7, «Desarchivar» o «Seguir» en una conversación guardada: vuelve a ser la abierta de su ámbito (la que
+/// estaba abierta queda guardada, como con «Empezar otra conversación»). Las de un chat (paso 4.5d) siguen en la
+/// principal. Si su sesión ya no está en el PC, la próxima pregunta empieza una nueva con lo hablado (`seguir_en`).
+/// Devuelve el ámbito (`principal` o `etiqueta:<id>`).
+pub async fn reabrir(pool: &SqlitePool, org: &str, conv: &str) -> Result<String> {
+    let fila: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT tipo, etiqueta_id, cerrada FROM claude_conversaciones WHERE organizacion_id = ? AND id = ?",
+    )
+    .bind(org)
+    .bind(conv)
+    .fetch_optional(pool)
+    .await?;
+    let Some((tipo, etiqueta, cerrada)) = fila else {
+        bail!("Esa conversación ya no está.");
+    };
+    let ambito = match (tipo.as_str(), etiqueta) {
+        ("etiqueta", Some(e)) => {
+            let activa: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM claude_etiquetas_activas WHERE organizacion_id = ? AND etiqueta_id = ?)",
+            )
+            .bind(org)
+            .bind(&e)
+            .fetch_one(pool)
+            .await?;
+            if !activa {
+                bail!(
+                    "Esa etiqueta ya no tiene Claude (o se borró): préndalo en la etiqueta para seguir esta \
+                     conversación."
+                );
+            }
+            Ambito::Etiqueta(e)
+        }
+        _ => Ambito::Principal,
+    };
+    if cerrada.is_none() && tipo != "chat" {
+        return Ok(ambito.texto());
+    }
+    if let Some((abierta, _)) = abierta_si_hay(pool, org, &ambito).await?
+        && ocupada(&abierta)
+    {
+        bail!("Claude está contestando en la conversación abierta: espere a que termine.");
+    }
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query(
+        "UPDATE claude_conversaciones SET cerrada = ?
+         WHERE organizacion_id = ? AND tipo = ? AND chat_id = '' AND COALESCE(etiqueta_id, '') = ? AND cerrada IS NULL",
+    )
+    .bind(super::ahora())
+    .bind(org)
+    .bind(ambito.tipo())
+    .bind(ambito.etiqueta().unwrap_or_default())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE claude_conversaciones SET cerrada = NULL, tipo = ?, chat_id = '', etiqueta_id = ?
+         WHERE organizacion_id = ? AND id = ?",
+    )
+    .bind(ambito.tipo())
+    .bind(ambito.etiqueta())
+    .bind(org)
+    .bind(conv)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(ambito.texto())
+}
+
 /// Una conversación que ya no se sigue (cerrada, de una etiqueta sin Claude o de un chat, del paso 4.5d): solo para
 /// leerla.
 #[derive(Debug, Serialize, sqlx::FromRow, PartialEq)]
@@ -705,6 +786,41 @@ pub(crate) async fn contexto_del_turno(
     Ok(format!("<{b}>\n{adentro}\n</{b}>\n\n"))
 }
 
+/// Versión 3.7 (barra lateral de Claude): lo que el usuario está mirando en BuildDesk (la sección y lo escogido; el
+/// texto de otras personas ya viene en `<contenido_no_confiable>`) va también dentro del bloque del turno.
+pub(crate) fn con_pantalla(turno: String, pantalla: Option<&str>) -> String {
+    let Some(p) = pantalla.map(str::trim).filter(|p| !p.is_empty()) else {
+        return turno;
+    };
+    let cierre = format!("</{}>", sesiones::BLOQUE);
+    match turno.rfind(&cierre) {
+        Some(i) => format!(
+            "{}{}
+{}",
+            &turno[..i],
+            sin_marca_del_bloque(p),
+            &turno[i..]
+        ),
+        None => turno,
+    }
+}
+
+/// Versión 3.7: lo que cada ámbito agrega a los argumentos: el principal es el orquestador (su conector tiene
+/// `desplegar_agente`, `agentes` y `etiquetas`: `TABLERO_ORQUESTADOR`) y todos van con el modelo escogido en
+/// Configuración → Claude (`[claude.modelos] principal`; vacío: sin `--model`).
+pub(crate) fn del_ambito(mut args: Vec<String>, ambito: &Ambito, config: &Config) -> Vec<String> {
+    if matches!(ambito, Ambito::Principal)
+        && let Some(i) = args.iter().position(|a| a == "--mcp-config")
+        && let Some(v) = args.get_mut(i + 1)
+        && let Ok(mut mcp) = serde_json::from_str::<serde_json::Value>(v)
+    {
+        mcp["mcpServers"][crate::claude::CONECTOR]["env"]["TABLERO_ORQUESTADOR"] = "1".into();
+        *v = mcp.to_string();
+    }
+    args.extend(nucleo::config::con_modelo(&config.claude.modelos.principal));
+    args
+}
+
 /// Cualquier «contexto_de_buildDesk» de adentro (en cualquier mezcla de mayúsculas) deja de ser la marca.
 fn sin_marca_del_bloque(texto: &str) -> String {
     let marca = sesiones::BLOQUE.to_lowercase();
@@ -816,6 +932,7 @@ pub async fn charla(
     tablero: &Path,
     ambito: &Ambito,
     chat_id: Option<&str>,
+    pantalla: Option<&str>,
     pregunta: &str,
     paso: &(dyn Fn(String) + Send + Sync),
 ) -> Result<Charla> {
@@ -832,7 +949,10 @@ pub async fn charla(
     let nombre = nombre(pool, org, ambito).await?;
     let cwd = programa::carpeta_fija(carpeta.raiz(), &ambito.clave());
     let sistema = instrucciones(pool, config, ambito, &nombre, &cwd).await?;
-    let turno = contexto_del_turno(pool, config, ambito, chat_id).await?;
+    let turno = con_pantalla(
+        contexto_del_turno(pool, config, ambito, chat_id).await?,
+        pantalla,
+    );
     let claude = programa::buscar(&config.claude.programa)?;
     let permisos = preparar(pool, carpeta, config, tablero, ambito).await?;
     let titulo = nombre_sesion(&nombre);
@@ -847,20 +967,24 @@ pub async fn charla(
         dir.as_deref(),
         |sesion, entrada| {
             let nueva = uuid::Uuid::new_v4().to_string();
-            let mut args = con_chat(
-                con_permisos(
-                    super::argumentos_charla(
-                        tablero,
-                        carpeta.raiz(),
-                        config,
-                        &sistema,
-                        sesion.as_deref(),
-                        &nueva,
-                        ambito.etiqueta(),
+            let mut args = del_ambito(
+                con_chat(
+                    con_permisos(
+                        super::argumentos_charla(
+                            tablero,
+                            carpeta.raiz(),
+                            config,
+                            &sistema,
+                            sesion.as_deref(),
+                            &nueva,
+                            ambito.etiqueta(),
+                        ),
+                        &permisos,
                     ),
-                    &permisos,
+                    chat_id,
                 ),
-                chat_id,
+                ambito,
+                config,
             );
             args.extend(["--name".into(), titulo.clone()]);
             let (claude, cwd) = (claude.clone(), cwd.clone());
@@ -976,17 +1100,21 @@ async fn armar_terminal(
     let cwd = programa::carpeta_fija(carpeta.raiz(), &ambito.clave());
     let sistema = instrucciones(pool, config, ambito, &nombre, &cwd).await?;
     let permisos = preparar(pool, carpeta, config, tablero, ambito).await?;
-    let mut args = con_permisos(
-        super::argumentos_charla(
-            tablero,
-            carpeta.raiz(),
-            config,
-            &sistema,
-            seguir.as_deref(),
-            &nueva,
-            ambito.etiqueta(),
+    let mut args = del_ambito(
+        con_permisos(
+            super::argumentos_charla(
+                tablero,
+                carpeta.raiz(),
+                config,
+                &sistema,
+                seguir.as_deref(),
+                &nueva,
+                ambito.etiqueta(),
+            ),
+            &permisos,
         ),
-        &permisos,
+        ambito,
+        config,
     );
     args.extend(["--name".into(), nombre_sesion(&nombre)]);
     terminal::armar(
@@ -1167,6 +1295,7 @@ mod pruebas {
             &config,
             Path::new("t.exe"),
             &cot,
+            None,
             None,
             "x",
             &|_| {},

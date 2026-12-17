@@ -163,6 +163,20 @@ pub async fn correr(
     espera: Duration,
     paso: &(dyn Fn(String) + Send + Sync),
 ) -> Result<Value> {
+    correr_con_pid(p, cwd, args, entrada, espera, paso, &|_| {}).await
+}
+
+/// Como [`correr`], y además avisa el número de proceso de Claude Code apenas arranca (versión 3.7: «Detener» un
+/// agente lo cierra por ese número, [`matar`]).
+pub async fn correr_con_pid(
+    p: &Programa,
+    cwd: &Path,
+    args: &[String],
+    entrada: &str,
+    espera: Duration,
+    paso: &(dyn Fn(String) + Send + Sync),
+    pid: &(dyn Fn(u32) + Send + Sync),
+) -> Result<Value> {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
     std::fs::create_dir_all(cwd)?;
     let mut orden = tokio::process::Command::new(&p.exe);
@@ -182,6 +196,9 @@ pub async fn correr(
     let mut hijo = orden.spawn().context("no se pudo abrir Claude Code")?;
     #[cfg(windows)]
     al_trabajo(&hijo);
+    if let Some(n) = hijo.id() {
+        pid(n);
+    }
     let mut stdin = hijo.stdin.take().context("sin entrada")?;
     let stdout = hijo.stdout.take().context("sin salida")?;
     let mut stderr = hijo.stderr.take().context("sin salida de errores")?;
@@ -284,6 +301,30 @@ pub fn describir(evento: &Value) -> Vec<String> {
         .collect()
 }
 
+/// Versión 3.7: cierra un proceso por su número (solo los que abrió BuildDesk: «Detener» un agente). Devuelve si se
+/// pudo; si ya no estaba, no es error.
+pub fn matar(pid: u32) -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+        // SAFETY: se abre el proceso solo para terminarlo y la llave se cierra enseguida.
+        unsafe {
+            let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, pid) else {
+                return false;
+            };
+            let hecho = TerminateProcess(h, 1).is_ok();
+            let _ = CloseHandle(h);
+            hecho
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 /// Mete a Claude Code (y lo que él abra) en un «trabajo» de Windows que se cierra con el Tablero: si la app se
 /// cierra o se cae con Claude pensando, Windows cierra claude.exe y lo suyo (no quedan abiertos, 4.4b punto 15).
 #[cfg(windows)]
@@ -352,13 +393,14 @@ pub fn patron(ruta: &Path) -> String {
 }
 
 /// Lo que hay en `datos\` aunque todavía no exista (se niega por su nombre): lo privado de BuildDesk.
-const EN_DATOS: [&str; 18] = [
+const EN_DATOS: [&str; 19] = [
     "claves",
     "respaldos",
     "correo",
     "adjuntos",
     "whatsapp",
     "claude",
+    "claude-agentes",
     "claude-fijas",
     "claude-terminal",
     "claude-vigilante",
@@ -558,6 +600,23 @@ pub fn carpeta_fija(datos: &Path, clave: &str) -> PathBuf {
 /// sesión), aparte de la conversación fija de esa etiqueta.
 pub fn carpeta_vigilante(datos: &Path, clave: &str) -> PathBuf {
     datos.join("claude-vigilante").join(clave)
+}
+
+/// Versión 3.7: la carpeta de trabajo de un agente del orquestador (lo único que puede escribir dentro de la carpeta
+/// del programa).
+pub fn carpeta_agente(datos: &Path, id: &str) -> PathBuf {
+    let limpio: String = id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    datos.join("claude-agentes").join(limpio)
+}
+
+/// Versión 3.7: los permisos de un agente que desplegó el orquestador. Lo despierta el usuario (a través del
+/// orquestador), así que tiene los de las conversaciones del usuario (decisión 403): control de archivos menos la
+/// carpeta del programa y sin consola; dentro del programa solo su carpeta.
+pub fn permisos_agente(programa: &Path, datos: &Path, config: &Config, propia: &Path) -> Value {
+    control_total(negado(programa, datos, config, Some(propia), &[]))
 }
 
 /// Una conversación fija: su clave y las claves de todas (la principal y las etiquetas).

@@ -55,7 +55,7 @@ pub fn entrada(p: &Pedido) -> String {
 }
 
 /// Los argumentos: sin herramientas, sin conectores, sin configuración ni sesión guardada.
-pub fn argumentos(esquema: Option<&str>) -> Vec<String> {
+pub fn argumentos(esquema: Option<&str>, modelo: &str) -> Vec<String> {
     let mut a: Vec<String> = [
         "-p",
         "--input-format",
@@ -74,6 +74,8 @@ pub fn argumentos(esquema: Option<&str>) -> Vec<String> {
     ]
     .map(String::from)
     .into();
+    // Versión 3.7: el modelo de «listas» en Configuración → Claude (vacío: sin `--model`).
+    a.extend(nucleo::config::con_modelo(modelo));
     if let Some(e) = esquema {
         a.extend(["--json-schema".into(), e.into()]);
     }
@@ -83,7 +85,7 @@ pub fn argumentos(esquema: Option<&str>) -> Vec<String> {
 /// Le pregunta a Claude Code del PC. Con esquema devuelve su JSON; sin esquema, su texto (como `Value::String`).
 /// En la copia de pruebas (`debug`), con `TABLERO_LISTAS_FALSO` apuntando a un archivo JSON, contesta lo de la llave
 /// `tarea` de ese archivo sin llamar a Claude (para probar la ventana).
-pub async fn pensar(cwd: PathBuf, escogido: String, p: Pedido) -> Result<Value> {
+pub async fn pensar(cwd: PathBuf, escogido: String, modelo: String, p: Pedido) -> Result<Value> {
     #[cfg(debug_assertions)]
     if let Some(falso) = std::env::var_os("TABLERO_LISTAS_FALSO") {
         let todo: Value = serde_json::from_str(&std::fs::read_to_string(falso)?)?;
@@ -93,7 +95,7 @@ pub async fn pensar(cwd: PathBuf, escogido: String, p: Pedido) -> Result<Value> 
     let r = programa::correr(
         &claude,
         &cwd,
-        &argumentos(p.esquema),
+        &argumentos(p.esquema, &modelo),
         &entrada(&p),
         ESPERA,
         &|_| {},
@@ -111,7 +113,7 @@ mod pruebas {
 
     #[test]
     fn sin_herramientas_y_con_las_imagenes_en_el_mismo_mensaje() {
-        let a = argumentos(Some("{}"));
+        let a = argumentos(Some("{}"), "");
         let tools = a.iter().position(|x| x == "--tools").unwrap();
         assert_eq!(a[tools + 1], "", "ninguna herramienta");
         assert!(a.contains(&"--no-session-persistence".to_string()));

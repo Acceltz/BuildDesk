@@ -20,6 +20,7 @@ mod comandos_ediciones;
 mod comandos_evidencia;
 mod comandos_historial;
 mod comandos_listas;
+mod comandos_orquestador;
 mod comandos_stickers;
 mod comandos_visor;
 mod datos;
@@ -466,6 +467,16 @@ fn main() {
             comandos_claude::vigilante_barra,
             comandos_claude::vigilante_poner,
             comandos_claude::vigilante_etiqueta,
+            comandos_orquestador::orquestador_lista,
+            comandos_orquestador::orquestador_abrir,
+            comandos_orquestador::orquestador_archivar,
+            comandos_orquestador::agente_escribir,
+            comandos_orquestador::agente_detener,
+            comandos_orquestador::agente_terminal,
+            comandos_orquestador::clasificar_por_correo,
+            comandos_orquestador::clasificar_contrato,
+            comandos_orquestador::clasificar_con_claude,
+            comandos_orquestador::clasificar_aceptar_todas,
             comandos_listas::modelos_lista,
             comandos_listas::listas,
             comandos_listas::crear_lista,

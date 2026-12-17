@@ -264,18 +264,31 @@ pub async fn trabajar(
 /// Los argumentos de Haiku (y de un Opus sin etiqueta): sin herramientas, sin conectores, sin configuración ni sesión
 /// guardada, con el modelo por su alias y la respuesta de forma fija.
 pub fn argumentos(modelo: &'static str) -> Vec<String> {
-    let esquema = if modelo == MODELO_VIGILANTE {
+    argumentos_con(modelo, modelo)
+}
+
+/// Versión 3.7: como [`argumentos`], con el modelo escogido en Configuración → Claude (`modelo`; vacío: sin
+/// `--model`). `paso` dice cuál de los dos es ([`MODELO_VIGILANTE`] o [`MODELO_BORRADOR`]) para la forma de la
+/// respuesta.
+pub fn argumentos_con(paso: &'static str, modelo: &str) -> Vec<String> {
+    let esquema = if paso == MODELO_VIGILANTE {
         ESQUEMA_VEREDICTO
     } else {
         ESQUEMA_BORRADOR
     };
-    super::base(&[
-        "--no-session-persistence",
-        "--model",
-        modelo,
-        "--json-schema",
-        esquema,
-    ])
+    let mut a = super::base(&["--no-session-persistence"]);
+    a.extend(nucleo::config::con_modelo(modelo));
+    a.extend(["--json-schema".into(), esquema.into()]);
+    a
+}
+
+/// El modelo escogido para un paso del Vigilante.
+fn modelo_de(config: &Config, paso: &'static str) -> String {
+    if paso == MODELO_VIGILANTE {
+        config.claude.modelos.vigilante_filtro.clone()
+    } else {
+        config.claude.modelos.vigilante_borrador.clone()
+    }
 }
 
 /// Versión 3.5 (n.º 401 y 403): los argumentos del Opus del borrador. Claude Code con Read, Glob, Grep, WebSearch (sin WebFetch, n.º 404) y el
@@ -338,7 +351,9 @@ pub(crate) fn argumentos_borrador(
             _ => a.push(x),
         }
     }
-    a.extend(["--model".into(), MODELO_BORRADOR.into()]);
+    a.extend(nucleo::config::con_modelo(
+        &config.claude.modelos.vigilante_borrador,
+    ));
     if !seguir {
         a.extend(["--json-schema".into(), ESQUEMA_BORRADOR.into()]);
     }
@@ -368,7 +383,7 @@ async fn preguntar(
             programa::correr(
                 &claude,
                 &datos.join("claude"),
-                &argumentos(paso.modelo),
+                &argumentos_con(paso.modelo, &modelo_de(config, paso.modelo)),
                 &pedido,
                 ESPERA,
                 &|_| {},

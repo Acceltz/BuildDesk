@@ -137,6 +137,17 @@ pub async fn correr(
             Err(e) => error!("No se pudieron descartar los borradores de Claude: {e:#}"),
         }
     }
+    // Versión 3.7: la fila de los agentes del orquestador (como mucho dos a la vez; nunca envían).
+    let agentes = config.claude.leer.then(|| {
+        tokio::spawn(crate::asistente::agentes::trabajar(
+            s.pool.clone(),
+            config.clone(),
+            s.carpeta.raiz().to_path_buf(),
+            std::env::current_exe()
+                .unwrap_or_default()
+                .with_file_name(crate::claude::PROGRAMA),
+        ))
+    });
     // Versión 3.4: el Vigilante de Claude (lee lo nuevo de las etiquetas que el usuario prendió y deja borradores).
     let borradores = Arc::new(Notify::new());
     let vigilante = config.claude.leer.then(|| {
@@ -196,7 +207,8 @@ pub async fn correr(
                         let vivos = crate::asistente::sin_alertas(&pool, &org, &vivos, 15).await.unwrap_or_default();
                         crate::envio::respuestas_auto(&pool, &config, &org, &panel, &vivos).await;
                         let escogido = config.claude.programa.clone();
-                        let pensar = |pedido| crate::asistente::decidir_con_claude(cwd.clone(), escogido.clone(), pedido);
+                        let modelo = config.claude.modelos.reglas.clone();
+                        let pensar = |pedido| crate::asistente::decidir_con_claude(cwd.clone(), escogido.clone(), modelo.clone(), pedido);
                         let salida = ::whatsapp::motor::salida::PorMotor { pool: &pool, org: &org, panel: &panel };
                         crate::asistente::responder_por_reglas(&pool, &config, &vivos, pensar, &salida).await;
                     });
@@ -229,6 +241,7 @@ pub async fn correr(
                 chats.tareas.abort_all();
                 historial.iter().for_each(|h| h.abort());
                 vigilante.iter().for_each(|v| v.abort());
+                agentes.iter().for_each(|v| v.abort());
                 audios.cerrar(&s.pool).await;
                 motores.cerrar().await;
                 if senal != PAUSA {

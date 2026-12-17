@@ -100,6 +100,69 @@ pub struct Claude {
     /// Carpetas donde Claude puede escribir, además de `datos\claude` (Configuración → Claude). Nunca las del
     /// Tablero (el código, el programa ni los datos).
     pub escribir: Vec<String>,
+    /// Versión 3.7: el modelo de cada uso (`[claude.modelos]`, Configuración → Claude).
+    pub modelos: Modelos,
+}
+
+/// Versión 3.7: con qué modelo trabaja Claude en cada uso. Cada uno es `opus`, `sonnet`, `haiku` o vacío («El de
+/// Claude Code»: sin `--model`, el que tenga escogido Claude Code). Los de fábrica son los de antes: el filtro del
+/// Vigilante con Haiku, sus borradores con Opus y lo demás sin `--model`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Modelos {
+    /// El Claude principal (el orquestador) y el de cada etiqueta.
+    pub principal: String,
+    /// Los agentes que despliega el orquestador.
+    pub agentes: String,
+    /// El Vigilante: lee lo nuevo y dice si hay que responder.
+    pub vigilante_filtro: String,
+    /// El Vigilante: escribe el borrador.
+    pub vigilante_borrador: String,
+    /// El resumen del día.
+    pub resumen: String,
+    /// Las reglas que responden solas y «Que Claude proponga» en Por clasificar.
+    pub reglas: String,
+    /// Las listas para escribirle a muchos.
+    pub listas: String,
+}
+
+impl Default for Modelos {
+    fn default() -> Self {
+        Self {
+            principal: String::new(),
+            agentes: String::new(),
+            vigilante_filtro: "haiku".into(),
+            vigilante_borrador: "opus".into(),
+            resumen: String::new(),
+            reglas: String::new(),
+            listas: String::new(),
+        }
+    }
+}
+
+/// Los modelos que se pueden escoger (vacío: el de Claude Code).
+pub const MODELOS: [&str; 4] = ["", "opus", "sonnet", "haiku"];
+
+impl Modelos {
+    fn todos(&self) -> [(&'static str, &str); 7] {
+        [
+            ("principal", &self.principal),
+            ("agentes", &self.agentes),
+            ("vigilante_filtro", &self.vigilante_filtro),
+            ("vigilante_borrador", &self.vigilante_borrador),
+            ("resumen", &self.resumen),
+            ("reglas", &self.reglas),
+            ("listas", &self.listas),
+        ]
+    }
+}
+
+/// Lo que va en los argumentos de Claude Code para ese modelo: `--model <alias>`, o nada si es «El de Claude Code».
+pub fn con_modelo(modelo: &str) -> Vec<String> {
+    match modelo.trim() {
+        "" => Vec::new(),
+        m => vec!["--model".into(), m.into()],
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -350,6 +413,13 @@ impl Config {
                 "correo.meses_primera_descarga va de 0 (todo el historial) a 600".into(),
             ));
         }
+        for (uso, m) in self.claude.modelos.todos() {
+            if !MODELOS.contains(&m) {
+                return Err(Error::Config(format!(
+                    "claude.modelos.{uso}: opus, sonnet, haiku o vacío (el de Claude Code)"
+                )));
+            }
+        }
         if c.minutos_entre_revisiones == 0 || c.cuentas_a_la_vez == 0 {
             return Err(Error::Config(
                 "correo.minutos_entre_revisiones y correo.cuentas_a_la_vez deben ser 1 o más"
@@ -419,6 +489,16 @@ programa = {claude_programa}
 # Carpetas donde Claude puede escribir (además de datos\claude), por ejemplo una de informes.
 escribir = {claude_escribir}
 
+[claude.modelos]
+# El modelo de cada uso: "opus", "sonnet", "haiku" o "" (el que tenga escogido Claude Code).
+principal = {m_principal}
+agentes = {m_agentes}
+vigilante_filtro = {m_filtro}
+vigilante_borrador = {m_borrador}
+resumen = {m_resumen}
+reglas = {m_reglas}
+listas = {m_listas}
+
 [envio]
 # true: BuildDesk puede enviar WhatsApp y correo (lo que usted escribe y las respuestas automáticas que usted
 # escoja). false: no sale nada.
@@ -450,6 +530,13 @@ pdf_con_windows = {pdf_con_windows}
             claude_leer = self.claude.leer,
             claude_programa = toml::Value::String(self.claude.programa.clone()),
             claude_escribir = lista_toml(&self.claude.escribir),
+            m_principal = toml::Value::String(self.claude.modelos.principal.clone()),
+            m_agentes = toml::Value::String(self.claude.modelos.agentes.clone()),
+            m_filtro = toml::Value::String(self.claude.modelos.vigilante_filtro.clone()),
+            m_borrador = toml::Value::String(self.claude.modelos.vigilante_borrador.clone()),
+            m_resumen = toml::Value::String(self.claude.modelos.resumen.clone()),
+            m_reglas = toml::Value::String(self.claude.modelos.reglas.clone()),
+            m_listas = toml::Value::String(self.claude.modelos.listas.clone()),
             envio = self.envio.prendido,
             copia_externa = toml::Value::String(self.respaldo.copia_externa.clone()),
             palabras_obra = lista_toml(&self.propuestos.palabras_obra),
@@ -481,6 +568,50 @@ fn lista_toml(palabras: &[String]) -> String {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    /// Versión 3.7: los modelos de cada uso vienen como antes (Haiku y Opus en el Vigilante, lo demás el de Claude
+    /// Code), se guardan en `[claude.modelos]`, un config.toml sin esa parte se lee con los de fábrica y uno
+    /// desconocido no se guarda.
+    #[test]
+    fn los_modelos_de_claude() {
+        let tmp = ::pruebas::carpeta();
+        let ruta = tmp.path().join("config.toml");
+        let mut c = Config::cargar_o_crear(&ruta).unwrap();
+        assert_eq!(c.claude.modelos, Modelos::default());
+        assert_eq!(
+            (
+                c.claude.modelos.vigilante_filtro.as_str(),
+                c.claude.modelos.vigilante_borrador.as_str(),
+                c.claude.modelos.principal.as_str()
+            ),
+            ("haiku", "opus", "")
+        );
+        assert!(
+            std::fs::read_to_string(&ruta)
+                .unwrap()
+                .contains("[claude.modelos]")
+        );
+        c.claude.modelos.agentes = "sonnet".into();
+        c.claude.modelos.vigilante_filtro = String::new();
+        c.guardar(&ruta).unwrap();
+        let leida = Config::cargar(&ruta).unwrap();
+        assert_eq!(leida.claude.modelos.agentes, "sonnet");
+        assert_eq!(leida.claude.modelos.vigilante_filtro, "");
+        c.claude.modelos.resumen = "gpt".into();
+        assert!(c.guardar(&ruta).is_err());
+        let vieja = tmp.path().join("vieja.toml");
+        std::fs::write(
+            &vieja,
+            "[organizacion]\nid = \"6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5\"\nnombre = \"P\"\n[claude]\nleer = true\n",
+        )
+        .unwrap();
+        assert_eq!(
+            Config::cargar(&vieja).unwrap().claude.modelos,
+            Modelos::default()
+        );
+        assert!(con_modelo("").is_empty());
+        assert_eq!(con_modelo("opus"), ["--model", "opus"]);
+    }
 
     #[test]
     fn crea_el_de_fabrica_y_lo_vuelve_a_leer_igual() {

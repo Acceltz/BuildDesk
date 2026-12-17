@@ -37,6 +37,7 @@ pub async fn claude_preguntar(
     ambito: String,
     chat_id: Option<String>,
     pregunta: String,
+    pantalla: Option<datos::orquestador::Pantalla>,
 ) -> R<Charla> {
     let id = chat_id.clone().unwrap_or_else(|| ambito.clone());
     let paso = move |texto: String| {
@@ -48,7 +49,21 @@ pub async fn claude_preguntar(
             },
         );
     };
-    datos::claude::preguntar(e.datos()?, &ambito, chat_id.as_deref(), &pregunta, &paso).await
+    let d = e.datos()?;
+    // Versión 3.7: desde la barra lateral, lo que el usuario está mirando.
+    let pantalla = match &pantalla {
+        Some(p) => Some(datos::orquestador::pantalla(d, p).await?),
+        None => None,
+    };
+    datos::claude::preguntar_con(
+        d,
+        &ambito,
+        chat_id.as_deref(),
+        pantalla.as_deref(),
+        &pregunta,
+        &paso,
+    )
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]

@@ -418,6 +418,7 @@ async fn carga_grande() {
         org: d.org().to_string(),
         desde_chat: None,
         etiqueta: None,
+        orquestador: false,
     };
     let pedido = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "buscar", "arguments": {"texto": "obra"}}});

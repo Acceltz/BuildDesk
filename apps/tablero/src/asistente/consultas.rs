@@ -19,6 +19,10 @@ pub enum Uso {
     Vigilante,
     /// Versión 3.4: el Vigilante escribe un borrador (Opus).
     Borrador,
+    /// Versión 3.7: un turno de un agente del orquestador.
+    Agente,
+    /// Versión 3.7: «Que Claude proponga» en Por clasificar.
+    Clasificar,
 }
 
 impl Uso {
@@ -29,6 +33,8 @@ impl Uso {
             Uso::Lista => "lista",
             Uso::Vigilante => "vigilante",
             Uso::Borrador => "borrador",
+            Uso::Agente => "agente",
+            Uso::Clasificar => "clasificar",
         }
     }
 }

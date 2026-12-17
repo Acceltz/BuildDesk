@@ -18,7 +18,8 @@ fn claude(
 ) -> impl Fn(Pedido) -> std::pin::Pin<Box<dyn Future<Output = anyhow::Result<Value>> + Send>> {
     let cwd = d.carpeta.raiz().join("claude");
     let escogido = d.config.claude.programa.clone();
-    move |p| Box::pin(pensar(cwd.clone(), escogido.clone(), p))
+    let modelo = d.config.claude.modelos.listas.clone();
+    move |p| Box::pin(pensar(cwd.clone(), escogido.clone(), modelo.clone(), p))
 }
 
 #[tauri::command(rename_all = "snake_case")]

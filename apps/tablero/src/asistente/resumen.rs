@@ -717,16 +717,30 @@ where
 /// Le pregunta a Claude Code (sin herramientas ni configuración, respuesta JSON fija). En la versión de pruebas
 /// (`debug`), con `TABLERO_RESUMEN_FALSO` apuntando a un archivo, contesta lo de ese archivo sin llamar a Claude:
 /// así se prueba la ventana sin el Claude real.
-pub async fn pensar_con_claude(cwd: PathBuf, escogido: String, pedido: String) -> Result<Value> {
+pub async fn pensar_con_claude(
+    cwd: PathBuf,
+    escogido: String,
+    modelo: String,
+    pedido: String,
+) -> Result<Value> {
     #[cfg(debug_assertions)]
     if let Some(falso) = std::env::var_os("TABLERO_RESUMEN_FALSO") {
         let _ = pedido;
         return Ok(serde_json::from_str(&std::fs::read_to_string(falso)?)?);
     }
     let claude = programa::buscar(&escogido)?;
-    let args = super::base(&["--no-session-persistence", "--json-schema", ESQUEMA]);
+    let args = argumentos(&modelo);
     let r = programa::correr(&claude, &cwd, &args, &pedido, ESPERA, &|_| {}).await?;
     super::salida_json(&r)
+}
+
+/// Los argumentos del resumen: sin herramientas ni configuración, con el modelo de «resumen del día» de
+/// Configuración → Claude (versión 3.7; vacío: sin `--model`) y la respuesta de forma fija.
+pub fn argumentos(modelo: &str) -> Vec<String> {
+    let mut a = super::base(&["--no-session-persistence"]);
+    a.extend(nucleo::config::con_modelo(modelo));
+    a.extend(["--json-schema".into(), ESQUEMA.into()]);
+    a
 }
 
 /// El resumen de la mañana, para el servicio: en cada pulso mira si toca (desde las 6, si hoy todavía no hay
@@ -770,7 +784,8 @@ impl Manana {
         let (pool, config) = (pool.clone(), config.clone());
         self.tarea = Some(tokio::spawn(async move {
             let escogido = config.claude.programa.clone();
-            let pensar = |pedido| pensar_con_claude(cwd, escogido, pedido);
+            let modelo = config.claude.modelos.resumen.clone();
+            let pensar = |pedido| pensar_con_claude(cwd, escogido, modelo, pedido);
             if let Err(e) = hacer(&pool, &config, Como::Solo, pensar).await {
                 error!("Resumen del día: {e:#}");
             }

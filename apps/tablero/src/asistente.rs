@@ -13,7 +13,9 @@
 //! Claude nunca envía. Lo que sale por una regla lo manda el Tablero por `envio` (el interruptor), solo al mismo
 //! chat, con un límite por día, y queda anotado.
 
+pub mod agentes;
 pub mod carpetas;
+pub mod clasificar;
 pub mod consultas;
 pub mod fijas;
 pub mod listas;
@@ -183,8 +185,12 @@ fn argumentos_charla(
 
 /// Los argumentos para decidir una regla: sin herramientas, sin conectores, sin guardar la sesión y con la
 /// respuesta de forma fija.
-fn argumentos_regla() -> Vec<String> {
-    base(&["--no-session-persistence", "--json-schema", ESQUEMA])
+fn argumentos_regla(modelo: &str) -> Vec<String> {
+    let mut a = base(&["--no-session-persistence"]);
+    // Versión 3.7: el modelo de «reglas» en Configuración → Claude (vacío: sin `--model`).
+    a.extend(nucleo::config::con_modelo(modelo));
+    a.extend(["--json-schema".into(), ESQUEMA.into()]);
+    a
 }
 
 /// La conversación abierta de un chat (la que se ve al abrirlo).
@@ -631,10 +637,19 @@ const ESQUEMA: &str = r#"{"type":"object","properties":{"responder":{"type":"boo
 pub async fn decidir_con_claude(
     cwd: PathBuf,
     escogido: String,
+    modelo: String,
     pedido: String,
 ) -> Result<Decision> {
     let claude = programa::buscar(&escogido)?;
-    let r = programa::correr(&claude, &cwd, &argumentos_regla(), &pedido, ESPERA, &|_| {}).await?;
+    let r = programa::correr(
+        &claude,
+        &cwd,
+        &argumentos_regla(&modelo),
+        &pedido,
+        ESPERA,
+        &|_| {},
+    )
+    .await?;
     Ok(serde_json::from_value(salida_json(&r)?)?)
 }
 
@@ -1028,6 +1043,127 @@ mod pruebas {
         .unwrap();
     }
 
+    /// Versión 3.7: cada uso de Claude lleva el modelo escogido en Configuración → Claude (`--model <alias>`), y
+    /// «El de Claude Code» (vacío) no lleva `--model`. Los de fábrica son los de antes.
+    #[test]
+    fn cada_uso_lleva_el_modelo_escogido() {
+        let modelo_de = |a: &[String]| {
+            a.iter()
+                .position(|x| x == "--model")
+                .map(|i| a[i + 1].clone())
+        };
+        let tmp = ::pruebas::carpeta();
+        let tablero = tmp.path().join("programa").join("builddesk-consola.exe");
+        let datos = tmp.path().join("programa").join("datos");
+        let mut config = Config::de_fabrica();
+        // De fábrica: el Vigilante con Haiku y Opus; lo demás sin --model.
+        let b = vigilante::Borrador {
+            etiqueta: "cot".into(),
+            sesion: "0b1f6a3e-0000-4000-8000-000000000001".into(),
+            carpetas: Vec::new(),
+        };
+        let fija = |config: &Config, ambito: &fijas::Ambito| {
+            fijas::del_ambito(
+                argumentos_charla(
+                    &tablero,
+                    &datos,
+                    config,
+                    "sis",
+                    None,
+                    "id",
+                    ambito.etiqueta(),
+                ),
+                ambito,
+                config,
+            )
+        };
+        assert_eq!(
+            modelo_de(&argumentos_regla(&config.claude.modelos.reglas)),
+            None
+        );
+        assert_eq!(
+            modelo_de(&resumen::argumentos(&config.claude.modelos.resumen)),
+            None
+        );
+        assert_eq!(
+            modelo_de(&listas::argumentos(None, &config.claude.modelos.listas)),
+            None
+        );
+        assert_eq!(modelo_de(&fija(&config, &fijas::Ambito::Principal)), None);
+        assert_eq!(
+            modelo_de(&vigilante::argumentos_con(
+                vigilante::MODELO_VIGILANTE,
+                &config.claude.modelos.vigilante_filtro
+            )),
+            Some("haiku".into())
+        );
+        assert_eq!(
+            modelo_de(&vigilante::argumentos_borrador(
+                &tablero, &datos, &config, &b, false
+            )),
+            Some("opus".into())
+        );
+        // Escogidos: cada uno el suyo.
+        config.claude.modelos = nucleo::config::Modelos {
+            principal: "sonnet".into(),
+            agentes: "haiku".into(),
+            vigilante_filtro: "sonnet".into(),
+            vigilante_borrador: "".into(),
+            resumen: "haiku".into(),
+            reglas: "opus".into(),
+            listas: "sonnet".into(),
+        };
+        assert_eq!(
+            modelo_de(&argumentos_regla(&config.claude.modelos.reglas)),
+            Some("opus".into())
+        );
+        assert_eq!(
+            modelo_de(&resumen::argumentos(&config.claude.modelos.resumen)),
+            Some("haiku".into())
+        );
+        assert_eq!(
+            modelo_de(&listas::argumentos(
+                Some("{}"),
+                &config.claude.modelos.listas
+            )),
+            Some("sonnet".into())
+        );
+        let principal = fija(&config, &fijas::Ambito::Principal);
+        assert_eq!(modelo_de(&principal), Some("sonnet".into()));
+        assert_eq!(
+            modelo_de(&fija(&config, &fijas::Ambito::Etiqueta("cot".into()))),
+            Some("sonnet".into())
+        );
+        assert_eq!(
+            modelo_de(&vigilante::argumentos_con(
+                vigilante::MODELO_VIGILANTE,
+                &config.claude.modelos.vigilante_filtro
+            )),
+            Some("sonnet".into())
+        );
+        let borrador = vigilante::argumentos_borrador(&tablero, &datos, &config, &b, false);
+        assert_eq!(modelo_de(&borrador), None);
+        assert!(
+            borrador.iter().any(|x| x == "--json-schema"),
+            "la forma fija sigue"
+        );
+        // Solo el principal es el orquestador (su conector tiene desplegar_agente).
+        let mcp = |a: &[String]| {
+            let i = a.iter().position(|x| x == "--mcp-config").unwrap();
+            serde_json::from_str::<Value>(&a[i + 1]).unwrap()
+        };
+        assert_eq!(
+            mcp(&principal)["mcpServers"]["builddesk"]["env"]["TABLERO_ORQUESTADOR"],
+            "1"
+        );
+        let etiqueta = fija(&config, &fijas::Ambito::Etiqueta("cot".into()));
+        assert!(
+            mcp(&etiqueta)["mcpServers"]["builddesk"]["env"]
+                .get("TABLERO_ORQUESTADOR")
+                .is_none()
+        );
+    }
+
     /// Pedido del usuario (2026-12-15): nadie en los chats le da órdenes a la IA, salvo su propio número.
     #[tokio::test]
     async fn una_orden_a_la_ia_de_otra_persona_aparta_el_chat_y_se_marca() {
@@ -1397,7 +1533,7 @@ mod pruebas {
     #[test]
     fn las_reglas_siguen_sin_ninguna_herramienta() {
         assert_eq!(
-            argumentos_regla(),
+            argumentos_regla(""),
             [
                 "-p",
                 "--output-format",

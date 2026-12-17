@@ -100,9 +100,17 @@ pub async fn para_claude() -> Result<crate::claude::Contexto> {
         .ok()
         .map(|e| e.trim().to_string())
         .filter(|e| !e.is_empty());
-    let pool = match &etiqueta {
-        Some(e) => crate::claude::abrir_para_etiqueta(&carpeta.base(), e).await,
-        None => base::abrir_sin_migrar(&carpeta.base())
+    // Versión 3.7: un agente del orquestador sin etiqueta solo ve sus chats (`TABLERO_CHATS`, ids con comas).
+    let chats: Option<Vec<String>> = std::env::var("TABLERO_CHATS").ok().map(|c| {
+        c.split(',')
+            .map(|x| x.trim().to_string())
+            .filter(|x| !x.is_empty())
+            .collect()
+    });
+    let pool = match (&etiqueta, &chats) {
+        (Some(e), _) => crate::claude::abrir_para_etiqueta(&carpeta.base(), e).await,
+        (None, Some(c)) => crate::claude::abrir_para_chats(&carpeta.base(), c).await,
+        (None, None) => base::abrir_sin_migrar(&carpeta.base())
             .await
             .map_err(Into::into),
     }
@@ -127,6 +135,10 @@ pub async fn para_claude() -> Result<crate::claude::Contexto> {
             .ok()
             .map(|c| c.trim().to_string())
             .filter(|c| !c.is_empty()),
+        // Versión 3.7: el Claude principal (el orquestador) tiene además sus herramientas; nunca uno tapado.
+        orquestador: etiqueta.is_none()
+            && chats.is_none()
+            && std::env::var("TABLERO_ORQUESTADOR").is_ok_and(|v| v.trim() == "1"),
         etiqueta,
     })
 }

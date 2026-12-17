@@ -295,10 +295,10 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 31,
+            ultima, 32,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
-             0031 terminado y archivado"
+             0031 terminado y archivado, 0032 el orquestador y sus agentes"
         );
         // Lo de antes sigue: lo juntado, la conversación del chat (ahora tipo «chat») y la respuesta de la regla.
         let juntado: String = sqlx::query_scalar("SELECT origen FROM wa_juntados")
@@ -832,6 +832,70 @@ mod pruebas {
             "INSERT INTO claude_resumen_estados VALUES ('o', 'persona', 'x', 'terminado', 'x')",
             "INSERT INTO claude_resumen_estados VALUES ('o', 'correo', 'c', 'terminado', 'x')",
             "INSERT INTO claude_resumen_estados VALUES ('no-existe', 'correo', 'y', 'terminado', 'x')",
+        ] {
+            assert!(sqlx::query(malo).execute(&pool).await.is_err(), "{malo}");
+        }
+    }
+
+    /// 0032 (versión 3.7): los agentes del orquestador, con su estado de una lista fija y lo hablado con cada uno
+    /// (se borra con el agente); las consultas de los agentes y de «Que Claude proponga» se cuentan y las de antes
+    /// siguen.
+    #[tokio::test]
+    async fn la_0032_agentes_del_orquestador() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(31, &pool).await.unwrap();
+        for sql in [
+            "INSERT INTO organizaciones VALUES ('o', 'x', '2026-01-01')",
+            "INSERT INTO claude_consultas VALUES ('q1', 'o', '2026-12-17T10:00:00Z', 'borrador')",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        for sql in [
+            "INSERT INTO claude_agentes (id, organizacion_id, etiqueta_id, tarea, creado)
+             VALUES ('a', 'o', 'e', 'Revisar cotizaciones', '2026-12-17T10:00:00Z')",
+            "INSERT INTO claude_agentes (id, organizacion_id, chats, tarea, estado, creado, modelo)
+             VALUES ('b', 'o', '[\"w1\"]', 'Responder', 'trabajando', '2026-12-17T10:00:00Z', 'sonnet')",
+            "INSERT INTO claude_agentes_mensajes VALUES ('m', 'o', 'a', 'usuario', 'Revisar cotizaciones', 'x')",
+            "INSERT INTO claude_consultas VALUES ('q2', 'o', '2026-12-17T10:00:00Z', 'agente')",
+            "INSERT INTO claude_consultas VALUES ('q3', 'o', '2026-12-17T10:00:00Z', 'clasificar')",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        let a: (String, String, String) =
+            sqlx::query_as("SELECT estado, chats, modelo FROM claude_agentes WHERE id = 'a'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(a, ("en_fila".into(), "[]".into(), String::new()));
+        let consultas: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM claude_consultas")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(consultas, 3, "la de antes sigue");
+        sqlx::query("DELETE FROM claude_agentes WHERE id = 'a'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let quedan: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM claude_agentes_mensajes")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(quedan, 0, "lo hablado se va con el agente");
+        for malo in [
+            "INSERT INTO claude_agentes (id, organizacion_id, tarea, estado, creado) VALUES ('c', 'o', 't', 'otro', 'x')",
+            "INSERT INTO claude_agentes (id, organizacion_id, tarea, creado) VALUES ('d', 'no-existe', 't', 'x')",
+            "INSERT INTO claude_agentes_mensajes VALUES ('n', 'o', 'no-hay', 'claude', 'x', 'x')",
+            "INSERT INTO claude_agentes_mensajes VALUES ('n', 'o', 'b', 'sistema', 'x', 'x')",
+            "INSERT INTO claude_consultas VALUES ('q4', 'o', 'x', 'otro')",
         ] {
             assert!(sqlx::query(malo).execute(&pool).await.is_err(), "{malo}");
         }
