@@ -23,6 +23,9 @@
     <button class="btn" id="actualizar" title="Revisa ya el correo y WhatsApp, sin esperar su turno">
       <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>Traer lo nuevo
     </button>
+    <button class="btn" id="barra-boton" title="Abrir o cerrar la barra de Claude (Ctrl+J)">
+      <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>Claude
+    </button>
     <button class="btn fantasma" id="ayuda" title="Atajos de teclado (?)" aria-label="Atajos de teclado">
       <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
     </button>
@@ -30,6 +33,7 @@
   <div class="carga" id="carga"></div>
   <div class="vista" id="vista"></div>
 </main>
+<aside class="barra-claude" id="barra-claude" aria-label="Claude"></aside>
 <div class="ov" id="ov"></div>
 <aside class="drawer" id="cajon" aria-hidden="true">
   <div class="dh"><h2 id="cajon-titulo"></h2><button class="btn sm" id="cajon-cerrar">Cerrar <kbd>Esc</kbd></button></div>
@@ -46,6 +50,9 @@
 <script src="sesion.js"></script>
 <script src="vida.js"></script>
 <script src="claude.js"></script>
+<script src="orquestador.js"></script>
+<script src="barra.js"></script>
+<script src="clasificar.js"></script>
 <script src="vigilante.js"></script>
 <script src="visor.js"></script>
 <script src="pdf.js"></script>

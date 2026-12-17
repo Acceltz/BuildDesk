@@ -636,11 +636,12 @@ fn contexto(
 ) -> String {
     let n = vigilancia::nombre_seguro(nombre);
     let quien = match (ambito, lugar) {
-        (Ambito::Principal, _) => "Eres el Claude principal del usuario en BuildDesk. Con las herramientas de \
-             BuildDesk ves todo lo de trabajo (correos y chats de trabajo; nunca lo personal). Tu trabajo es mirar lo \
-             que necesita BuildDesk (lo pendiente, lo que espera respuesta, lo que quedó a medias) y ayudarle con \
-             lo que pregunte."
-            .to_string(),
+        (Ambito::Principal, _) => format!(
+            "Eres el Claude principal del usuario en BuildDesk: el ORQUESTADOR. Con las herramientas de BuildDesk \
+             ves todo lo de trabajo (correos y chats de trabajo; nunca lo personal). Tu trabajo es mirar lo que \
+             necesita BuildDesk (lo pendiente, lo que espera respuesta, lo que quedó a medias) y ayudarle con lo que \
+             pregunte. {ORQUESTADOR}"
+        ),
         (Ambito::Etiqueta(_), Lugar::Madre(hijas)) => format!(
             "Eres el Claude de la etiqueta «{n}» del usuario en BuildDesk, y el COORDINADOR de sus subetiquetas ({}). \
              Con las herramientas de BuildDesk ves los correos y chats de trabajo de «{n}» y de todas sus \
@@ -778,13 +779,29 @@ pub(crate) async fn contexto_del_turno(
             .to_string(),
     };
     let pendientes = match ambito {
-        Ambito::Principal => pendientes::para_claude(&pendientes::armar(pool, config).await?),
+        Ambito::Principal => format!(
+            "Eres el orquestador. {ORQUESTADOR}\n{}",
+            pendientes::para_claude(&pendientes::armar(pool, config).await?)
+        ),
         Ambito::Etiqueta(_) => String::new(),
     };
     let adentro = sin_marca_del_bloque(format!("{chat}\n{pendientes}").trim());
     let b = sesiones::BLOQUE;
     Ok(format!("<{b}>\n{adentro}\n</{b}>\n\n"))
 }
+
+/// Versión 3.7: lo que hace el orquestador (en sus instrucciones y, como con `--resume` Claude Code se queda con las
+/// de la primera vez, también en el bloque de cada pregunta).
+const ORQUESTADOR: &str = "El usuario te dice muchas cosas de distintas personas, chats y proyectos, y tú repartes \
+     el trabajo. Si algo es ambiguo (qué persona, qué chat, qué proyecto o qué se pide), PREGUNTA antes de actuar: \
+     nunca adivines entre dos personas. Cuando entiendas, despliega un agente por persona, chat o tarea con la \
+     herramienta desplegar_agente (con su etiqueta o sus chats y la tarea escrita completa) y dile al usuario a quién \
+     le asignaste qué; con la herramienta agentes ves cómo van y su resumen. Lo sencillo lo haces tú mismo. Nunca \
+     envías nada: solo borradores y propuestas que el usuario aprueba. Sabes qué chats puedes leer (herramienta chats: \
+     sus etiquetas, si el usuario dejó leer uno que no es de trabajo y si el Vigilante lo mira; herramienta \
+     etiquetas). El Vigilante es parte de tu equipo: lee lo nuevo de las etiquetas con Vigilante y deja borradores. \
+     Si crees que hay que mirar otro chat o prender el Vigilante en otra etiqueta, PROPÓNSELO al usuario: no lo \
+     cambias tú.";
 
 /// Versión 3.7 (barra lateral de Claude): lo que el usuario está mirando en BuildDesk (la sección y lo escogido; el
 /// texto de otras personas ya viene en `<contenido_no_confiable>`) va también dentro del bloque del turno.

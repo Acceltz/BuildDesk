@@ -171,9 +171,11 @@ async function cardProgramaClaude(c) {
       <div class="row mt"><input id="cl-carpeta" class="grow" placeholder="Pegue la ruta de la carpeta (en el Explorador: clic en la barra de arriba y Copiar)"><button class="btn" id="cl-agregar-carpeta">Agregar</button></div>
       <p class="small muted">Al cambiarlo, BuildDesk se cierra y se abre solo.</p>
     </div>
-    <div class="card mt" style="max-width:820px" id="cl-vigilante"></div>`
+    <div class="card mt" style="max-width:820px" id="cl-vigilante"></div>
+    <div class="card mt" style="max-width:820px" id="cl-modelos"></div>`
   );
   window.cardVigilante?.($("cl-vigilante")); // vigilante.js (versión 3.4)
+  cardModelos($("cl-modelos"), c); // orquestador.js (versión 3.7)
   $("cl-agregar-carpeta").addEventListener("click", async () => {
     try {
       const ruta = await pedir("carpeta_claude", { carpeta: $("cl-carpeta").value });
@@ -208,8 +210,9 @@ async function cardProgramaClaude(c) {
 }
 
 // ------------------------------------------------------------------ sección Claude (paso 4.5i)
-// La conversación del Claude principal arriba y la de cada etiqueta con Claude debajo; cuántas consultas van hoy;
-// «Empezar otra conversación» (la guarda, no la borra) y «Abrir en terminal». Las de antes, solo para leer.
+// Versión 3.7: la vista del orquestador. A un lado la lista de conversaciones con su estado (orquestador.js); al
+// centro la que se escoge. La del orquestador (el Claude principal) y las de cada etiqueta, aquí: cuántas consultas
+// van hoy, «Archivar y empezar otra» (la guarda, no la borra) y «Abrir en terminal».
 
 const fija = () => (estado.claudeFija ||= { sel: "principal", charlas: {} });
 
@@ -315,15 +318,16 @@ const nombreDe = (s, ambito) => s?.conversaciones.find((x) => x.ambito === ambit
 
 async function verClaude() {
   const f = fija();
-  let s;
+  let s, l;
   try {
-    s = await pedir("claude_seccion");
+    [s, l] = await Promise.all([pedir("claude_seccion"), pedir("orquestador_lista")]);
   } catch (e) {
     $("vista").innerHTML = `<div class="error">${esc(e)}</div>`;
     return;
   }
   f.seccion = s;
-  if (!f.leyendo && !s.conversaciones.some((x) => x.ambito === f.sel)) f.sel = "principal";
+  f.lista = l; // versión 3.7: la lista de conversaciones (orquestador.js)
+  if (!l.items.some((x) => x.clave === f.sel)) f.sel = "principal";
   const c = s.cuenta;
   subtitulo(`Hoy: ${c.hoy} consultas`);
   if (!s.prendido) {
@@ -331,40 +335,30 @@ async function verClaude() {
     $("cf-conf").addEventListener("click", () => ((estado.conf = "claude"), ir("configuracion")));
     return;
   }
-  const item = (x) => `<div class="mitem ${!f.leyendo && f.sel === x.ambito ? "sel" : ""}" data-ambito="${esc(x.ambito)}" style="display:block">
-      <div class="row"><b class="grow">${x.ambito === "principal" ? "Claude principal" : `Claude de «${esc(x.nombre)}»`}</b><span class="small faint">${esc(hace(x.ultima))}</span></div>
-      <div class="small faint" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.tema ? esc(x.tema) : x.ambito === "principal" ? "Mira lo pendiente en todo lo de trabajo" : queVe(s, x.ambito)}</div>
-    </div>`;
   // Versión 3.4: junto a «Claude para esta etiqueta», el Vigilante de esa etiqueta (lee lo nuevo y propone respuestas).
   // Versión 3.5: las subetiquetas con sangría; su Claude va con el de la madre; cada una con sus carpetas.
   const etiquetas = s.etiquetas.length
     ? s.etiquetas.map((e) => `<div class="fopt small" style="${e.madre_id ? "padding-left:22px" : ""}"><span>${esc(enLista(e))}</span><span class="row" style="gap:10px">${casillasClaude(e, s, "data-etiqueta", "data-vigilante", true)}</span></div>${carpetasEtiqueta(e, s)}<div style="padding-left:${e.madre_id ? 30 : 8}px">${botonDesktop(e)}</div>`).join("")
     : `<p class="small faint" style="padding:0 8px">Todavía no hay etiquetas. Se crean en Configuración → Etiquetas.</p>`;
-  const nombreAnterior = (a) => (a.tipo === "principal" ? "Claude principal" : a.tipo === "chat" ? `Chat «${esc(a.nombre || "?")}»` : `Etiqueta «${esc(a.nombre || "(borrada)")}»`);
-  const anteriores = s.anteriores.length
-    ? `<h3 class="small" style="margin:14px 12px 4px">Conversaciones anteriores</h3>${s.anteriores
-        .map((a) => `<div class="mitem ${f.leyendo === a.id ? "sel" : ""}" data-anterior="${esc(a.id)}" style="display:block"><div class="row small"><span class="grow">${nombreAnterior(a)}</span><span class="faint">${esc(hace(a.ultima))}</span></div><div class="small faint" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.tema || "")}</div></div>`)
-        .join("")}`
-    : "";
   $("vista").innerHTML = `
     <div class="mail dos" style="min-height:0;flex:1">
-      <div class="mlist">
+      <div class="mlist" id="cf-lista">
         <div class="small faint" style="padding:10px 12px"><b>Hoy: ${c.hoy}</b> consultas a Claude (todo BuildDesk)</div>
-        ${s.conversaciones.map(item).join("")}
-        <h3 class="small" style="margin:14px 12px 4px">Etiquetas con Claude</h3>
-        <p class="small faint" style="margin:0 12px 6px">«Claude»: una conversación propia que solo ve los chats y correos con esa etiqueta (nunca lo Personal). «Vigilante»: lee cada mensaje nuevo de esos chats y le deja un borrador cuando hace falta responder${s.vigilante.prendido ? "" : " (ahora está apagado en general: se prende abajo a la izquierda)"}.</p>
-        <div style="padding:0 4px">${etiquetas}</div>
-        ${anteriores}
+        <div id="cf-lista-items">${listaConversaciones(l, f.sel)}</div>
+        <details class="orq-etiquetas" ${f.verEtiquetas ? "open" : ""}><summary class="small"><b>Etiquetas con Claude</b> (prender, Vigilante y carpetas)</summary>
+          <p class="small faint" style="margin:0 12px 6px">«Claude»: una conversación propia que solo ve los chats y correos con esa etiqueta (nunca lo Personal). «Vigilante»: lee cada mensaje nuevo de esos chats y le deja un borrador cuando hace falta responder${s.vigilante.prendido ? "" : " (ahora está apagado en general: se prende abajo a la izquierda)"}.</p>
+          <div style="padding:0 4px">${etiquetas}</div>
+        </details>
       </div>
       <div class="claude-panel" style="display:flex;overflow:hidden;border-left:0" id="cf-panel"></div>
     </div>`;
-  document.querySelectorAll("[data-ambito]").forEach((b) => b.addEventListener("click", () => ((f.sel = b.dataset.ambito), (f.leyendo = null), verClaude())));
-  document.querySelectorAll("[data-anterior]").forEach((b) => b.addEventListener("click", () => ((f.leyendo = b.dataset.anterior), verClaude())));
+  engancharLista();
+  document.querySelector(".orq-etiquetas").addEventListener("toggle", (ev) => (f.verEtiquetas = ev.target.open));
   document.querySelectorAll("[data-etiqueta]").forEach((b) =>
     b.addEventListener("change", async () => {
       try {
         await pedir("claude_etiqueta", { etiqueta_id: b.dataset.etiqueta, prender: b.checked });
-        if (b.checked) Object.assign(f, { sel: `etiqueta:${b.dataset.etiqueta}`, leyendo: null });
+        if (b.checked) f.sel = `etiqueta:${b.dataset.etiqueta}`;
       } catch (e) {
         fallo(e);
       }
@@ -384,7 +378,8 @@ async function verClaude() {
   );
   engancharCarpetas(verClaude);
   engancharDesktop(s);
-  if (f.leyendo) return pintarAnterior(s, f.leyendo);
+  vigilarConversaciones();
+  if (f.sel !== "principal" && !f.sel.startsWith("etiqueta:")) return pintarOtra(f.sel);
   const charla = (f.charlas[f.sel] ||= { mensajes: [], pensando: false });
   if (!charla.pensando) {
     try {
@@ -399,34 +394,21 @@ async function verClaude() {
 // Versión 3.4: lo que se preguntó desde el panel de un chat lleva el nombre de ese chat.
 const burbuja = (m) => `<div class="cl-msg ${m.rol === "usuario" ? "yo" : m.rol === "error" ? "mal" : ""}">${m.rol === "usuario" && m.chat_id ? `<span class="cl-de" title="Preguntado desde el panel de este chat">${ico("whatsapp")}${esc(m.chat || "chat borrado")}</span>` : ""}${m.rol === "usuario" ? esc(m.texto) : textoClaude(m.texto)}</div>`;
 
-async function pintarAnterior(s, id) {
-  const p = $("cf-panel");
-  let mensajes = [];
-  try {
-    mensajes = await pedir("claude_anterior", { id });
-  } catch (e) {
-    mensajes = [{ rol: "error", texto: String(e) }];
-  }
-  if (!$("cf-panel")) return;
-  p.innerHTML = `<div class="cl-cab">${ico("claude")}<b>Conversación anterior</b><span class="grow"></span><span class="small faint">Solo para leer</span></div>
-    <div class="cl-cuerpo">${mensajes.map(burbuja).join("") || '<p class="small faint">(vacía)</p>'}</div>`;
-}
-
 function pintarFija() {
   const f = fija();
   const p = $("cf-panel");
-  if (!p || estado.vista !== "claude" || f.leyendo) return;
+  if (!p || estado.vista !== "claude") return;
   const ambito = f.sel;
   const charla = f.charlas[ambito];
   const s = f.seccion;
   const principal = ambito === "principal";
-  const titulo = principal ? "Claude principal" : `Claude de «${esc(nombreDe(s, ambito) || "")}»`;
+  const titulo = principal ? "Orquestador (Claude principal)" : `Claude de «${esc(nombreDe(s, ambito) || "")}»`;
   const sesion = principal ? "BuildDesk · principal" : `BuildDesk · ${nombreDe(s, ambito) || ""}`;
   p.innerHTML = `<div class="cl-cab">${ico("claude")}<b>${titulo}</b><span class="grow"></span>
       <button class="btn sm" id="cf-terminal" ${s.sin_claude ? `title="${esc(s.sin_claude)}"` : ""}>Abrir en terminal</button></div>
     <div class="cl-cuerpo" id="cf-conv">
       ${principal ? '<div id="cf-pendientes"></div>' : ""}
-      ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">${principal ? "El Claude principal mira lo pendiente en todo lo de trabajo (correos y chats de trabajo, nunca lo Personal) y le ayuda con lo que pregunte." : queVe(s, ambito) + "."} <b>No envía nada</b>: lo que proponga lo revisa usted.</div>`}
+      ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">${principal ? "El orquestador ve todo lo de trabajo (correos y chats de trabajo, nunca lo Personal). Puede decirle muchas cosas de distintas personas o proyectos: si algo no está claro le pregunta, y cuando entiende despliega un agente por persona, chat o tarea y le cuenta a quién le asignó qué." : queVe(s, ambito) + "."} <b>No envía nada</b>: lo que proponga lo revisa usted.</div>`}
       ${charla.mensajes.map(burbuja).join("")}
       ${charla.pensando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span class="cl-paso">${esc(charla.paso || "Claude está leyendo…")}</span></div>` : ""}
       <details class="small faint"><summary>Seguirla en la terminal o en Claude Desktop</summary>
@@ -437,7 +419,7 @@ function pintarFija() {
       <textarea id="cf-texto" rows="2" placeholder="Pregúntele a Claude (Enter envía, Mayús+Enter salto de línea)" ${charla.pensando ? "disabled" : ""}>${esc(charla.escrito || "")}</textarea>
       <button class="btn primary" id="cf-enviar" ${charla.pensando ? "disabled" : ""}>${ico("enviar")}</button>
     </div>
-    ${charla.mensajes.length && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cf-otra">Empezar otra conversación</button> <span>(empieza de cero ${principal ? "el Claude principal, también en el panel de cada chat" : "este Claude, también en el panel de sus chats"}; esta queda guardada en «Conversaciones anteriores»)</span></div>` : ""}`;
+    ${charla.mensajes.length && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cf-otra">Archivar y empezar otra</button> <span>(empieza de cero ${principal ? "el orquestador, también en la barra lateral y en el panel de cada chat" : "este Claude, también en el panel de sus chats"}; esta queda en «Guardadas»)</span></div>` : ""}`;
   const conv = $("cf-conv");
   conv.scrollTop = conv.scrollHeight;
   const caja = $("cf-texto");
@@ -451,7 +433,7 @@ function pintarFija() {
     }
   });
   if ($("cf-otra"))
-    conConfirmacion($("cf-otra"), "Sí, empezar de cero (en todos los chats; lo de ahora queda guardado)", async () => {
+    conConfirmacion($("cf-otra"), "Sí, archivar y empezar de cero (en todos los chats; lo de ahora queda guardado)", async () => {
       try {
         await pedir("claude_otra", { ambito });
         charla.mensajes = [];
@@ -566,7 +548,7 @@ async function pintarPendientes(caja, volver) {
         return ir("whatsapp");
       }
       if (pend === "etiqueta") {
-        Object.assign(fija(), { sel: id, leyendo: null });
+        fija().sel = id;
         return ir("claude");
       }
       try {
@@ -593,6 +575,6 @@ window.pintarPendientesClaude = () => {
 
 // Para otras partes de la pantalla (listas): abrir la conversación del Claude de una etiqueta.
 window.abrirClaudeEtiqueta = (etiquetaId) => {
-  Object.assign(fija(), { sel: `etiqueta:${etiquetaId}`, leyendo: null });
+  fija().sel = `etiqueta:${etiquetaId}`;
   ir("claude");
 };

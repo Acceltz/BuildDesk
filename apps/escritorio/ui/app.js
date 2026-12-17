@@ -250,6 +250,7 @@ async function ir(vista) {
   } catch (e) {
     $("vista").innerHTML = `<div class="error">${esc(e)}</div>`;
   }
+  window.pintarBarra?.(); // barra.js (versión 3.7): la barra lateral de Claude sigue a la sección
 }
 
 document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => ir(b.dataset.vista)));
@@ -335,9 +336,10 @@ document.addEventListener("keydown", (e) => {
     ir("configuracion");
     return;
   }
-  if (e.ctrlKey && e.key.toLowerCase() === "j" && estado.vista === "whatsapp" && estado.whatsapp.chatAbierto) {
+  // Versión 3.7: Ctrl+J abre y cierra la barra lateral de Claude en cualquier sección (barra.js).
+  if (e.ctrlKey && e.key.toLowerCase() === "j") {
     e.preventDefault();
-    alternarClaude(estado.whatsapp.chatAbierto);
+    window.alternarBarra?.();
     return;
   }
   if (e.key === "Escape" && $("cajon").classList.contains("on")) {
@@ -1099,7 +1101,7 @@ async function verWhatsapp() {
   const bajado = document.querySelector("#w-grilla .mlist")?.scrollTop || 0; // al llegar algo, la lista no salta arriba
   const marcas = [["trabajo", `Trabajo (${r.trabajo})`], ["personal", `Personales (${r.personales})`], ["sin_decidir", `Sin decidir (${r.sin_decidir})`], ["propuestos", "Propuestos"], ["", "Todos"]];
   $("vista").innerHTML = `
-    <div class="mail dos ${w.claude ? "tres" : ""}" id="w-grilla">
+    <div class="mail dos" id="w-grilla">
       <div class="mlist">
         <div class="chatcab">
           <div class="seg">${marcas.map(([m, t]) => `<button data-marca="${m}" class="${w.marca === m ? "on" : ""}">${t}</button>`).join("")}</div>
@@ -1114,7 +1116,6 @@ async function verWhatsapp() {
         <div id="w-lista">${vistos.length ? vistos.map(itemChat).join("") : vacio("whatsapp", "No hay chats aquí")}</div>
       </div>
       <div id="w-panel">${vacio("whatsapp", "Escoja un chat", "Todos los chats se guardan; los de trabajo bajan solos sus fotos y archivos, los demás solo si usted los pide.")}</div>
-      <aside id="w-claude" class="claude-panel"></aside>
     </div>`;
   document.querySelectorAll(".seg button").forEach((x) =>
     x.addEventListener("click", () => {
@@ -1269,11 +1270,10 @@ async function abrirChat(c) {
 
 // ---------------------------------------------------------------- Claude junto al chat (paso 4.4)
 
-function alternarClaude(c) {
-  estado.whatsapp.claude = !estado.whatsapp.claude;
-  $("w-grilla")?.classList.toggle("tres", estado.whatsapp.claude);
+// Versión 3.7: el panel de Claude del chat vive en la barra lateral de Claude (barra.js), que lo abre y lo cierra.
+function alternarClaude() {
+  window.alternarBarra?.();
   $("w-claude-ver")?.classList.toggle("tonal", estado.whatsapp.claude);
-  pintarClaude(c);
 }
 
 // Texto de Claude: se escapa y se respetan los saltos y las negritas sencillas.
@@ -1294,7 +1294,9 @@ const ideas = [
 
 async function pintarClaude(c) {
   const p = $("w-claude");
-  if (!p || estado.whatsapp.sel !== c.id) return;
+  if (estado.whatsapp.sel !== c.id) return;
+  if (!p) return estado.whatsapp.claude && window.pintarBarra?.(); // barra.js arma el lugar del panel
+
   if (!estado.whatsapp.claude) {
     p.innerHTML = "";
     return;
@@ -1855,6 +1857,7 @@ async function abrirFicha(quien, gente) {
 // ------------------------------------------------------------------ ¿de qué contrato es? (paso 4.3c)
 
 async function verPreguntas() {
+  if (!estado.porRemitente) return verPorCorreo(); // versión 3.7: por correo (clasificar.js)
   const grupos = await pedir("preguntas");
   const total = grupos.reduce((n, g) => n + g.correos, 0);
   $("b-preguntas").textContent = total || "";
@@ -1864,6 +1867,7 @@ async function verPreguntas() {
   }
   $("vista").innerHTML = `
     <p class="sub">${total} correos de trabajo no dicen de qué contrato son. Están juntos por quien los envió: escoja el contrato una vez para todos los de esa persona. Lo que tiene la etiqueta Personal no aparece aquí.</p>
+    <label class="small muted mb" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="p-agrupar" checked> Agrupar por remitente</label>
     ${estado.contratos.length ? "" : `<div class="nota mb">Todavía no hay contratos. Créelos primero en «Contratos». <button class="btn sm" id="p-contratos">Ir a Contratos</button></div>`}
     <div class="card" style="padding:0"><table><thead><tr><th>Quién</th><th>Correos</th><th>El más reciente</th><th>Contrato</th><th></th></tr></thead><tbody>
     ${grupos
@@ -1879,6 +1883,7 @@ async function verPreguntas() {
       .join("")}
     </tbody></table></div>`;
   $("p-contratos")?.addEventListener("click", () => ir("contratos"));
+  $("p-agrupar").addEventListener("change", () => ((estado.porRemitente = false), verPreguntas()));
   document.querySelectorAll("tr[data-n]").forEach((fila) => {
     const g = grupos[fila.dataset.n];
     const sel = fila.querySelector("[data-contrato]");

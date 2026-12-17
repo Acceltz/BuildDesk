@@ -297,3 +297,17 @@ input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px}
 .vigi .vigi-texto{flex:1;min-width:0;overflow-wrap:anywhere} .vigi .vigi-texto.enlace{cursor:pointer;text-decoration:underline} .vigi-sw{margin:0;flex:none;cursor:pointer}
 .cl-leyendo{color:var(--muted);padding:6px 12px;border-bottom:1px solid var(--line);flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .cl-para{color:var(--muted);margin-bottom:4px} .cl-borrador.urgente{border-left-color:var(--p1)}
 .cl-de{display:inline-flex;align-items:center;gap:3px;font-size:10px;line-height:16px;padding:0 6px;border-radius:9px;background:var(--accent-soft);color:var(--on-accent-soft);margin-right:6px;vertical-align:middle} .cl-de .ico{width:11px;height:11px}
+/* ---------------- versión 3.7: la barra lateral de Claude (barra.js) y la vista del orquestador (orquestador.js) */
+.barra-claude{display:none;min-height:0;height:100vh;border-left:1px solid var(--line);background:var(--card);overflow:hidden}
+body.con-barra{grid-template-columns:236px minmax(0,1fr) 360px}
+body.con-barra .barra-claude{display:flex;flex-direction:column}
+.barra-claude .claude-panel{display:flex;flex:1;min-height:0;border-left:0;flex-direction:column}
+.barra-claude .cl-cab{flex:none}
+.orq-item .pill,.cl-cab .pill{flex:none}
+.orq-nombre,.orq-tema,.orq-titulo{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.orq-etiquetas{border-top:1px solid var(--line);margin-top:12px}
+.orq-etiquetas summary{cursor:pointer;padding:10px 12px}
+#cf-panel .cl-cab{flex-wrap:wrap;row-gap:6px}
+.pc-sugerida .pill .ico{width:11px;height:11px}
+@media (max-width:1250px){body.con-barra{grid-template-columns:236px minmax(0,1fr) 320px}}
+@media (max-width:1000px){body.con-barra{grid-template-columns:64px minmax(0,1fr) 300px}}

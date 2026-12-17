@@ -165,8 +165,17 @@ el conector tapado a su etiqueta, solo las carpetas de referencia de esa etiquet
 (`programa::permisos_vigilante`), una sesión nueva por borrador (`propuestas.sesion`, «Abrir en terminal» con los
 mismos permisos; la sesión se borra cuando el borrador se reemplaza, se descarta o se borra el chat) y 5 minutos como
 mucho. Lo pendiente de Claude en un chat que ya no puede leer se descarta en `propuestas::descartar_no_legibles`
-(3.6, n.º 414). Los modelos van solo en sus constantes; las pruebas usan
-un Claude y una hora de mentira.
+(3.6, n.º 414). Desde la 3.7 el modelo de cada uso se escoge en Configuración → Claude (`[claude.modelos]`; los de
+fábrica son Haiku y Opus en el Vigilante y el de Claude Code en lo demás); las pruebas usan un Claude y una hora de
+mentira.
+Versión 3.7 (`docs/contexto/decisiones-v37-orquestador.md`): el Claude principal es el **orquestador**: su conector
+(`TABLERO_ORQUESTADOR`) tiene además `desplegar_agente`, `agentes` y `etiquetas`. Los **agentes**
+(`asistente/agentes.rs`, migración 0032) corren en fila en el servicio, dos a la vez, cada uno Claude Code oculto con
+los permisos de las conversaciones del usuario, tapado a su etiqueta o a sus chats (`TABLERO_CHATS`), escribiendo solo
+en `datos\claude-agentes\<id>`; «Detener» los cierra por su número de proceso. La sección Claude lista el
+orquestador, los agentes, los borradores del Vigilante, las etiquetas y lo guardado (`ui/orquestador.js`); la barra
+lateral (`ui/barra.js`, Ctrl+J) es la conversación del orquestador en todas las secciones y el panel del chat en
+WhatsApp. Por clasificar va por correo con «Que Claude proponga» (`asistente/clasificar.rs`, `ui/clasificar.js`).
 Todo texto de otras personas va en `<contenido_no_confiable>` (`asistente/vigilancia.rs`). Claude nunca envía: lo que
 sale por una regla lo decide y lo manda el Tablero por `envio::por_regla`. Ninguna prueba llama a Claude de verdad
 (`pensar` y `enviar` se cambian por otros de mentira); un cambio a los permisos se prueba a mano con el CLI real en una

@@ -1,0 +1,228 @@
+// Versión 3.7: la sección Claude como vista del orquestador (decisiones-v37-orquestador.md). A un lado la lista de
+// conversaciones: arriba el orquestador (el Claude principal), luego los agentes que desplegó y los borradores del
+// Vigilante, luego el Claude de cada etiqueta y abajo lo guardado; cada una con su estado. Al tocar una se ve entera
+// y, si se puede, se le escribe. claude.js arma la sección (verClaude) y la conversación del orquestador y de cada
+// etiqueta (pintarFija); aquí lo demás: la lista, los agentes, los borradores del Vigilante y lo guardado.
+
+const estadosConversacion = {
+  trabajando: ["AZUL", "Trabajando"],
+  espera: ["P2", "Espera su respuesta"],
+  abierta: ["OK", "Abierta"],
+  archivada: ["GRIS", "Archivada"],
+  antigua: ["P4", "Antigua"],
+};
+
+const pillEstado = (i) => {
+  const [clase, texto] = estadosConversacion[i.estado] || ["GRIS", i.estado];
+  const titulo = i.estado === "antigua" ? "Su sesión de Claude Code ya no está en este PC: se lee lo guardado en BuildDesk; al seguirla empieza una nueva con eso" : "";
+  return `<span class="pill ${clase}" ${titulo ? `title="${esc(titulo)}"` : ""}>${esc(texto)}${i.detalle ? ` · ${esc(i.detalle)}` : ""}</span>`;
+};
+
+const gruposConversacion = [
+  ["orquestador", ""],
+  ["agentes", "Agentes y Vigilante"],
+  ["etiquetas", "Claude de cada etiqueta"],
+  ["anteriores", "Guardadas"],
+];
+
+// La lista (el lado izquierdo de la sección Claude).
+function listaConversaciones(l, sel) {
+  const item = (i) => `<div class="mitem orq-item ${sel === i.clave ? "sel" : ""}" data-clave="${esc(i.clave)}" style="display:block">
+      <div class="row" style="gap:6px"><b class="grow orq-nombre">${esc(i.nombre)}</b><span class="small faint">${esc(hace(i.fecha))}</span></div>
+      <div class="row" style="gap:6px"><span class="small faint grow orq-tema">${esc(i.tema || "")}</span>${pillEstado(i)}</div>
+    </div>`;
+  return gruposConversacion
+    .map(([g, titulo]) => {
+      const suyos = l.items.filter((i) => i.grupo === g);
+      if (!suyos.length) return g === "agentes" ? `<h3 class="small" style="margin:14px 12px 4px">${titulo}</h3><p class="small faint" style="margin:0 12px 6px">Cuando le pida al orquestador varias cosas, despliega un agente para cada persona o tarea y aparece aquí.</p>` : "";
+      return `${titulo ? `<h3 class="small" style="margin:14px 12px 4px">${titulo}</h3>` : ""}${suyos.map(item).join("")}`;
+    })
+    .join("");
+}
+
+function engancharLista() {
+  document.querySelectorAll("#cf-lista [data-clave]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const f = fija();
+      f.sel = b.dataset.clave;
+      verClaude();
+    })
+  );
+}
+
+// Mientras algún agente trabaja, la lista (y el agente abierto) se pone al día sola, sin tocar lo que se escribe.
+function vigilarConversaciones() {
+  const f = fija();
+  clearTimeout(f.reloj);
+  const algo = f.lista?.items.some((i) => i.estado === "trabajando");
+  if (!algo) return;
+  f.reloj = setTimeout(async () => {
+    if (estado.vista !== "claude" || !$("cf-lista")) return;
+    let l;
+    try {
+      l = await pedir("orquestador_lista");
+    } catch {
+      return;
+    }
+    if (estado.vista !== "claude" || !$("cf-lista")) return;
+    const antes = f.lista?.items.find((i) => i.clave === f.sel);
+    const ahora = l.items.find((i) => i.clave === f.sel);
+    f.lista = l;
+    const bajado = $("cf-lista").scrollTop;
+    $("cf-lista-items").innerHTML = listaConversaciones(l, f.sel);
+    $("cf-lista").scrollTop = bajado;
+    engancharLista();
+    if (antes && ahora && (antes.estado !== ahora.estado || antes.detalle !== ahora.detalle) && !f.sel.startsWith("principal") && !f.sel.startsWith("etiqueta:")) pintarOtra(f.sel);
+    vigilarConversaciones();
+  }, 4000);
+}
+
+// Una conversación que no es la del orquestador ni la de una etiqueta: un agente, un borrador del Vigilante o una
+// guardada.
+async function pintarOtra(clave) {
+  const p = $("cf-panel");
+  if (!p) return;
+  const f = fija();
+  const i = f.lista?.items.find((x) => x.clave === clave);
+  let a;
+  try {
+    a = await pedir("orquestador_abrir", { clave });
+  } catch (e) {
+    p.innerHTML = `<div class="cl-cuerpo"><div class="error">${esc(e)}</div></div>`;
+    return;
+  }
+  if (!$("cf-panel") || fija().sel !== clave || !i) return;
+  const tipo = clave.split(":")[0];
+  const botones = [];
+  if (i.detener) botones.push('<button class="btn sm peligro" id="cf-detener" title="Lo cierra ya. Lo que propuso hasta ahora se queda">Detener</button>');
+  if (i.terminal) botones.push('<button class="btn sm" id="cf-terminal-otra">Abrir en terminal</button>');
+  if (i.archivar) botones.push('<button class="btn sm fantasma" id="cf-archivar">Archivar</button>');
+  if (i.desarchivar) botones.push(`<button class="btn sm ${tipo === "conv" ? "primary" : "fantasma"}" id="cf-desarchivar">${i.estado === "antigua" && tipo === "conv" ? "Seguir" : "Desarchivar"}</button>`);
+  let intro = "";
+  if (a.agente) {
+    const ag = a.agente;
+    const chats = JSON.parse(ag.chats || "[]");
+    const alcance = ag.etiqueta ? `la etiqueta «${esc(ag.etiqueta)}»` : `${chats.length === 1 ? "1 chat" : `${chats.length} chats`} que le dio el orquestador`;
+    intro = `<div class="cl-intro small muted">Lo desplegó el orquestador. Solo ve ${alcance}; deja propuestas (nunca envía). ${ag.modelo ? `Modelo: <b>${esc(ag.modelo)}</b>.` : ""}</div>`;
+  } else if (tipo === "vigilante") {
+    intro = `<div class="cl-intro small muted">El Vigilante leyó un mensaje nuevo de este chat y escribió este borrador. El borrador está en el chat y en «Propuestas»; no se envía solo.</div>`;
+  } else if (tipo === "conv") {
+    intro = `<div class="cl-intro small muted">${i.estado === "antigua" ? "Su sesión de Claude Code ya no está en este PC. Esto es lo guardado en BuildDesk; con «Seguir», Claude empieza una nueva con esto." : "Conversación guardada. Con «Desarchivar» vuelve a ser la abierta (la de ahora queda guardada)."}</div>`;
+  }
+  const borrador = a.borrador
+    ? `<div class="cl-sub">El borrador</div><div class="cl-borrador">${textoClaude(a.borrador[0])}${a.borrador[1] ? `<div class="small faint" style="margin-top:6px">${esc(a.borrador[1])}</div>` : ""}</div>`
+    : "";
+  const trabajando = i.estado === "trabajando";
+  p.innerHTML = `<div class="cl-cab">${ico("claude")}<b class="orq-titulo">${esc(i.nombre)}</b>${pillEstado(i)}<span class="grow"></span>${botones.join("")}</div>
+    <div class="cl-cuerpo" id="cf-conv">
+      ${intro}
+      ${a.mensajes.map(burbuja).join("") || (a.borrador ? "" : '<p class="small faint">(vacía)</p>')}
+      ${borrador}
+      ${trabajando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span>${i.detalle === "En fila" ? "En fila: empieza cuando haya cupo (dos a la vez)…" : "Trabajando…"}</span></div>` : ""}
+    </div>
+    ${i.escribir ? `<div class="cl-escribir">
+      <textarea id="cf-texto-otra" rows="2" placeholder="Escríbale al agente (Enter envía, Mayús+Enter salto de línea)"></textarea>
+      <button class="btn primary" id="cf-enviar-otra">${ico("enviar")}</button></div>` : ""}`;
+  const conv = $("cf-conv");
+  conv.scrollTop = conv.scrollHeight;
+  const volver = () => verClaude();
+  if ($("cf-detener"))
+    conConfirmacion($("cf-detener"), "Sí, detener este agente", async () => {
+      try {
+        await pedir("agente_detener", { id: clave.slice(7) });
+        aviso("Agente detenido.");
+      } catch (e) {
+        fallo(e);
+      }
+      volver();
+    });
+  $("cf-terminal-otra")?.addEventListener("click", async () => {
+    try {
+      if (tipo === "agente") await pedir("agente_terminal", { id: clave.slice(7) });
+      else await pedir("claude_terminal_borrador", { propuesta: clave.slice(10) });
+      aviso("Se abrió la terminal con esta conversación.");
+    } catch (e) {
+      fallo(e);
+    }
+  });
+  const archivar = async (si) => {
+    try {
+      const nueva = await pedir("orquestador_archivar", { clave, archivar: si });
+      if (!si && tipo === "conv") {
+        fija().sel = nueva;
+        delete fija().charlas[nueva]; // se vuelve a leer
+      }
+    } catch (e) {
+      fallo(e);
+    }
+    volver();
+  };
+  $("cf-archivar")?.addEventListener("click", () => archivar(true));
+  $("cf-desarchivar")?.addEventListener("click", () => archivar(false));
+  const caja = $("cf-texto-otra");
+  if (caja) {
+    const enviar = async () => {
+      const texto = caja.value.trim();
+      if (!texto) return;
+      caja.disabled = true;
+      try {
+        await pedir("agente_escribir", { id: clave.slice(7), texto });
+        aviso("Se lo pasé al agente: vuelve a trabajar.");
+      } catch (e) {
+        caja.disabled = false;
+        return fallo(e);
+      }
+      volver();
+    };
+    $("cf-enviar-otra").addEventListener("click", enviar);
+    caja.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && !ev.shiftKey) {
+        ev.preventDefault();
+        enviar();
+      }
+    });
+    caja.focus({ preventScroll: true });
+  }
+}
+
+// ------------------------------------------------------------------ Configuración → Claude: el modelo de cada uso
+// Se guarda en config.toml ([claude.modelos]); «El de Claude Code» no pasa --model (el que tenga escogido Claude
+// Code). Los de fábrica son los de antes: el Vigilante lee con Haiku y escribe con Opus; lo demás, el de Claude Code.
+
+const modelosClaude = [
+  ["opus", "Opus", "El más capaz: razona mejor, escribe mejor y aguanta tareas largas. Es el más caro y el más lento (gasta más rápido el límite de su plan)."],
+  ["sonnet", "Sonnet", "Muy bueno para casi todo y más rápido. Cuesta menos que Opus: buen equilibrio para el día a día."],
+  ["haiku", "Haiku", "El más rápido y el más barato. Sirve para leer y clasificar cosas sencillas; en lo difícil se equivoca más."],
+  ["", "El de Claude Code", "No escoge aquí: usa el que tenga escogido Claude Code en este PC. Cuesta lo que cueste ese."],
+];
+
+const usosClaude = [
+  ["principal", "El orquestador y el Claude de cada etiqueta"],
+  ["agentes", "Los agentes que despliega el orquestador"],
+  ["vigilante_filtro", "Vigilante: leer lo nuevo y decidir si hay que responder"],
+  ["vigilante_borrador", "Vigilante: escribir el borrador"],
+  ["resumen", "El resumen del día"],
+  ["reglas", "Las reglas que responden solas y «Que Claude proponga» en Por clasificar"],
+  ["listas", "Las listas para escribirle a muchos"],
+];
+
+function cardModelos(caja, c) {
+  if (!caja) return;
+  const m = c.claude.modelos || {};
+  caja.innerHTML = `<h2>Qué modelo usa Claude en cada cosa</h2>
+    <table class="small" style="margin-bottom:10px"><tbody>
+      ${usosClaude.map(([k, t]) => `<tr><td>${esc(t)}</td><td style="width:200px"><select data-modelo="${k}" style="width:100%;padding:4px 8px">${modelosClaude.map(([v, n]) => `<option value="${v}" ${(m[k] ?? "") === v ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></td></tr>`).join("")}
+    </tbody></table>
+    ${modelosClaude.map(([, n, d]) => `<p class="small" style="margin:4px 0"><b>${esc(n)}:</b> ${esc(d)}</p>`).join("")}
+    <div class="row mt"><span class="grow small muted">Al guardarlo, BuildDesk se cierra y se abre solo.</span><button class="btn primary" id="cl-modelos-guardar">Guardar</button></div>`;
+  $("cl-modelos-guardar").addEventListener("click", async () => {
+    const nuevos = { ...m };
+    caja.querySelectorAll("[data-modelo]").forEach((s) => (nuevos[s.dataset.modelo] = s.value));
+    c.claude.modelos = nuevos;
+    try {
+      await pedir("guardar_config", { config: c });
+    } catch (e) {
+      fallo(e);
+    }
+  });
+}
