@@ -272,6 +272,15 @@ function itemsCorreo(x) {
   ];
 }
 
+function itemsPunto(p) {
+  return p.cerrado
+    ? [{ t: "Volver a pendiente", f: () => estadoPunto(p, null) }]
+    : [
+        { t: "Terminado", ayuda: "Ya lo atendí (un correo queda hecho)", f: () => estadoPunto(p, "terminado") },
+        { t: "Archivar", ayuda: "No me lo vuelva a mostrar (no toca el correo ni el chat)", f: () => estadoPunto(p, "archivado") },
+      ];
+}
+
 // Lo que va en el menú según dónde se tocó; null: nada (y tampoco el de WebView2).
 function menuPara(el) {
   const t = textoElegido();
@@ -284,6 +293,12 @@ function menuPara(el) {
   }
   const globo = el.closest?.("#w-conv .globo[data-m]");
   if (globo) return conSel(itemsMensaje(globo), "Mensaje");
+  // Versión 3.6 (n.º 422): un punto del resumen del día (resumen.js).
+  const punto = el.closest?.("#h-resumen [data-punto]");
+  if (punto && estado.vista === "hoy") {
+    const p = (estado.resumenDelDia?.puntos || [])[punto.dataset.punto];
+    if (p && p.fuentes.some((f) => f.existe)) return conSel(itemsPunto(p), "Punto del resumen");
+  }
   const mitem = el.closest?.("#lista .mitem[data-id]");
   if (mitem && estado.vista === "correo") {
     const x = (estado.correo.lista || []).find((y) => y.id === mitem.dataset.id);

@@ -17,6 +17,7 @@ use nucleo::etiquetas::{self, Etiqueta, ReglaEtiqueta};
 use nucleo::personas;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
+use tablero::asistente::pendientes::esperando;
 use tablero::propuestas::{self, Propuesta};
 use whatsapp::chats::{self, FilaChat, FilaMensaje};
 
@@ -345,7 +346,8 @@ const DIAS_URGENTES: i64 = 30;
 const DIAS_PLAZO: i64 = 7;
 const HORAS_CHATS: i64 = 48;
 
-/// Un chat de trabajo (o vigilado) cuyo último mensaje es de otro: espera respuesta.
+/// Un chat de trabajo (o vigilado) que espera respuesta (versión 3.6: regla de `pendientes::esperando`), con el último
+/// mensaje que la pide.
 #[derive(Serialize, FromRow)]
 pub struct ChatHoy {
     pub id: String,
@@ -394,24 +396,52 @@ pub async fn hoy(d: &Datos) -> R<Hoy> {
     )
     .await
     .map_err(texto)?;
-    let chats = sqlx::query_as(
-        "SELECT w.id, w.canal_id, w.nombre, w.es_grupo, k.codigo AS contrato, w.vigilado, m.fecha,
-                COALESCE(m.remitente_nombre, m.remitente) AS quien, SUBSTR(m.texto, 1, 200) AS texto, m.tipo,
-                (SELECT GROUP_CONCAT(n.numero) FROM wa_chat_numeros n
-                  WHERE n.organizacion_id = w.organizacion_id AND n.chat_jid = w.canal_id) AS numeros
-         FROM wa_chats w
-         JOIN wa_mensajes m ON m.id = (SELECT x.id FROM wa_mensajes x WHERE x.organizacion_id = w.organizacion_id
-                                         AND x.chat_id = w.id ORDER BY x.fecha DESC LIMIT 1)
-         LEFT JOIN contratos k ON k.id = w.contrato_id
+    // Versión 3.6 (n.º 421): la misma regla de lo pendiente del Claude principal y del resumen
+    // (`pendientes::esperando`): no basta con que el último mensaje sea de otro.
+    let desde_chats = (ahora - chrono::TimeDelta::hours(HORAS_CHATS)).to_rfc3339();
+    let candidatos: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT w.id, w.es_grupo FROM wa_chats w
          WHERE w.organizacion_id = ? AND (w.marca = 'trabajo' OR w.vigilado = 1) AND w.ultimo_mensaje >= ?
-           AND m.mio = 0
-         ORDER BY m.fecha DESC LIMIT 100",
+         ORDER BY w.ultimo_mensaje DESC LIMIT 300",
     )
     .bind(d.org())
-    .bind((ahora - chrono::TimeDelta::hours(HORAS_CHATS)).to_rfc3339())
+    .bind(&desde_chats)
     .fetch_all(&d.pool)
     .await
     .map_err(texto)?;
+    let propios = esperando::Propios::leer(&d.pool, d.org())
+        .await
+        .map_err(texto)?;
+    let mut chats: Vec<ChatHoy> = Vec::new();
+    for (id, es_grupo) in candidatos {
+        let Some(e) = esperando::espera(&d.pool, d.org(), &id, es_grupo, &desde_chats, &propios)
+            .await
+            .map_err(texto)?
+        else {
+            continue;
+        };
+        // Se muestra el último mensaje que pide respuesta (no una foto o un «ok» que llegó después).
+        let fila: Option<ChatHoy> = sqlx::query_as(
+            "SELECT w.id, w.canal_id, w.nombre, w.es_grupo, k.codigo AS contrato, w.vigilado, m.fecha,
+                    COALESCE(m.remitente_nombre, m.remitente) AS quien, SUBSTR(m.texto, 1, 200) AS texto, m.tipo,
+                    (SELECT GROUP_CONCAT(n.numero) FROM wa_chat_numeros n
+                      WHERE n.organizacion_id = w.organizacion_id AND n.chat_jid = w.canal_id) AS numeros
+             FROM wa_chats w JOIN wa_mensajes m ON m.id = ? AND m.chat_id = w.id
+             LEFT JOIN contratos k ON k.id = w.contrato_id
+             WHERE w.organizacion_id = ? AND w.id = ?",
+        )
+        .bind(&e.mensaje)
+        .bind(d.org())
+        .bind(&id)
+        .fetch_optional(&d.pool)
+        .await
+        .map_err(texto)?;
+        chats.extend(fila);
+        if chats.len() >= 100 {
+            break;
+        }
+    }
+    chats.sort_by(|a, b| b.fecha.cmp(&a.fecha));
     let a_cargo = sqlx::query_as(
         "SELECT p.id, p.nombre,
                 (SELECT COUNT(*) FROM correos c WHERE c.organizacion_id = p.organizacion_id AND c.a_cargo = p.id
@@ -428,6 +458,16 @@ pub async fn hoy(d: &Datos) -> R<Hoy> {
         chats,
         a_cargo,
     })
+}
+
+/// Versión 3.6: lo que la pantalla manda al registro, en una línea y con tope (nunca texto de mensajes: solo avisos
+/// propios de la pantalla).
+pub fn para_el_registro(texto: &str) -> String {
+    texto
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(200)
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -1651,6 +1691,153 @@ mod pruebas {
             hoy(&d).await.unwrap().a_cargo[0].correos,
             0,
             "lo hecho ya no cuenta"
+        );
+    }
+
+    #[test]
+    fn lo_de_la_pantalla_va_al_registro_en_una_linea_y_corto() {
+        assert_eq!(para_el_registro("ir(): «x»\notra"), "ir(): «x» otra");
+        assert_eq!(para_el_registro(&"a".repeat(500)).len(), 200);
+    }
+
+    /// Versión 3.6 (hallazgo 17): en «Hoy» solo esperan los chats donde de verdad le piden algo; «Ya está» lo saca y
+    /// algo nuevo que pida respuesta lo devuelve.
+    #[tokio::test]
+    async fn hoy_solo_muestra_los_chats_que_piden_respuesta() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp).await;
+        let hace = |m: i64| (chrono::Utc::now() - chrono::TimeDelta::minutes(m)).to_rfc3339();
+        sql(
+            &d,
+            "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
+                 VALUES ('n1', ?, 'Obra', '573000000001', 'x')",
+        )
+        .await;
+        // (chat, es grupo, [(mío, tipo, texto)]) del más viejo al más nuevo.
+        let chats: [(&str, bool, &[(bool, &str, &str)]); 6] = [
+            (
+                "foto",
+                true,
+                &[(false, "texto", "Buenos días"), (false, "image", "")],
+            ),
+            (
+                "sticker",
+                false,
+                &[
+                    (true, "texto", "Ya le mandé el acta"),
+                    (false, "sticker", ""),
+                ],
+            ),
+            (
+                "ok",
+                false,
+                &[(true, "texto", "Mañana voy"), (false, "texto", "listo 👍")],
+            ),
+            (
+                "pregunta",
+                false,
+                &[
+                    (false, "texto", "¿Cuándo manda el plano?"),
+                    (false, "image", ""),
+                ],
+            ),
+            (
+                "mencion",
+                true,
+                &[
+                    (false, "texto", "@573000000001 revise el informe"),
+                    (false, "image", ""),
+                ],
+            ),
+            (
+                "grupo",
+                true,
+                &[
+                    (false, "texto", "Fundida la placa"),
+                    (false, "texto", "listo"),
+                ],
+            ),
+        ];
+        for (chat, grupo, mensajes) in chats {
+            sqlx::query(
+                "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, ultimo_mensaje, creado)
+                 VALUES (?1, ?2, ?1 || '@g.us', ?1, ?3, 'trabajo', ?4, 'x')",
+            )
+            .bind(chat)
+            .bind(d.org())
+            .bind(grupo)
+            .bind(hace(1))
+            .execute(&d.pool)
+            .await
+            .unwrap();
+            for (n, (mio, tipo, texto)) in mensajes.iter().enumerate() {
+                sqlx::query(
+                    "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto,
+                         tipo, creado) VALUES (?1 || ?2, ?3, ?1, ?1 || ?2, '573000000099', ?4, ?5, ?6, ?7, 'x')",
+                )
+                .bind(chat)
+                .bind(n as i64)
+                .bind(d.org())
+                .bind(mio)
+                .bind(hace(30 - n as i64))
+                .bind(texto)
+                .bind(tipo)
+                .execute(&d.pool)
+                .await
+                .unwrap();
+            }
+        }
+        let esperan = || async {
+            let mut v: Vec<(String, String)> = hoy(&d)
+                .await
+                .unwrap()
+                .chats
+                .into_iter()
+                .map(|c| (c.id, c.texto))
+                .collect();
+            v.sort();
+            v
+        };
+        let par = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(
+            esperan().await,
+            [
+                par("mencion", "@573000000001 revise el informe"),
+                par("pregunta", "¿Cuándo manda el plano?")
+            ],
+            "se muestra el mensaje que pide respuesta, no la foto que llegó después"
+        );
+
+        // «Ya está» lo saca; un sticker después no lo devuelve; una pregunta nueva sí.
+        resumen::estado_fuente(&d, "wa_chat", "pregunta", Some("terminado"))
+            .await
+            .unwrap();
+        assert_eq!(esperan().await.len(), 1);
+        let nuevo = |id: &'static str, tipo: &'static str, texto: &'static str| {
+            sqlx::query(
+                "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
+                     creado) VALUES (?1, ?2, 'pregunta', ?1, '573000000099', 0, ?3, ?4, ?5, 'x')",
+            )
+            .bind(id)
+            .bind(d.org())
+            .bind((chrono::Utc::now() + chrono::TimeDelta::seconds(5)).to_rfc3339())
+            .bind(texto)
+            .bind(tipo)
+            .execute(&d.pool)
+        };
+        nuevo("p8", "sticker", "").await.unwrap();
+        assert_eq!(esperan().await.len(), 1);
+        nuevo("p9", "texto", "¿Y el plano?").await.unwrap();
+        assert_eq!(esperan().await[1], par("pregunta", "¿Y el plano?"));
+        assert!(
+            resumen::estado_fuente(&d, "wa_chat", "no-existe", Some("terminado"))
+                .await
+                .is_err()
+        );
+        assert!(
+            resumen::estado_fuente(&d, "persona", "x", Some("terminado"))
+                .await
+                .is_err()
         );
     }
 

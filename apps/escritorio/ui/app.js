@@ -221,6 +221,13 @@ $("nav").innerHTML = `
 const subtitulo = (t) => ($("subtitulo").textContent = t || "");
 
 async function ir(vista) {
+  // Versión 3.6 (hallazgo 14): un nombre que no es de ninguna sección va a «Hoy» (y queda en el registro) en vez de
+  // mostrar «vistas[vista] is not a function».
+  if (typeof vistas[vista] !== "function") {
+    console.warn(`ir(): no hay ninguna sección «${vista}»; se va a Hoy`);
+    pedir("anotar_pantalla", { texto: `ir(): sección desconocida «${String(vista).slice(0, 40)}»` }).catch(() => {});
+    vista = "hoy";
+  }
   estado.vista = vista;
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("on", b.dataset.vista === vista));
   $("titulo").textContent = titulos[vista];
@@ -478,7 +485,7 @@ async function verHoy() {
     return `<div class="fila" data-n="${n}" tabindex="0">
       <span class="canal">${avatar(nombre, false, c.canal_id)}</span>
       <div class="tit">${c.vigilado ? `<span title="Vigilado">${ico("campana")}</span>` : ""}<span class="t">${esc(nombre)}</span>${c.es_grupo ? `<span class="pill GRIS">Grupo</span>` : ""}${pillNumeros(c)}</div>
-      <div class="lado"><span class="cuando">${esc(hace(c.fecha))}</span><span class="rapido"><button class="btn sm">${ico("whatsapp")}Abrir</button></span>
+      <div class="lado"><span class="cuando">${esc(hace(c.fecha))}</span><span class="rapido"><button class="btn sm" data-ya title="Ya lo atendí: deja de salir aquí hasta que le escriban algo nuevo">${ico("hecho")}Ya está</button><button class="btn sm">${ico("whatsapp")}Abrir</button></span>
         ${c.contrato ? `<span class="pill AZUL">${esc(c.contrato)}</span>` : ""}</div>
       <div class="res"><span style="color:var(--wa)">${ico("whatsapp")}</span> ${c.es_grupo && c.quien ? `<b class="muted">${esc(c.quien)}:</b> ` : ""}${esc(que)}</div>
     </div>`;
@@ -486,7 +493,7 @@ async function verHoy() {
   const plazos = items.filter((t) => t.dias != null).sort((a, b) => a.dias - b.dias);
   const malas = i.cuentas.filter((c) => c.estado === "error");
   const nadaQueHacer = !i.cuentas.length && !i.whatsapp;
-  $("vista").innerHTML = `
+  const html = `
     ${nadaQueHacer ? `<div class="info mb">Para empezar, agregue una cuenta de correo o vincule WhatsApp en <b>Configuración</b>. <button class="btn sm primary" id="h-empezar">Ir a Configuración</button></div>` : ""}
     ${malas.length ? `<div class="error mb row" style="white-space:normal">${ico("alerta")}<span class="grow">${malas.length === 1 ? "Una cuenta de correo no se pudo leer" : `${malas.length} cuentas de correo no se pudieron leer`}: ${malas.map((c) => `<b title="${esc(c.ultimo_error || "")}">${esc(c.direccion)}</b>`).join(", ")}. Lo nuevo de esas cuentas no está llegando.</span><button class="btn sm" data-ir-conf="cuentas">Ver el error</button></div>` : ""}
     ${avisoNumeros()}${await avisoEspacio()}${await avisoConectorViejo()}
@@ -533,13 +540,17 @@ async function verHoy() {
         </div>
       </div>
     </div>`;
-  document.querySelectorAll("[data-filtro]").forEach((b) =>
+  // Versión 3.6 (hallazgo 14): si mientras se leía la base el usuario se fue a otra sección, Hoy no se pinta encima.
+  if (estado.vista !== "hoy") return;
+  $("vista").innerHTML = html;
+  const v = $("vista");
+  v.querySelectorAll("[data-filtro]").forEach((b) =>
     b.addEventListener("click", () => {
       f.filtro = f.filtro === b.dataset.filtro && b.classList.contains("kpi-t") ? "todo" : b.dataset.filtro;
       verHoy();
     })
   );
-  document.querySelectorAll("[data-ir]").forEach((b) => b.addEventListener("click", () => ir(b.dataset.ir)));
+  v.querySelectorAll("[data-ir]:not([data-ir=''])").forEach((b) => b.addEventListener("click", () => ir(b.dataset.ir)));
   $("h-empezar")?.addEventListener("click", () => ir("configuracion"));
   $("h-numero")?.addEventListener("change", (e) => {
     f.numero = e.target.value;
@@ -560,6 +571,7 @@ async function verHoy() {
       document.querySelectorAll(".fila").forEach((x) => x.classList.toggle("sel", x === el));
       const t = vistos[el.dataset.n];
       if (ev.target.closest("[data-hecho]")) return hechoRapido(t.x);
+      if (ev.target.closest("[data-ya]")) return yaEsta(t.c);
       abrirItem(t);
     })
   );
@@ -570,6 +582,18 @@ async function verHoy() {
       ir("correo");
     })
   );
+}
+
+// Versión 3.6 (hallazgo 17): «Ya está» en un chat que espera: lo marca terminado (migración 0031) hasta que otra persona
+// escriba algo nuevo que pida respuesta.
+async function yaEsta(c) {
+  try {
+    await pedir("estado_fuente", { objeto_tipo: "wa_chat", objeto_id: c.id, estado: "terminado" });
+    aviso("Listo: no vuelve a salir aquí hasta que le escriban algo nuevo.");
+    await verHoy();
+  } catch (e) {
+    fallo(e);
+  }
 }
 
 async function hechoRapido(x) {
@@ -1011,6 +1035,7 @@ function formularioCorreo(f) {
 async function verWhatsapp() {
   const w = estado.whatsapp;
   const i = estado.inicio || (await pedir("inicio"));
+  if (estado.vista !== "whatsapp") return; // versión 3.6: el usuario ya se fue a otra sección
   if (!i.whatsapp) {
     $("vista").innerHTML = `<div class="card">${vacio("whatsapp", "WhatsApp está apagado", "Para prenderlo, vincule su número en Configuración → WhatsApp.")}<div class="row" style="justify-content:center;padding-bottom:20px"><button class="btn primary" id="w-conf">Ir a Configuración</button></div></div>`;
     $("w-conf").addEventListener("click", () => {
@@ -1036,6 +1061,7 @@ async function verWhatsapp() {
       if (c) lista.splice(antes < 0 ? lista.length : Math.min(antes, lista.length), 0, c);
     }
   }
+  if (estado.vista !== "whatsapp") return; // versión 3.6: el usuario ya se fue a otra sección
   w.lista = lista; // menu.js (clic derecho)
   // Versión 3.1: sin ningún número ni chats (por ejemplo, después de borrarlo todo), lo único que hay que hacer.
   if (r.motor && !estado.numerosWa.length && !(r.trabajo + r.personales + r.sin_decidir)) {
@@ -1354,7 +1380,7 @@ async function pintarBorradores(c) {
   caja.innerHTML = `<div class="cl-sub">Borradores de Claude</div>` + lista
     .map((p) => `<div class="cl-borrador ${p.urgente ? "urgente" : ""}" data-id="${esc(p.id)}">${p.objeto_id !== c.id ? `<div class="small cl-para">Para: <b>${esc(p.objeto || "(ya no está)")}</b></div>` : ""}${p.urgente || p.automatica ? `<div>${marcas(p)}</div>` : ""}<div>${textoClaude(p.valor)}</div>
       <div class="row mt"><button class="btn sm fantasma" data-no>Descartar</button><span class="grow"></span>
-      ${p.objeto_id !== c.id ? `<button class="btn sm" data-ir>Ir al chat</button>` : ""}${p.con_sesion ? `<button class="btn sm" data-terminal title="Abre en una ventana de Claude Code la sesión en que el Vigilante escribió este borrador, para preguntarle o pedirle otro (solo lee, como el Vigilante)">Abrir en terminal</button>` : ""}<button class="btn sm" data-copiar>Copiar</button>${envio && p.objeto ? `<button class="btn sm primary" data-enviar>Enviar</button>` : ""}</div></div>`)
+      ${p.objeto_id !== c.id ? `<button class="btn sm" data-ir-chat>Ir al chat</button>` : ""}${p.con_sesion ? `<button class="btn sm" data-terminal title="Abre en una ventana de Claude Code la sesión en que el Vigilante escribió este borrador, para preguntarle o pedirle otro (solo lee, como el Vigilante)">Abrir en terminal</button>` : ""}<button class="btn sm" data-copiar>Copiar</button>${envio && p.objeto ? `<button class="btn sm primary" data-enviar>Enviar</button>` : ""}</div></div>`)
     .join("");
   lista.forEach((p) => {
     const b = caja.querySelector(`[data-id="${CSS.escape(p.id)}"]`);
@@ -1387,7 +1413,7 @@ async function pintarBorradores(c) {
       }
     });
     // Un borrador para otro chat: abre ese chat con el texto ya puesto para revisarlo (no se envía nada).
-    b.querySelector("[data-ir]")?.addEventListener("click", () => {
+    b.querySelector("[data-ir-chat]")?.addEventListener("click", () => {
       Object.assign(estado.whatsapp, { marca: "", etiqueta: "", buscar: "", sel: p.objeto_id, hasta: null, borrador: p.valor });
       verWhatsapp();
     });
@@ -1913,6 +1939,7 @@ async function verPropuestas() {
   const [lista, conf] = await Promise.all([pedir("propuestas"), pedir("config")]);
   const envio = conf.envio.prendido;
   $("b-propuestas").textContent = lista.length || "";
+  if (estado.vista !== "propuestas") return; // versión 3.6: el usuario ya se fue a otra sección
   const tarjeta = (p) => `
     <div class="card mb" data-id="${esc(p.id)}">
       <div class="row mb">
