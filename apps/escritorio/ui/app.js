@@ -2255,13 +2255,15 @@ async function confEnvio() {
     </div>` : ""}
     <div class="card mt" style="max-width:760px">
       <h2>Lo que hoy sale solo</h2>
-      <p class="small muted">${prendido ? "Con el envío prendido, esto sale sin que usted toque Enviar." : "Con el envío apagado no sale nada; si lo prende, esto saldría solo."}</p>
+      <p class="small muted">${prendido ? "Con el envío prendido, esto sale sin que usted toque Enviar." : "Con el envío apagado no sale nada; si lo prende, esto saldría solo."} Los mensajes de las listas que usted pone en la cola salen aparte, poco a poco (abajo).</p>
       ${solo.length ? solo.map((s) => `<div class="row mt"><span class="grow"><b>${esc(s.nombre)}</b> <span class="small muted">· ${s.que === "regla" ? "Claude responde solo" : "respuesta automática"}</span><span class="small" style="display:block;overflow-wrap:anywhere">${esc(s.texto)}</span></span><button class="btn sm" data-apagar-solo="${esc(s.chat_id)}" data-que="${esc(s.que)}">Apagar</button></div>`).join("") : `<p class="small">Nada: hoy no sale nada solo.</p>`}
     </div>
     <div class="card mt" style="max-width:760px">
       <h2>Respuestas automáticas</h2>
       ${auto.length ? auto.map((a) => `<div class="mt"><b>${esc(a.nombre)}</b> <span class="small muted">${a.enviada ? `· salió por última vez ${esc(fechaLarga(a.enviada))}` : "· no ha salido"}</span><div class="small">${esc(a.texto)}</div></div>`).join("") : `<p class="small muted">Ninguna. Se ponen en cada chat de WhatsApp, con el botón «Respuesta automática».</p>`}
-    </div>`;
+    </div>
+    <div id="v-cola"></div>`;
+  window.colaEnvio?.($("v-cola"));
   const cambiar = async (si) => {
     c.envio.prendido = si;
     try {

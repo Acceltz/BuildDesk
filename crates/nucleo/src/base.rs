@@ -295,11 +295,11 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 34,
+            ultima, 35,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
              0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato, \
-             0034 el agente de una lista"
+             0034 el agente de una lista, 0035 la cola de envío de las listas"
         );
         // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
         let (archivos, silenciado): (Option<String>, bool) =
@@ -425,6 +425,105 @@ mod pruebas {
                 .await
                 .is_err()
         );
+    }
+
+    /// La 0035 (versión 3.8) sobre una base hasta la 0033 con una lista: la lista y sus filas siguen igual, la cola
+    /// empieza vacía y andando, solo acepta los estados y canales conocidos, y borrar una fila o la lista quita sus
+    /// mensajes de la cola.
+    #[tokio::test]
+    async fn la_0035_trae_la_cola_de_envio_sin_tocar_las_listas() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(33, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO listas (id, organizacion_id, nombre, etiqueta_id, modelo, columnas, caminos, creada)
+             VALUES ('l', ?1, 'Cotizaciones', 'e', 'cotizacion', '[]', '[]', 'x')",
+            "INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, estado, camino, mensaje, whatsapp, creada)
+             VALUES ('f1', ?1, 'l', 'Ferretería', 'listo', 'whatsapp', 'Hola', '573000000001', 'x'),
+                    ('f2', ?1, 'l', 'Concretos', 'enviado', 'correo', 'Hola', NULL, 'x')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let filas: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, estado FROM lista_filas ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            filas,
+            [
+                ("f1".into(), "listo".into()),
+                ("f2".into(), "enviado".into())
+            ]
+        );
+        let (cola, marcha): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM envio_cola), (SELECT COUNT(*) FROM envio_cola_marcha)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((cola, marcha), (0, 0), "empieza vacía y sin pausa");
+        let poner = |id: &'static str,
+                     fila: &'static str,
+                     canal: &'static str,
+                     estado: &'static str| {
+            let (pool, o) = (pool.clone(), o.clone());
+            async move {
+                sqlx::query(
+                    "INSERT INTO envio_cola (id, organizacion_id, lista_id, fila_id, canal, destino, texto, estado,
+                                             creado)
+                     VALUES (?, ?, 'l', ?, ?, 'x', 'Hola', ?, 'x')",
+                )
+                .bind(id)
+                .bind(&o)
+                .bind(fila)
+                .bind(canal)
+                .bind(estado)
+                .execute(&pool)
+                .await
+            }
+        };
+        assert!(poner("a", "f1", "whatsapp", "en_cola").await.is_ok());
+        assert!(poner("b", "f2", "correo", "dudoso").await.is_ok());
+        assert!(
+            poner("c", "f1", "sms", "en_cola").await.is_err(),
+            "canal raro"
+        );
+        assert!(
+            poner("d", "f1", "whatsapp", "volando").await.is_err(),
+            "estado raro"
+        );
+        assert!(
+            poner("e", "nada", "whatsapp", "en_cola").await.is_err(),
+            "fila que no existe"
+        );
+        sqlx::query("DELETE FROM lista_filas WHERE id = 'f1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let quedan: Vec<String> = sqlx::query_scalar("SELECT id FROM envio_cola")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(quedan, ["b"]);
+        for sql in ["DELETE FROM lista_filas", "DELETE FROM listas"] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        let quedan: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM envio_cola")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(quedan, 0);
     }
 
     /// La 0015 sobre una base con propuestas: las conserva, acepta las de la nota de cada chat y deja una sola
