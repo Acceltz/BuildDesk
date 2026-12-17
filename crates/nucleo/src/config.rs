@@ -927,7 +927,10 @@ mod pruebas {
                 ..Cola::default()
             },
         ] {
-            assert!(Config::guardar_cola(&ruta, mala.clone()).is_err(), "{mala:?}");
+            assert!(
+                Config::guardar_cola(&ruta, mala.clone()).is_err(),
+                "{mala:?}"
+            );
         }
         assert_eq!(abierta.envio_actual().cola, nueva, "lo malo no se guardó");
         let a_mano = std::fs::read_to_string(&ruta)

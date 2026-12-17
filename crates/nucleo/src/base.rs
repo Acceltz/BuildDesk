@@ -390,7 +390,10 @@ mod pruebas {
                 .unwrap();
         assert_eq!(
             filas,
-            [("f1".into(), "listo".into()), ("f2".into(), "enviado".into())]
+            [
+                ("f1".into(), "listo".into()),
+                ("f2".into(), "enviado".into())
+            ]
         );
         let (cola, marcha): (i64, i64) = sqlx::query_as(
             "SELECT (SELECT COUNT(*) FROM envio_cola), (SELECT COUNT(*) FROM envio_cola_marcha)",
@@ -399,7 +402,10 @@ mod pruebas {
         .await
         .unwrap();
         assert_eq!((cola, marcha), (0, 0), "empieza vacía y sin pausa");
-        let poner = |id: &'static str, fila: &'static str, canal: &'static str, estado: &'static str| {
+        let poner = |id: &'static str,
+                     fila: &'static str,
+                     canal: &'static str,
+                     estado: &'static str| {
             let (pool, o) = (pool.clone(), o.clone());
             async move {
                 sqlx::query(
@@ -418,9 +424,18 @@ mod pruebas {
         };
         assert!(poner("a", "f1", "whatsapp", "en_cola").await.is_ok());
         assert!(poner("b", "f2", "correo", "dudoso").await.is_ok());
-        assert!(poner("c", "f1", "sms", "en_cola").await.is_err(), "canal raro");
-        assert!(poner("d", "f1", "whatsapp", "volando").await.is_err(), "estado raro");
-        assert!(poner("e", "nada", "whatsapp", "en_cola").await.is_err(), "fila que no existe");
+        assert!(
+            poner("c", "f1", "sms", "en_cola").await.is_err(),
+            "canal raro"
+        );
+        assert!(
+            poner("d", "f1", "whatsapp", "volando").await.is_err(),
+            "estado raro"
+        );
+        assert!(
+            poner("e", "nada", "whatsapp", "en_cola").await.is_err(),
+            "fila que no existe"
+        );
         sqlx::query("DELETE FROM lista_filas WHERE id = 'f1'")
             .execute(&pool)
             .await

@@ -123,7 +123,10 @@ mod pruebas {
         assert_eq!(v.siguen[0].nombre, "Ferretería");
         assert_eq!(v.proximo, None);
         pausar(&d).await.unwrap();
-        assert_eq!(vista(&d).await.unwrap().pausa.as_deref(), Some("La pausó usted."));
+        assert_eq!(
+            vista(&d).await.unwrap().pausa.as_deref(),
+            Some("La pausó usted.")
+        );
         seguir(&d).await.unwrap();
         assert_eq!(vista(&d).await.unwrap().pausa, None);
         assert_eq!(cancelar(&d).await.unwrap(), 2);

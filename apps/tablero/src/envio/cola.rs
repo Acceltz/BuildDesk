@@ -143,12 +143,7 @@ pub async fn encolar_lista(pool: &SqlitePool, config: &Config, lista_id: &str) -
                     .as_deref()
                     .map(digitos)
                     .filter(|n| !n.is_empty())
-                    .or_else(|| {
-                        f.telefonos
-                            .split(',')
-                            .map(digitos)
-                            .find(|n| !n.is_empty())
-                    });
+                    .or_else(|| f.telefonos.split(',').map(digitos).find(|n| !n.is_empty()));
                 match n {
                     Some(n) => ("whatsapp", format!("{n}@s.whatsapp.net"), None, None),
                     None => continue,
@@ -156,7 +151,10 @@ pub async fn encolar_lista(pool: &SqlitePool, config: &Config, lista_id: &str) -
             }
             Some(c @ ("correo_existente" | "correo")) => {
                 let dir = if c == "correo" {
-                    f.correos.split([',', ';']).map(str::trim).find(|d| d.contains('@'))
+                    f.correos
+                        .split([',', ';'])
+                        .map(str::trim)
+                        .find(|d| d.contains('@'))
                 } else {
                     f.correo_existente.as_deref().map(str::trim)
                 };
@@ -286,11 +284,18 @@ async fn marcha(pool: &SqlitePool, org: &str) -> Result<Marcha> {
 }
 
 /// Cambia la marcha (se crea si no estaba). `sql` es lo que va después de SET.
-async fn poner_marcha(pool: &SqlitePool, org: &str, sql: &str, valores: &[Option<String>]) -> Result<()> {
-    sqlx::query("INSERT INTO envio_cola_marcha (organizacion_id) VALUES (?) ON CONFLICT DO NOTHING")
-        .bind(org)
-        .execute(pool)
-        .await?;
+async fn poner_marcha(
+    pool: &SqlitePool,
+    org: &str,
+    sql: &str,
+    valores: &[Option<String>],
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO envio_cola_marcha (organizacion_id) VALUES (?) ON CONFLICT DO NOTHING",
+    )
+    .bind(org)
+    .execute(pool)
+    .await?;
     let mut q = sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE envio_cola_marcha SET {sql} WHERE organizacion_id = ?"
     )));
@@ -351,19 +356,19 @@ pub async fn cancelar_lo_que_falta(pool: &SqlitePool, org: &str) -> Result<u64> 
 /// Un mensaje «dudoso» (¿salió?) que el usuario vio en el chat o en Enviados: queda enviado, y su fila también.
 pub async fn marcar_enviado(pool: &SqlitePool, org: &str, id: &str) -> Result<()> {
     let mut tx = pool.begin().await?;
-    let fila: Option<String> = sqlx::query_scalar(
+    let fila: Option<(String, String)> = sqlx::query_as(
         "UPDATE envio_cola SET estado = 'enviado', enviado = COALESCE(intentado, ?1), error = NULL
-         WHERE organizacion_id = ?2 AND id = ?3 AND estado = 'dudoso' RETURNING fila_id",
+         WHERE organizacion_id = ?2 AND id = ?3 AND estado = 'dudoso' RETURNING fila_id, enviado",
     )
     .bind(base::ahora())
     .bind(org)
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some(fila) = fila else {
+    let Some((fila, cuando)) = fila else {
         bail!("Ese mensaje ya no está en duda.");
     };
-    fila_enviada(&mut tx, &fila, &base::ahora()).await?;
+    fila_enviada(&mut tx, &fila, &cuando).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -394,11 +399,13 @@ pub async fn volver_a_la_cola(pool: &SqlitePool, org: &str, id: &str) -> Result<
 
 /// La fila de la lista queda «enviado» con su fecha (si todavía estaba lista).
 async fn fila_enviada(c: &mut sqlx::SqliteConnection, fila: &str, cuando: &str) -> Result<()> {
-    sqlx::query("UPDATE lista_filas SET estado = 'enviado', enviado = ? WHERE id = ? AND estado = 'listo'")
-        .bind(cuando)
-        .bind(fila)
-        .execute(c)
-        .await?;
+    sqlx::query(
+        "UPDATE lista_filas SET estado = 'enviado', enviado = ? WHERE id = ? AND estado = 'listo'",
+    )
+    .bind(cuando)
+    .bind(fila)
+    .execute(c)
+    .await?;
     Ok(())
 }
 
@@ -423,8 +430,18 @@ pub trait Canales: Sync {
     /// Antes de mandar un WhatsApp: si el número que lo mandaría avisa algo raro (desconectado, con la sesión cerrada
     /// o reemplazado), el motivo para frenar.
     fn aviso_whatsapp(&self, jid: &str) -> impl Future<Output = Option<String>> + Send;
-    fn whatsapp(&self, config: &Config, jid: &str, texto: &str) -> impl Future<Output = Result<()>> + Send;
-    fn correo(&self, config: &Config, cuenta_id: &str, b: &Borrador) -> impl Future<Output = Result<()>> + Send;
+    fn whatsapp(
+        &self,
+        config: &Config,
+        jid: &str,
+        texto: &str,
+    ) -> impl Future<Output = Result<()>> + Send;
+    fn correo(
+        &self,
+        config: &Config,
+        cuenta_id: &str,
+        b: &Borrador,
+    ) -> impl Future<Output = Result<()>> + Send;
 }
 
 /// Los canales de verdad: el motor de WhatsApp y las cuentas de correo, siempre por `tablero::envio`.
@@ -438,15 +455,22 @@ pub struct Reales<'a> {
 impl Canales for Reales<'_> {
     async fn aviso_whatsapp(&self, jid: &str) -> Option<String> {
         // Lo que no se sabe aquí (sin número, varios números) lo dice el envío mismo.
-        let numero = whatsapp::numeros::para_enviar(self.pool, self.org, jid, None).await.ok()?;
-        let cuentas = whatsapp::numeros::cuentas_de(self.pool, self.org, &numero).await.ok()?;
+        let numero = whatsapp::numeros::para_enviar(self.pool, self.org, jid, None)
+            .await
+            .ok()?;
+        let cuentas = whatsapp::numeros::cuentas_de(self.pool, self.org, &numero)
+            .await
+            .ok()?;
         let fases: Vec<String> = cuentas
             .iter()
             .map(|c| self.panel.tablilla(c).situacion().fase)
             .collect();
         if fases.iter().any(|f| f == "conectado") {
             None
-        } else if fases.iter().any(|f| f == "desvinculado" || f == "reemplazado") {
+        } else if fases
+            .iter()
+            .any(|f| f == "desvinculado" || f == "reemplazado")
+        {
             Some(format!(
                 "WhatsApp cerró la sesión del número +{numero} (o la abrió otro programa). Mire Configuración → WhatsApp."
             ))
@@ -468,7 +492,16 @@ impl Canales for Reales<'_> {
     }
 
     async fn correo(&self, config: &Config, cuenta_id: &str, b: &Borrador) -> Result<()> {
-        super::correo(self.pool, self.carpeta, config, self.org, cuenta_id, b, None).await?;
+        super::correo(
+            self.pool,
+            self.carpeta,
+            config,
+            self.org,
+            cuenta_id,
+            b,
+            None,
+        )
+        .await?;
         Ok(())
     }
 }
@@ -500,12 +533,18 @@ fn freno(error: &str) -> Option<&'static str> {
         Some("El envío está apagado.")
     } else if e.contains("sin el motor propio") {
         Some("WhatsApp está apagado en BuildDesk (Configuración → WhatsApp).")
-    } else if e.contains("rechazó") || e.contains("límite") || e.contains("bloque") || e.contains("429") {
+    } else if e.contains("rechazó")
+        || e.contains("límite")
+        || e.contains("bloque")
+        || e.contains("429")
+    {
         Some(
             "WhatsApp rechazó un mensaje: puede ser un límite o un bloqueo. Espere unas horas antes de seguir y mire \
              el celular.",
         )
-    } else if e.contains("no está conectado") || e.contains("se cortó la conexión") || e.contains("no había conexión")
+    } else if e.contains("no está conectado")
+        || e.contains("se cortó la conexión")
+        || e.contains("no había conexión")
     {
         Some("WhatsApp está desconectado. Mire Configuración → WhatsApp.")
     } else if e.contains("cerró la sesión") || e.contains("desvincul") {
@@ -625,15 +664,26 @@ pub async fn una_vuelta<C: Canales>(
         Ok(()) => {
             let cuando = fecha(utc);
             let mut tx = pool.begin().await?;
-            sqlx::query("UPDATE envio_cola SET estado = 'enviado', enviado = ?, error = NULL WHERE id = ?")
-                .bind(&cuando)
-                .bind(&t.id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(
+                "UPDATE envio_cola SET estado = 'enviado', enviado = ?, error = NULL WHERE id = ?",
+            )
+            .bind(&cuando)
+            .bind(&t.id)
+            .execute(&mut *tx)
+            .await?;
             fila_enviada(&mut tx, &t.fila_id, &cuando).await?;
             tx.commit().await?;
-            poner_marcha(pool, org, "siguiente = ?, fallos_seguidos = 0", &[Some(proxima)]).await?;
-            info!("Cola de envío: salió un mensaje de una lista por {}", t.canal);
+            poner_marcha(
+                pool,
+                org,
+                "siguiente = ?, fallos_seguidos = 0",
+                &[Some(proxima)],
+            )
+            .await?;
+            info!(
+                "Cola de envío: salió un mensaje de una lista por {}",
+                t.canal
+            );
             Ok(Vuelta::Salio(t.id))
         }
         Err(e) => {
@@ -648,7 +698,11 @@ pub async fn una_vuelta<C: Canales>(
                 frenar(pool, org, motivo).await?;
                 return Ok(Vuelta::Frenada(motivo.to_string()));
             }
-            let estado = if quiza_salio(&texto) { "dudoso" } else { "fallo" };
+            let estado = if quiza_salio(&texto) {
+                "dudoso"
+            } else {
+                "fallo"
+            };
             sqlx::query("UPDATE envio_cola SET estado = ?, error = ? WHERE id = ?")
                 .bind(estado)
                 .bind(&texto)
@@ -662,7 +716,10 @@ pub async fn una_vuelta<C: Canales>(
                 &[Some(proxima)],
             )
             .await?;
-            error!("Cola de envío: un mensaje de una lista no salió por {}", t.canal);
+            error!(
+                "Cola de envío: un mensaje de una lista no salió por {}",
+                t.canal
+            );
             if marcha(pool, org).await?.fallos_seguidos >= FALLOS_PARA_FRENAR {
                 let motivo = format!(
                     "{FALLOS_PARA_FRENAR} mensajes seguidos no salieron. Mire el último error antes de seguir."
@@ -681,7 +738,9 @@ pub async fn trabajar(pool: SqlitePool, config: Arc<Config>, carpeta: Carpeta, p
     let org = config.organizacion.id.clone();
     match soltar_enviando(&pool, &org).await {
         Ok(0) => {}
-        Ok(n) => warn!("Cola de envío: {n} mensaje(s) quedaron en duda (BuildDesk se cerró mientras salían)"),
+        Ok(n) => warn!(
+            "Cola de envío: {n} mensaje(s) quedaron en duda (BuildDesk se cerró mientras salían)"
+        ),
         Err(e) => error!("Cola de envío: no se pudo revisar lo que quedó a medias: {e:#}"),
     }
     let canales = Reales {
@@ -693,7 +752,9 @@ pub async fn trabajar(pool: SqlitePool, config: Arc<Config>, carpeta: Carpeta, p
     loop {
         let dormir = match una_vuelta(&pool, &config, &canales, Local::now().fixed_offset()).await {
             Ok(Vuelta::Cancelado(_)) => std::time::Duration::from_secs(1),
-            Ok(Vuelta::Esperando(hasta)) => (hasta - Utc::now()).to_std().unwrap_or_default().min(PULSO),
+            Ok(Vuelta::Esperando(hasta)) => {
+                (hasta - Utc::now()).to_std().unwrap_or_default().min(PULSO)
+            }
             Ok(_) => PULSO,
             Err(e) => {
                 error!("Cola de envío: {e:#}");
@@ -748,7 +809,11 @@ const LINEA: &str = "SELECT c.id, c.lista_id, COALESCE(l.nombre, '') AS lista, c
                      WHERE c.organizacion_id = ?1";
 
 /// Cómo va la cola a la hora `ahora` (la del PC).
-pub async fn vista(pool: &SqlitePool, config: &Config, ahora: DateTime<FixedOffset>) -> Result<Vista> {
+pub async fn vista(
+    pool: &SqlitePool,
+    config: &Config,
+    ahora: DateTime<FixedOffset>,
+) -> Result<Vista> {
     let org = config.organizacion.id.as_str();
     let envio = config.envio_actual();
     let m = marcha(pool, org).await?;
@@ -765,7 +830,12 @@ pub async fn vista(pool: &SqlitePool, config: &Config, ahora: DateTime<FixedOffs
         .bind(org)
         .fetch_all(pool)
     };
-    let siguen = lineas("c.estado = 'en_cola'", "c.creado, c.rowid", FALTAN_A_LA_VISTA).await?;
+    let siguen = lineas(
+        "c.estado = 'en_cola'",
+        "c.creado, c.rowid",
+        FALTAN_A_LA_VISTA,
+    )
+    .await?;
     let dudosos = lineas("c.estado = 'dudoso'", "c.intentado DESC", 100).await?;
     let ultimos = lineas(
         "c.estado IN ('enviado', 'fallo', 'cancelado')",
