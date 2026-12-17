@@ -416,6 +416,7 @@ async fn carga_grande() {
         carpeta: carpeta.clone(),
         pool: d.pool.clone(),
         org: d.org().to_string(),
+        desde_chat: None,
     };
     let pedido = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "buscar", "arguments": {"texto": "obra"}}});

@@ -801,6 +801,11 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
              WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats))",
         "DELETE FROM claude_conversaciones WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats)",
         "DELETE FROM claude_notas WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats)",
+        // Versión 3.4: lo preguntado desde su panel sigue en la conversación de Claude, ya sin el chat; lo que el
+        // Vigilante ya leyó de él se olvida.
+        "UPDATE claude_mensajes SET chat_id = NULL WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats)",
+        "UPDATE propuestas SET pedido_en = NULL WHERE organizacion_id = ?1 AND pedido_en IN (SELECT id FROM temp.b_chats)",
+        "DELETE FROM claude_revisados WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats)",
         "DELETE FROM propuestas WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
         "DELETE FROM preguntas WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
         "DELETE FROM etiquetados WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
@@ -925,6 +930,9 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
                      WHERE organizacion_id = ?1 AND tipo = 'chat')",
                 "DELETE FROM claude_conversaciones WHERE organizacion_id = ?1 AND tipo = 'chat'",
                 "DELETE FROM claude_notas WHERE organizacion_id = ?1",
+                "UPDATE claude_mensajes SET chat_id = NULL WHERE organizacion_id = ?1",
+                "UPDATE propuestas SET pedido_en = NULL WHERE organizacion_id = ?1",
+                "DELETE FROM claude_revisados WHERE organizacion_id = ?1",
                 "DELETE FROM claude_alertas WHERE organizacion_id = ?1",
                 "DELETE FROM propuestas WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'",
                 "DELETE FROM preguntas WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'",

@@ -35,6 +35,7 @@ async fn banco(datos: &Path, leer: bool) -> Contexto {
         carpeta,
         pool,
         org: config.organizacion.id,
+        desde_chat: None,
     };
     for q in [
         "INSERT INTO contratos (id, organizacion_id, codigo, nombre, lado, creado)
@@ -723,6 +724,7 @@ async fn un_chat_personal_con_permiso_lo_lee_claude() {
             .await
             .unwrap(),
         org: ctx.org.clone(),
+        desde_chat: None,
     };
     let (_, chats) = usar(&sin, "chats", json!({})).await;
     assert!(!ve(&chats), "{chats}");
@@ -741,6 +743,7 @@ async fn un_chat_personal_con_permiso_lo_lee_claude() {
             .await
             .unwrap(),
         org: ctx.org.clone(),
+        desde_chat: None,
     };
     let (_, chats) = usar(&con, "chats", json!({})).await;
     assert!(ve(&chats), "{chats}");
@@ -792,6 +795,7 @@ async fn el_conector_de_una_etiqueta_solo_ve_lo_de_esa_etiqueta() {
             .await
             .unwrap(),
         org: ctx.org.clone(),
+        desde_chat: None,
     };
     let (_, chats) = usar(&etiqueta, "chats", json!({})).await;
     assert!(
@@ -879,4 +883,76 @@ async fn el_conector_de_una_etiqueta_solo_ve_lo_de_esa_etiqueta() {
     })
     .await
     .unwrap();
+}
+
+/// Versión 3.4 (n.º 395): desde el panel del chat A se le pide a Claude un mensaje para el chat B. Claude encuentra a
+/// B por su nombre (solo entre lo que puede leer) y deja el borrador con el id de B; el borrador sabe que se pidió en
+/// A, para mostrarlo allí con «Para: B».
+#[tokio::test]
+async fn un_borrador_para_otro_chat_sabe_desde_que_chat_se_pidio() {
+    let tmp = ::pruebas::carpeta();
+    let mut ctx = banco(tmp.path(), true).await;
+    ctx.desde_chat = Some("ing".into());
+    // Buscar por nombre: solo lo de trabajo (Familia no es de trabajo; «Primo ingeniero» es Personal).
+    let (error, texto) = usar(&ctx, "chats", json!({"nombre": "TRAMO"})).await;
+    assert!(!error, "{texto}");
+    let lista: Value = serde_json::from_str(&texto).unwrap();
+    let ids: Vec<&str> = lista
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["obra"]);
+    for nadie in ["Familia", "Primo"] {
+        let (_, texto) = usar(&ctx, "chats", json!({"nombre": nadie})).await;
+        assert_eq!(texto.trim(), "[]", "{nadie}");
+    }
+    // Sin nombre, todos los de trabajo.
+    let (_, texto) = usar(&ctx, "chats", json!({})).await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&texto)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    // El borrador va para B (obra) y queda anotado que se pidió en A (ing).
+    let (error, texto) = usar(
+        &ctx,
+        "proponer",
+        json!({"sobre": "chat", "id": "obra", "tipo": "respuesta", "valor": "Buenos días, el acta va el viernes."}),
+    )
+    .await;
+    assert!(!error, "{texto}");
+    // Para un chat que Claude no puede leer, no.
+    let (error, _) = usar(
+        &ctx,
+        "proponer",
+        json!({"sobre": "chat", "id": "familia", "tipo": "respuesta", "valor": "Hola"}),
+    )
+    .await;
+    assert!(error);
+    let p = tablero::propuestas::pendientes(&ctx.pool, &ctx.org, false)
+        .await
+        .unwrap();
+    assert_eq!(p.len(), 1);
+    assert_eq!(
+        (p[0].objeto_id.as_str(), p[0].pedido_en.as_deref()),
+        ("obra", Some("ing"))
+    );
+    assert!(!p[0].automatica && !p[0].urgente);
+    // Desde la sección Claude (sin chat), no queda ninguno.
+    ctx.desde_chat = None;
+    usar(
+        &ctx,
+        "proponer",
+        json!({"sobre": "chat", "id": "ing", "tipo": "respuesta", "valor": "Listo"}),
+    )
+    .await;
+    let p = tablero::propuestas::pendientes(&ctx.pool, &ctx.org, false)
+        .await
+        .unwrap();
+    assert_eq!(p.iter().filter(|x| x.pedido_en.is_none()).count(), 1);
 }

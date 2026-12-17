@@ -10,7 +10,7 @@ use nucleo::base::SqlitePool;
 use nucleo::config::Config;
 use serde::Serialize;
 
-use super::{consultas, vigilancia};
+use super::vigilancia;
 
 /// Lo que se mira hacia atrás.
 const DIAS: i64 = 7;
@@ -21,7 +21,7 @@ const MAXIMO: i64 = 15;
 /// la pantalla lo escapa y a Claude le llega como dato no confiable.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Pendiente {
-    /// `preguntas`, `chat`, `correo`, `etiqueta`, `propuestas` o `tope`.
+    /// `preguntas`, `chat`, `borrador`, `correo`, `etiqueta` o `propuestas`.
     pub tipo: &'static str,
     pub texto: String,
     /// El chat, el correo o la conversación (`etiqueta:<id>`) para abrirlo.
@@ -29,6 +29,9 @@ pub struct Pendiente {
     pub titulo: Option<String>,
     /// Desde cuándo espera (UTC).
     pub fecha: Option<String>,
+    /// Versión 3.4: en un borrador de respuesta, la propuesta (para enviarlo o copiarlo desde «Hoy»).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub propuesta: Option<String>,
 }
 
 fn pendiente(tipo: &'static str, texto: String) -> Pendiente {
@@ -38,6 +41,7 @@ fn pendiente(tipo: &'static str, texto: String) -> Pendiente {
         id: None,
         titulo: None,
         fecha: None,
+        propuesta: None,
     }
 }
 
@@ -55,12 +59,49 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
         ));
     }
 
-    // Chats de trabajo cuyo último mensaje es de otra persona.
+    // Versión 3.4: los borradores de respuesta de Claude sin enviar (los que dejó el Vigilante y los que se le
+    // pidieron), uno por uno: el chat ya tiene qué responder.
+    let borradores: Vec<(String, String, String, String, String, bool)> = sqlx::query_as(
+        "SELECT p.id, w.id, COALESCE(w.nombre, w.canal_id), p.valor, p.creada, p.urgente FROM propuestas p
+         JOIN claude_chats w ON w.organizacion_id = p.organizacion_id AND w.id = p.objeto_id
+         WHERE p.organizacion_id = ? AND p.estado = 'pendiente' AND p.objeto_tipo = 'wa_chat' AND p.tipo = 'respuesta'
+         ORDER BY p.urgente DESC, p.creada DESC",
+    )
+    .bind(org)
+    .fetch_all(pool)
+    .await?;
+    let total = borradores.len() as i64;
+    for (propuesta, id, nombre, valor, fecha, urgente) in borradores.into_iter().take(MAXIMO as usize) {
+        let corto: String = valor.chars().take(160).collect();
+        lista.push(Pendiente {
+            tipo: "borrador",
+            texto: format!(
+                "{}Borrador de respuesta sin enviar: «{corto}{}»",
+                if urgente { "URGENTE. " } else { "" },
+                if corto.len() < valor.len() { "…" } else { "" }
+            ),
+            id: Some(id),
+            titulo: Some(nombre),
+            fecha: Some(fecha),
+            propuesta: Some(propuesta),
+        });
+    }
+    if total > MAXIMO {
+        lista.push(pendiente(
+            "borrador",
+            format!("… y {} borrador(es) más sin enviar (en Propuestas)", total - MAXIMO),
+        ));
+    }
+
+    // Chats de trabajo cuyo último mensaje es de otra persona (sin los que ya tienen un borrador: salen arriba).
     let chats: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT w.id, COALESCE(w.nombre, w.canal_id), m.fecha FROM claude_chats w
          JOIN wa_mensajes m ON m.id = (SELECT x.id FROM wa_mensajes x WHERE x.organizacion_id = w.organizacion_id
                                          AND x.chat_id = w.id ORDER BY x.fecha DESC LIMIT 1)
          WHERE w.organizacion_id = ? AND w.ultimo_mensaje >= ? AND m.mio = 0 AND m.fecha >= ?
+           AND NOT EXISTS (SELECT 1 FROM propuestas p WHERE p.organizacion_id = w.organizacion_id
+                             AND p.estado = 'pendiente' AND p.objeto_tipo = 'wa_chat' AND p.objeto_id = w.id
+                             AND p.tipo = 'respuesta')
          ORDER BY m.fecha DESC",
     )
     .bind(org)
@@ -76,6 +117,7 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
             id: Some(id),
             titulo: Some(nombre),
             fecha: Some(fecha),
+            propuesta: None,
         });
     }
     if total > MAXIMO {
@@ -106,6 +148,7 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
             id: Some(id),
             titulo: Some(asunto.unwrap_or_else(|| "(sin asunto)".into())),
             fecha: Some(fecha),
+            propuesta: None,
         });
     }
     if total > MAXIMO {
@@ -135,6 +178,7 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
             id: Some(format!("etiqueta:{id}")),
             titulo: Some(nombre),
             fecha: None,
+            propuesta: None,
         });
     }
 
@@ -143,17 +187,6 @@ pub async fn armar(pool: &SqlitePool, config: &Config) -> Result<Vec<Pendiente>>
         lista.push(pendiente(
             "propuestas",
             format!("{propuestas} propuesta(s) de Claude sin revisar"),
-        ));
-    }
-
-    let c = consultas::de_hoy(pool, config).await?;
-    if c.lleno {
-        lista.push(pendiente(
-            "tope",
-            format!(
-                "Claude ya hizo las {} consultas de hoy: sigue mañana (el tope se cambia en Configuración → Claude)",
-                c.tope
-            ),
         ));
     }
     Ok(lista)

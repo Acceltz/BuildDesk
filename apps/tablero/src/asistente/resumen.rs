@@ -626,7 +626,7 @@ where
         fila.puntos = Some(&[]);
         return guardar(pool, org, fila).await;
     }
-    // Paso 4.5i: cuenta en el tope común de todo Claude; si ya se llegó, queda como fallo con el aviso.
+    // Paso 4.5i: queda en la cuenta de consultas del día (sin tope desde la versión 3.4).
     let respuesta =
         match super::consultas::contar(pool, config, super::consultas::Uso::Resumen).await {
             Err(e) => Err(e),

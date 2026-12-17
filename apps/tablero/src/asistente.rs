@@ -54,8 +54,6 @@ const MINUTOS_RECIENTE: i64 = 15;
 const MENSAJES_PARA_DECIDIR: i64 = 30;
 const LARGO_MAXIMO: usize = 1_500;
 const LARGO_INSTRUCCION: usize = 4_000;
-/// Tope de consultas a Claude por reglas en un día, sumando todos los chats (costo; 4.4b punto 18).
-const CONSULTAS_POR_DIA: i64 = 60;
 /// Cuánto de una conversación guardada se le pasa a Claude cuando su sesión ya no está en este PC.
 const LARGO_HISTORIAL: usize = 30_000;
 
@@ -93,6 +91,13 @@ pub struct MensajeClaude {
     pub rol: String,
     pub texto: String,
     pub fecha: String,
+    /// Versión 3.4 (migración 0029): el chat desde cuyo panel se preguntó; `None` si fue desde la sección Claude, la
+    /// terminal o Claude Desktop.
+    #[sqlx(default)]
+    pub chat_id: Option<String>,
+    /// El nombre de ese chat, como en su cabecera (lo puso otra persona o la agenda: la pantalla lo escapa).
+    #[sqlx(default)]
+    pub chat: Option<String>,
 }
 
 /// Las herramientas de Claude Code que tiene en la charla. Sin Bash ni PowerShell (n.º 151).
@@ -197,12 +202,13 @@ async fn guardar_mensaje(
     pool: &SqlitePool,
     org: &str,
     conv: &str,
+    chat_id: Option<&str>,
     rol: &str,
     texto: &str,
 ) -> Result<()> {
     sqlx::query(
-        "INSERT INTO claude_mensajes (id, organizacion_id, conversacion_id, rol, texto, fecha)
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO claude_mensajes (id, organizacion_id, conversacion_id, rol, texto, fecha, chat_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(uuid::Uuid::new_v4().to_string())
     .bind(org)
@@ -210,6 +216,7 @@ async fn guardar_mensaje(
     .bind(rol)
     .bind(texto)
     .bind(Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true))
+    .bind(chat_id)
     .execute(pool)
     .await?;
     Ok(())
@@ -247,11 +254,14 @@ fn con_historial(antes: &[MensajeClaude], pregunta: &str) -> String {
 }
 
 /// Sigue una conversación guardada (la de un chat o, paso 4.5i, la principal o la de una etiqueta): guarda la
-/// pregunta, le pregunta a Claude con la sesión o con lo guardado (`antes`) y guarda lo que contestó o el error.
+/// pregunta, le pregunta a Claude con la sesión o con lo guardado (`antes`) y guarda lo que contestó o el error. Los
+/// tres quedan con `chat_id`, el chat desde donde se preguntó (versión 3.4).
+#[allow(clippy::too_many_arguments)]
 async fn seguir_en<F, Fut>(
     pool: &SqlitePool,
     org: &str,
     conv: &str,
+    chat_id: Option<&str>,
     sesion: Option<String>,
     antes: &[MensajeClaude],
     pregunta: &str,
@@ -261,7 +271,7 @@ where
     F: Fn(Option<String>, String) -> Fut,
     Fut: Future<Output = Result<(String, String)>>,
 {
-    guardar_mensaje(pool, org, conv, "usuario", pregunta).await?;
+    guardar_mensaje(pool, org, conv, chat_id, "usuario", pregunta).await?;
     let r = match sesion {
         Some(s) => match pedir(Some(s), pregunta.to_string()).await {
             Err(e) if format!("{e:#}").contains("No conversation found") => {
@@ -281,7 +291,7 @@ where
             } else {
                 texto
             };
-            guardar_mensaje(pool, org, conv, "claude", &texto).await?;
+            guardar_mensaje(pool, org, conv, chat_id, "claude", &texto).await?;
             sqlx::query("UPDATE claude_conversaciones SET sesion = ? WHERE id = ?")
                 .bind(&sesion)
                 .bind(conv)
@@ -290,7 +300,7 @@ where
             Ok(Charla { texto })
         }
         Err(e) => {
-            let _ = guardar_mensaje(pool, org, conv, "error", &format!("{e:#}")).await;
+            let _ = guardar_mensaje(pool, org, conv, chat_id, "error", &format!("{e:#}")).await;
             Err(e)
         }
     }
@@ -699,22 +709,6 @@ async fn sigue_valiendo(
     }
 }
 
-/// Las veces que se le preguntó a Claude hoy por reglas, en todos los chats (cada decisión anotada es una). Con el
-/// tope común de todo Claude ya cumplido (paso 4.5i), cuenta como lleno.
-async fn consultas_hoy(pool: &SqlitePool, config: &Config) -> Result<i64> {
-    if consultas::de_hoy(pool, config).await?.lleno {
-        return Ok(CONSULTAS_POR_DIA);
-    }
-    let org = config.organizacion.id.as_str();
-    Ok(sqlx::query_scalar(
-        "SELECT COUNT(*) FROM wa_claude_respuestas WHERE organizacion_id = ? AND fecha >= ?",
-    )
-    .bind(org)
-    .bind(medianoche_utc())
-    .fetch_one(pool)
-    .await?)
-}
-
 /// El comienzo del día de hoy en Colombia (el del PC), en UTC como las fechas de la base.
 fn medianoche_utc() -> String {
     let medianoche = Local::now()
@@ -797,19 +791,6 @@ where
         .map(|r| r.rows_affected() == 1);
         if !matches!(apartado, Ok(true)) {
             continue;
-        }
-        match consultas_hoy(pool, config).await {
-            Ok(n) if n < CONSULTAS_POR_DIA => {}
-            Ok(_) => {
-                warn!(
-                    "Reglas de Claude: ya van {CONSULTAS_POR_DIA} consultas hoy; no se le pregunta más hasta mañana"
-                );
-                continue;
-            }
-            Err(e) => {
-                error!("Regla de Claude: {e:#}");
-                continue;
-            }
         }
         match enviadas_hoy(pool, org, &p.chat_jid).await {
             Ok(n) if n < p.limite_dia => {}
@@ -1444,7 +1425,7 @@ mod pruebas {
                 .fetch_one(pool)
                 .await?;
         let antes = conversacion(pool, org, "obra").await?;
-        seguir_en(pool, org, "c", sesion, &antes, pregunta, pedir).await
+        seguir_en(pool, org, "c", None, sesion, &antes, pregunta, pedir).await
     }
 
     /// La conversación queda en la base (migración 0015): se sigue con la sesión de Claude Code y, si ya no está en
@@ -1590,9 +1571,9 @@ mod pruebas {
         assert_eq!(*pensado.lock().unwrap(), 0, "ni se le pregunta a Claude");
     }
 
-    /// Con el tope del día cumplido (todos los chats juntos) no se le pregunta más a Claude.
+    /// Sin tope del día (n.º 397): con muchas consultas hoy, igual se le pregunta a Claude.
     #[tokio::test]
-    async fn las_reglas_tienen_tope_de_consultas_por_dia() {
+    async fn las_reglas_no_tienen_tope_de_consultas_por_dia() {
         let (_tmp, pool, config) = base().await;
         let org = config.organizacion.id.clone();
         chat(&pool, &org, "obra", "trabajo").await;
@@ -1603,7 +1584,7 @@ mod pruebas {
             .execute(&pool)
             .await
             .unwrap();
-        for n in 0..CONSULTAS_POR_DIA {
+        for n in 0..200 {
             anotar(
                 &pool,
                 &org,
@@ -1630,17 +1611,6 @@ mod pruebas {
             }
         };
         let salida = Mentira::default();
-        responder_por_reglas(&pool, &config, &vivos, pensar, &salida).await;
-        assert_eq!(*pensado.lock().unwrap(), 0);
-        // Al día siguiente vuelve a contar.
-        sqlx::query("UPDATE wa_claude_respuestas SET fecha = '2000-01-01T00:00:00Z'")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("UPDATE wa_reglas_claude SET revisado_hasta = NULL")
-            .execute(&pool)
-            .await
-            .unwrap();
         responder_por_reglas(&pool, &config, &vivos, pensar, &salida).await;
         assert_eq!(*pensado.lock().unwrap(), 1);
     }

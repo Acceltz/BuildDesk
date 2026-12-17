@@ -1116,13 +1116,12 @@ async fn por_el_nombre_solo_chats_de_trabajo() {
     assert!(reg.lock().unwrap()[0].texto.contains("Algo personal"));
 }
 
-/// Al juntar la versión 3: crear la lista prende el Claude de su etiqueta, y cada consulta de la lista cuenta en el
-/// tope común de Claude; con el tope cumplido no se le pregunta.
+/// Al juntar la versión 3: crear la lista prende el Claude de su etiqueta, y cada consulta de la lista queda en la
+/// cuenta del día (sin tope desde la versión 3.4).
 #[tokio::test]
-async fn la_lista_prende_el_claude_de_su_etiqueta_y_cuenta_en_el_tope() {
+async fn la_lista_prende_el_claude_de_su_etiqueta_y_cuenta_sus_consultas() {
     let tmp = ::pruebas::carpeta();
-    let mut d = datos(&tmp).await;
-    d.config.claude.tope_dia = 1;
+    let d = datos(&tmp).await;
     let id = crear_lista(
         &d,
         "Cotizaciones",
@@ -1148,15 +1147,10 @@ async fn la_lista_prende_el_claude_de_su_etiqueta_y_cuenta_en_el_tope() {
         |_| json!({"texto": "Buenos días, le escribe la obra."}),
     );
     base_con_claude(&d, &id, &pensar).await.unwrap();
-    let e = base_con_claude(&d, &id, &pensar).await.unwrap_err();
-    assert!(e.contains("Sigue mañana"), "{e}");
-    assert_eq!(
-        reg.lock().unwrap().len(),
-        1,
-        "con el tope cumplido no se le pregunta"
-    );
+    base_con_claude(&d, &id, &pensar).await.unwrap();
+    assert_eq!(reg.lock().unwrap().len(), 2, "sin tope: se le pregunta");
     let cuenta = tablero::asistente::consultas::de_hoy(&d.pool, &d.config)
         .await
         .unwrap();
-    assert_eq!((cuenta.hoy, cuenta.lleno), (1, true));
+    assert_eq!(cuenta.hoy, 2);
 }

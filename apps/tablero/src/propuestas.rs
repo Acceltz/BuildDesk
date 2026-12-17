@@ -24,11 +24,59 @@ pub struct Propuesta {
     pub valor: String,
     pub motivo: Option<String>,
     pub creada: String,
+    /// Versión 3.4: el chat desde cuyo panel se le pidió a Claude (un borrador para otro chat sale también allí).
+    #[sqlx(default)]
+    pub pedido_en: Option<String>,
+    /// Versión 3.4: lo dejó el Vigilante de Claude solo, al leer lo nuevo del chat.
+    #[sqlx(default)]
+    pub automatica: bool,
+    /// Versión 3.4: el Vigilante dijo que es urgente.
+    #[sqlx(default)]
+    pub urgente: bool,
 }
 
 /// Deja una propuesta, solo sobre lo que Claude puede leer (las vistas de trabajo). Si ya hay una igual
 /// pendiente, devuelve esa.
 pub async fn proponer(
+    pool: &SqlitePool,
+    org: &str,
+    objeto_tipo: &str,
+    objeto_id: &str,
+    tipo: &str,
+    valor: &str,
+    motivo: Option<&str>,
+) -> Result<String> {
+    proponer_desde(pool, org, objeto_tipo, objeto_id, tipo, valor, motivo, None).await
+}
+
+/// Como [`proponer`], anotando desde qué chat se le pidió a Claude (versión 3.4; el conector lo sabe por
+/// `TABLERO_DESDE_CHAT`): así un borrador para otro chat sale también en el panel donde se pidió.
+#[allow(clippy::too_many_arguments)]
+pub async fn proponer_desde(
+    pool: &SqlitePool,
+    org: &str,
+    objeto_tipo: &str,
+    objeto_id: &str,
+    tipo: &str,
+    valor: &str,
+    motivo: Option<&str>,
+    pedido_en: Option<&str>,
+) -> Result<String> {
+    let id = proponer_sin_chat(pool, org, objeto_tipo, objeto_id, tipo, valor, motivo).await?;
+    if let Some(chat) = pedido_en.map(str::trim).filter(|c| !c.is_empty()) {
+        sqlx::query(
+            "UPDATE propuestas SET pedido_en = COALESCE(pedido_en, ?) WHERE organizacion_id = ? AND id = ?",
+        )
+        .bind(chat)
+        .bind(org)
+        .bind(&id)
+        .execute(pool)
+        .await?;
+    }
+    Ok(id)
+}
+
+async fn proponer_sin_chat(
     pool: &SqlitePool,
     org: &str,
     objeto_tipo: &str,
@@ -179,7 +227,7 @@ pub async fn pendientes(
                 CASE p.objeto_tipo WHEN 'correo' THEN (SELECT asunto FROM correos WHERE id = p.objeto_id)
                                    ELSE (SELECT COALESCE(nombre, canal_id) FROM wa_chats WHERE id = p.objeto_id) END
                     AS objeto,
-                p.tipo, p.valor, p.motivo, p.creada
+                p.tipo, p.valor, p.motivo, p.creada, p.pedido_en, p.automatica, p.urgente
          FROM propuestas p WHERE p.organizacion_id = ?1 AND p.estado = 'pendiente'
            AND (NOT ?2
                 OR (p.objeto_tipo = 'correo' AND p.objeto_id IN (SELECT id FROM claude_correos WHERE organizacion_id = ?1))

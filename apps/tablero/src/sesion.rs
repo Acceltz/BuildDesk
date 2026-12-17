@@ -121,6 +121,11 @@ pub async fn para_claude() -> Result<crate::claude::Contexto> {
         org: config.organizacion.id,
         carpeta,
         pool,
+        // Versión 3.4: desde qué chat se preguntó (lo pone el panel; solo se anota en lo que Claude propone).
+        desde_chat: std::env::var("TABLERO_DESDE_CHAT")
+            .ok()
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty()),
     })
 }
 

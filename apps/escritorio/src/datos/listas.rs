@@ -103,8 +103,8 @@ fn campos_respuesta(modelo: &str) -> Vec<String> {
 
 // ---------------------------------------------------------------- Claude
 
-/// El ÚNICO punto por donde pasan las consultas a Claude de las listas: cada llamada cuenta como una consulta del
-/// tope diario común de Claude (`[claude] tope_dia`, decisión 299); con el tope cumplido no se le pregunta.
+/// El ÚNICO punto por donde pasan las consultas a Claude de las listas: cada llamada queda en la cuenta de consultas
+/// del día (solo se muestra: desde la versión 3.4 no hay tope, n.º 397).
 async fn consultar<P, F>(d: &Datos, pensar: &P, p: Pedido) -> R<Value>
 where
     P: Fn(Pedido) -> F,

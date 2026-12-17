@@ -100,8 +100,6 @@ pub struct Claude {
     /// Carpetas donde Claude puede escribir, además de `datos\claude` (Configuración → Claude). Nunca las del
     /// Tablero (el código, el programa ni los datos).
     pub escribir: Vec<String>,
-    /// Tope diario común de consultas a Claude (panel, reglas, resumen del día y listas; paso 4.5i).
-    pub tope_dia: i64,
 }
 
 impl Default for Claude {
@@ -110,7 +108,6 @@ impl Default for Claude {
             leer: false,
             programa: String::new(),
             escribir: Vec::new(),
-            tope_dia: 150,
         }
     }
 }
@@ -369,11 +366,6 @@ impl Config {
                     .into(),
             ));
         }
-        if !(1..=2_000).contains(&self.claude.tope_dia) {
-            return Err(Error::Config(
-                "claude.tope_dia va de 1 a 2000 consultas por día".into(),
-            ));
-        }
         Ok(())
     }
 
@@ -436,8 +428,6 @@ leer = {claude_leer}
 programa = {claude_programa}
 # Carpetas donde Claude puede escribir (además de datos\claude), por ejemplo una de informes.
 escribir = {claude_escribir}
-# Tope de consultas a Claude por día, sumando todo (panel, reglas, resumen del día y listas). Al llegar, sigue mañana.
-tope_dia = {claude_tope}
 
 [envio]
 # true: BuildDesk puede enviar WhatsApp y correo (lo que usted escribe y las respuestas automáticas que usted
@@ -470,7 +460,6 @@ pdf_con_windows = {pdf_con_windows}
             claude_leer = self.claude.leer,
             claude_programa = toml::Value::String(self.claude.programa.clone()),
             claude_escribir = lista_toml(&self.claude.escribir),
-            claude_tope = self.claude.tope_dia,
             envio = self.envio.prendido,
             copia_externa = toml::Value::String(self.respaldo.copia_externa.clone()),
             palabras_obra = lista_toml(&self.propuestos.palabras_obra),
@@ -650,14 +639,15 @@ mod pruebas {
             "los PDF se ven dentro de BuildDesk si no se dice otra cosa"
         );
         assert!(!Config::de_fabrica().visor.pdf_con_windows);
-        // Paso 4.5i: un config.toml viejo, sin tope, queda con el de fábrica (150 consultas al día).
-        assert_eq!(config.claude.tope_dia, 150);
+        // Versión 3.4: ya no hay tope del día (n.º 397); un config.toml que todavía lo trae se lee sin error.
         fs::write(
             &ruta,
-            "[organizacion]\nid = \"6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5\"\nnombre = \"P\"\n[claude]\nleer = true\n",
+            "[organizacion]\nid = \"6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5\"\nnombre = \"P\"\n[claude]\nleer = true\ntope_dia = 0\n",
         )
         .unwrap();
-        assert_eq!(Config::cargar(&ruta).unwrap().claude.tope_dia, 150);
+        let c = Config::cargar(&ruta).unwrap();
+        assert!(c.claude.leer);
+        assert!(!c.a_texto().contains("tope_dia"), "al guardar ya no se escribe");
     }
 
     #[test]
@@ -672,7 +662,6 @@ mod pruebas {
             format!(
                 "[organizacion]\nid = \"{id}\"\nnombre = \"P\"\n[registro]\nnivel = \"mucho\"\n"
             ),
-            format!("[organizacion]\nid = \"{id}\"\nnombre = \"P\"\n[claude]\ntope_dia = 0\n"),
             "esto no es toml".to_string(),
         ] {
             fs::write(&ruta, &malo).unwrap();

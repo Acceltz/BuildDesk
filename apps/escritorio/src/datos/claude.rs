@@ -1,4 +1,4 @@
-//! Paso 4.5i: la sección «Claude» de la pantalla (la conversación principal y una por etiqueta, el tope de consultas
+//! Paso 4.5i: la sección «Claude» de la pantalla (la conversación principal y una por etiqueta, la cuenta de consultas
 //! del día, «Abrir en terminal») y la conversación de la etiqueta de un chat. Lo que hacen está en
 //! `tablero::asistente::fijas`, con sus pruebas; aquí lo que pide la pantalla.
 
@@ -52,10 +52,17 @@ pub async fn seccion(d: &Datos) -> R<SeccionClaude> {
     hecho.await.map_err(texto)
 }
 
-pub async fn mensajes(d: &Datos, a: &str) -> R<Vec<MensajeClaude>> {
-    fijas::mensajes(&d.pool, d.org(), &ambito(a)?)
-        .await
-        .map_err(texto)
+/// Lo hablado en una conversación. Con `chat_id` (el panel de un chat, versión 3.4), solo lo que se preguntó desde
+/// ese chat y lo que Claude contestó a eso.
+pub async fn mensajes(d: &Datos, a: &str, chat_id: Option<&str>) -> R<Vec<MensajeClaude>> {
+    fijas::mensajes(
+        &d.pool,
+        d.org(),
+        &ambito(a)?,
+        chat_id.filter(|c| !c.is_empty()),
+    )
+    .await
+    .map_err(texto)
 }
 
 /// Una pregunta a la principal o a la de una etiqueta (desde la sección, o desde un chat con `chat_id`).
@@ -191,18 +198,18 @@ mod pruebas {
         assert_eq!(s.conversaciones.len(), 1, "solo la principal");
         assert_eq!(s.conversaciones[0].ambito, "principal");
         assert_eq!(s.etiquetas.len(), 1, "sin Personal");
-        assert_eq!((s.cuenta.hoy, s.cuenta.tope), (0, 150));
+        assert_eq!(s.cuenta.hoy, 0);
         assert!(de_chat(&d, "prov").await.unwrap().is_empty());
         assert!(prender_etiqueta(&d, "per", true).await.is_err());
         prender_etiqueta(&d, "cot", true).await.unwrap();
         assert_eq!(de_chat(&d, "prov").await.unwrap()[0].nombre, "Cotizaciones");
         let s = seccion(&d).await.unwrap();
         assert_eq!(s.conversaciones[1].ambito, "etiqueta:cot");
-        assert!(mensajes(&d, "etiqueta:cot").await.unwrap().is_empty());
+        assert!(mensajes(&d, "etiqueta:cot", None).await.unwrap().is_empty());
         otra(&d, "principal").await.unwrap();
         assert!(leer_anterior(&d, "no-hay").await.unwrap().is_empty());
         assert!(pendientes(&d).await.unwrap().is_empty());
-        assert!(mensajes(&d, "chat:prov").await.is_err());
+        assert!(mensajes(&d, "chat:prov", None).await.is_err());
         prender_etiqueta(&d, "cot", false).await.unwrap();
         assert_eq!(seccion(&d).await.unwrap().conversaciones.len(), 1);
     }

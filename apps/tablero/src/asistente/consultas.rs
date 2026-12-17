@@ -1,10 +1,10 @@
-//! Tope diario común para todo Claude (paso 4.5i): cada vez que el Tablero le pregunta a Claude (el panel, las reglas,
-//! el resumen del día, las listas) cuenta una consulta, y al llegar a `[claude] tope_dia` (150 de fábrica) Claude
-//! espera al otro día. Las reglas ya anotan cada consulta en `wa_claude_respuestas` y se suman de ahí; su tope de 60
-//! sigue, dentro de este. Lo que el usuario hable con Claude en la terminal o en Claude Desktop no pasa por el
-//! Tablero y no se cuenta.
+//! Las consultas del Tablero a Claude (paso 4.5i): cada vez que le pregunta (el panel, las reglas, el resumen del día,
+//! las listas y el Vigilante) queda una cuenta, solo para mostrar «hoy: N consultas». Desde la versión 3.4 no hay
+//! tope del día (08-decisiones, n.º 397): Claude nunca espera al otro día. Las reglas ya anotan cada consulta en
+//! `wa_claude_respuestas` y se suman de ahí. Lo que el usuario hable con Claude en la terminal o en Claude Desktop no
+//! pasa por el Tablero y no se cuenta.
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use nucleo::base::SqlitePool;
 use nucleo::config::Config;
 use serde::Serialize;
@@ -15,6 +15,10 @@ pub enum Uso {
     Panel,
     Resumen,
     Lista,
+    /// Versión 3.4: el Vigilante lee lo nuevo de un chat (Haiku).
+    Vigilante,
+    /// Versión 3.4: el Vigilante escribe un borrador (Sonnet).
+    Borrador,
 }
 
 impl Uso {
@@ -23,65 +27,43 @@ impl Uso {
             Uso::Panel => "panel",
             Uso::Resumen => "resumen",
             Uso::Lista => "lista",
+            Uso::Vigilante => "vigilante",
+            Uso::Borrador => "borrador",
         }
     }
 }
 
-/// Lo que se muestra: «hoy: 23 de 150».
+/// Lo que se muestra: «hoy: 23 consultas».
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Cuenta {
     pub hoy: i64,
-    pub tope: i64,
-    pub lleno: bool,
 }
 
 /// Las consultas de hoy (día del PC), sumando las de las reglas.
 const USADAS: &str = "SELECT (SELECT COUNT(*) FROM claude_consultas WHERE organizacion_id = ?1 AND fecha >= ?2)
                            + (SELECT COUNT(*) FROM wa_claude_respuestas WHERE organizacion_id = ?1 AND fecha >= ?2)";
 
-/// Las consultas de hoy y el tope.
+/// Las consultas de hoy.
 pub async fn de_hoy(pool: &SqlitePool, config: &Config) -> Result<Cuenta> {
     let hoy: i64 = sqlx::query_scalar(USADAS)
         .bind(&config.organizacion.id)
         .bind(super::medianoche_utc())
         .fetch_one(pool)
         .await?;
-    let tope = config.claude.tope_dia;
-    Ok(Cuenta {
-        hoy,
-        tope,
-        lleno: hoy >= tope,
-    })
+    Ok(Cuenta { hoy })
 }
 
-/// La única forma de contar una consulta a Claude: si todavía cabe en el tope de hoy, la anota y sigue; si no, no
-/// anota nada y devuelve el aviso para el usuario. Se llama justo antes de preguntarle a Claude.
+/// Anota una consulta a Claude (solo para la cuenta del día). Se llama justo antes de preguntarle.
 pub async fn contar(pool: &SqlitePool, config: &Config, uso: Uso) -> Result<()> {
-    let org = config.organizacion.id.as_str();
-    // Una a la vez (en la base): dos consultas al mismo tiempo no se pasan del tope.
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let hoy: i64 = sqlx::query_scalar(USADAS)
-        .bind(org)
-        .bind(super::medianoche_utc())
-        .fetch_one(&mut *tx)
-        .await?;
-    let tope = config.claude.tope_dia;
-    if hoy >= tope {
-        bail!(
-            "Claude ya hizo las {tope} consultas de hoy (el tope de Configuración → Claude). Sigue mañana; si lo \
-             necesita hoy, suba el tope allí."
-        );
-    }
     sqlx::query(
         "INSERT INTO claude_consultas (id, organizacion_id, fecha, uso) VALUES (?, ?, ?, ?)",
     )
     .bind(uuid::Uuid::new_v4().to_string())
-    .bind(org)
+    .bind(&config.organizacion.id)
     .bind(super::ahora())
     .bind(uso.texto())
-    .execute(&mut *tx)
+    .execute(pool)
     .await?;
-    tx.commit().await?;
     Ok(())
 }
 
@@ -90,18 +72,20 @@ mod pruebas {
     use super::*;
     use nucleo::carpeta::Carpeta;
 
+    /// Sin tope (n.º 397): se cuentan todas, también las de las reglas, y al otro día la cuenta vuelve a cero.
     #[tokio::test]
-    async fn el_tope_comun_frena_a_todos_y_al_otro_dia_vuelve_a_contar() {
+    async fn se_cuentan_todas_sin_tope_y_al_otro_dia_vuelve_a_cero() {
         let tmp = ::pruebas::carpeta();
         let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let mut config = Config::de_fabrica();
-        assert_eq!(config.claude.tope_dia, 150, "de fábrica");
-        config.claude.tope_dia = 3;
+        let config = Config::de_fabrica();
         let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
         nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
             .await
             .unwrap();
-        for uso in [Uso::Panel, Uso::Lista] {
+        for _ in 0..200 {
+            contar(&pool, &config, Uso::Panel).await.unwrap();
+        }
+        for uso in [Uso::Lista, Uso::Resumen, Uso::Vigilante, Uso::Borrador] {
             contar(&pool, &config, uso).await.unwrap();
         }
         // Una consulta de una regla (queda anotada como siempre) también cuenta.
@@ -114,26 +98,13 @@ mod pruebas {
             "x",
         )
         .await;
-        assert_eq!(
-            de_hoy(&pool, &config).await.unwrap(),
-            Cuenta {
-                hoy: 3,
-                tope: 3,
-                lleno: true
-            }
-        );
-        // Lleno: nadie más pregunta (tampoco el resumen) y no se anota de más.
-        let e = contar(&pool, &config, Uso::Resumen).await.unwrap_err();
-        assert!(e.to_string().contains("Sigue mañana"), "{e}");
-        assert_eq!(de_hoy(&pool, &config).await.unwrap().hoy, 3);
-        // Al otro día vuelve a contar desde cero.
+        assert_eq!(de_hoy(&pool, &config).await.unwrap(), Cuenta { hoy: 205 });
         for q in [
             "UPDATE claude_consultas SET fecha = '2000-01-01T00:00:00Z'",
             "UPDATE wa_claude_respuestas SET fecha = '2000-01-01T00:00:00Z'",
         ] {
             sqlx::query(q).execute(&pool).await.unwrap();
         }
-        contar(&pool, &config, Uso::Resumen).await.unwrap();
-        assert_eq!(de_hoy(&pool, &config).await.unwrap().hoy, 1);
+        assert_eq!(de_hoy(&pool, &config).await.unwrap().hoy, 0);
     }
 }

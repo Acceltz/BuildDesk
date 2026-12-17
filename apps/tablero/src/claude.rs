@@ -84,6 +84,9 @@ pub struct Contexto {
     pub carpeta: Carpeta,
     pub pool: SqlitePool,
     pub org: String,
+    /// Versión 3.4: el chat desde cuyo panel se le preguntó a Claude (`TABLERO_DESDE_CHAT`), para anotarlo en lo que
+    /// propone. `None` en la sección Claude, la terminal y Claude Desktop.
+    pub desde_chat: Option<String>,
 }
 
 /// Atiende mensajes hasta que se cierra la entrada.
@@ -188,8 +191,10 @@ fn herramientas() -> Vec<Value> {
         ),
         herramienta(
             "chats",
-            "Los chats de WhatsApp de trabajo, del que tuvo el último mensaje más nuevo al más viejo.",
-            json!({}),
+            "Los chats de WhatsApp de trabajo, del que tuvo el último mensaje más nuevo al más viejo. Con «nombre», \
+             solo los que tienen ese pedazo en su nombre (sin importar mayúsculas): así se encuentra el id de un chat \
+             por su nombre.",
+            json!({"nombre": texto("Opcional: un pedazo del nombre del chat o de la persona.")}),
             &[],
         ),
         herramienta(
@@ -419,9 +424,17 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
                                    AND pc.valor = SUBSTR(w.canal_id, 1, INSTR(w.canal_id || '@', '@') - 1))
                             END AS persona
                      FROM claude_chats w LEFT JOIN contratos ct ON ct.id = w.contrato_id
-                     WHERE w.organizacion_id = ? ORDER BY w.ultimo_mensaje DESC",
+                     WHERE w.organizacion_id = ?1
+                       AND (?2 IS NULL OR INSTR(LOWER(COALESCE(w.nombre, w.canal_id)), LOWER(?2)) > 0
+                            OR INSTR(LOWER(COALESCE(
+                                (SELECT p.nombre FROM persona_contactos pc JOIN personas p ON p.id = pc.persona_id
+                                 WHERE pc.organizacion_id = w.organizacion_id AND pc.tipo = 'wa'
+                                   AND pc.valor = SUBSTR(w.canal_id, 1, INSTR(w.canal_id || '@', '@') - 1)), '')),
+                                LOWER(?2)) > 0)
+                     ORDER BY w.ultimo_mensaje DESC",
                 )
-                .bind(org),
+                .bind(org)
+                .bind(cadena(args, "nombre")),
             )
             .await?;
             envolver(&mut lista, &["nombre", "persona"]);
@@ -549,7 +562,7 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
                 Some("correo") => "correo",
                 _ => bail!("«sobre» debe ser correo o chat"),
             };
-            let id = propuestas::proponer(
+            let id = propuestas::proponer_desde(
                 pool,
                 org,
                 sobre,
@@ -557,6 +570,7 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
                 cadena(args, "tipo").unwrap_or_default(),
                 args.get("valor").and_then(Value::as_str).unwrap_or_default(),
                 cadena(args, "motivo"),
+                ctx.desde_chat.as_deref(),
             )
             .await?;
             return Ok(format!(

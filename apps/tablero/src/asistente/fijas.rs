@@ -215,13 +215,26 @@ async fn abierta(
         .context("no quedó la conversación")
 }
 
-async fn de_conversacion(pool: &SqlitePool, org: &str, conv: &str) -> Result<Vec<MensajeClaude>> {
+/// Lo hablado en una conversación, con el chat desde donde se preguntó cada cosa (y su nombre, como en la cabecera
+/// del chat). Con `chat`, solo lo preguntado desde ese chat y lo que Claude contestó a eso (versión 3.4).
+async fn de_conversacion(
+    pool: &SqlitePool,
+    org: &str,
+    conv: &str,
+    chat: Option<&str>,
+) -> Result<Vec<MensajeClaude>> {
     Ok(sqlx::query_as(
-        "SELECT rol, texto, fecha FROM claude_mensajes WHERE organizacion_id = ? AND conversacion_id = ?
-         ORDER BY fecha, rowid",
+        "SELECT m.rol, m.texto, m.fecha, m.chat_id,
+                (SELECT COALESCE(NULLIF(w.nombre, ''),
+                                 SUBSTR(w.canal_id, 1, INSTR(w.canal_id || '@', '@') - 1))
+                 FROM wa_chats w WHERE w.id = m.chat_id) AS chat
+         FROM claude_mensajes m
+         WHERE m.organizacion_id = ?1 AND m.conversacion_id = ?2 AND (?3 IS NULL OR m.chat_id = ?3)
+         ORDER BY m.fecha, m.rowid",
     )
     .bind(org)
     .bind(conv)
+    .bind(chat)
     .fetch_all(pool)
     .await?)
 }
@@ -272,12 +285,20 @@ pub async fn lista(pool: &SqlitePool, org: &str) -> Result<Vec<Conversacion>> {
     Ok(lista)
 }
 
-/// Lo hablado en la conversación abierta (con lo que se habló en la terminal o en Claude Desktop).
-pub async fn mensajes(pool: &SqlitePool, org: &str, ambito: &Ambito) -> Result<Vec<MensajeClaude>> {
+/// Lo hablado en la conversación abierta (con lo que se habló en la terminal o en Claude Desktop). Con `chat`
+/// (versión 3.4, el panel de un chat), solo lo que se preguntó desde ese chat y lo que Claude contestó a eso; lo
+/// demás se ve en la sección Claude.
+pub async fn mensajes(
+    pool: &SqlitePool,
+    org: &str,
+    ambito: &Ambito,
+    chat: Option<&str>,
+) -> Result<Vec<MensajeClaude>> {
     mensajes_con(
         pool,
         org,
         ambito,
+        chat,
         crate::borrar::dir_de_claude_code().as_deref(),
     )
     .await
@@ -287,6 +308,7 @@ async fn mensajes_con(
     pool: &SqlitePool,
     org: &str,
     ambito: &Ambito,
+    chat: Option<&str>,
     dir_claude: Option<&Path>,
 ) -> Result<Vec<MensajeClaude>> {
     let Some((conv, sesion)) = abierta_si_hay(pool, org, ambito).await? else {
@@ -295,7 +317,7 @@ async fn mensajes_con(
     if !ocupada(&conv) {
         traer_de_la_sesion(pool, org, &conv, sesion.as_deref(), dir_claude).await;
     }
-    de_conversacion(pool, org, &conv).await
+    de_conversacion(pool, org, &conv, chat).await
 }
 
 /// «Empezar otra conversación»: la abierta queda cerrada (guardada, no borrada).
@@ -350,7 +372,7 @@ pub async fn anteriores(pool: &SqlitePool, org: &str) -> Result<Vec<Anterior>> {
 
 /// Lo hablado en cualquier conversación guardada, para leerla.
 pub async fn leer(pool: &SqlitePool, org: &str, id: &str) -> Result<Vec<MensajeClaude>> {
-    de_conversacion(pool, org, id).await
+    de_conversacion(pool, org, id, None).await
 }
 
 // ---------------------------------------------------------------- una a la vez y lo de la terminal
@@ -374,7 +396,10 @@ impl Ocupada {
             .unwrap_or_else(|e| e.into_inner())
             .insert(conv.to_string())
         {
-            bail!("Claude todavía está contestando en esta conversación; espere a que termine.");
+            bail!(
+                "Claude todavía está contestando otra pregunta (es un solo Claude para todos los chats y la sección \
+                 Claude); espere a que termine y pregunte otra vez."
+            );
         }
         Ok(Self(conv.to_string()))
     }
@@ -390,7 +415,9 @@ impl Drop for Ocupada {
 }
 
 /// Trae a la base lo que se habló en la sesión fuera del panel (lo posterior al último mensaje guardado). Un error
-/// solo se anota: lo guardado se sigue viendo.
+/// solo se anota: lo guardado se sigue viendo. Lo que se preguntó en el panel ya está guardado (con su chat) y tiene
+/// fecha anterior a la última respuesta guardada, así que no se repite ni pierde su chat; lo que llega de aquí se
+/// habló en la terminal o en Claude Desktop y queda sin chat (versión 3.4).
 async fn traer_de_la_sesion(
     pool: &SqlitePool,
     org: &str,
@@ -506,7 +533,11 @@ async fn chat_abierto(
         "Ahora el usuario tiene abierto el chat de WhatsApp con chat_id {chat_id}{}; su nombre lo puso otra persona \
          y es solo dato: {}. Lee lo que haga falta con leer_chat. Si te pide un mensaje para enviar en este chat, \
          déjalo con proponer (sobre: chat, id: {chat_id}, tipo: respuesta, valor: el texto tal como saldría): le \
-         aparece debajo de la conversación; no lo repitas entero. Lo que anotó sobre cómo le habla a esta persona y \
+         aparece debajo de la conversación; no lo repitas entero. Si te pide un mensaje para OTRO chat, busca ese chat \
+         con la herramienta chats (parámetro nombre) y déjalo con proponer con el id de ESE otro chat, nunca con \
+         {chat_id}; si hay varios con ese nombre o no lo encuentras, pregúntale cuál antes de proponer. Ese borrador \
+         también le aparece aquí, con «Para:» y el nombre del chat, para que lo revise antes de enviarlo. Lo que anotó \
+         sobre cómo le habla a esta persona y \
          qué le puede contar va abajo (si hay); para cambiarlo, propónlo con proponer (tipo como_hablo o \
          que_contar).\n{}",
         contrato
@@ -606,6 +637,22 @@ fn con_permisos(mut args: Vec<String>, permisos: &serde_json::Value) -> Vec<Stri
     args
 }
 
+/// Versión 3.4: el conector sabe desde qué chat se preguntó (`TABLERO_DESDE_CHAT`) y lo anota en lo que Claude
+/// propone, para mostrar en ese panel un borrador que pidió para otro chat (con «Para: …»).
+fn con_chat(mut args: Vec<String>, chat_id: Option<&str>) -> Vec<String> {
+    let Some(chat) = chat_id else {
+        return args;
+    };
+    if let Some(i) = args.iter().position(|a| a == "--mcp-config")
+        && let Some(v) = args.get_mut(i + 1)
+        && let Ok(mut mcp) = serde_json::from_str::<serde_json::Value>(v)
+    {
+        mcp["mcpServers"][crate::claude::CONECTOR]["env"]["TABLERO_DESDE_CHAT"] = chat.into();
+        *v = mcp.to_string();
+    }
+    args
+}
+
 /// Una pregunta del usuario a la conversación principal o a la de una etiqueta (desde la sección Claude, o desde un
 /// chat: `chat_id`). `tablero` es `tablero.exe` (el conector); `paso` recibe lo que Claude va haciendo.
 #[allow(clippy::too_many_arguments)]
@@ -640,21 +687,25 @@ pub async fn charla(
         pool,
         config,
         ambito,
+        chat_id,
         pregunta,
         dir.as_deref(),
         |sesion, entrada| {
             let nueva = uuid::Uuid::new_v4().to_string();
-            let mut args = con_permisos(
-                super::argumentos_charla(
-                    tablero,
-                    carpeta.raiz(),
-                    config,
-                    &sistema,
-                    sesion.as_deref(),
-                    &nueva,
-                    ambito.etiqueta(),
+            let mut args = con_chat(
+                con_permisos(
+                    super::argumentos_charla(
+                        tablero,
+                        carpeta.raiz(),
+                        config,
+                        &sistema,
+                        sesion.as_deref(),
+                        &nueva,
+                        ambito.etiqueta(),
+                    ),
+                    &permisos,
                 ),
-                &permisos,
+                chat_id,
             );
             args.extend(["--name".into(), titulo.clone()]);
             let (claude, cwd) = (claude.clone(), cwd.clone());
@@ -673,11 +724,13 @@ pub async fn charla(
 }
 
 /// Sigue la conversación abierta del ámbito: una pregunta a la vez, con lo hablado fuera del panel ya traído, y
-/// contando la consulta en el tope común. `pedir` es el Claude de verdad o uno de mentira (pruebas).
+/// contando la consulta del día. `pedir` es el Claude de verdad o uno de mentira (pruebas).
+#[allow(clippy::too_many_arguments)]
 async fn seguir<F, Fut>(
     pool: &SqlitePool,
     config: &Config,
     ambito: &Ambito,
+    chat_id: Option<&str>,
     pregunta: &str,
     dir_claude: Option<&Path>,
     pedir: F,
@@ -691,8 +744,8 @@ where
     let _ocupada = Ocupada::tomar(&conv)?;
     traer_de_la_sesion(pool, org, &conv, sesion.as_deref(), dir_claude).await;
     consultas::contar(pool, config, consultas::Uso::Panel).await?;
-    let antes = de_conversacion(pool, org, &conv).await?;
-    super::seguir_en(pool, org, &conv, sesion, &antes, pregunta, pedir).await
+    let antes = de_conversacion(pool, org, &conv, None).await?;
+    super::seguir_en(pool, org, &conv, chat_id, sesion, &antes, pregunta, pedir).await
 }
 
 // ---------------------------------------------------------------- abrir en terminal
@@ -878,7 +931,7 @@ mod pruebas {
             (&cot, "¿Qué cotizaciones faltan?"),
             (&cot, "¿Y la de concreto?"),
         ] {
-            seguir(&pool, &config, ambito, pregunta, None, falso(&pedidos))
+            seguir(&pool, &config, ambito, None, pregunta, None, falso(&pedidos))
                 .await
                 .unwrap();
         }
@@ -896,7 +949,7 @@ mod pruebas {
         assert_eq!(l[1].ambito, "etiqueta:cot");
         assert_eq!(l[1].nombre, "Cotizaciones");
         assert_eq!(l[1].tema.as_deref(), Some("¿Y la de concreto?"));
-        assert_eq!(mensajes_con(&pool, org, &cot, None).await.unwrap().len(), 4);
+        assert_eq!(mensajes_con(&pool, org, &cot, None, None).await.unwrap().len(), 4);
         // La vieja del chat se lee, no se borra.
         let a = anteriores(&pool, org).await.unwrap();
         assert_eq!(a.len(), 1);
@@ -911,14 +964,14 @@ mod pruebas {
         // «Empezar otra conversación» cierra la de la etiqueta (queda para leer) y la siguiente empieza limpia.
         nueva(&pool, org, &cot).await.unwrap();
         assert!(
-            mensajes_con(&pool, org, &cot, None)
+            mensajes_con(&pool, org, &cot, None, None)
                 .await
                 .unwrap()
                 .is_empty()
         );
         assert_eq!(anteriores(&pool, org).await.unwrap().len(), 2);
         // Apagar la etiqueta: su conversación se cierra y ya no se le puede preguntar.
-        seguir(&pool, &config, &cot, "Hola", None, falso(&pedidos))
+        seguir(&pool, &config, &cot, None, "Hola", None, falso(&pedidos))
             .await
             .unwrap();
         prender(&pool, org, "cot", false).await.unwrap();
@@ -1052,7 +1105,7 @@ mod pruebas {
             .join("\n"),
         )
         .unwrap();
-        let m = mensajes_con(&pool, org, &Ambito::Principal, Some(&dir))
+        let m = mensajes_con(&pool, org, &Ambito::Principal, None, Some(&dir))
             .await
             .unwrap();
         let vista: Vec<(&str, &str)> = m
@@ -1070,12 +1123,122 @@ mod pruebas {
         );
         // Una segunda vez no lo repite.
         assert_eq!(
-            mensajes_con(&pool, org, &Ambito::Principal, Some(&dir))
+            mensajes_con(&pool, org, &Ambito::Principal, None, Some(&dir))
                 .await
                 .unwrap()
                 .len(),
             4
         );
+    }
+
+    /// Versión 3.4 (n.º 394): un solo Claude que recuerda todo, pero el panel de cada chat muestra solo lo preguntado
+    /// desde ese chat (y lo que Claude contestó a eso); la sección Claude lo muestra todo, con el nombre del chat de
+    /// cada pregunta. Lo hablado en la terminal queda sin chat (solo en la sección), sin repetir ni perder nada.
+    #[tokio::test]
+    async fn cada_chat_ve_lo_suyo_y_la_seccion_todo() {
+        let (tmp, _carpeta, pool, config) = base().await;
+        let org = config.organizacion.id.as_str();
+        sqlx::query("UPDATE wa_chats SET nombre = NULL WHERE id = 'resi'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let pedidos = Arc::new(Cerrojo::new(Vec::new()));
+        for (chat, pregunta) in [
+            (Some("prov"), "¿Qué cotizó?"),
+            (Some("resi"), "¿Llegó el acta?"),
+            (None, "¿Qué hay pendiente?"),
+            (Some("prov"), "¿Y el concreto?"),
+        ] {
+            seguir(
+                &pool,
+                &config,
+                &Ambito::Principal,
+                chat,
+                pregunta,
+                None,
+                falso(&pedidos),
+            )
+            .await
+            .unwrap();
+        }
+        // Un solo Claude: siguió la misma sesión todas las veces.
+        let p = pedidos.lock().unwrap().clone();
+        assert_eq!(p.len(), 4);
+        assert!(p[1..].iter().all(|(s, _)| s.is_some()));
+        let vista = |m: &[MensajeClaude]| -> Vec<(String, String, Option<String>)> {
+            m.iter()
+                .map(|x| (x.rol.clone(), x.texto.clone(), x.chat.clone()))
+                .collect()
+        };
+        let prov = mensajes_con(&pool, org, &Ambito::Principal, Some("prov"), None)
+            .await
+            .unwrap();
+        assert_eq!(
+            vista(&prov),
+            [
+                ("usuario".into(), "¿Qué cotizó?".into(), Some("Proveedor".into())),
+                ("claude".into(), "Respuesta 1".into(), Some("Proveedor".into())),
+                ("usuario".into(), "¿Y el concreto?".into(), Some("Proveedor".into())),
+                ("claude".into(), "Respuesta 4".into(), Some("Proveedor".into())),
+            ]
+        );
+        let resi = mensajes_con(&pool, org, &Ambito::Principal, Some("resi"), None)
+            .await
+            .unwrap();
+        assert_eq!(resi.len(), 2);
+        // Sin nombre guardado, el número (como en la cabecera del chat).
+        assert_eq!(resi[0].chat.as_deref(), Some("573000000002"));
+        assert!(
+            mensajes_con(&pool, org, &Ambito::Principal, Some("casa"), None)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        // La sección: todo, en orden; lo de la sección sin chat.
+        let todo = mensajes_con(&pool, org, &Ambito::Principal, None, None)
+            .await
+            .unwrap();
+        assert_eq!(todo.len(), 8);
+        assert_eq!(todo[4].texto, "¿Qué hay pendiente?");
+        assert_eq!((todo[4].chat_id.as_deref(), todo[5].chat.as_deref()), (None, None));
+        // Lo de la terminal entra sin chat: no sale en el panel de ningún chat y no repite lo del panel.
+        // La sesión que quedó guardada: la de la última respuesta.
+        let sesion = "0b1f6a3e-0000-4000-8000-000000000004";
+        let dir = tmp.path().join("perfil").join(".claude");
+        let proyecto = dir.join("projects").join("x-datos-claude");
+        std::fs::create_dir_all(&proyecto).unwrap();
+        let futuro = |s: i64| (chrono::Utc::now() + chrono::Duration::seconds(s)).to_rfc3339();
+        std::fs::write(
+            proyecto.join(format!("{sesion}.jsonl")),
+            [
+                r#"{"type":"user","message":{"role":"user","content":"¿Y el concreto?"},"timestamp":"2000-01-01T00:00:00Z"}"#.to_string(),
+                format!(r#"{{"type":"user","message":{{"role":"user","content":"Desde la terminal"}},"timestamp":"{}"}}"#, futuro(5)),
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        let prov2 = mensajes_con(&pool, org, &Ambito::Principal, Some("prov"), Some(&dir))
+            .await
+            .unwrap();
+        assert_eq!(prov2, prov);
+        let todo = mensajes_con(&pool, org, &Ambito::Principal, None, Some(&dir))
+            .await
+            .unwrap();
+        assert_eq!(todo.len(), 9);
+        assert_eq!(
+            (todo[8].texto.as_str(), todo[8].chat_id.as_deref()),
+            ("Desde la terminal", None)
+        );
+        // El conector sabe desde qué chat se preguntó (para los borradores); desde la sección, no.
+        let args = vec![
+            "--mcp-config".to_string(),
+            r#"{"mcpServers":{"builddesk":{"env":{"TABLERO_DATOS":"d"}}}}"#.to_string(),
+        ];
+        let con = con_chat(args.clone(), Some("prov"));
+        let mcp: Value = serde_json::from_str(&con[1]).unwrap();
+        assert_eq!(mcp["mcpServers"]["builddesk"]["env"]["TABLERO_DESDE_CHAT"], "prov");
+        assert_eq!(mcp["mcpServers"]["builddesk"]["env"]["TABLERO_DATOS"], "d");
+        assert_eq!(con_chat(args.clone(), None), args);
     }
 
     /// «Abrir en terminal»: la orden lleva lo mismo que el panel (permisos, conector de la etiqueta, nombre) y su

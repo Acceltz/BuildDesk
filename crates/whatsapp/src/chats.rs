@@ -29,6 +29,9 @@ pub struct FilaChat {
     pub numeros: Option<String>,
     /// Versión 3.3: el usuario dejó que Claude lea este chat aunque no sea de trabajo ([`claude_lee`]).
     pub claude_lee: bool,
+    /// Versión 3.4: tiene un borrador de respuesta de Claude sin enviar (1) o uno urgente del Vigilante (2); 0: no.
+    #[sqlx(default)]
+    pub borrador: i64,
 }
 
 /// Un aviso de un chat vigilado: lo nuevo desde el último aviso.
@@ -69,6 +72,10 @@ pub async fn lista(
              SELECT w.id, w.canal_id, w.nombre, w.es_grupo, c.codigo AS contrato, w.ultimo_mensaje, w.vigilado,
                     w.claude_lee,
                     (SELECT COUNT(*) FROM wa_mensajes m WHERE m.chat_id = w.id) AS mensajes,
+                    COALESCE((SELECT MAX(1 + p.urgente) FROM propuestas p
+                              WHERE p.organizacion_id = w.organizacion_id AND p.estado = 'pendiente'
+                                AND p.objeto_tipo = 'wa_chat' AND p.objeto_id = w.id AND p.tipo = 'respuesta'), 0)
+                        AS borrador,
                     (SELECT GROUP_CONCAT(n.numero) FROM wa_chat_numeros n
                       WHERE n.organizacion_id = w.organizacion_id AND n.chat_jid = w.canal_id) AS numeros,
                     (SELECT GROUP_CONCAT(e.nombre, ', ') FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id

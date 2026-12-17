@@ -14,8 +14,12 @@ pub async fn claude_seccion(e: Pedido<'_>) -> R<SeccionClaude> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn claude_mensajes(e: Pedido<'_>, ambito: String) -> R<Vec<MensajeClaude>> {
-    datos::claude::mensajes(e.datos()?, &ambito).await
+pub async fn claude_mensajes(
+    e: Pedido<'_>,
+    ambito: String,
+    chat_id: Option<String>,
+) -> R<Vec<MensajeClaude>> {
+    datos::claude::mensajes(e.datos()?, &ambito, chat_id.as_deref()).await
 }
 
 /// Lo que va haciendo Claude, como en el panel de cada chat: `chat_id` es el chat desde donde se preguntó o, si se

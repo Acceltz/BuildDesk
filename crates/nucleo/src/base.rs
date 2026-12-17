@@ -295,9 +295,9 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 28,
+            ultima, 29,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
-             0028 nombres, fotos y «Claude puede leer este chat»"
+             0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores"
         );
         // Lo de antes sigue: lo juntado, la conversación del chat (ahora tipo «chat») y la respuesta de la regla.
         let juntado: String = sqlx::query_scalar("SELECT origen FROM wa_juntados")
@@ -598,6 +598,72 @@ mod pruebas {
                 .await
                 .is_err()
         );
+    }
+
+    /// 0029 (versión 3.4): cada mensaje de Claude sabe desde qué chat se preguntó (los de las conversaciones viejas de
+    /// cada chat lo recuperan; los de la principal quedan sin chat), los borradores saben dónde se pidieron y si los
+    /// dejó Claude solo, y las consultas para proponer respuestas cuentan en el tope (lo contado antes se conserva).
+    #[tokio::test]
+    async fn la_0029_claude_por_chat_y_borradores() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(28, &pool).await.unwrap();
+        for sql in [
+            "INSERT INTO organizaciones VALUES ('o', 'x', '2026-01-01')",
+            "INSERT INTO claude_conversaciones (id, organizacion_id, chat_id, creada, tipo) VALUES
+                 ('vieja', 'o', 'w1', 'x', 'chat'), ('p', 'o', '', 'x', 'principal')",
+            "INSERT INTO claude_mensajes (id, organizacion_id, conversacion_id, rol, texto, fecha) VALUES
+                 ('m1', 'o', 'vieja', 'usuario', 'hola', 'x'), ('m2', 'o', 'p', 'usuario', 'hola', 'x')",
+            "INSERT INTO claude_consultas VALUES ('q', 'o', 'x', 'panel')",
+            "INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, creada)
+             VALUES ('pr', 'o', 'wa_chat', 'w1', 'respuesta', 'Listo', 'x')",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let chats: Vec<(String, Option<String>)> =
+            sqlx::query_as("SELECT id, chat_id FROM claude_mensajes ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            chats,
+            [("m1".to_string(), Some("w1".to_string())), ("m2".into(), None)]
+        );
+        let (pedido, automatica): (Option<String>, i64) =
+            sqlx::query_as("SELECT pedido_en, automatica FROM propuestas")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!((pedido, automatica), (None, 0));
+        for sql in [
+            "INSERT INTO claude_consultas VALUES ('q2', 'o', 'x', 'borrador')",
+            "INSERT INTO claude_vigilante (organizacion_id, prendido, actualizado) VALUES ('o', 0, 'x')",
+            "UPDATE propuestas SET urgente = 1",
+            "INSERT INTO claude_revisados VALUES ('o', 'w1', '2026-12-16T10:00:00Z')",
+            "UPDATE propuestas SET automatica = 1, pedido_en = 'w2'",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        let consultas: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM claude_consultas")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(consultas, 2);
+        for malo in [
+            "INSERT INTO claude_consultas VALUES ('q3', 'o', 'x', 'otra')",
+            "UPDATE propuestas SET automatica = 2",
+            "UPDATE claude_vigilante SET avisar = 3",
+        ] {
+            assert!(sqlx::query(malo).execute(&pool).await.is_err(), "{malo}");
+        }
     }
 
     /// 0027 (versión 3.1, «se nota demasiado lag»): «Personas» y la cola de archivos salen de índices que tienen
