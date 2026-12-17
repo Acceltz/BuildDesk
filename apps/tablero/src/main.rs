@@ -16,7 +16,7 @@ use clap::{Args, Parser, Subcommand};
 
 #[derive(Parser)]
 #[command(
-    name = "builddesk",
+    name = "builddesk-consola",
     version,
     about = "BuildDesk: correo y WhatsApp guardados en una carpeta del PC"
 )]

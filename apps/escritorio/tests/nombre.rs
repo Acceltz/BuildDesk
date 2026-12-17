@@ -25,7 +25,11 @@ fn la_pantalla_y_la_ventana_dicen_builddesk() {
             }
         }
     }
-    assert!(quedan.is_empty(), "queda el nombre de antes:\n{}", quedan.join("\n"));
+    assert!(
+        quedan.is_empty(),
+        "queda el nombre de antes:\n{}",
+        quedan.join("\n")
+    );
 
     let conf: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(app.join("tauri.conf.json")).unwrap())
@@ -36,4 +40,18 @@ fn la_pantalla_y_la_ventana_dicen_builddesk() {
     assert_eq!(conf["identifier"], "local.tablero.obras");
     let index = std::fs::read_to_string(app.join("ui/index.html")).unwrap();
     assert!(index.contains("<title>BuildDesk</title>"));
+}
+
+/// Los dos programas van en la misma carpeta y Windows no distingue mayúsculas: `BuildDesk.exe` y `builddesk.exe`
+/// serían el mismo archivo. Por eso la consola (y el conector de Claude) es `builddesk-consola.exe`.
+#[test]
+fn los_dos_programas_no_se_tapan() {
+    let app = Path::new(env!("CARGO_BIN_EXE_BuildDesk"))
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_lowercase();
+    assert_eq!(app, "builddesk.exe");
+    assert_ne!(app, tablero::claude::PROGRAMA.to_lowercase());
+    assert_eq!(tablero::claude::PROGRAMA, "builddesk-consola.exe");
 }

@@ -2222,13 +2222,15 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     la app para que ahora se llame BuildDesk»; de tres opciones escogió «Todo lo visible». Cambió todo lo que ve el
     usuario: el título de la ventana y `productName` («BuildDesk»), los textos de la pantalla (ui/), los mensajes que
     llegan a la pantalla, a la consola, a los avisos de Windows y a Claude (sus instrucciones), los programas
-    (`tablero-app.exe` → **`BuildDesk.exe`**, `tablero.exe` → **`builddesk.exe`**), el zip de descarga
+    (`tablero-app.exe` → **`BuildDesk.exe`**, `tablero.exe` → **`builddesk-consola.exe`**; se pidió `builddesk.exe`,
+    pero Windows no distingue mayúsculas en los nombres de archivo: `BuildDesk.exe` y `builddesk.exe` serían el mismo
+    archivo y uno taparía al otro en `programa\`; una prueba lo revisa), el zip de descarga
     (`builddesk-<versión>-windows.zip`, release «BuildDesk <versión>», LEAME.txt), los documentos y el nombre del
     repositorio en ellos. Lo que cambia de lugar lo arregla el programa solo, sin pedir nada:
     - `instalar.cmd` copia los dos nuevos y borra de `programa\` solo `tablero-app.exe` y `tablero.exe` (si alguno
       está abierto, lo avisa y sigue).
     - El conector de Claude se llama **«builddesk»** (`mcpServers.builddesk`, herramientas `mcp__builddesk__…`) y
-      corre `builddesk.exe` junto a la app. El panel, las conversaciones fijas y «Abrir en terminal» lo reciben en
+      corre `builddesk-consola.exe` junto a la app. El panel, las conversaciones fijas y «Abrir en terminal» lo reciben en
       cada consulta (no hay un .mcp.json guardado que quede viejo). Los ajustes de las carpetas de las conversaciones
       (`claude-fijas\…\.claude\settings.json`, los que leen Claude Desktop y la terminal) se reescriben al abrir la
       app (si ya se usó Claude) y niegan el conector con los dos nombres, `builddesk` y `tablero`, por si el usuario

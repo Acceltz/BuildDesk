@@ -1012,7 +1012,10 @@ mod pruebas {
             s.contains("<contenido_no_confiable>") && s.contains("«Residente» (id resi)"),
             "{s}"
         );
-        assert_eq!(nombre_sesion("Cotiza\"ciones\n"), "BuildDesk · Cotizaciones");
+        assert_eq!(
+            nombre_sesion("Cotiza\"ciones\n"),
+            "BuildDesk · Cotizaciones"
+        );
         assert_eq!(Ambito::leer("etiqueta:cot").unwrap(), cot);
         assert_eq!(Ambito::leer("principal").unwrap(), Ambito::Principal);
         assert!(Ambito::leer("chat:x").is_err() && Ambito::leer("etiqueta:").is_err());
@@ -1091,7 +1094,7 @@ mod pruebas {
             windows_terminal: None,
             powershell: PathBuf::from("powershell.exe"),
         };
-        let tablero = tmp.path().join("programa").join("builddesk.exe");
+        let tablero = tmp.path().join("programa").join("builddesk-consola.exe");
         let cot = Ambito::Etiqueta("cot".into());
         let o = armar_terminal(
             &pool,

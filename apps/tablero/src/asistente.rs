@@ -1295,12 +1295,12 @@ mod pruebas {
         for f in [
             "Cargo.toml",
             "CLAUDE.md",
-            "programa/builddesk.exe",
+            "programa/builddesk-consola.exe",
             "programa/BuildDesk.exe",
         ] {
             std::fs::write(codigo.join(f), "").unwrap();
         }
-        let tablero = codigo.join("programa").join("builddesk.exe");
+        let tablero = codigo.join("programa").join("builddesk-consola.exe");
         let datos = codigo.join("programa").join("datos");
         let fuera = ::pruebas::carpeta();
         let informes = fuera.path().join("Informes");
@@ -1352,7 +1352,7 @@ mod pruebas {
             std::fs::canonicalize(&informes).unwrap()
         );
         let mcp: Value = serde_json::from_str(valor(&a, "--mcp-config")).unwrap();
-        // Versión 3.2: el conector se llama «builddesk» (ya no «tablero») y corre builddesk.exe.
+        // Versión 3.2: el conector se llama «builddesk» (ya no «tablero») y corre builddesk-consola.exe.
         assert_eq!(mcp["mcpServers"].as_object().unwrap().len(), 1);
         assert_eq!(mcp["mcpServers"]["builddesk"]["args"][0], "mcp");
         assert_eq!(

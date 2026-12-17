@@ -674,7 +674,7 @@ mod pruebas {
         for d in ["apps", "crates", "docs", ".git", "programa/datos/claude"] {
             std::fs::create_dir_all(codigo.join(d)).unwrap();
         }
-        for f in ["Cargo.toml", "CLAUDE.md", "programa/builddesk.exe"] {
+        for f in ["Cargo.toml", "CLAUDE.md", "programa/builddesk-consola.exe"] {
             std::fs::write(codigo.join(f), "").unwrap();
         }
         let datos = codigo.join("programa").join("datos");

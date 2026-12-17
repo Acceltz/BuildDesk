@@ -19,7 +19,7 @@ use crate::{asistente, propuestas};
 /// Versión 3.2: el nombre del conector en Claude (`mcpServers.builddesk`; sus herramientas son
 /// `mcp__builddesk__…`) y el programa que lo corre, junto a la app.
 pub const CONECTOR: &str = "builddesk";
-pub const PROGRAMA: &str = "builddesk.exe";
+pub const PROGRAMA: &str = "builddesk-consola.exe";
 /// El nombre con que se registraba antes de la versión 3.2 (lo que el usuario pueda tener todavía en Claude).
 pub const CONECTOR_VIEJO: &str = "tablero";
 

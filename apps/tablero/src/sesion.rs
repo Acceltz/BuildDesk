@@ -114,7 +114,7 @@ pub async fn para_claude() -> Result<crate::claude::Contexto> {
     }
     if tiene > conoce {
         bail!(
-            "este builddesk.exe es más viejo que la app: cierre Claude y vuelva a instalar BuildDesk"
+            "este builddesk-consola.exe es más viejo que la app: cierre Claude y vuelva a instalar BuildDesk"
         );
     }
     Ok(crate::claude::Contexto {
@@ -140,7 +140,9 @@ impl Lector {
 pub async fn lector() -> Result<Lector> {
     let carpeta = Carpeta::ubicar()?;
     if !carpeta.base().is_file() {
-        bail!("todavía no hay base de datos: corra «builddesk servicio» una vez para crearla");
+        bail!(
+            "todavía no hay base de datos: corra «builddesk-consola servicio» una vez para crearla"
+        );
     }
     let config = Config::cargar(&carpeta.config())?;
     let pool = base::abrir_solo_lectura(&carpeta.base()).await?;

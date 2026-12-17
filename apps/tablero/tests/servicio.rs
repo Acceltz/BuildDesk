@@ -7,7 +7,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 fn tablero(datos: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_builddesk"));
+    let mut c = Command::new(env!("CARGO_BIN_EXE_builddesk-consola"));
     c.env("TABLERO_DATOS", datos);
     c
 }

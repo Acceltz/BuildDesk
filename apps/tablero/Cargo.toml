@@ -1,13 +1,13 @@
 [package]
 name = "tablero"
-description = "Ejecutable de consola builddesk.exe (servicio, estado, correo, whatsapp, mcp…) y la librería que comparte con la app"
+description = "Ejecutable de consola builddesk-consola.exe (servicio, estado, correo, whatsapp, mcp…) y la librería que comparte con la app"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 # Versión 3.2: el programa se llama BuildDesk; el paquete y la librería siguen llamándose `tablero` por dentro.
 [[bin]]
-name = "builddesk"
+name = "builddesk-consola"
 path = "src/main.rs"
 
 [dependencies]

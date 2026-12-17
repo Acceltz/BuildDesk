@@ -1,7 +1,7 @@
 # Léame primero
 
 **El programa se llama BuildDesk** desde la versión 3.2 (0.3.2, decisión 388); antes, «Tablero de obras». Lo que ve
-el usuario dice BuildDesk (ventana, textos, avisos, `BuildDesk.exe` y `builddesk.exe`, la copia `.builddesk`); por
+el usuario dice BuildDesk (ventana, textos, avisos, `BuildDesk.exe` y `builddesk-consola.exe`, la copia `.builddesk`); por
 dentro el código sigue con sus nombres (`tablero`, `TABLERO_DATOS`, `tablero.db`, la carpeta `datos`), y la carpeta
 del repositorio en este PC sigue llamándose «Tablero».
 
@@ -15,7 +15,7 @@ app la lee de ahí. Lo que se programe sirve igual después: pasar a Supabase es
 
 Desde el 2026-12-14 (pedido del usuario): **`datos\` junto al programa**, o sea
 **`programa\datos\`** dentro de la carpeta del repositorio (antes estuvo en una carpeta del perfil del usuario).
-`instalar.cmd` compila y copia `BuildDesk.exe` (la app) y `builddesk.exe` (la consola y el conector de Claude) a
+`instalar.cmd` compila y copia `BuildDesk.exe` (la app) y `builddesk-consola.exe` (la consola y el conector de Claude) a
 `programa\`, y quita los de antes de la 3.2 (`tablero-app.exe`, `tablero.exe`). Se puede cambiar con la variable
 `TABLERO_DATOS`, que también usan las pruebas para no tocar la real. La app se niega a usar una carpeta dentro
 de OneDrive o Dropbox. Ojo: un `cargo run` sin `TABLERO_DATOS` crearía `target\debug\datos`; usar `programa\`.
@@ -58,7 +58,7 @@ programa\datos\
 | 4.2 | Motor de WhatsApp propio en Rust dentro de la app (whatsapp-rust), con QR, varios números, nada se envía (n.º 108-113) | Hecho y probado 2026-12-14; se prende en Configuración → WhatsApp |
 | 4.2b | Pedirle al celular el historial viejo y recuperar archivos vencidos, solo al tocar el botón (n.º 116) | Hecho y probado 2026-12-14 |
 | 4.3 | Claude: conector MCP para que Claude lea el Tablero, propuestas de mensaje, avisos de chats vigilados; envío construido pero apagado; personas con etiquetas, asignar y notas en correos; exportar correo y WhatsApp por separado | Partido en 4.3a-d (n.º 117) |
-| 4.3a | Claude lee lo de trabajo (conector MCP `tablero.exe mcp`; desde la 3.2, `builddesk.exe mcp`) y deja propuestas que el usuario acepta en la app (n.º 117-121) | Hecho y probado 2026-12-14 |
+| 4.3a | Claude lee lo de trabajo (conector MCP `tablero.exe mcp`; desde la 3.2, `builddesk-consola.exe mcp`) y deja propuestas que el usuario acepta en la app (n.º 117-121) | Hecho y probado 2026-12-14 |
 | 4.3b | Personas en una ficha (correo y WhatsApp juntos), mi equipo, correos a cargo y notas; chats vigilados con aviso de Windows (n.º 122-127) | Hecho y probado 2026-12-14 |
 | 4.3c | Exportar correo y WhatsApp (solo trabajo), correos hechos, preguntas de contrato en pantalla, ver más de 300 (n.º 128-130) | Hecho y probado 2026-12-14 |
 | 4.3d | Sin ventana de cmd (solo el motor propio); envío de WhatsApp y correo, y respuestas automáticas, construido y apagado (n.º 131-136) | Hecho y probado 2026-12-15 |
@@ -91,7 +91,7 @@ programa\datos\
 | 4.8 | Inicio de sesión del Tablero: una clave propia que cifra las claves de los correos y sirve desde cualquier cuenta de Windows; seguridad moderada (n.º 150) | Por hacer; de último, el usuario quiere probar antes |
 | 4.9 | Actualizar el Tablero solo desde GitHub, sin preguntar a usuarios novatos, sin perder datos ni enlaces (WhatsApp vinculado, cuentas de correo, conector de Claude), con firma y vuelta atrás si falla (n.º 296) | Por hacer; versión 4, antes de compartir la app |
 | Versión 3.1 | Arreglos pedidos por el usuario sobre la versión 3: nada en la carpeta temporal de Windows (`datos\temporal`), las pruebas borran su carpeta, botones de tamaño fijo, menú del clic derecho, menos lentitud, dos botones por cuenta y borrar sin reiniciar, «Exportar todo (copia completa)» y «Cargar una copia completa» (n.º 340-378) | Hecho en la versión 3.1 (2026-12-16, migración 0027), espera revisión del usuario |
-| Versión 3.2 | El programa se llama BuildDesk en todo lo que ve el usuario: ventana, textos, avisos de Windows, `BuildDesk.exe` y `builddesk.exe`, conector «builddesk», copia `.builddesk` (carga también `.tablero`), copia externa en `BuildDesk\`, zip de descarga; el código por dentro no cambia (n.º 388) | Hecho 2026-12-16, espera revisión del usuario |
+| Versión 3.2 | El programa se llama BuildDesk en todo lo que ve el usuario: ventana, textos, avisos de Windows, `BuildDesk.exe` y `builddesk-consola.exe`, conector «builddesk», copia `.builddesk` (carga también `.tablero`), copia externa en `BuildDesk\`, zip de descarga; el código por dentro no cambia (n.º 388) | Hecho 2026-12-16, espera revisión del usuario |
 
 Detalle de cada paso en el plan del proyecto (fuera del repositorio).
 
@@ -100,10 +100,10 @@ Detalle de cada paso en el plan del proyecto (fuera del repositorio).
 ```powershell
 cd <carpeta del repositorio>
 .\instalar.cmd                       # compila y deja la app en programa\ (con la app cerrada)
-programa\BuildDesk.exe              # la app: abre programa\datos y corre el servicio mientras está abierta
-programa\builddesk.exe servicio     # el servicio sin ventana: Ctrl+C para cerrar
-programa\builddesk.exe estado       # muestra cómo está la carpeta, sin cambiar nada
-# (los ejemplos de abajo dicen «cargo run -p tablero --»: con la carpeta junto al programa, usar programa\builddesk.exe)
+programa\BuildDesk.exe                       # la app: abre programa\datos y corre el servicio mientras está abierta
+programa\builddesk-consola.exe servicio      # el servicio sin ventana: Ctrl+C para cerrar
+programa\builddesk-consola.exe estado        # muestra cómo está la carpeta, sin cambiar nada
+# (los ejemplos de abajo dicen «cargo run -p tablero --»: con la carpeta junto al programa, usar programa\builddesk-consola.exe)
 
 # Correo (con el servicio cerrado, porque escriben):
 cargo run -p tablero -- contrato agregar --codigo C001 --nombre "Nombre del contrato" --lado obra

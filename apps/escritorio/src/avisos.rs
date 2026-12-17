@@ -131,9 +131,8 @@ mod pruebas {
                 Some(&mut largo),
             )
         };
-        r.is_ok().then(|| {
-            String::from_utf16_lossy(&buf[..(largo as usize / 2).saturating_sub(1)])
-        })
+        r.is_ok()
+            .then(|| String::from_utf16_lossy(&buf[..(largo as usize / 2).saturating_sub(1)]))
     }
 
     /// Versión 3.2: los avisos salen a nombre de BuildDesk y el nombre de antes se borra. Se prueba en un registro de

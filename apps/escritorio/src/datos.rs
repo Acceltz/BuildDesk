@@ -188,7 +188,7 @@ pub async fn resolver_propuesta(d: &Datos, id: &str, aceptar: bool) -> R<()> {
     hecho.map_err(|e| format!("{e:#}"))
 }
 
-/// Dónde está `builddesk.exe` (junto a la app), para registrarlo en Claude como conector.
+/// Dónde está `builddesk-consola.exe` (junto a la app), para registrarlo en Claude como conector.
 pub fn conector_claude() -> R<String> {
     let app = std::env::current_exe().map_err(texto)?;
     Ok(app

@@ -7,7 +7,7 @@ guardado en `datos\` junto al programa (`programa\datos`, ver `instalar.cmd`). A
 El plan completo y las notas de este PC están fuera del repositorio (ver `CLAUDE.local.md`, que no se sube).
 
 Nombre: todo lo que ve el usuario dice **BuildDesk** (ventana, textos, avisos, `BuildDesk.exe` la app y
-`builddesk.exe` la consola y el conector, la copia `.builddesk`); una prueba (`apps/escritorio/tests/nombre.rs`) falla
+`builddesk-consola.exe` la consola y el conector, la copia `.builddesk`); una prueba (`apps/escritorio/tests/nombre.rs`) falla
 si vuelve «Tablero» a `ui/`. Por dentro siguen los nombres de siempre: paquetes `tablero` y `escritorio`, módulos,
 `TABLERO_DATOS`, `tablero.db`, la carpeta `datos`, el `identifier` de Tauri (`local.tablero.obras`) y la carpeta del
 repositorio («Tablero»). En los documentos, «el Tablero» de antes es el mismo programa.
@@ -71,7 +71,7 @@ crates/whatsapp   paso 3: trait Canal; chats.rs (marcas); sincronizar.rs
                   distintos); conector_viejo.rs (4.5h: trae una vez lo que faltaba del conector viejo); paso 4.6d:
                   celular.rs (trait Celular: la carpeta copiada a mano), cable.rs (el celular por cable, ADB con
                   rsadb dentro del programa), cifrado.rs y copia.rs (abrir la copia crypt15 y traer sus chats)
-apps/tablero      ejecutable de consola builddesk.exe (servicio, estado, contrato, correo, whatsapp, regla, preguntas, mcp, exportar) y
+apps/tablero      ejecutable de consola builddesk-consola.exe (servicio, estado, contrato, correo, whatsapp, regla, preguntas, mcp, exportar) y
                   librería compartida con la app: servicio (correo + WhatsApp + respaldos), sesion (abrir la carpeta),
                   claude (paso 4.3a: el conector MCP para Claude), propuestas (lo que Claude propone), exportar
                   (paso 4.3c: lo de trabajo a CSV con sus archivos, en datos\exportes), envio (paso 4.3d: el
@@ -112,7 +112,7 @@ repositorio. Para probar la ventana con el motor, solo mirar el QR; nunca vincul
 
 ## Claude (paso 4.3a)
 
-`builddesk.exe mcp` es el conector MCP (en Claude se llama «builddesk») (JSON-RPC por entrada y salida estándar; en la salida solo va JSON, nunca
+`builddesk-consola.exe mcp` es el conector MCP (en Claude se llama «builddesk») (JSON-RPC por entrada y salida estándar; en la salida solo va JSON, nunca
 registros ni `println!`). Solo lee por las vistas `claude_correos` y `claude_chats` (lo de trabajo) y solo escribe
 en `propuestas`; todo apagado si `[claude] leer = false`. Una herramienta nueva debe pasar por esas vistas y su
 prueba va en `apps/tablero/tests/claude.rs`.

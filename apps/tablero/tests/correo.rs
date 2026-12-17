@@ -22,7 +22,7 @@ fn correo(nombre: &str) -> Vec<u8> {
 }
 
 fn tablero(datos: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_builddesk"))
+    Command::new(env!("CARGO_BIN_EXE_builddesk-consola"))
         .env("TABLERO_DATOS", datos)
         .args(args)
         .stdin(Stdio::null())
@@ -32,7 +32,7 @@ fn tablero(datos: &Path, args: &[&str]) -> Output {
 
 /// Con la contraseña por la entrada estándar (como si se escribiera).
 fn tablero_con_clave(datos: &Path, args: &[&str], clave: &str) -> Output {
-    let mut hijo = Command::new(env!("CARGO_BIN_EXE_builddesk"))
+    let mut hijo = Command::new(env!("CARGO_BIN_EXE_builddesk-consola"))
         .env("TABLERO_DATOS", datos)
         .args(args)
         .stdin(Stdio::piped())
@@ -178,7 +178,7 @@ async fn el_servicio_lee_las_cuentas_y_los_comandos_que_escriben_esperan() {
         ];
         bien(tablero_con_clave(&datos, &agregar, CLAVE));
 
-        let mut servicio = Command::new(env!("CARGO_BIN_EXE_builddesk"))
+        let mut servicio = Command::new(env!("CARGO_BIN_EXE_builddesk-consola"))
             .env("TABLERO_DATOS", &datos)
             .arg("servicio")
             .stdout(Stdio::piped())

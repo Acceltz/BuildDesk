@@ -26,7 +26,7 @@ import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-PROGRAMAS = ["BuildDesk.exe", "builddesk.exe"]
+PROGRAMAS = ["BuildDesk.exe", "builddesk-consola.exe"]
 
 
 def correr(args, **kw):

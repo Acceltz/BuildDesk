@@ -12,7 +12,7 @@ interruptor de envío esté apagado (así viene).
 ```
 apps/
   escritorio/   la app BuildDesk.exe (Tauri 2): ventana, pantallas en ui/ (HTML, CSS y JS sin npm), comandos en src/
-  tablero/      builddesk.exe (consola y conector MCP) y librería compartida: servicio, envío, Claude (asistente)
+  tablero/      builddesk-consola.exe (consola y conector MCP) y librería compartida: servicio, envío, Claude (asistente)
 crates/
   nucleo/       carpeta de datos, config.toml, claves (DPAPI), base y migraciones, respaldos, días hábiles,
                 etiquetas, búsqueda, personas, chats propuestos
@@ -28,7 +28,7 @@ tools/          publicar.py: publica una versión (zip con los dos programas, si
 Requisitos: Windows 10/11, Rust (edición 2024), Visual Studio Build Tools con C++ y WebView2.
 
 ```powershell
-.\instalar.cmd                 # con la app cerrada; deja programa\BuildDesk.exe y programa\builddesk.exe
+.\instalar.cmd                 # con la app cerrada; deja programa\BuildDesk.exe y programa\builddesk-consola.exe
 programa\BuildDesk.exe         # la app; la primera vez crea programa\datos
 ```
 
