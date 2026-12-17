@@ -220,6 +220,9 @@ async fn bajar_imagenes(direcciones: &[String]) -> HashMap<String, String> {
     };
     let unicas: BTreeSet<&String> = direcciones.iter().collect();
     for url in unicas.into_iter().take(MAX_REMOTAS) {
+        if !de_internet(url) {
+            continue;
+        }
         let Ok(r) = cliente.get(url.as_str()).send().await else {
             continue;
         };
@@ -248,6 +251,23 @@ async fn bajar_imagenes(direcciones: &[String]) -> HashMap<String, String> {
         }
     }
     bajadas
+}
+
+/// Solo imágenes de internet: `https` y un nombre de servidor (nunca una dirección IP ni este PC), para que un correo
+/// no haga que BuildDesk le pida algo a un equipo de la red de la obra o de la casa.
+fn de_internet(url: &str) -> bool {
+    let Ok(u) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    let Some(servidor) = u.host_str().map(str::to_ascii_lowercase) else {
+        return false;
+    };
+    u.scheme() == "https"
+        && servidor.contains('.')
+        && !servidor.starts_with('[')
+        && servidor.parse::<std::net::IpAddr>().is_err()
+        && !servidor.ends_with(".localhost")
+        && !servidor.ends_with(".local")
 }
 
 /// «Mostrar imágenes de este remitente» (o dejar de): se recuerda por dirección.
@@ -327,6 +347,22 @@ iVBORw0KGgo=\r\n\
             carpeta,
             config,
             pool,
+        }
+    }
+
+    #[test]
+    fn solo_se_piden_imagenes_de_internet() {
+        assert!(de_internet("https://imagenes.example/firma.png"));
+        for malo in [
+            "http://imagenes.example/a.png",
+            "https://192.168.1.10/a.png",
+            "https://[::1]/a.png",
+            "https://localhost/a.png",
+            "https://router.local/a.png",
+            "https://intranet/a.png",
+            "file:///C:/a.png",
+        ] {
+            assert!(!de_internet(malo), "{malo}");
         }
     }
 

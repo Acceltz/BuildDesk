@@ -97,7 +97,8 @@ envían».
 - **Imágenes de internet bloqueadas por defecto** (sirven para saber cuándo y desde dónde se abrió el correo). Botones
   «Mostrar solo esta vez» y «Mostrar siempre de este remitente» (`correo_imagenes_permitidas`, por dirección; se puede
   quitar con «Dejar de mostrarlas»). Aun permitidas, **las baja BuildDesk** (`reqwest`, 15 s, solo imágenes que no sean
-  SVG, hasta 5 MB cada una y 40 por correo) y van como `data:`: el marco nunca se conecta a internet.
+  SVG, hasta 5 MB cada una y 40 por correo; solo `https` y con nombre de servidor: nunca una dirección IP, `localhost` ni
+  `.local`, para que un correo no haga que BuildDesk le pida algo a un equipo de la red local) y van como `data:`: el marco nunca se conecta a internet.
 - Los enlaces se abren con el «abrir» de siempre (solo `https`, en el navegador), nunca dentro del marco; al pasar el
   ratón se ve a dónde van. Un `http` no se abre (se dice a dónde iba).
 - «Ver solo el texto» cambia al texto de siempre.
