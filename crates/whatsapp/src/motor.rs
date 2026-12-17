@@ -5,7 +5,8 @@
 //! (`wa_motor_chats` y `wa_motor_mensajes`). [`Buzon`] es un [`Canal`] que lee ese buzón: `sincronizar` no
 //! cambia. Solo envía lo que pasa por [`enviar`] (paso 4.3d, y solo con el envío prendido): la presencia es manual
 //! (el Tablero nunca sale «en línea», así el celular sigue avisando los mensajes), no marca leído ni reacciona. Lo único que sale son las consultas de
-//! lectura (nombres de los grupos) y los acuses de recibo que el protocolo exige, como con el conector.
+//! lectura (nombres de los grupos, la agenda y las fotos de perfil: versión 3.3) y los acuses de recibo que el protocolo
+//! exige, como con el conector.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -30,7 +31,10 @@ use whatsapp_rust::{
 use crate::ediciones::{self, Cambio};
 use crate::numeros;
 
+pub mod fotos;
 pub mod historial;
+mod nombres;
+use crate::contactos::{self, Contacto};
 use crate::{Canal, Chat, Error, Medio, Mensaje, Resultado};
 
 pub mod salida;
@@ -280,10 +284,27 @@ pub async fn enviar(
     }
     let (cuenta, cliente) = para_enviar(pool, org, panel, chat, desde).await?;
     let jid = jid_whatsapp(chat)?;
-    let enviado = cliente
-        .send_message(jid, wa::Message::text(texto))
-        .await
-        .map_err(|e| Error::Canal(format!("WhatsApp no recibió el mensaje: {e}")))?;
+    let grupo = jid.server.as_str() == "g.us";
+    let enviado = match cliente.send_message(jid.clone(), wa::Message::text(texto)).await {
+        Ok(e) => e,
+        // Versión 3.3 (n.º 390): un 400 a un grupo viene de las consultas que se hacen antes de mandar (los datos del
+        // grupo o los aparatos de sus miembros), así que el mensaje no salió: se intenta una vez más pidiéndolos de
+        // nuevo, sin lo guardado.
+        Err(e) if grupo && rechazo(&e) == Some(400) => {
+            warn!("WhatsApp: WhatsApp rechazó un envío a un grupo (400); se intenta otra vez con el grupo al día");
+            let opciones = whatsapp_rust::SendOptions::default()
+                .with_group_metadata_freshness(whatsapp_rust::Freshness::Refresh)
+                .with_device_freshness(whatsapp_rust::Freshness::Refresh);
+            cliente
+                .send(
+                    whatsapp_rust::SendRequest::new(&jid, wa::Message::text(texto))
+                        .with_options(opciones),
+                )
+                .await
+                .map_err(|e| fallo_al_enviar(&e, grupo, true))?
+        }
+        Err(e) => return Err(fallo_al_enviar(&e, grupo, false)),
+    };
     let id = enviado.message_id.to_string();
     // Ya salió: si anotarlo falla, igual salió (decirle «no salió» lo haría enviarlo dos veces).
     match anotar_enviado(pool, org, &cuenta, chat, &id, texto).await {
@@ -292,6 +313,68 @@ pub async fn enviar(
     }
     info!("WhatsApp: se envió un mensaje a un chat");
     Ok(id)
+}
+
+/// El código con que WhatsApp rechazó un pedido, si fue eso.
+fn rechazo(e: &whatsapp_rust::SendError) -> Option<u16> {
+    use whatsapp_rust::ErrorChainExt;
+    e.server_rejection().map(|r| r.code)
+}
+
+/// Versión 3.3 (n.º 390): un envío que falló queda en el registro (sin el texto ni a quién) y el aviso dice en
+/// español qué pasó.
+fn fallo_al_enviar(e: &whatsapp_rust::SendError, grupo: bool, reintentado: bool) -> Error {
+    use whatsapp_rust::ErrorChainExt;
+    let codigo = e.server_rejection().map(|r| (r.code, r.text.to_string()));
+    let (tiempo, corte) = (
+        e.is_timeout(),
+        e.is_transport_unavailable() || matches!(e, whatsapp_rust::SendError::NotLoggedIn),
+    );
+    let a = if grupo { "a un grupo" } else { "a una persona" };
+    match &codigo {
+        Some((c, t)) => error!("WhatsApp: un mensaje {a} no salió: WhatsApp lo rechazó ({c} {t})"),
+        None if tiempo => error!("WhatsApp: un mensaje {a} quedó sin respuesta de WhatsApp"),
+        None if corte => error!("WhatsApp: un mensaje {a} no salió: no había conexión"),
+        None => error!("WhatsApp: un mensaje {a} no salió por un error del motor"),
+    }
+    Error::Canal(aviso_de_envio(
+        codigo.map(|c| c.0),
+        tiempo,
+        corte,
+        grupo,
+        reintentado,
+    ))
+}
+
+/// Lo que ve el usuario cuando un mensaje no salió (lo escrito se queda en la caja).
+fn aviso_de_envio(
+    codigo: Option<u16>,
+    tiempo: bool,
+    corte: bool,
+    grupo: bool,
+    reintentado: bool,
+) -> String {
+    let otra = if reintentado {
+        " Se intentó dos veces, la segunda con los datos del grupo al día."
+    } else {
+        ""
+    };
+    match codigo {
+        Some(c) if grupo => format!(
+            "WhatsApp rechazó el mensaje para este grupo (código {c}).{otra} No salió: lo escrito sigue en la caja. \
+             Pruebe más tarde, o envíelo desde el celular."
+        ),
+        Some(c) => format!(
+            "WhatsApp rechazó el mensaje (código {c}). No salió: lo escrito sigue en la caja. Pruebe más tarde."
+        ),
+        None if tiempo => "WhatsApp no respondió a tiempo. Mire el chat en el celular antes de volver a enviarlo: \
+                           puede que sí haya salido."
+            .into(),
+        None if corte => "Se cortó la conexión con WhatsApp: el mensaje no salió. Vuelva a enviarlo cuando \
+                          Configuración → WhatsApp diga «Conectado»."
+            .into(),
+        None => "El mensaje no salió por un error del motor de WhatsApp. Lo escrito sigue en la caja.".into(),
+    }
 }
 
 /// Lo enviado desde el Tablero, al buzón como propio.
@@ -478,6 +561,13 @@ pub struct Tablilla {
     vinculando: Mutex<Option<Arc<Client>>>,
     /// Recién vinculado: solo entonces se cuenta el historial que llega (para el paso a paso).
     recien: std::sync::atomic::AtomicBool,
+    /// Versión 3.3: cambios de la agenda del celular en espera de anotarse juntos.
+    agenda: Mutex<Vec<nombres::Agenda>>,
+    /// Ya se intentó repasar la agenda en esta sesión.
+    repaso: std::sync::atomic::AtomicBool,
+    /// Dónde van las fotos de perfil de este número, y si se están bajando.
+    dir_fotos: Mutex<Option<std::path::PathBuf>>,
+    bajando_fotos: std::sync::atomic::AtomicBool,
 }
 
 /// Cómo está el motor, para mostrarlo en Configuración.
@@ -559,6 +649,17 @@ impl Tablilla {
     fn poner_cliente(&self, c: Option<Arc<Client>>) {
         *self.cliente.lock().unwrap_or_else(|e| e.into_inner()) = c;
     }
+
+    fn dir_fotos(&self) -> Option<std::path::PathBuf> {
+        self.dir_fotos
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn poner_dir_fotos(&self, dir: std::path::PathBuf) {
+        *self.dir_fotos.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir);
+    }
 }
 
 /// El buzón como [`Canal`]: uno solo para todos los números (un grupo en el que están dos números propios
@@ -604,6 +705,7 @@ impl Motor {
         }
         let tablilla = buzon.panel.tablilla(cuenta_id);
         tablilla.poner("arrancando", None, None);
+        tablilla.poner_dir_fotos(fotos::carpeta_de(carpeta, cuenta_id));
         let bot = armar(&ruta, buzon, cuenta_id).await?;
         Ok(Motor {
             tablilla,
@@ -633,6 +735,10 @@ const EVENTOS: &[EventKind] = &[
     EventKind::ClientOutdated,
     // Solo por los que el celular recupera (PDO): esos no pasan por el guardián.
     EventKind::Messages,
+    // Versión 3.3: la agenda del celular (los nombres) y los cambios de foto de perfil.
+    EventKind::ContactUpdate,
+    EventKind::ContactRemoved,
+    EventKind::PictureUpdate,
 ];
 
 /// Eventos en espera, en orden (paso 4.4b, punto 2). Los mensajes y el historial no pasan por aquí sino por
@@ -793,6 +899,8 @@ async fn anotar_historial(
     let n = {
         let _turno = b.panel.anotando.lock().await;
         let propio = numero_propio(pool, org, cuenta).await;
+        // Versión 3.3: los nombres que trae (agenda, chats, los que se pusieron las personas) y los números de los «@lid».
+        nombres::anotar_del_historial(b, propio.as_deref(), historial).await?;
         let (filas, cambios) =
             del_historial(pool, org, cliente, propio.as_deref(), historial).await;
         let (filas, cambios) = if a_pedido {
@@ -804,6 +912,7 @@ async fn anotar_historial(
         ediciones::anotar(pool, org, propio.as_deref(), &cambios).await?;
         filas.len()
     };
+    contactos::poner_todos(pool, org).await?;
     info!("WhatsApp: el celular mandó historial ({n} mensajes)");
     b.panel.tablilla(cuenta).sumar_historial(n);
     b.panel.llego.notify_one();
@@ -893,7 +1002,33 @@ async fn atender(
             tablilla.poner_vinculando(None);
             tablilla.poner_cliente(Some(cliente.clone()));
             tablilla.poner("conectado", None, None);
-            nombres_de_grupos(pool, org, cuenta_id, &cliente).await
+            let r = nombres_de_grupos(pool, org, cuenta_id, &cliente).await;
+            // Versión 3.3: los nombres de los chats de personas y las fotos, en segundo plano.
+            nombres::al_conectar(b, cuenta_id, &cliente);
+            fotos::arrancar(b, cuenta_id, &cliente);
+            r
+        }
+        // Versión 3.3 (n.º 389): la agenda del celular, en vivo o al repasarla. Se juntan y se anotan poco después
+        // (al repasarla llegan miles seguidos y aquí no se puede esperar a la base).
+        Event::ContactUpdate(u) => {
+            nombres::anotar_agenda(
+                b,
+                cuenta_id,
+                nombres::Agenda::Poner(nombres::de_agenda(&u.jid, &u.action)),
+            );
+            return;
+        }
+        Event::ContactRemoved(r) => {
+            nombres::anotar_agenda(
+                b,
+                cuenta_id,
+                nombres::Agenda::Quitar(r.jid.to_non_ad_string()),
+            );
+            return;
+        }
+        Event::PictureUpdate(p) => {
+            fotos::cambio(b, cuenta_id, &p.jid, &cliente).await;
+            return;
         }
         Event::Disconnected(_) => {
             // Sin conexión los archivos esperan (no gastan intentos) hasta que vuelva.
@@ -1494,7 +1629,8 @@ async fn guardar(
         )
         .bind(org)
         .bind(&f.chat)
-        .bind(&f.chat_nombre)
+        // El nombre del chat de una persona lo pone `contactos` (la agenda va primero).
+        .bind(f.chat_nombre.as_ref().filter(|_| f.es_grupo))
         .bind(f.es_grupo)
         .bind(&fecha)
         .execute(&mut *tx)
@@ -1549,6 +1685,26 @@ async fn guardar(
             .await?;
         }
     }
+    // Versión 3.3 (n.º 389): el nombre que se puso quien escribió, y el nombre de los chats de personas.
+    let mut gente = Vec::new();
+    let mut personas = BTreeSet::new();
+    for f in filas {
+        if !f.es_grupo && contactos::es_persona(numeros::jid_de(&f.chat)) {
+            personas.insert(f.chat.clone());
+        }
+        let jid = f.remitente_jid.as_deref().and_then(nombres::jid_limpio);
+        if let (false, Some(n), Some(jid)) = (f.mio, &f.remitente_nombre, jid) {
+            let numero = !f.remitente.is_empty() && !jid.starts_with(&format!("{}@", f.remitente));
+            gente.push(Contacto {
+                alterno: numero.then(|| format!("{}@s.whatsapp.net", f.remitente)),
+                pushname: Some(n.clone()),
+                jid,
+                ..Default::default()
+            });
+        }
+    }
+    contactos::anotar(&mut tx, org, propio.as_deref().unwrap_or_default(), &gente).await?;
+    contactos::poner_nombres(&mut tx, org, &personas.into_iter().collect::<Vec<_>>()).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -2877,6 +3033,257 @@ mod pruebas {
         assert_eq!(panel.tablilla("n1").situacion().historial, 0);
         t.sumar_historial(5);
         assert_eq!(t.situacion().historial, 0, "solo cuenta recién vinculado");
+        pool.close().await;
+    }
+
+    /// Versión 3.3 (n.º 389), sin conectar nada: un chat «@lid» sale con el número que la sesión le conoce; la agenda
+    /// del celular (ContactUpdate) le pone el nombre en el buzón y en BuildDesk; si lo borran de la agenda vuelve el
+    /// número.
+    #[tokio::test]
+    async fn la_agenda_le_pone_nombre_a_los_chats_y_el_lid_sale_con_su_numero() {
+        use whatsapp_rust::wacore::types::LearningSource;
+        use whatsapp_rust::wacore::types::events::{ContactRemoved, ContactUpdate};
+        let (tmp, carpeta, pool, org) = banco_motor().await;
+        sqlx::query(
+            "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
+             VALUES ('n1', ?, 'Obra', '573000000002', 'x')",
+        )
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let panel = Arc::new(Panel::default());
+        let buzon = Buzon::nuevo(pool.clone(), org.clone(), panel.clone());
+        let bot = armar(&tmp.path().join("sesion-prueba.db"), &buzon, "n1")
+            .await
+            .unwrap();
+        let cliente = bot.client();
+        let lid = "100000000000011@lid";
+        let mut fila = de(lid, "A1", "2026-12-14T10:00:00Z");
+        fila.remitente = "100000000000011".into();
+        guardar(&pool, &org, "n1", &[fila]).await.unwrap();
+        let nombre = || async {
+            sqlx::query_scalar::<_, String>("SELECT nombre FROM wa_motor_chats WHERE jid = ?")
+                .bind(lid)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        };
+        assert_eq!(nombre().await, "Contacto de WhatsApp (…0011)");
+        // La sesión sabe su número (lo aprendió al vincular): sale el número con formato.
+        cliente
+            .add_lid_pn_mapping("100000000000011", "573000000011", LearningSource::Usync)
+            .await
+            .unwrap();
+        assert_eq!(
+            nombres::numeros_de_lids(&buzon, "n1", &cliente)
+                .await
+                .unwrap(),
+            1
+        );
+        contactos::poner_todos(&pool, &org).await.unwrap();
+        assert_eq!(nombre().await, "+57 300 000 0011");
+
+        // La agenda del celular (con el número; el chat está con el LID).
+        let ana: Jid = "573000000011@s.whatsapp.net".parse().unwrap();
+        let mut accion = wa::sync_action_value::ContactAction::default();
+        accion.full_name = Some("Ana Ruiz Residente".into());
+        accion.first_name = Some("Ana".into());
+        let evento = Event::ContactUpdate(
+            ContactUpdate::builder()
+                .jid(ana.clone())
+                .timestamp(whatsapp_rust::wacore::Timestamp::from_secs(1_797_000_000).unwrap())
+                .action(Box::new(accion))
+                .from_full_sync(true)
+                .build(),
+        );
+        let tablilla = panel.tablilla("n1");
+        atender(&buzon, &tablilla, "n1", &evento, cliente.clone()).await;
+        assert_eq!(nombres::vaciar_agenda(&buzon, "n1").await.unwrap(), 1);
+        assert_eq!(nombre().await, "Ana Ruiz Residente");
+        let destino = crate::sincronizar::Destino {
+            pool: &pool,
+            datos: &carpeta,
+            org: &org,
+        };
+        crate::sincronizar::revisar(&destino, &mut buzon.clone())
+            .await
+            .unwrap();
+        let en_pantalla: String = sqlx::query_scalar("SELECT nombre FROM wa_chats WHERE canal_id = ?")
+            .bind(lid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(en_pantalla, "Ana Ruiz Residente");
+        let lista = crate::chats::buscar(&pool, &org, "ruiz").await.unwrap();
+        assert_eq!(lista.canal_id, lid, "se encuentra por el nombre nuevo");
+
+        // La borran de la agenda: vuelve el número.
+        let borrado = Event::ContactRemoved(
+            ContactRemoved::builder()
+                .jid(ana)
+                .timestamp(whatsapp_rust::wacore::Timestamp::from_secs(1_797_000_100).unwrap())
+                .from_full_sync(false)
+                .build(),
+        );
+        atender(&buzon, &tablilla, "n1", &borrado, cliente).await;
+        nombres::vaciar_agenda(&buzon, "n1").await.unwrap();
+        assert_eq!(nombre().await, "+57 300 000 0011");
+        pool.close().await;
+    }
+
+    /// Lo que trae el historial: los nombres que se pusieron las personas, la agenda que viene dentro, el nombre de
+    /// cada chat y los pares número ↔ LID. El nombre que se puso alguien al escribir también queda.
+    #[tokio::test]
+    async fn el_historial_y_los_mensajes_traen_nombres() {
+        let (tmp, _carpeta, pool, org) = banco_motor().await;
+        sqlx::query(
+            "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
+             VALUES ('n1', ?, 'Obra', '573000000002', 'x')",
+        )
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let panel = Arc::new(Panel::default());
+        let buzon = Buzon::nuevo(pool.clone(), org.clone(), panel.clone());
+        let bot = armar(&tmp.path().join("sesion-prueba.db"), &buzon, "n1")
+            .await
+            .unwrap();
+        let cliente = bot.client();
+        let mut h = wa::HistorySync::default();
+        let mut par = wa::PhoneNumberToLIDMapping::default();
+        par.pn_jid = Some("573000000021@s.whatsapp.net".into());
+        par.lid_jid = Some("100000000000021@lid".into());
+        h.phone_number_to_lid_mappings.push(par);
+        let mut puesto = wa::Pushname::default();
+        puesto.id = Some("100000000000021@lid".into());
+        puesto.pushname = Some("Carlos Topógrafo".into());
+        h.pushnames.push(puesto);
+        let mut agenda = wa::InlineContact::default();
+        agenda.pn_jid = Some("573000000022@s.whatsapp.net".into());
+        agenda.full_name = Some("Diana Almacén".into());
+        h.inline_contacts.push(agenda);
+        let mut conv = wa::Conversation::default();
+        conv.id = "573000000023@s.whatsapp.net".into();
+        conv.display_name = Some("Eva Proveedora".into());
+        h.conversations.push(conv);
+        let lista = nombres::del_historial(&h);
+        assert!(lista.iter().any(|c| c.jid == "100000000000021@lid"
+            && c.alterno.as_deref() == Some("573000000021@s.whatsapp.net")
+            && c.pushname.as_deref() == Some("Carlos Topógrafo")));
+        for (chat, id) in [
+            ("100000000000021@lid", "C1"),
+            ("573000000022@s.whatsapp.net", "D1"),
+            ("573000000023@s.whatsapp.net", "E1"),
+            ("573000000024@s.whatsapp.net", "F1"),
+        ] {
+            let mut f = de(chat, id, "2026-12-14T10:00:00Z");
+            f.remitente = chat.split('@').next().unwrap().into();
+            f.remitente_jid = Some(chat.into());
+            if id == "F1" {
+                f.remitente_nombre = Some("Fabio Maestro".into());
+            }
+            guardar(&pool, &org, "n1", &[f]).await.unwrap();
+        }
+        anotar_historial(&buzon, "n1", &cliente, &h, false)
+            .await
+            .unwrap();
+        let nombres: Vec<(String, String)> =
+            sqlx::query_as("SELECT jid, nombre FROM wa_motor_chats ORDER BY jid")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            nombres,
+            [
+                ("100000000000021@lid".into(), "Carlos Topógrafo".into()),
+                ("573000000022@s.whatsapp.net".into(), "Diana Almacén".into()),
+                ("573000000023@s.whatsapp.net".into(), "Eva Proveedora".into()),
+                ("573000000024@s.whatsapp.net".into(), "Fabio Maestro".into()),
+            ]
+        );
+        pool.close().await;
+    }
+
+    /// La agenda se repasa una vez si faltan nombres; otra vez solo si pasó un día sin que llegara ninguno.
+    #[test]
+    fn la_agenda_se_repasa_una_vez() {
+        let ayer = (Utc::now() - chrono::TimeDelta::hours(30))
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let hoy = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        assert!(nombres::decidir_repaso(None, 0, 5), "nunca se repasó");
+        assert!(!nombres::decidir_repaso(None, 0, 0), "no falta ninguno");
+        assert!(!nombres::decidir_repaso(Some(&hoy), 0, 5), "hoy ya se intentó");
+        assert!(nombres::decidir_repaso(Some(&ayer), 0, 5), "pasó un día sin nombres");
+        assert!(
+            !nombres::decidir_repaso(Some(&ayer), 40, 5),
+            "ya llegaron nombres: los que faltan no están en la agenda"
+        );
+    }
+
+    /// Versión 3.3 (n.º 390): el aviso de un envío que falló, en español y sin el texto técnico en inglés.
+    #[test]
+    fn el_aviso_de_un_envio_fallido_es_en_espanol() {
+        let grupo = aviso_de_envio(Some(400), false, false, true, true);
+        assert!(grupo.starts_with("WhatsApp rechazó el mensaje para este grupo (código 400)"), "{grupo}");
+        assert!(grupo.contains("sigue en la caja") && grupo.contains("dos veces"), "{grupo}");
+        for a in [
+            grupo,
+            aviso_de_envio(Some(403), false, false, false, false),
+            aviso_de_envio(None, true, false, true, false),
+            aviso_de_envio(None, false, true, false, false),
+            aviso_de_envio(None, false, false, false, false),
+        ] {
+            for ingles in ["bad-request", "server error", "received"] {
+                assert!(!a.contains(ingles), "{a}");
+            }
+        }
+    }
+
+    /// Versión 3.3 (n.º 392): las fotos se piden de a una, la del chat más reciente primero, y una ya revisada no se
+    /// vuelve a pedir hasta que pasen unos días (tenga foto o no).
+    #[tokio::test]
+    async fn las_fotos_se_piden_de_a_una_y_no_se_repiten() {
+        let (_tmp, _carpeta, pool, org) = banco_motor().await;
+        let propio = "573000000002";
+        for (chat, dia) in [
+            ("573000000001@s.whatsapp.net", 10),
+            ("120363000000000001@g.us", 12),
+            ("573000000003@s.whatsapp.net/573000000002", 11),
+        ] {
+            guardar(&pool, &org, "n1", &[de(chat, "x", &format!("2026-12-{dia}T10:00:00Z"))])
+                .await
+                .unwrap();
+            numeros::anotar(&pool, &org, chat, propio).await.unwrap();
+        }
+        let siguiente = || async {
+            fotos::siguiente(&pool, &org, "n1", propio).await.unwrap()
+        };
+        assert_eq!(siguiente().await.as_deref(), Some("120363000000000001@g.us"));
+        let hoy = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        sqlx::query(
+            "INSERT INTO wa_fotos (organizacion_id, cuenta_id, jid, archivo, revisada)
+             VALUES (?1, 'n1', '120363000000000001@g.us', 'g.jpg', ?2),
+                    (?1, 'n1', '573000000003@s.whatsapp.net', NULL, ?2)",
+        )
+        .bind(&org)
+        .bind(&hoy)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            siguiente().await.as_deref(),
+            Some("573000000001@s.whatsapp.net"),
+            "la que no tiene foto tampoco se vuelve a pedir"
+        );
+        sqlx::query("UPDATE wa_fotos SET revisada = '' WHERE jid LIKE '%@g.us'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(siguiente().await.as_deref(), Some("120363000000000001@g.us"), "cambió");
+        let archivo = fotos::archivo_de("../120363000000000001@g.us");
+        assert!(archivo.ends_with(".jpg") && !archivo.contains(['/', '\\']), "{archivo}");
         pool.close().await;
     }
 }

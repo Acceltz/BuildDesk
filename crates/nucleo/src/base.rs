@@ -295,8 +295,9 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 27,
-            "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla"
+            ultima, 28,
+            "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
+             0028 nombres, fotos y «Claude puede leer este chat»"
         );
         // Lo de antes sigue: lo juntado, la conversación del chat (ahora tipo «chat») y la respuesta de la regla.
         let juntado: String = sqlx::query_scalar("SELECT origen FROM wa_juntados")
@@ -548,6 +549,55 @@ mod pruebas {
             .await
             .unwrap();
         assert_eq!(cuenta("SELECT COUNT(*) FROM busqueda_chats").await, 1);
+    }
+
+    /// 0028 (versión 3.3): los nombres de los contactos (por número propio), las fotos y «Claude puede leer este
+    /// chat», que abre un chat personal a Claude aunque cambie la marca, hasta que el usuario lo apague.
+    #[tokio::test]
+    async fn la_0028_contactos_fotos_y_chats_que_claude_puede_leer() {
+        let tmp = ::pruebas::carpeta();
+        let pool = abrir(&tmp.path().join("tablero.db")).await.unwrap();
+        for sql in [
+            "INSERT INTO organizaciones VALUES ('o', 'x', '2026-01-01')",
+            "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada) VALUES ('n1', 'o', 'Obra', '573000000002', 'x')",
+            "INSERT INTO wa_contactos (organizacion_id, propio, jid, agenda, actualizado)
+             VALUES ('o', '573000000002', '573000000001@s.whatsapp.net', 'Ana', 'x'),
+                    ('o', '573000000003', '573000000001@s.whatsapp.net', 'Prima Ana', 'x')",
+            "INSERT INTO wa_fotos (organizacion_id, cuenta_id, jid, revisada) VALUES ('o', 'n1', 'g@g.us', 'x')",
+            "UPDATE wa_cuentas SET contactos_repasados = '2026-12-17T00:00:00Z'",
+            "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('p', 'o', 'Personal', 'x')",
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, es_grupo, marca, creado) VALUES
+                 ('t', 'o', 't@g.us', 1, 'trabajo', 'x'), ('s', 'o', 's@g.us', 1, 'sin_decidir', 'x')",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        let vistos = || async {
+            sqlx::query_scalar::<_, String>("SELECT id FROM claude_chats ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap()
+        };
+        assert_eq!(vistos().await, ["t"], "viene apagado");
+        sqlx::query("UPDATE wa_chats SET claude_lee = 1 WHERE id = 's'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(vistos().await, ["s", "t"]);
+        // Sigue aunque lo marquen personal.
+        sqlx::query(
+            "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
+             VALUES ('o', 'p', 'wa_chat', 's', 'manual', 'x')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(vistos().await, ["s", "t"]);
+        assert!(
+            sqlx::query("UPDATE wa_chats SET claude_lee = 2 WHERE id = 's'")
+                .execute(&pool)
+                .await
+                .is_err()
+        );
     }
 
     /// 0027 (versión 3.1, «se nota demasiado lag»): «Personas» y la cola de archivos salen de índices que tienen
