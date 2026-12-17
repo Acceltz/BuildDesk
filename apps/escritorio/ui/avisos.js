@@ -3,7 +3,8 @@
 // opción de desactivar la descarga automática de archivos… déjala prendida por defecto… y por chat».
 // - Configuración → Avisos: qué chats y qué correos avisan, y «Probar un aviso».
 // - Configuración → WhatsApp: «Bajar archivos solos» (el general).
-// - En cada chat (botón «Avisos y archivos» y clic derecho): «Silenciar avisos» y «Bajar archivos solos» del chat.
+// - En cada chat (botón «Avisos y archivos» y clic derecho): «Avisos ›» y «Archivos ›» del chat (versión 3.8: antes
+//   «Vigilar», «Silenciar avisos» y «Bajar archivos solos», sueltos).
 // - La foto (o la inicial) de quien escribe en la lista de correos: solo la de WhatsApp de su ficha de Personas.
 // - Al tocar el aviso de un correo, se abre ese correo.
 // Va después de app.js y cada_chat.js; usa lo de ellos (pedir, esc, aviso, fallo, estado, tonos, ponerFoto…).
@@ -22,9 +23,9 @@ document.head.insertAdjacentHTML(
 // ------------------------------------------------------------------ Configuración → Avisos
 
 const nivelesWhatsapp = [
-  ["trabajo", "Solo los de trabajo (así viene)", "Los chats de trabajo y los que usted vigila."],
+  ["trabajo", "Solo los de trabajo (así viene)", "Los chats de trabajo y los que tienen «Avisarme de cada mensaje»."],
   ["todos", "Todos los chats", "Cada mensaje nuevo de otra persona, de cualquier chat."],
-  ["vigilados", "Solo los vigilados", "Los chats que usted vigila (botón «Vigilar» del chat)."],
+  ["vigilados", "Solo los de «Avisarme de cada mensaje»", "Los chats con esa opción (menú del chat → Avisos)."],
   ["ninguno", "Ninguno", "WhatsApp no avisa nada."],
 ];
 const nivelesCorreo = [
@@ -47,7 +48,7 @@ window.confAvisos = async function confAvisos() {
       ${grupo("av-wa", nivelesWhatsapp, a.avisos_whatsapp)}
       <h3>Correo</h3>
       ${grupo("av-co", nivelesCorreo, a.avisos_correo)}
-      <p class="small muted">Un chat también se puede silenciar solo: menú del chat → «Silenciar avisos».</p>
+      <p class="small muted">Cada chat se puede cambiar: menú del chat → Avisos → «Avisarme de cada mensaje», «Como en Configuración» o «Silenciar».</p>
       <div class="row"><button class="btn" id="av-probar">Probar un aviso</button><span class="small muted" id="av-probado"></span></div>
     </div>`;
   const guardar = async () => {
@@ -90,7 +91,7 @@ window.tarjetaArchivos = async function tarjetaArchivos() {
     `<div class="card mt" style="max-width:760px">
       <h2>Fotos y archivos</h2>
       <label class="row" style="cursor:pointer"><input type="checkbox" id="ar-solos" ${a.bajar_archivos ? "checked" : ""}><b>Bajar archivos solos</b></label>
-      <p class="small muted">Prendido: las fotos, audios, videos y documentos de los chats de trabajo se bajan solos al llegar. Apagado: no se baja nada solo, y cada archivo sale con el botón «Bajar» (así no se llena el disco). En cada chat se puede cambiar: menú del chat → «Bajar archivos solos» → Como lo general, Siempre o Nunca. Para liberar espacio: Configuración → Espacio en disco.</p>
+      <p class="small muted">Prendido: las fotos, audios, videos y documentos de los chats de trabajo se bajan solos al llegar. Apagado: no se baja nada solo, y cada archivo sale con el botón «Bajar» (así no se llena el disco). En cada chat se puede cambiar: menú del chat → Archivos → «Bajar solos siempre», «Solo cuando los pida» o «Como en Configuración». Para liberar espacio: Configuración → Espacio en disco.</p>
     </div>`
   );
   $("ar-solos").addEventListener("change", async (e) => {
@@ -106,11 +107,32 @@ window.tarjetaArchivos = async function tarjetaArchivos() {
 
 // ------------------------------------------------------------------ cada chat
 
+// Versión 3.8: cada opción con lo que hace (línea gris en el menú).
 const modosArchivos = [
-  ["", "Como lo general"],
-  ["siempre", "Siempre"],
-  ["nunca", "Nunca"],
+  ["siempre", "Bajar solos siempre", "Las fotos, audios y documentos de este chat se bajan al llegar."],
+  ["nunca", "Solo cuando los pida", "Cada archivo sale con «Bajar»; así no se llena el disco."],
+  ["", "Como en Configuración", "Hace lo de Configuración → WhatsApp → «Bajar archivos solos» (así viene)."],
 ];
+
+// Versión 3.8: los avisos de un chat en un solo lugar. «Avisarme de cada mensaje» es lo que antes se llamaba
+// «Vigilar» (`wa_chats.vigilado`); «Silenciar» es `silenciado`. Nunca los dos a la vez.
+const modosAvisos = [
+  ["cada", "Avisarme de cada mensaje", "Un aviso de Windows por cada mensaje nuevo de otra persona, aunque el chat no sea de trabajo. También sale en «Hoy» si espera respuesta."],
+  ["", "Como en Configuración", "Avisa según Configuración → Avisos (así viene)."],
+  ["silencio", "Silenciar", "Este chat nunca sale en los avisos de Windows."],
+];
+const modoAvisos = (c) => (c.silenciado ? "silencio" : c.vigilado ? "cada" : "");
+
+async function cambiarAvisosChat(c, modo) {
+  try {
+    await pedir("vigilar_chat", { id: c.id, si: modo === "cada" });
+    await pedir("silenciar_chat", { chat_id: c.id, si: modo === "silencio" });
+    aviso(modo === "cada" ? "Listo: cada mensaje nuevo de otra persona en este chat le saldrá como aviso de Windows." : modo === "silencio" ? "Silenciado: este chat ya no sale en los avisos de Windows." : "Listo: este chat avisa como dice Configuración → Avisos.");
+    await verWhatsapp();
+  } catch (e) {
+    fallo(e);
+  }
+}
 
 async function cambiarArchivosChat(c, modo) {
   try {
@@ -122,32 +144,20 @@ async function cambiarArchivosChat(c, modo) {
   }
 }
 
-async function silenciarChat(c) {
-  try {
-    await pedir("silenciar_chat", { chat_id: c.id, si: !c.silenciado });
-    aviso(c.silenciado ? "Este chat vuelve a avisar." : "Silenciado: este chat ya no sale en los avisos de Windows.");
-    await verWhatsapp();
-  } catch (e) {
-    fallo(e);
-  }
-}
-
-// Para el menú del clic derecho (menu.js) y el del botón.
+// Para el menú del clic derecho (menu.js) y el del botón «Avisos y archivos»: los mismos nombres en los dos.
 window.itemsAvisosChat = (c) => [
-  { t: c.silenciado ? "Quitar el silencio (que avise)" : "Silenciar avisos", f: () => silenciarChat(c) },
-  {
-    t: "Bajar archivos solos",
-    sub: () => modosArchivos.map(([m, t]) => ({ t, marca: (c.archivos || "") === m ? "✓" : "", f: () => cambiarArchivosChat(c, m) })),
-  },
+  { t: "Avisos", sub: () => modosAvisos.map(([m, t, ayuda]) => ({ t, ayuda, marca: modoAvisos(c) === m ? "✓" : "", f: () => cambiarAvisosChat(c, m) })) },
+  { t: "Archivos", sub: () => modosArchivos.map(([m, t, ayuda]) => ({ t, ayuda, marca: (c.archivos || "") === m ? "✓" : "", f: () => cambiarArchivosChat(c, m) })) },
 ];
 
 window.botonAvisosChat = function botonAvisosChat(c) {
   const fila = document.querySelector("#w-panel .chatcab .row");
   if (!fila) return;
-  const modo = modosArchivos.find(([m]) => m === (c.archivos || ""))[1];
+  const archivos = modosArchivos.find(([m]) => m === (c.archivos || ""))[1];
+  const avisos = modosAvisos.find(([m]) => m === modoAvisos(c))[1];
   fila.insertAdjacentHTML(
     "beforeend",
-    `<button class="btn sm ${c.silenciado ? "tonal" : ""}" id="w-avisos" title="Avisos de este chat: ${c.silenciado ? "silenciado" : "como en Configuración → Avisos"}. Bajar archivos solos: ${esc(modo)}">${ico("campana")}${pila(["Silenciado ▾", "Avisos y archivos ▾"], c.silenciado ? 0 : 1)}</button>`
+    `<button class="btn sm ${modoAvisos(c) ? "tonal" : ""}" id="w-avisos" title="Avisos: ${esc(avisos)}. Archivos: ${esc(archivos)}.">${ico("campana")}${pila(["Silenciado ▾", "Cada mensaje ▾", "Avisos y archivos ▾"], c.silenciado ? 0 : c.vigilado ? 1 : 2)}</button>`
   );
   $("w-avisos").addEventListener("click", (e) => {
     e.stopPropagation();

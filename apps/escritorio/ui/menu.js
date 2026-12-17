@@ -15,6 +15,7 @@ document.head.insertAdjacentHTML(
   .menu-ctx button:hover,.menu-ctx button:focus{background:var(--hover);outline:none}
   .menu-ctx button:disabled{color:var(--faint);cursor:default;background:none}
   .menu-ctx button .mc-marca{width:14px;flex:none;text-align:center}
+  .menu-ctx button .mc-ayuda{display:block;color:var(--faint);font-size:11.5px;line-height:1.3;margin-top:1px}
   .menu-ctx button.peligro{color:var(--p1)}
   .menu-ctx button.seguro{background:var(--p1);color:#fff}
   .menu-ctx hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
@@ -37,8 +38,9 @@ function cerrarMenu() {
   if (antes?.isConnected) antes.focus({ preventScroll: true });
 }
 
-// items: { t: texto, f: acción, peligro, confirmar: «Sí, …» (pide un segundo toque), sub: () => items, marca: «✓» }
-// o "-" (raya). `titulo`: arriba, en gris (texto ajeno: se escapa).
+// items: { t: texto, f: acción, peligro, confirmar: «Sí, …» (pide un segundo toque), sub: () => items, marca: «✓»,
+// ayuda: qué hace (versión 3.8: una línea gris debajo) } o "-" (raya). `titulo`: arriba, en gris (texto ajeno: se
+// escapa).
 function abrirMenu(x, y, items, titulo) {
   cerrarMenu();
   menuCtx.antes = document.activeElement;
@@ -47,11 +49,17 @@ function abrirMenu(x, y, items, titulo) {
   el.setAttribute("role", "menu");
   menuCtx.el = el;
   document.body.append(el);
+  menuCtx.x = x;
+  menuCtx.y = y;
   pintarMenu(items, titulo);
-  // Donde se hizo el clic, sin salirse de la ventana.
+}
+
+// Donde se hizo el clic, sin salirse de la ventana (también cuando un submenú lo hace más alto o más ancho).
+function encajarMenu() {
+  const el = menuCtx.el;
   const r = el.getBoundingClientRect();
-  el.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 4))}px`;
-  el.style.top = `${Math.max(4, Math.min(y, innerHeight - r.height - 4))}px`;
+  el.style.left = `${Math.max(4, Math.min(menuCtx.x, innerWidth - r.width - 4))}px`;
+  el.style.top = `${Math.max(4, Math.min(menuCtx.y, innerHeight - r.height - 4))}px`;
 }
 
 function pintarMenu(items, titulo) {
@@ -63,9 +71,10 @@ function pintarMenu(items, titulo) {
       .map((it, n) =>
         it === "-"
           ? "<hr>"
-          : `<button role="menuitem" data-n="${n}" class="${it.peligro ? "peligro" : ""}" ${it.des ? "disabled" : ""} ${it.ayuda ? `title="${esc(it.ayuda)}"` : ""}><span class="mc-marca">${esc(it.marca || "")}</span><span>${esc(it.t)}${it.sub ? " ›" : ""}</span></button>`
+          : `<button role="menuitem" data-n="${n}" class="${it.peligro ? "peligro" : ""}" ${it.des ? "disabled" : ""} ${it.ayuda ? `title="${esc(it.ayuda)}"` : ""}><span class="mc-marca">${esc(it.marca || "")}</span><span>${esc(it.t)}${it.sub ? " ›" : ""}${it.ayuda ? `<span class="mc-ayuda">${esc(it.ayuda)}</span>` : ""}</span></button>`
       )
       .join("");
+  encajarMenu();
   el.querySelectorAll("button[data-n]").forEach((b) =>
     b.addEventListener("click", async (ev) => {
       ev.stopPropagation();
@@ -178,39 +187,63 @@ function pedirBorrarDesdeMenu(que, id) {
   b.remove();
 }
 
+// Versión 3.8 (pedido del usuario: «texto confuso, pon menos botones o aclara qué hacen»): pocas entradas, cada
+// opción con lo que hace en gris y ✓ en la actual. «Vigilar» pasó a Avisos → «Avisarme de cada mensaje»; la palabra
+// «Vigilante» queda solo para Claude.
 function itemsChat(c) {
-  const w = estado.whatsapp;
-  const personal = estado.etiquetas.find((e) => e.nombre.toLowerCase() === "personal");
   return [
     { t: "Abrir", f: () => abrirChat(c) },
     "-",
-    c.marca !== "trabajo" && { t: "Es de trabajo", f: () => marcarChat(c, "trabajo", c.contrato) },
-    c.marca !== "personal" && { t: "Es personal", f: () => marcarChat(c, "personal") },
-    c.marca === "personal" &&
-      personal && {
-        t: "Sin decidir (quitar «Personal»)",
-        f: async () => {
-          await pedir("etiquetar", { etiqueta_id: personal.id, objeto_tipo: "wa_chat", objeto_id: c.id, poner: false });
-          aviso("Quedó sin decidir.");
-          await alDia();
-          await verWhatsapp();
-        },
-      },
-    { t: "Etiquetar", sub: () => itemsEtiquetas("wa_chat", c.id, c.etiquetas, verWhatsapp) },
-    {
-      t: c.vigilado ? "Dejar de vigilar" : "Vigilar",
-      f: async () => {
-        await pedir("vigilar_chat", { id: c.id, si: !c.vigilado });
-        aviso(c.vigilado ? "Ya no se vigila." : "Vigilado: cada mensaje nuevo de otro le saldrá como aviso de Windows.");
-        await verWhatsapp();
-      },
-    },
-    ...(window.itemsAvisosChat?.(c) || []), // avisos.js (versión 3.7)
-    c.marca !== "trabajo" && { t: c.claude_lee ? "Que Claude ya no lo lea" : "Claude puede leer este chat", f: () => cambiarClaudeLee(c) },
-    { t: "Claude de su etiqueta", f: () => claudeDelChat(c) },
+    { t: "Tipo de chat", sub: () => itemsTipoChat(c) },
+    { t: "Etiquetas", sub: () => itemsEtiquetas("wa_chat", c.id, c.etiquetas, verWhatsapp) },
+    ...(window.itemsAvisosChat?.(c) || []), // avisos.js: «Avisos ›» y «Archivos ›»
+    { t: "Claude", sub: () => itemsClaudeChat(c) },
     c.marca === "trabajo" && window.formularioPdf && { t: "Sacar a PDF de evidencia…", f: () => formularioPdf(c) },
     "-",
     { t: "Borrar chat…", peligro: true, f: () => pedirBorrarDesdeMenu("chat", c.id) },
+  ];
+}
+
+function itemsTipoChat(c) {
+  const personal = estado.etiquetas.find((e) => e.nombre.toLowerCase() === "personal");
+  const marca = (m) => (c.marca === m ? "✓" : "");
+  return [
+    {
+      t: "Trabajo",
+      marca: marca("trabajo"),
+      ayuda: "Claude lo puede leer y sus archivos se bajan solos.",
+      f: () => c.marca !== "trabajo" && marcarChat(c, "trabajo", c.contrato),
+    },
+    {
+      t: "Personal",
+      marca: marca("personal"),
+      ayuda: "Claude no lo lee; queda guardado con la etiqueta Personal.",
+      f: () => c.marca !== "personal" && marcarChat(c, "personal"),
+    },
+    // A «Sin decidir» se vuelve desde Personal (quitando esa etiqueta); uno de trabajo pasa a Personal.
+    c.marca !== "trabajo" && {
+      t: "Sin decidir",
+      marca: marca("sin_decidir"),
+      ayuda: "Claude no lo lee hasta que usted lo marque de trabajo.",
+      f: async () => {
+        if (c.marca !== "personal" || !personal) return;
+        await pedir("etiquetar", { etiqueta_id: personal.id, objeto_tipo: "wa_chat", objeto_id: c.id, poner: false });
+        aviso("Quedó sin decidir.");
+        await alDia();
+        await verWhatsapp();
+      },
+    },
+  ];
+}
+
+function itemsClaudeChat(c) {
+  return [
+    { t: "Preguntarle a Claude por este chat", ayuda: "Abre, en la sección Claude, el Claude que ve este chat (el de su etiqueta, o el orquestador).", f: () => claudeDelChat(c) },
+    c.marca !== "trabajo" && {
+      t: c.claude_lee ? "Que Claude ya no lo lea" : "Dejar que Claude lea este chat",
+      ayuda: c.claude_lee ? "Claude deja de leerlo (no es de trabajo)." : "Claude lo lee aunque no sea de trabajo, hasta que usted lo apague.",
+      f: () => cambiarClaudeLee(c),
+    },
   ];
 }
 

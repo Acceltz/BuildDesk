@@ -38,7 +38,7 @@ sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio
 tempfile = "3.27.0"
 pruebas = { path = "crates/pruebas" }
 thiserror = "2.0.21"
-tokio = { version = "1.54.2", features = ["io-std", "io-util", "macros", "process", "rt-multi-thread", "signal", "time"] }
+tokio = { version = "1.54.2", features = ["io-std", "io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
 toml = "1.2.3"
 tracing = "0.1.44"
 tracing-appender = "0.2.5"

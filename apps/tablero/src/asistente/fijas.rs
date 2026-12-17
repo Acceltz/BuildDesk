@@ -8,10 +8,10 @@
 //! «Tablero · Cotizaciones»): se puede seguir en una terminal («Abrir en terminal», [`terminal`]) o en Claude Desktop,
 //! y lo hablado ahí se trae al panel desde el archivo de la sesión ([`sesiones`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
 use nucleo::base::SqlitePool;
@@ -433,7 +433,7 @@ pub async fn reabrir(pool: &SqlitePool, org: &str, conv: &str) -> Result<String>
         return Ok(ambito.texto());
     }
     if let Some((abierta, _)) = abierta_si_hay(pool, org, &ambito).await?
-        && ocupada(&abierta)
+        && (ocupada(&abierta) || en_fila(org, &ambito) > 0)
     {
         bail!("Claude está contestando en la conversación abierta: espere a que termine.");
     }
@@ -538,6 +538,62 @@ impl Drop for Ocupada {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&self.0);
+    }
+}
+
+/// Versión 3.8: las preguntas a una misma conversación fija esperan su turno en vez de fallar. Una fila por ámbito
+/// (la principal o una etiqueta) de cada organización: su cerrojo de tokio deja pasar en el orden de llegada, y el
+/// número cuenta la pregunta que se contesta más las que esperan. Ámbitos distintos siguen en paralelo.
+type Fila = (Arc<tokio::sync::Mutex<()>>, usize);
+static FILAS: Mutex<BTreeMap<String, Fila>> = Mutex::new(BTreeMap::new());
+
+fn clave_de_fila(org: &str, ambito: &Ambito) -> String {
+    format!("{org}/{}", ambito.clave())
+}
+
+/// Cuántas preguntas tiene ahora la conversación de ese ámbito (la que se contesta y las que esperan).
+fn en_fila(org: &str, ambito: &Ambito) -> usize {
+    FILAS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&clave_de_fila(org, ambito))
+        .map_or(0, |f| f.1)
+}
+
+/// Un puesto en la fila: se suma al entrar y se resta al salir, también si la pregunta se cancela mientras espera.
+struct Puesto(String);
+
+impl Drop for Puesto {
+    fn drop(&mut self) {
+        let mut filas = FILAS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(f) = filas.get_mut(&self.0) {
+            f.1 = f.1.saturating_sub(1);
+            if f.1 == 0 {
+                filas.remove(&self.0);
+            }
+        }
+    }
+}
+
+/// El turno de una pregunta: mientras vive, nadie más pregunta en esa conversación. Suelta el cerrojo antes de
+/// dejar el puesto (los campos se sueltan en orden).
+struct Turno {
+    _cerrojo: tokio::sync::OwnedMutexGuard<()>,
+    _puesto: Puesto,
+}
+
+async fn esperar_turno(org: &str, ambito: &Ambito) -> Turno {
+    let clave = clave_de_fila(org, ambito);
+    let cerrojo = {
+        let mut filas = FILAS.lock().unwrap_or_else(|e| e.into_inner());
+        let f = filas.entry(clave.clone()).or_default();
+        f.1 += 1;
+        f.0.clone()
+    };
+    let puesto = Puesto(clave);
+    Turno {
+        _cerrojo: cerrojo.lock_owned().await,
+        _puesto: puesto,
     }
 }
 
@@ -1036,7 +1092,8 @@ pub async fn charla(
     .await
 }
 
-/// Sigue la conversación abierta del ámbito: una pregunta a la vez, con lo hablado fuera del panel ya traído, y
+/// Sigue la conversación abierta del ámbito: una pregunta a la vez (versión 3.8: las demás esperan su turno, en
+/// orden), con lo hablado fuera del panel ya traído, y
 /// contando la consulta del día. `pedir` es el Claude de verdad o uno de mentira (pruebas). `(sistema, contexto)`:
 /// las instrucciones fijas de ahora y el contexto de este turno; versión 3.7 (n.º 464): el bloque solo lleva las
 /// instrucciones si cambiaron desde que se armó la sesión, y «sin cambios» si el contexto es el del turno anterior.
@@ -1056,6 +1113,9 @@ where
     Fut: Future<Output = Result<(String, String)>>,
 {
     let org = config.organizacion.id.as_str();
+    // Versión 3.8: espera su turno (las de antes en esta conversación); la conversación abierta, lo hablado y el
+    // bloque se leen ya con el turno.
+    let _turno = esperar_turno(org, ambito).await;
     let (conv, sesion) = abierta(pool, org, ambito).await?;
     let _ocupada = Ocupada::tomar(&conv)?;
     traer_de_la_sesion(pool, org, &conv, sesion.as_deref(), dir_claude).await;
@@ -1141,6 +1201,9 @@ async fn armar_terminal(
     let (conv, sesion) = abierta(pool, org, ambito).await?;
     if ocupada(&conv) {
         bail!("Claude está contestando en el panel; ábrala en la terminal cuando termine.");
+    }
+    if en_fila(org, ambito) > 0 {
+        bail!("Hay preguntas esperando su turno en esta conversación; ábrala en la terminal cuando terminen.");
     }
     let en_este_pc = sesion
         .as_deref()
@@ -2039,5 +2102,125 @@ mod pruebas {
             .await
             .is_err()
         );
+    }
+
+    /// Un Claude de mentira lento: anota cuántos contestan a la vez (el máximo) y lo que le llegó, en orden.
+    fn lento(
+        pedidos: &Pedidos,
+        a_la_vez: &Arc<Cerrojo<(usize, usize)>>,
+    ) -> impl Fn(Option<String>, String) -> Respuesta {
+        let (pedidos, a_la_vez) = (pedidos.clone(), a_la_vez.clone());
+        move |sesion, entrada| {
+            let (pedidos, a_la_vez) = (pedidos.clone(), a_la_vez.clone());
+            Box::pin(async move {
+                {
+                    let mut v = a_la_vez.lock().unwrap();
+                    v.0 += 1;
+                    v.1 = v.1.max(v.0);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                a_la_vez.lock().unwrap().0 -= 1;
+                let pregunta = entrada.rsplit("\n\n").next().unwrap_or_default().to_string();
+                pedidos.lock().unwrap().push((sesion, entrada));
+                Ok((
+                    format!("Sobre: {pregunta}"),
+                    "0b1f6a3e-0000-4000-8000-0000000000aa".to_string(),
+                ))
+            })
+        }
+    }
+
+    /// Versión 3.8: dos preguntas a la misma conversación al mismo tiempo no fallan: la segunda espera su turno, se
+    /// contestan en el orden en que llegaron y cada una queda con el chat (y el contexto) desde donde se hizo.
+    #[tokio::test]
+    async fn las_preguntas_a_una_conversacion_esperan_su_turno_en_orden() {
+        let (_tmp, _carpeta, pool, config) = base().await;
+        let org = config.organizacion.id.as_str();
+        let obra = Ambito::Etiqueta("obra".into());
+        let pedidos: Pedidos = Arc::new(Cerrojo::new(Vec::new()));
+        let a_la_vez = Arc::new(Cerrojo::new((0, 0)));
+        let una = seguir(
+            &pool,
+            &config,
+            &obra,
+            Some("prov"),
+            ("", "Chat abierto: Proveedor"),
+            "¿Qué falta del proveedor?",
+            None,
+            lento(&pedidos, &a_la_vez),
+        );
+        let otra = seguir(
+            &pool,
+            &config,
+            &obra,
+            Some("resi"),
+            ("", "Chat abierto: Residente"),
+            "¿Qué dijo el residente?",
+            None,
+            lento(&pedidos, &a_la_vez),
+        );
+        let fila = async {
+            // Mientras la primera contesta, la otra espera: las dos cuentan, y la terminal no se abre.
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            en_fila(org, &obra)
+        };
+        let (r1, r2, esperando) = tokio::join!(una, otra, fila);
+        assert_eq!(r1.unwrap().texto, "Sobre: ¿Qué falta del proveedor?");
+        assert_eq!(r2.unwrap().texto, "Sobre: ¿Qué dijo el residente?");
+        assert_eq!(esperando, 2);
+        assert_eq!(a_la_vez.lock().unwrap().1, 1, "nunca dos a la vez");
+        assert_eq!(en_fila(org, &obra), 0, "la fila queda vacía");
+        // Cada pregunta llevó su contexto, armado cuando le tocó.
+        let p = pedidos.lock().unwrap().clone();
+        assert!(p[0].1.contains("Chat abierto: Proveedor") && p[0].1.ends_with("¿Qué falta del proveedor?"));
+        assert!(p[1].1.contains("Chat abierto: Residente") && p[1].1.ends_with("¿Qué dijo el residente?"));
+        // Lo guardado: en orden y con el chat de cada pregunta.
+        let m = mensajes_con(&pool, org, &obra, None, None).await.unwrap();
+        let visto: Vec<(&str, Option<&str>)> =
+            m.iter().map(|m| (m.rol.as_str(), m.chat_id.as_deref())).collect();
+        assert_eq!(
+            visto,
+            [
+                ("usuario", Some("prov")),
+                ("claude", Some("prov")),
+                ("usuario", Some("resi")),
+                ("claude", Some("resi")),
+            ]
+        );
+        assert_eq!(m[1].texto, "Sobre: ¿Qué falta del proveedor?");
+    }
+
+    /// Versión 3.8: conversaciones distintas (la principal y una etiqueta) siguen contestando en paralelo.
+    #[tokio::test]
+    async fn conversaciones_distintas_van_en_paralelo() {
+        let (_tmp, _carpeta, pool, config) = base().await;
+        let pedidos: Pedidos = Arc::new(Cerrojo::new(Vec::new()));
+        let a_la_vez = Arc::new(Cerrojo::new((0, 0)));
+        let cot = Ambito::Etiqueta("cot".into());
+        let (r1, r2) = tokio::join!(
+            seguir(
+                &pool,
+                &config,
+                &Ambito::Principal,
+                None,
+                ("", ""),
+                "¿Qué hay pendiente?",
+                None,
+                lento(&pedidos, &a_la_vez),
+            ),
+            seguir(
+                &pool,
+                &config,
+                &cot,
+                Some("prov"),
+                ("", ""),
+                "¿Qué cotizaciones faltan?",
+                None,
+                lento(&pedidos, &a_la_vez),
+            ),
+        );
+        r1.unwrap();
+        r2.unwrap();
+        assert_eq!(a_la_vez.lock().unwrap().1, 2, "las dos a la vez");
     }
 }

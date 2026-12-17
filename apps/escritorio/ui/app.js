@@ -500,7 +500,7 @@ async function verHoy() {
     const que = c.texto || { image: "📷 Foto", video: "🎬 Video", audio: "🎤 Audio", document: "📎 Documento", sticker: "Sticker" }[c.tipo] || "";
     return `<div class="fila" data-n="${n}" tabindex="0">
       <span class="canal">${avatar(nombre, false, c.canal_id)}</span>
-      <div class="tit">${c.vigilado ? `<span title="Vigilado">${ico("campana")}</span>` : ""}<span class="t">${esc(nombre)}</span>${c.es_grupo ? `<span class="pill GRIS">Grupo</span>` : ""}${pillNumeros(c)}</div>
+      <div class="tit">${c.vigilado ? `<span title="Avisa cada mensaje">${ico("campana")}</span>` : ""}<span class="t">${esc(nombre)}</span>${c.es_grupo ? `<span class="pill GRIS">Grupo</span>` : ""}${pillNumeros(c)}</div>
       <div class="lado"><span class="cuando">${esc(hace(c.fecha))}</span><span class="rapido"><button class="btn sm" data-ya title="Ya lo atendí: deja de salir aquí hasta que le escriban algo nuevo">${ico("hecho")}Ya está</button><button class="btn sm">${ico("whatsapp")}Abrir</button></span>
         ${c.contrato ? `<span class="pill AZUL">${esc(c.contrato)}</span>` : ""}</div>
       <div class="res"><span style="color:var(--wa)">${ico("whatsapp")}</span> ${c.es_grupo && c.quien ? `<b class="muted">${esc(c.quien)}:</b> ` : ""}${esc(que)}</div>
@@ -1157,7 +1157,7 @@ function itemChat(c) {
   const detalle = [c.es_grupo ? "Grupo" : "Chat", c.contrato ? `contrato ${c.contrato}` : "", `${c.mensajes} mensajes`].filter(Boolean).join(" · ");
   return `<div class="chat ${estado.whatsapp.sel === c.id ? "sel" : ""}" data-id="${esc(c.id)}" data-nombre="${esc((c.nombre || c.canal_id).toLowerCase())}" tabindex="0">
     ${avatar(nombre, false, c.canal_id)}
-    <span class="n">${c.vigilado ? `<span title="Vigilado: avisa cada mensaje nuevo" style="color:var(--accent)">${ico("campana")}</span> ` : ""}${c.borrador === 2 ? `<span class="pill P1" title="Claude le dejó un borrador de respuesta urgente (sin enviar)">Urgente</span> ` : c.borrador === 1 ? `<span class="claude-lee" title="Claude le dejó un borrador de respuesta (sin enviar)">${ico("propuestas")}Borrador</span> ` : ""}${esc(nombre)}</span><span class="f">${esc(fechaCorta(c.ultimo_mensaje))}</span>
+    <span class="n">${c.vigilado ? `<span title="Avisarme de cada mensaje: cada mensaje nuevo sale como aviso de Windows" style="color:var(--accent)">${ico("campana")}</span> ` : ""}${c.borrador === 2 ? `<span class="pill P1" title="Claude le dejó un borrador de respuesta urgente (sin enviar)">Urgente</span> ` : c.borrador === 1 ? `<span class="claude-lee" title="Claude le dejó un borrador de respuesta (sin enviar)">${ico("propuestas")}Borrador</span> ` : ""}${esc(nombre)}</span><span class="f">${esc(fechaCorta(c.ultimo_mensaje))}</span>
     <span class="d">${esc(detalle)} ${estado.whatsapp.marca || c.marca === "personal" ? "" : `<span class="pill ${c.marca === "trabajo" ? "AZUL" : "GRIS"}">${nombreMarca[c.marca]}</span>`} ${pillNumeros(c)} ${chips(c.etiquetas)}${c.claude_lee && c.marca !== "trabajo" ? ` <span class="claude-lee" title="Claude puede leer este chat">${ico("propuestas")}Claude</span>` : ""}</span></div>`;
 }
 
@@ -1177,7 +1177,6 @@ async function abrirChat(c) {
         ${estado.whatsapp.motor && !c.es_grupo ? `<button class="btn sm" id="w-auto" title="Un texto que sale solo cuando esta persona le escribe (como mucho una vez cada 12 horas)">Respuesta automática</button>` : ""}
         ${trabajo ? "" : `<button class="btn sm ${c.claude_lee ? "tonal" : ""}" id="w-claude-lee" title="Que Claude pueda leer este chat aunque no sea de trabajo. Se queda así aunque cambie la marca, hasta que lo apague.">${pila(["Claude lo lee · apagar", "Claude puede leerlo"], c.claude_lee ? 0 : 1)}</button>`}
         <button class="btn sm ${estado.whatsapp.claude ? "tonal" : ""}" id="w-claude-ver" title="Hablar con Claude sobre este chat (Ctrl+J)">${ico("propuestas")}Claude</button>
-        <button class="btn sm ${c.vigilado ? "tonal" : ""}" id="w-vigilar" title="Cada mensaje nuevo de otro sale como aviso de Windows, mientras BuildDesk esté abierto">${ico("campana")}${pila(["Vigilado · dejar de vigilar", "Vigilar"], c.vigilado ? 0 : 1)}</button>
         <button class="btn sm" data-borrar-que="chat" data-borrar-id="${esc(c.id)}" title="Lo borra de BuildDesk, con sus mensajes, archivos y lo de Claude (en el celular no cambia nada)">Borrar</button>
       </div>
       <div class="row wrap" style="margin-top:6px" id="w-etiquetas"></div>
@@ -1234,15 +1233,6 @@ async function abrirChat(c) {
   window.botonHistorial?.(c); // historial.js (paso 4.6b)
   window.botonSticker?.(c); // stickers.js (paso 4.6e)
   window.botonAvisosChat?.(c); // avisos.js (versión 3.7)
-  $("w-vigilar").addEventListener("click", async () => {
-    try {
-      await pedir("vigilar_chat", { id: c.id, si: !c.vigilado });
-      aviso(c.vigilado ? "Ya no se vigila." : "Vigilado: cada mensaje nuevo de otro le saldrá como aviso de Windows.");
-      await verWhatsapp();
-    } catch (e) {
-      fallo(e);
-    }
-  });
   $("w-viejos")?.addEventListener("click", async (ev) => {
     const b = ev.target;
     try {
@@ -1332,21 +1322,24 @@ async function pintarClaude(c) {
     .map((m) => `<div class="cl-msg ${m.yo ? "yo" : m.error ? "mal" : ""}">${m.yo ? esc(m.texto) : textoClaude(m.texto)}</div>`)
     .join("");
   // Versión 3.4: fijo arriba, fuera de lo que se desplaza.
+  const escribia = document.activeElement?.id === "cl-texto";
   p.innerHTML = cab + `<div class="cl-leyendo small">Claude está leyendo: <b>${esc(c.nombre || c.canal_id.split("@")[0])}</b></div><div class="cl-cuerpo" id="cl-conv">
       ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">Pregúntele a Claude sobre este chat. Lee los mensajes (y, si hace falta, el correo y los otros chats de trabajo) y le responde aquí. <b>No envía nada</b>: si le pide un mensaje, para este chat o para otro, se lo deja abajo para que usted lo revise. Aquí se ve solo lo que pregunte desde este chat; todo junto, en la sección Claude.</div>
         <div class="cl-ideas">${ideas.map(([t], i) => `<button class="btn sm" data-idea="${i}">${esc(t)}</button>`).join("")}</div>`}
       ${notaClaude(charla)}
       ${burbujas}
       ${charla.pensando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span class="cl-paso">${esc(charla.paso || "Claude está leyendo el chat…")}</span></div>` : ""}
+      ${colaHtml(charla)}
       <div id="cl-borradores"></div>
     </div>
     <div class="cl-escribir">
-      <textarea id="cl-texto" rows="2" placeholder="Pregúntele a Claude (Enter envía, Mayús+Enter salto de línea)" ${charla.pensando ? "disabled" : ""}>${esc(charla.escrito || "")}</textarea>
-      <button class="btn primary" id="cl-enviar" ${charla.pensando ? "disabled" : ""}>${ico("enviar")}</button>
+      <textarea id="cl-texto" rows="2" placeholder="${charla.pensando ? "Escriba otra pregunta: queda en cola y sale sola" : "Pregúntele a Claude (Enter envía, Mayús+Enter salto de línea)"}">${esc(charla.escrito || "")}</textarea>
+      <button class="btn primary" id="cl-enviar" title="${charla.pensando ? "Poner en cola" : "Preguntar"}">${ico("enviar")}</button>
     </div>
     ${charla.mensajes.length && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cl-nueva" title="Es un solo Claude para todos los chats: empieza de cero en todos (esta queda en «Guardadas», en la sección Claude)">Archivar y empezar otra</button></div>` : ""}`;
   enganchar();
   engancharNota(c, charla);
+  engancharCola(p, charla, () => pintarClaude(c));
   const conv = $("cl-conv");
   conv.scrollTop = conv.scrollHeight;
   const caja = $("cl-texto");
@@ -1362,14 +1355,20 @@ async function pintarClaude(c) {
   p.querySelectorAll("[data-idea]").forEach((b) => b.addEventListener("click", () => preguntar(ideas[b.dataset.idea][1])));
   if ($("cl-nueva")) conConfirmacion($("cl-nueva"), "Sí, empezar de cero: es el mismo Claude de todos los chats y de la sección Claude (lo de ahora queda guardado)", () => nuevaCharla(c, charla));
   if (!charla.pensando) caja.focus({ preventScroll: true });
+  volverACaja(caja, escribia);
   pintarBorradores(c);
 }
 
-async function preguntarAClaude(c, charla, texto) {
-  texto = texto.trim();
-  if (!texto || charla.pensando) return;
-  charla.mensajes.push({ yo: true, texto });
+// Versión 3.8: con Claude contestando, la pregunta queda en cola (cola.js) y sale sola al terminar la anterior.
+function preguntarAClaude(c, charla, texto) {
+  if (!aLaCola(charla, texto, (t, ultima) => preguntarUnaAClaude(c, charla, t, ultima))) return;
   charla.escrito = "";
+  pintarClaude(c);
+  $("cl-texto")?.focus({ preventScroll: true });
+}
+
+async function preguntarUnaAClaude(c, charla, texto, ultima) {
+  charla.mensajes.push({ yo: true, texto });
   charla.pensando = true;
   charla.paso = "";
   pintarClaude(c);
@@ -1382,7 +1381,8 @@ async function preguntarAClaude(c, charla, texto) {
     charla.mensajes.push({ error: true, texto: String(e) });
   } finally {
     charla.pensando = false;
-    charla.cargada = false; // claude.js: vuelve a leer lo guardado (y lo que Claude propuso para la nota)
+    // claude.js: vuelve a leer lo guardado (y lo que Claude propuso para la nota) cuando no queda nada en cola.
+    if (ultima()) charla.cargada = false;
     // Si el usuario cambió de chat mientras tanto, la respuesta queda guardada para cuando vuelva.
     pintarClaude(c);
     alDia();
