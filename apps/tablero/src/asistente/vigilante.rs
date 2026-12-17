@@ -569,6 +569,19 @@ where
     F: Future<Output = Result<Value>>,
 {
     let org = config.organizacion.id.as_str();
+    // Hallazgo 12: lo pendiente de chats que Claude ya no puede leer (marcados personales, sin la etiqueta de
+    // trabajo, sin etiqueta con Vigilante…) se descarta, con sus sesiones. Solo lee la base: no gasta consultas.
+    let fuera = crate::propuestas::descartar_no_legibles(
+        pool,
+        org,
+        None,
+        config.claude.leer,
+        dir_de_claude_code().as_deref(),
+    )
+    .await?;
+    if fuera > 0 {
+        info!("Claude ya no lee {fuera} borradores o propuestas de chats: se descartaron");
+    }
     if !config.claude.leer || !interruptor(pool, org).await?.prendido {
         poner_ahora(None);
         return Ok(false);
@@ -1562,6 +1575,46 @@ mod pruebas {
         assert!(!esta(&s[2]));
         assert!(esta(&s[1]), "el borrador de antes sigue con su sesión");
         CLAUDE_DE_PRUEBA.with(|c| *c.borrow_mut() = None);
+    }
+
+    /// Hallazgo 12: sin ninguna etiqueta con Vigilante, el borrador del Vigilante de ese chat se descarta en la vuelta
+    /// siguiente (lo que propuso Claude a pedido del usuario se queda); un chat que deja de poder leerse pierde todo.
+    #[tokio::test]
+    async fn sin_vigilante_ni_lectura_sus_borradores_se_descartan() {
+        let (_tmp, pool, config) = base().await;
+        let org = config.organizacion.id.as_str().to_string();
+        prender_etiqueta(&pool, &org, "obra", true).await.unwrap();
+        let pedidos: Pedidos = Arc::default();
+        let pensar = falso(&pedidos, si());
+        llega(&pool, &org, "resi", "r1", false, "¿Viene hoy?", 30).await;
+        assert!(otra_vuelta(&pool, &config, &pensar).await);
+        sqlx::query(
+            "INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, creada)
+             VALUES ('pedida', ?, 'wa_chat', 'resi', 'como_hablo', 'De usted', 'x')",
+        )
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let pendientes = || async {
+            sqlx::query_scalar::<_, String>(
+                "SELECT id FROM propuestas WHERE estado = 'pendiente' AND automatica = 0 ORDER BY id",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        };
+        prender_etiqueta(&pool, &org, "obra", false).await.unwrap();
+        assert!(!otra_vuelta(&pool, &config, &pensar).await);
+        assert!(borradores(&pool).await.is_empty(), "el del Vigilante se descartó");
+        assert_eq!(pendientes().await, ["pedida"]);
+        // El chat deja de poder leerse (deja de ser de trabajo): lo demás también se descarta.
+        sqlx::query("UPDATE wa_chats SET marca = 'sin_decidir', claude_lee = 0 WHERE id = 'resi'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(!otra_vuelta(&pool, &config, &pensar).await);
+        assert!(pendientes().await.is_empty());
     }
 
     /// Un mensaje que parece una orden a una IA aparta el chat; un chat que Claude no puede leer (no es de trabajo)

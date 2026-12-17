@@ -78,11 +78,30 @@ fn leer_dentro(raiz: &Path, dir: &Path, archivo: &str) -> Option<Vec<u8>> {
     std::fs::read(ruta).ok()
 }
 
-/// «Claude puede leer este chat» (o ya no).
-pub async fn claude_lee(d: &Datos, chat_id: &str, si: bool) -> R<()> {
+/// «Claude puede leer este chat» (o ya no). Hallazgo 12: si ya no puede, lo que Claude dejó pendiente para ese chat
+/// se descarta (con sus sesiones); devuelve cuántas propuestas se descartaron.
+pub async fn claude_lee(d: &Datos, chat_id: &str, si: bool) -> R<u64> {
+    claude_lee_con(d, chat_id, si, tablero::borrar::dir_de_claude_code().as_deref()).await
+}
+
+async fn claude_lee_con(
+    d: &Datos,
+    chat_id: &str,
+    si: bool,
+    claude: Option<&std::path::Path>,
+) -> R<u64> {
     whatsapp::chats::claude_lee(&d.pool, d.org(), chat_id, si)
         .await
-        .map_err(texto)
+        .map_err(texto)?;
+    tablero::propuestas::descartar_no_legibles(
+        &d.pool,
+        d.org(),
+        Some(chat_id),
+        d.config.claude.leer,
+        claude,
+    )
+    .await
+    .map_err(texto)
 }
 
 #[cfg(test)]
@@ -176,5 +195,82 @@ mod pruebas {
         claude_lee(&d, "casa", false).await.unwrap();
         assert_eq!(ve().await, 0);
         assert!(claude_lee(&d, "no-existe", true).await.is_err());
+    }
+
+    /// Hallazgo 12: al apagar «Claude puede leer este chat», lo que Claude dejó pendiente para ese chat (el borrador
+    /// del Vigilante y una nota) se descarta, con auditoría, y la sesión del borrador se borra; la marca «Borrador»
+    /// deja de salir. Lo de otro chat no se toca.
+    #[tokio::test]
+    async fn apagar_la_lectura_descarta_los_borradores_de_claude() {
+        let tmp = ::pruebas::carpeta();
+        let mut d = datos(&tmp).await;
+        d.config.claude.leer = true;
+        let claude = tmp.path().join("claude-code");
+        let proyecto = claude.join("projects").join("x");
+        std::fs::create_dir_all(&proyecto).unwrap();
+        let sesion = "00000000-0000-4000-8000-000000000005";
+        std::fs::write(proyecto.join(format!("{sesion}.jsonl")), "{}").unwrap();
+        sqlx::query(
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
+                 ('casa', ?1, '573000000002@s.whatsapp.net', 'Casa', 0, 'sin_decidir', 'x'),
+                 ('otro', ?1, '573000000003@s.whatsapp.net', 'Otro', 0, 'sin_decidir', 'x');
+             INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('obra', ?1, 'Obra', 'x');
+             INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
+                 VALUES (?1, 'obra', 'wa_chat', 'casa', 'manual', 'x');
+             INSERT INTO claude_vigilante_etiquetas (organizacion_id, etiqueta_id, prendida) VALUES (?1, 'obra', 'x');
+             INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, creada, estado,
+                                     automatica, sesion) VALUES
+                 ('b1', ?1, 'wa_chat', 'casa', 'respuesta', 'Ya voy', 'x', 'pendiente', 1,
+                  '00000000-0000-4000-8000-000000000005'),
+                 ('n1', ?1, 'wa_chat', 'casa', 'como_hablo', 'De usted', 'x', 'pendiente', 0, NULL),
+                 ('b2', ?1, 'wa_chat', 'otro', 'respuesta', 'Listo', 'x', 'pendiente', 0, NULL)",
+        )
+        .bind(d.org())
+        .execute(&d.pool)
+        .await
+        .unwrap();
+        claude_lee_con(&d, "otro", true, Some(&claude)).await.unwrap();
+        claude_lee_con(&d, "casa", true, Some(&claude)).await.unwrap();
+        let borrador = |id: &str, l: &[whatsapp::chats::FilaChat]| {
+            l.iter().find(|c| c.id == id).unwrap().borrador
+        };
+        let l = super::super::chats(&d, None, None).await.unwrap();
+        assert!(borrador("casa", &l) > 0, "con lectura, la marca sale");
+        assert_eq!(claude_lee_con(&d, "casa", false, Some(&claude)).await.unwrap(), 2);
+        let estados: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, estado FROM propuestas ORDER BY id")
+                .fetch_all(&d.pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            estados,
+            [
+                ("b1".into(), "descartada".into()),
+                ("b2".into(), "pendiente".into()),
+                ("n1".into(), "descartada".into())
+            ]
+        );
+        assert!(!proyecto.join(format!("{sesion}.jsonl")).exists(), "su sesión se borró");
+        let auditadas: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM auditoria WHERE accion = 'propuesta_descartada_sin_lectura'",
+        )
+        .fetch_one(&d.pool)
+        .await
+        .unwrap();
+        assert_eq!(auditadas, 2);
+        let l = super::super::chats(&d, None, None).await.unwrap();
+        assert_eq!(borrador("casa", &l), 0, "la marca «Borrador» ya no sale");
+        assert!(borrador("otro", &l) > 0);
+        // Un borrador viejo que quedó pendiente en un chat que no se puede leer tampoco marca la lista.
+        sqlx::query(
+            "INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, creada, estado)
+             VALUES ('b3', ?1, 'wa_chat', 'casa', 'respuesta', 'Viejo', 'x', 'pendiente')",
+        )
+        .bind(d.org())
+        .execute(&d.pool)
+        .await
+        .unwrap();
+        let l = super::super::chats(&d, None, None).await.unwrap();
+        assert_eq!(borrador("casa", &l), 0);
     }
 }

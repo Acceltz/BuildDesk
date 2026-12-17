@@ -118,6 +118,23 @@ pub async fn correr(
         }
     }
     info!("Servicio listo.");
+    // Versión 3.6 (hallazgo 12): con `[claude] leer` apagado, lo que Claude dejó pendiente en los chats se descarta
+    // (con el Vigilante andando, lo hace él en cada vuelta para los chats que dejan de poder leerse).
+    if !config.claude.leer {
+        match crate::propuestas::descartar_no_legibles(
+            &s.pool,
+            &org,
+            None,
+            false,
+            crate::borrar::dir_de_claude_code().as_deref(),
+        )
+        .await
+        {
+            Ok(0) => {}
+            Ok(n) => info!("Claude no puede leer BuildDesk: se descartaron {n} borradores o propuestas de chats"),
+            Err(e) => error!("No se pudieron descartar los borradores de Claude: {e:#}"),
+        }
+    }
     // Versión 3.4: el Vigilante de Claude (lee lo nuevo de las etiquetas que el usuario prendió y deja borradores).
     let borradores = Arc::new(Notify::new());
     let vigilante = config.claude.leer.then(|| {

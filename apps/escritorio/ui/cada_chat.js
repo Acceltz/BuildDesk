@@ -82,12 +82,15 @@ new MutationObserver(() => {
 // «Claude puede leer este chat» (o ya no). Desde la cabecera del chat y desde el clic derecho.
 async function cambiarClaudeLee(c) {
   const si = !c.claude_lee;
+  let descartados = 0;
   try {
-    await pedir("claude_lee_chat", { chat_id: c.id, si });
+    descartados = await pedir("claude_lee_chat", { chat_id: c.id, si });
   } catch (e) {
     return fallo(e);
   }
   c.claude_lee = si;
-  aviso(si ? "Claude puede leer este chat aunque no sea de trabajo (los archivos, solo si usted los pide). Se queda así hasta que lo apague." : "Claude ya no lee este chat.");
+  // Versión 3.6 (hallazgo 12): lo que Claude había dejado pendiente para este chat se descarta.
+  const borradores = descartados === 1 ? "se descartó 1 borrador" : `se descartaron ${descartados} borradores`;
+  aviso(si ? "Claude puede leer este chat aunque no sea de trabajo (los archivos, solo si usted los pide). Se queda así hasta que lo apague." : (descartados ? `Claude ya no lee este chat; ${borradores}.` : "Claude ya no lee este chat."));
   await verWhatsapp();
 }

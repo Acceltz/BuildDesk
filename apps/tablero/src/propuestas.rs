@@ -324,6 +324,59 @@ pub async fn aceptar(pool: &SqlitePool, org: &str, id: &str) -> Result<()> {
     resolver(pool, org, id, "aceptada").await
 }
 
+/// Versión 3.6 (hallazgo 12): lo que Claude dejó pendiente para chats que ya no puede leer se descarta solo, para que
+/// el chat no siga mostrando «Borrador» como si Claude siguiera ahí: todas las propuestas pendientes de un chat que
+/// salió de `claude_chats` («Claude puede leer este chat» apagado, marcado personal, sin la etiqueta de trabajo o con
+/// la de Personal), o de todos si `leer` es falso (`[claude] leer` apagado), y los borradores del Vigilante de un
+/// chat que ya no tiene ninguna etiqueta con Vigilante. `chat`: solo ese chat; `None`: todos. Cada una queda
+/// auditada y sus sesiones de Claude Code se borran de `claude` (la carpeta de Claude Code; `None`: ninguna).
+/// Devuelve cuántas se descartaron.
+pub async fn descartar_no_legibles(
+    pool: &SqlitePool,
+    org: &str,
+    chat: Option<&str>,
+    leer: bool,
+    claude: Option<&std::path::Path>,
+) -> Result<u64> {
+    let quitadas: Vec<(String, Option<String>)> = sqlx::query_as(
+        "UPDATE propuestas SET estado = 'descartada', resuelta = ?4
+         WHERE organizacion_id = ?1 AND estado = 'pendiente' AND objeto_tipo = 'wa_chat'
+           AND (?2 IS NULL OR objeto_id = ?2)
+           AND (NOT ?3
+                OR objeto_id NOT IN (SELECT id FROM claude_chats WHERE organizacion_id = ?1)
+                OR (automatica = 1 AND objeto_id NOT IN (
+                      SELECT x.objeto_id FROM etiquetados x
+                      JOIN claude_vigilante_activas v
+                        ON v.organizacion_id = x.organizacion_id AND v.etiqueta_id = x.etiqueta_id
+                      WHERE x.organizacion_id = ?1 AND x.objeto_tipo = 'wa_chat')))
+         RETURNING id, sesion",
+    )
+    .bind(org)
+    .bind(chat)
+    .bind(leer)
+    .bind(ahora())
+    .fetch_all(pool)
+    .await?;
+    let mut sesiones = Vec::new();
+    for (id, sesion) in &quitadas {
+        base::auditar(
+            pool,
+            org,
+            "tablero",
+            "propuesta_descartada_sin_lectura",
+            Some(id),
+        )
+        .await?;
+        sesiones.extend(sesion.clone());
+    }
+    if let Some(dir) = claude
+        && !sesiones.is_empty()
+    {
+        crate::borrar::quitar_sesiones(dir, &sesiones);
+    }
+    Ok(quitadas.len() as u64)
+}
+
 pub async fn descartar(pool: &SqlitePool, org: &str, id: &str) -> Result<()> {
     resolver(pool, org, id, "descartada").await
 }

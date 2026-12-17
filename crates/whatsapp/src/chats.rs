@@ -74,7 +74,9 @@ pub async fn lista(
                     (SELECT COUNT(*) FROM wa_mensajes m WHERE m.chat_id = w.id) AS mensajes,
                     COALESCE((SELECT MAX(1 + p.urgente) FROM propuestas p
                               WHERE p.organizacion_id = w.organizacion_id AND p.estado = 'pendiente'
-                                AND p.objeto_tipo = 'wa_chat' AND p.objeto_id = w.id AND p.tipo = 'respuesta'), 0)
+                                AND p.objeto_tipo = 'wa_chat' AND p.objeto_id = w.id AND p.tipo = 'respuesta'
+                                -- Versión 3.6 (hallazgo 12): solo de chats que Claude puede leer.
+                                AND EXISTS (SELECT 1 FROM claude_chats k WHERE k.id = w.id)), 0)
                         AS borrador,
                     (SELECT GROUP_CONCAT(n.numero) FROM wa_chat_numeros n
                       WHERE n.organizacion_id = w.organizacion_id AND n.chat_jid = w.canal_id) AS numeros,

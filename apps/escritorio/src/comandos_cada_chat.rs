@@ -19,6 +19,6 @@ pub async fn foto_chat(e: Pedido<'_>, jid: String) -> R<Option<String>> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn claude_lee_chat(e: Pedido<'_>, chat_id: String, si: bool) -> R<()> {
+pub async fn claude_lee_chat(e: Pedido<'_>, chat_id: String, si: bool) -> R<u64> {
     datos::cada_chat::claude_lee(e.datos()?, &chat_id, si).await
 }
