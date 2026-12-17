@@ -292,3 +292,6 @@ input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px}
    medir los 500 globos del chat abierto). Su tamaño lo pone la grilla, no lo que tienen adentro. */
 .chat,.mitem{content-visibility:auto;contain-intrinsic-size:auto 78px}
 #w-panel,#w-grilla>.mlist{contain:strict}
+.vigi .vigi-texto{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .vigi .vigi-texto.enlace{cursor:pointer;text-decoration:underline} .vigi-sw{margin:0;flex:none;cursor:pointer}
+.cl-leyendo{color:var(--muted);padding-bottom:6px;border-bottom:1px dashed var(--line)} .cl-para{color:var(--muted);margin-bottom:4px} .cl-borrador.urgente{border-left-color:var(--p1)}
+.cl-de{display:inline-flex;align-items:center;gap:3px;font-size:10px;line-height:16px;padding:0 6px;border-radius:9px;background:var(--accent-soft);color:var(--on-accent-soft);margin-right:6px;vertical-align:middle} .cl-de .ico{width:11px;height:11px}

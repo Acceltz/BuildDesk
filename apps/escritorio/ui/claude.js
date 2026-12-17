@@ -12,7 +12,8 @@ async function cargarCharla(c, charla) {
     charla.etiquetas = etiquetas;
     const opciones = [...etiquetas.map((e) => `etiqueta:${e.id}`), "principal"];
     if (!opciones.includes(charla.ambito)) charla.ambito = opciones[0];
-    const mensajes = await pedir("claude_mensajes", { ambito: charla.ambito });
+    // Versión 3.4: solo lo que se preguntó desde este chat (y lo que Claude contestó a eso); todo, en la sección Claude.
+    const mensajes = await pedir("claude_mensajes", { ambito: charla.ambito, chat_id: c.id });
     charla.mensajes = mensajes.map((m) => ({ yo: m.rol === "usuario", error: m.rol === "error", texto: m.texto }));
     charla.nota = p.nota;
     charla.propuestasNota = p.propuestas_nota;
@@ -39,7 +40,7 @@ tauri.event.listen("claude-paso", ({ payload }) => {
   const charla = estado.whatsapp.charlas?.[payload.chat_id];
   if (!charla?.pensando) return;
   charla.paso = payload.texto;
-  const b = document.querySelector(".cl-msg.pensando .cl-paso");
+  const b = document.querySelector("#w-claude .cl-msg.pensando .cl-paso");
   if (b && estado.whatsapp.sel === payload.chat_id) b.textContent = payload.texto;
 });
 
@@ -168,26 +169,9 @@ async function cardProgramaClaude(c) {
       <div class="row mt"><input id="cl-carpeta" class="grow" placeholder="Pegue la ruta de la carpeta (en el Explorador: clic en la barra de arriba y Copiar)"><button class="btn" id="cl-agregar-carpeta">Agregar</button></div>
       <p class="small muted">Al cambiarlo, BuildDesk se cierra y se abre solo.</p>
     </div>
-    <div class="card mt" style="max-width:820px">
-      <h2>Consultas a Claude por día</h2>
-      <p class="small">Un solo tope para todo lo que BuildDesk le pregunta a Claude: la sección Claude, el panel de los chats, las reglas que responden solas, el resumen del día y las listas. Al llegar, Claude espera hasta el otro día (y lo avisa).</p>
-      <div class="row"><label for="cl-tope" class="small">Máximo por día</label><input id="cl-tope" type="number" min="1" max="2000" style="width:100px" value="${esc(c.claude.tope_dia ?? 150)}"><span class="grow small faint" id="cl-tope-hoy"></span><button class="btn" id="cl-tope-guardar">Guardar</button></div>
-      <p class="small muted">Al cambiarlo, BuildDesk se cierra y se abre solo.</p>
-    </div>`
+    <div class="card mt" style="max-width:820px" id="cl-vigilante"></div>`
   );
-  pedir("claude_seccion")
-    .then((s) => $("cl-tope-hoy") && ($("cl-tope-hoy").textContent = `Hoy van ${s.cuenta.hoy} de ${s.cuenta.tope}.`))
-    .catch(() => {});
-  $("cl-tope-guardar").addEventListener("click", async () => {
-    const n = Number($("cl-tope").value);
-    if (!Number.isInteger(n) || n < 1 || n > 2000) return fallo("El tope va de 1 a 2000 consultas por día.");
-    c.claude.tope_dia = n;
-    try {
-      await pedir("guardar_config", { config: c });
-    } catch (e) {
-      fallo(e);
-    }
-  });
+  window.cardVigilante?.($("cl-vigilante")); // vigilante.js (versión 3.4)
   $("cl-agregar-carpeta").addEventListener("click", async () => {
     try {
       const ruta = await pedir("carpeta_claude", { carpeta: $("cl-carpeta").value });
@@ -222,7 +206,7 @@ async function cardProgramaClaude(c) {
 }
 
 // ------------------------------------------------------------------ sección Claude (paso 4.5i)
-// La conversación del Claude principal arriba y la de cada etiqueta con Claude debajo; el tope de consultas del día;
+// La conversación del Claude principal arriba y la de cada etiqueta con Claude debajo; cuántas consultas van hoy;
 // «Empezar otra conversación» (la guarda, no la borra) y «Abrir en terminal». Las de antes, solo para leer.
 
 const fija = () => (estado.claudeFija ||= { sel: "principal", charlas: {} });
@@ -240,7 +224,7 @@ async function verClaude() {
   f.seccion = s;
   if (!f.leyendo && !s.conversaciones.some((x) => x.ambito === f.sel)) f.sel = "principal";
   const c = s.cuenta;
-  subtitulo(`Hoy: ${c.hoy} de ${c.tope} consultas`);
+  subtitulo(`Hoy: ${c.hoy} consultas`);
   if (!s.prendido) {
     $("vista").innerHTML = `<div class="card">${vacio("claude", "Claude todavía no puede leer", "Para conversar con Claude sobre lo de trabajo, préndalo en Configuración → Claude.")}<div class="row" style="justify-content:center;padding-bottom:20px"><button class="btn primary" id="cf-conf">Ir a Configuración</button></div></div>`;
     $("cf-conf").addEventListener("click", () => ((estado.conf = "claude"), ir("configuracion")));
@@ -250,8 +234,9 @@ async function verClaude() {
       <div class="row"><b class="grow">${x.ambito === "principal" ? "Claude principal" : `Claude de «${esc(x.nombre)}»`}</b><span class="small faint">${esc(hace(x.ultima))}</span></div>
       <div class="small faint" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.tema ? esc(x.tema) : x.ambito === "principal" ? "Mira lo pendiente en todo lo de trabajo" : "Solo ve lo que tiene esta etiqueta"}</div>
     </div>`;
+  // Versión 3.4: junto a «Claude para esta etiqueta», el Vigilante de esa etiqueta (lee lo nuevo y propone respuestas).
   const etiquetas = s.etiquetas.length
-    ? s.etiquetas.map((e) => `<label class="fopt small"><span>${esc(e.nombre)}</span><input type="checkbox" data-etiqueta="${esc(e.id)}" ${e.prendida ? "checked" : ""}></label>`).join("")
+    ? s.etiquetas.map((e) => `<div class="fopt small"><span>${esc(e.nombre)}</span><span class="row" style="gap:10px"><label title="Una conversación de Claude que solo ve lo de esta etiqueta"><input type="checkbox" data-etiqueta="${esc(e.id)}" ${e.prendida ? "checked" : ""}> Claude</label><label title="El Vigilante lee cada mensaje nuevo de sus chats y le deja un borrador cuando hace falta responder (nunca envía)"><input type="checkbox" data-vigilante="${esc(e.id)}" ${e.vigilante ? "checked" : ""}> Vigilante</label></span></div>`).join("")
     : `<p class="small faint" style="padding:0 8px">Todavía no hay etiquetas. Se crean en Configuración → Etiquetas.</p>`;
   const nombreAnterior = (a) => (a.tipo === "principal" ? "Claude principal" : a.tipo === "chat" ? `Chat «${esc(a.nombre || "?")}»` : `Etiqueta «${esc(a.nombre || "(borrada)")}»`);
   const anteriores = s.anteriores.length
@@ -260,13 +245,12 @@ async function verClaude() {
         .join("")}`
     : "";
   $("vista").innerHTML = `
-    ${c.lleno ? `<div class="error mb">Claude ya hizo las ${c.tope} consultas de hoy (todas: esta sección, los chats, las reglas y el resumen). Sigue mañana; si lo necesita hoy, suba el tope en Configuración → Claude.</div>` : ""}
     <div class="mail dos" style="min-height:0;flex:1">
       <div class="mlist">
-        <div class="small faint" style="padding:10px 12px"><b>Hoy: ${c.hoy} de ${c.tope}</b> consultas a Claude (todo BuildDesk)</div>
+        <div class="small faint" style="padding:10px 12px"><b>Hoy: ${c.hoy}</b> consultas a Claude (todo BuildDesk)</div>
         ${s.conversaciones.map(item).join("")}
         <h3 class="small" style="margin:14px 12px 4px">Etiquetas con Claude</h3>
-        <p class="small faint" style="margin:0 12px 6px">Cada etiqueta marcada tiene su propia conversación, que solo ve los chats y correos con esa etiqueta (nunca lo Personal).</p>
+        <p class="small faint" style="margin:0 12px 6px">«Claude»: una conversación propia que solo ve los chats y correos con esa etiqueta (nunca lo Personal). «Vigilante»: lee cada mensaje nuevo de esos chats y le deja un borrador cuando hace falta responder${s.vigilante.prendido ? "" : " (ahora está apagado en general: se prende abajo a la izquierda)"}.</p>
         <div style="padding:0 4px">${etiquetas}</div>
         ${anteriores}
       </div>
@@ -285,6 +269,17 @@ async function verClaude() {
       verClaude();
     })
   );
+  document.querySelectorAll("[data-vigilante]").forEach((b) =>
+    b.addEventListener("change", async () => {
+      try {
+        await pedir("vigilante_etiqueta", { etiqueta_id: b.dataset.vigilante, prender: b.checked });
+        window.pintarVigilante?.();
+      } catch (e) {
+        fallo(e);
+      }
+      verClaude();
+    })
+  );
   if (f.leyendo) return pintarAnterior(s, f.leyendo);
   const charla = (f.charlas[f.sel] ||= { mensajes: [], pensando: false });
   if (!charla.pensando) {
@@ -297,7 +292,8 @@ async function verClaude() {
   pintarFija();
 }
 
-const burbuja = (m) => `<div class="cl-msg ${m.rol === "usuario" ? "yo" : m.rol === "error" ? "mal" : ""}">${m.rol === "usuario" ? esc(m.texto) : textoClaude(m.texto)}</div>`;
+// Versión 3.4: lo que se preguntó desde el panel de un chat lleva el nombre de ese chat.
+const burbuja = (m) => `<div class="cl-msg ${m.rol === "usuario" ? "yo" : m.rol === "error" ? "mal" : ""}">${m.rol === "usuario" && m.chat_id ? `<span class="cl-de" title="Preguntado desde el panel de este chat">${ico("whatsapp")}${esc(m.chat || "chat borrado")}</span>` : ""}${m.rol === "usuario" ? esc(m.texto) : textoClaude(m.texto)}</div>`;
 
 async function pintarAnterior(s, id) {
   const p = $("cf-panel");
@@ -337,7 +333,7 @@ function pintarFija() {
       <textarea id="cf-texto" rows="2" placeholder="Pregúntele a Claude (Enter envía, Mayús+Enter salto de línea)" ${charla.pensando ? "disabled" : ""}>${esc(charla.escrito || "")}</textarea>
       <button class="btn primary" id="cf-enviar" ${charla.pensando ? "disabled" : ""}>${ico("enviar")}</button>
     </div>
-    ${charla.mensajes.length && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cf-otra">Empezar otra conversación</button> <span>(esta queda guardada en «Conversaciones anteriores»)</span></div>` : ""}`;
+    ${charla.mensajes.length && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cf-otra">Empezar otra conversación</button> <span>(empieza de cero ${principal ? "el Claude principal, también en el panel de cada chat" : "este Claude, también en el panel de sus chats"}; esta queda guardada en «Conversaciones anteriores»)</span></div>` : ""}`;
   const conv = $("cf-conv");
   conv.scrollTop = conv.scrollHeight;
   const caja = $("cf-texto");
@@ -350,15 +346,18 @@ function pintarFija() {
       preguntar();
     }
   });
-  $("cf-otra")?.addEventListener("click", async () => {
-    try {
-      await pedir("claude_otra", { ambito });
-      charla.mensajes = [];
-    } catch (e) {
-      fallo(e);
-    }
-    verClaude();
-  });
+  if ($("cf-otra"))
+    conConfirmacion($("cf-otra"), "Sí, empezar de cero (en todos los chats; lo de ahora queda guardado)", async () => {
+      try {
+        await pedir("claude_otra", { ambito });
+        charla.mensajes = [];
+        // Los paneles de los chats se vuelven a leer (quedan vacíos).
+        Object.values(estado.whatsapp.charlas || {}).forEach((x) => (x.cargada = false));
+      } catch (e) {
+        fallo(e);
+      }
+      verClaude();
+    });
   $("cf-terminal").addEventListener("click", async () => {
     if (s.sin_claude) return fallo(s.sin_claude);
     try {
@@ -413,13 +412,48 @@ async function pintarPendientes(caja, volver) {
     caja.innerHTML = "";
     return;
   }
+  // Versión 3.4: un borrador sin enviar se abre, se copia o se envía (con confirmación) desde aquí.
+  const borradores = lista.some((p) => p.propuesta) ? await pedir("propuestas").catch(() => []) : [];
+  const valor = (id) => borradores.find((x) => x.id === id)?.valor;
+  const envio = estado.inicio?.envio ?? (await pedir("config").then((c) => c.envio.prendido).catch(() => false));
   const boton = (p) => {
-    if (!p.id || !["chat", "correo", "etiqueta"].includes(p.tipo)) return "";
-    return `<button class="btn sm" data-pend="${esc(p.tipo)}" data-id="${esc(p.id)}">${ico(p.tipo === "correo" ? "correo" : p.tipo === "chat" ? "whatsapp" : "claude")}Abrir</button>`;
+    if (!p.id || !["chat", "correo", "etiqueta", "borrador"].includes(p.tipo)) return "";
+    const abrir = `<button class="btn sm" data-pend="${p.tipo === "borrador" ? "chat" : esc(p.tipo)}" data-id="${esc(p.id)}">${ico(p.tipo === "correo" ? "correo" : p.tipo === "etiqueta" ? "claude" : "whatsapp")}Abrir</button>`;
+    if (p.tipo !== "borrador" || !valor(p.propuesta)) return abrir;
+    return `${abrir}<button class="btn sm" data-copiar-borrador="${esc(p.propuesta)}">Copiar</button>${envio ? `<button class="btn sm primary" data-enviar-borrador="${esc(p.propuesta)}" data-chat="${esc(p.id)}">Enviar</button>` : ""}`;
   };
   caja.innerHTML = `<div class="card mb"><h2 style="margin-top:0">Lo pendiente según el Claude principal</h2>
     ${lista.map((p) => `<div class="plazo" style="gap:8px"><span class="grow small">${p.titulo ? `<b>${esc(p.titulo)}</b> · ` : ""}${esc(p.texto)}${p.fecha ? ` <span class="faint">· ${esc(hace(p.fecha))}</span>` : ""}</span>${boton(p)}</div>`).join("")}
     <p class="small faint" style="margin-bottom:0">Lo arma BuildDesk con lo que Claude puede leer (nunca lo Personal). Para que Claude le ayude con algo, pregúntele en la sección Claude.</p></div>`;
+  caja.querySelectorAll("[data-copiar-borrador]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      try {
+        copiarTexto(valor(b.dataset.copiarBorrador));
+        await pedir("resolver_propuesta", { id: b.dataset.copiarBorrador, aceptar: true });
+        aviso("Texto copiado.");
+      } catch (e) {
+        fallo(e);
+      }
+      pintarPendientes(caja, volver);
+    })
+  );
+  caja.querySelectorAll("[data-enviar-borrador]").forEach((b) =>
+    conConfirmacion(b, "Sí, enviar este texto al chat", async () => {
+      const id = b.dataset.enviarBorrador;
+      b.disabled = true;
+      textoFijo(b, "Enviando…");
+      try {
+        await pedir("enviar_whatsapp", { chat_id: b.dataset.chat, mensaje: valor(id), desde: null });
+      } catch (e) {
+        b.disabled = false;
+        textoFijo(b, "Enviar");
+        return fallo(e);
+      }
+      await pedir("resolver_propuesta", { id, aceptar: true }).catch(fallo);
+      aviso("Enviado. Aparece en el chat en unos segundos.");
+      pintarPendientes(caja, volver);
+    })
+  );
   caja.querySelectorAll("[data-pend]").forEach((b) =>
     b.addEventListener("click", async () => {
       const { pend, id } = b.dataset;

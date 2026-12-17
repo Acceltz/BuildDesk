@@ -237,6 +237,38 @@ mod pruebas {
         assert_eq!(seccion(&d).await.unwrap().conversaciones.len(), 1);
     }
 
+    /// Versión 3.4 (n.º 394): el panel de un chat pide solo lo que se preguntó desde ese chat; la sección, todo (con
+    /// el nombre del chat de cada pregunta).
+    #[tokio::test]
+    async fn el_panel_de_un_chat_ve_solo_lo_suyo() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp, true).await;
+        sqlx::query(
+            "INSERT INTO claude_conversaciones (id, organizacion_id, chat_id, tipo, creada)
+                 VALUES ('p', ?1, '', 'principal', '2026-12-17T10:00:00Z');
+             INSERT INTO claude_mensajes (id, organizacion_id, conversacion_id, rol, texto, fecha, chat_id) VALUES
+                 ('1', ?1, 'p', 'usuario', '¿Qué cotizó?', '2026-12-17T10:01:00Z', 'prov'),
+                 ('2', ?1, 'p', 'claude', 'Cemento', '2026-12-17T10:02:00Z', 'prov'),
+                 ('3', ?1, 'p', 'usuario', '¿Qué hay pendiente?', '2026-12-17T10:03:00Z', NULL),
+                 ('4', ?1, 'p', 'claude', 'Nada', '2026-12-17T10:04:00Z', NULL)",
+        )
+        .bind(d.org())
+        .execute(&d.pool)
+        .await
+        .unwrap();
+        let del_chat = mensajes(&d, "principal", Some("prov")).await.unwrap();
+        assert_eq!(
+            del_chat.iter().map(|m| m.texto.as_str()).collect::<Vec<_>>(),
+            ["¿Qué cotizó?", "Cemento"]
+        );
+        assert_eq!(del_chat[0].chat.as_deref(), Some("Proveedor"));
+        let todo = mensajes(&d, "principal", None).await.unwrap();
+        assert_eq!(todo.len(), 4);
+        assert_eq!(todo, mensajes(&d, "principal", Some("")).await.unwrap(), "vacío: todo");
+        assert!(todo[2].chat_id.is_none());
+        assert!(mensajes(&d, "principal", Some("otro")).await.unwrap().is_empty());
+    }
+
     /// Versión 3.4: el Vigilante viene prendido en general y apagado en cada etiqueta; se prende por etiqueta (nunca
     /// Personal), el general lo apaga todo sin olvidarlas y la barra lo cuenta.
     #[tokio::test]

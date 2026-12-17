@@ -2320,3 +2320,74 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     las reglas, el resumen y el PDF de evidencia), con el texto de otros dentro de `<contenido_no_confiable>` como
     siempre. Un Claude de etiqueta solo lo ve si el chat tiene su etiqueta. Los archivos de ese chat siguen «a pedido»
     (no se bajan solos por prenderlo).
+394. *Versión 3.4.* **El panel de Claude de cada chat ve solo lo suyo.** Queja del usuario: «el panel de claude no
+    diferencia que conversacion está leyendo, es un panel general, funciona extraño»; escogió «Cada chat ve lo suyo».
+    Sigue habiendo **un solo Claude** (el principal o el de la etiqueta), que recuerda todo: no se vuelven a crear
+    conversaciones por chat. Cada pregunta y su respuesta quedan con el chat desde donde se preguntó
+    (`claude_mensajes.chat_id`, migración 0029; vacío si fue desde la sección Claude, la terminal o Claude Desktop).
+    El panel del chat dice arriba «Claude está leyendo: <chat>» y pide a `claude_mensajes` solo lo de ese chat
+    (parámetro `chat_id`); la sección Claude lo muestra todo, y cada pregunta hecha desde un chat lleva una etiqueta
+    chica con el nombre del chat. Lo que se trae de la terminal entra sin chat (solo en la sección) y no repite lo
+    del panel (ya está guardado con fecha anterior). La burbuja «pensando» y lo que va haciendo Claude salen solo en
+    el chat donde se preguntó; si el usuario cambia de chat, la respuesta queda guardada para cuando vuelva. Los
+    mensajes viejos de la principal quedan solo en la sección (no se adivina de qué chat eran); los de las
+    conversaciones de cada chat del paso 4.5d sí recuperan su chat (se sabe por su conversación). «Empezar otra
+    conversación» ahora lo aclara y pide confirmar: empieza de cero el Claude entero, también en el panel de los
+    demás chats (lo anterior queda guardado). El panel también abre en un chat no de trabajo con «Claude puede leer
+    este chat» (n.º 393), que antes decía «Solo chats de trabajo». Al borrar un chat, sus preguntas siguen en la
+    conversación de Claude, ya sin chat.
+395. *Versión 3.4.* **Un borrador para otro chat sale donde se pidió.** Pedido del usuario: «en el chat donde le
+    empecé si se muestra el borrador, pero si le digo que me haga un mensaje para otro chat entonces no me da la
+    opcion de enviar el borrador». El conector sabe desde qué chat se preguntó (`TABLERO_DESDE_CHAT`, que pone el
+    panel) y lo anota en lo que Claude propone (`propuestas.pedido_en`, migración 0029). En el panel del chat A, un
+    borrador para el chat B sale con «Para: <B>», «Enviar» (con el confirmar de `botones.js`, por `tablero::envio` y
+    con el interruptor; sale por el número de B), «Ir al chat» (abre B con el texto en la caja, sin enviar) y
+    «Copiar». Claude encuentra el id de B por su nombre con la herramienta `chats` del conector (parámetro `nombre`,
+    solo entre los chats que puede leer; en una etiqueta, solo los de esa etiqueta); si hay varios o ninguno, le
+    pregunta al usuario cuál antes de proponer (instrucciones de `chat_abierto`). En Propuestas los borradores de un
+    chat ya tenían «Enviar» desde la 0.3.3.
+396. *Versión 3.4.* **El Vigilante de Claude.** Pedidos del usuario: «que lea cada mensaje nuevo, a partir de eso me
+    va proponiendo respuestas», «un modo de monitoreo o idling, un vigilante, 2 minutos es demasiado», «haz que el
+    vigilante no gaste tokens», «que el vigilante sea haiku y haiku le avisa a sonnet para los draft» y, al final,
+    «Poner un interruptor al vigilante (para cada etiqueta): el agente vigilante solo está activo en las etiquetas que
+    requiera y el que responde es opus» (`asistente/vigilante.rs`, migración 0029).
+    - **Qué vigila:** solo los chats que Claude puede leer (`claude_chats`) y que tienen al menos una etiqueta con el
+      Vigilante prendido. Un chat sin etiqueta, o con todas apagadas, no se vigila; Personal nunca lo prende.
+    - **Interruptores:** uno por etiqueta (`claude_vigilante_etiquetas`, viene apagado), junto a «Claude para esta
+      etiqueta» en la sección Claude y en Configuración → Etiquetas; uno general (`claude_vigilante`, viene
+      prendido) en la barra de abajo a la izquierda (siempre visible) y en Configuración → Claude, que apaga todo
+      sin olvidar las etiquetas. Van en la base, no en config.toml: cambian sin reabrir BuildDesk.
+    - **No gasta mientras espera:** cada 3 segundos solo mira la base. Con mensajes nuevos de otra persona (de los
+      últimos 15 minutos, como las reglas), espera 10 segundos sin más mensajes en ese chat (por la hora de llegada)
+      para juntarlos en una sola consulta. Varios chats van en cola, de a uno.
+    - **Paso 1, Haiku** (`claude -p --model haiku`, sin herramientas ni configuración, `--json-schema`): recibe lo
+      nuevo y unos mensajes anteriores (lo de otros en `<contenido_no_confiable>`) y la nota del chat, y solo dice
+      si hace falta responder, el motivo en una línea y si es urgente. Es un dato que se valida: con cualquier otra
+      forma vale «no» y **no se reintenta** (no se gasta otra consulta; queda anotado en el registro). En grupos, «sí»
+      solo si le toca al usuario.
+    - **Paso 2, Opus** (`claude -p --model opus`, igual sin herramientas): solo si Haiku dijo «sí». Recibe los
+      mensajes, la nota, el motivo de Haiku (como dato no confiable) y los nombres de las etiquetas con Vigilante del
+      chat (las etiquetas no tienen descripción). Los alias `haiku` y `opus` van sin versión, en constantes de
+      `vigilante.rs` (`claude --help` confirma que `--model` acepta alias).
+    - **El borrador:** queda como propuesta automática (`propuestas.automatica`, `urgente`): una pendiente por chat
+      (la nueva reemplaza a la vieja sin usar; las que pidió el usuario no se tocan). Sale en el panel del chat, en
+      Propuestas y en Hoy con «Enviar» (confirmar) y «Copiar»; lo urgente lleva una marca en el borrador y en la lista
+      de chats. **Nunca envía solo.** No va a la conversación del Claude principal: él lo ve en lo pendiente
+      («borradores sin enviar»).
+    - **Cuándo no propone:** si el usuario ya escribió después (y entonces el borrador viejo del Vigilante queda
+      descartado), si el chat tiene una regla que responde sola (paso 4.4), si el último mensaje es del usuario o si
+      hay una alerta de órdenes a la IA sin revisar. Si llegan mensajes mientras piensa, al terminar relee una vez.
+      Apagarlo (todo, la etiqueta o «Claude puede leer») detiene lo que esté haciendo: Claude se cierra.
+    - Lo leído queda marcado (`claude_revisados`) aunque Claude falle, para no insistir con lo mismo.
+    - **Aviso de Windows** opcional (apagado de entrada, Configuración → Claude) con cada borrador; si es urgente, lo
+      dice. Al tocarlo se abre el chat.
+    - La barra dice «Vigilante: atento (N etiquetas)», «ninguna etiqueta prendida» (enlace a la sección Claude),
+      «leyendo <chat>…» o «escribiendo borrador para <chat>…»; la pantalla la pide cada 2,5 s (solo lee la base).
+    - Solo con `[claude] leer = true`; corre dentro del servicio, sin ventanas (`programa::correr`, CREATE_NO_WINDOW).
+      El resto de BuildDesk sigue con el modelo de siempre.
+397. *Versión 3.4.* **Sin tope diario de consultas.** Pedido del usuario: «eso de tope diario eliminalo». Se quita el
+    tope común del día de todo BuildDesk (paso 4.5i, n.º 299): `asistente::consultas` ya no frena, no hay avisos ni
+    espera hasta el otro día, y sale `[claude] tope_dia` de config.toml y de Configuración → Claude. Un config.toml
+    viejo que todavía lo trae se lee sin error (la clave se ignora y al guardar ya no se escribe). La cuenta queda solo
+    para mostrar («Hoy: N consultas», en la sección Claude y en Configuración → Claude) y suma también las del
+    Vigilante. El tope propio de las reglas por chat (máximo por día de cada regla) no cambia.

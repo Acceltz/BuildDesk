@@ -78,8 +78,9 @@ apps/tablero      ejecutable de consola builddesk-consola.exe (servicio, estado,
                   (paso 4.3c: lo de trabajo a CSV con sus archivos, en datos\exportes), envio (paso 4.3d: el
                   interruptor, enviar WhatsApp y correo, respuestas automáticas; envio/acciones.rs stickers,
                   editar, borrar y reaccionar), stickers (4.6e) y asistente (paso 4.4: las reglas con que Claude
-                  responde solo; 4.5i: fijas.rs el Claude principal y uno por etiqueta, consultas.rs el tope común
-                  del día, pendientes.rs, terminal.rs «Abrir en terminal»; listas.rs el Claude de las listas, 4.7d);
+                  responde solo; 4.5i: fijas.rs el Claude principal y uno por etiqueta, consultas.rs la cuenta de
+                  consultas del día (sin tope desde la 3.4), pendientes.rs, terminal.rs «Abrir en terminal»; listas.rs
+                  el Claude de las listas, 4.7d; versión 3.4: vigilante.rs el Vigilante de Claude);
                   versión 3.1: copia.rs (la copia completa: exportar todo a un .builddesk y cargarlo; antes .tablero) y
                   servicio/cuentas.rs (borrar una cuenta o un número con el servicio andando, sin reiniciar)
 apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras está abierta; ui/ es la pantalla
@@ -89,6 +90,7 @@ apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras es
                   vigilados; versión 3.1: ui/botones.js (botones de tamaño fijo y confirmar), ui/menu.js (menú del
                   clic derecho), ui/copia.js con src/datos/copia.rs y src/comandos_copia.rs (copia completa)
                   versión 3.3: ui/cada_chat.js con src/datos/cada_chat.rs (foto de cada chat, «Claude puede leer este chat»)
+                  versión 3.4: ui/vigilante.js (el Vigilante en la barra de abajo, en Configuración → Claude y en las etiquetas)
 ```
 
 ## La app (paso 4)
@@ -123,14 +125,21 @@ Paso 4.4 y 4.5d (`apps/tablero/src/asistente.rs`, `asistente/programa.rs`): las 
 corren `claude -p` sin ninguna herramienta ni configuración (`--tools ""`, `--setting-sources ""`). Desde el 4.5i ya
 no hay una conversación por chat: hay la del **Claude principal** y una por cada **etiqueta** con Claude
 (`asistente/fijas.rs`); la de una etiqueta lanza el conector con `TABLERO_ETIQUETA`, que tapa las vistas para que solo
-vea lo de esa etiqueta (`claude::abrir_para_etiqueta`). Toda consulta del Tablero a Claude cuenta en el tope común del
-día (`asistente::consultas::contar`). Estas conversaciones tienen Read, Glob, Grep, WebSearch, WebFetch, Write, Edit y
-el conector, sin consola, con `dontAsk` y los permisos de `programa::permisos`: cada una escribe solo en su carpeta
+vea lo de esa etiqueta (`claude::abrir_para_etiqueta`). Toda consulta del Tablero a Claude se cuenta (solo para mostrar,
+sin tope desde la versión 3.4: `asistente::consultas::contar`). Desde la 3.4 cada mensaje de esas conversaciones sabe
+desde qué chat se preguntó (`claude_mensajes.chat_id`): el panel de un chat muestra solo lo suyo y la sección Claude
+todo; el conector anota ese chat (`TABLERO_DESDE_CHAT`) en lo que Claude propone (`propuestas.pedido_en`).
+Estas conversaciones tienen Read, Glob, Grep, WebSearch, WebFetch, Write, Edit y el conector, sin consola, con `dontAsk` y los permisos de `programa::permisos`: cada una escribe solo en su carpeta
 (`datos\claude-fijas\<conversación>`) y en las de `[claude] escribir`; nunca el código, el programa, config.toml, ni
 lee claves, base, respaldos, correo, adjuntos, WhatsApp, exportes, listas ni la carpeta del conector viejo (n.º 160).
 Sin memoria propia de Claude Code ni CLAUDE.md. **La única ventana que abre el Tablero** es «Abrir en terminal»
 (`asistente/terminal.rs`, marcada «VENTANA PEDIDA»; `tests/sin_ventanas.rs` solo acepta esa), y solo al tocar el
 botón; todo otro programa externo va con `CREATE_NO_WINDOW`.
+El **Vigilante** (versión 3.4, `asistente/vigilante.rs`): corre en el servicio, mira la base cada 3 s (sin gastar
+consultas) y, en los chats que Claude puede leer con una etiqueta con Vigilante prendido, pasa lo nuevo a Haiku
+(`--model haiku`, sin herramientas) que solo dice si hace falta responder; si sí, Opus (`--model opus`) escribe un
+borrador que queda como propuesta automática. Nunca envía. Los modelos van solo en sus constantes; las pruebas usan
+un Claude y una hora de mentira.
 Todo texto de otras personas va en `<contenido_no_confiable>` (`asistente/vigilancia.rs`). Claude nunca envía: lo que
 sale por una regla lo decide y lo manda el Tablero por `envio::por_regla`. Ninguna prueba llama a Claude de verdad
 (`pensar` y `enviar` se cambian por otros de mentira); un cambio a los permisos se prueba a mano con el CLI real en una

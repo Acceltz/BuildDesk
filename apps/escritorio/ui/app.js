@@ -399,7 +399,8 @@ tauri.event.listen("datos-nuevos", async ({ payload }) => {
       await alDia();
       if (!ocupado()) {
         if (estado.vista === "hoy") await verHoy().catch(() => {});
-        else if (estado.vista === "whatsapp" && de.has("whatsapp")) await verWhatsapp().catch(() => {});
+        else if (estado.vista === "whatsapp" && (de.has("whatsapp") || de.has("borrador"))) await verWhatsapp().catch(() => {});
+        else if (estado.vista === "propuestas" && de.has("borrador")) await verPropuestas().catch(() => {});
       }
       await new Promise((r) => setTimeout(r, 2000));
     }
@@ -1083,7 +1084,7 @@ function itemChat(c) {
   return `<div class="chat ${estado.whatsapp.sel === c.id ? "sel" : ""}" data-id="${esc(c.id)}" data-nombre="${esc((c.nombre || c.canal_id).toLowerCase())}" tabindex="0">
     ${avatar(nombre, false, c.canal_id)}
     <span class="n">${c.vigilado ? `<span title="Vigilado: avisa cada mensaje nuevo" style="color:var(--accent)">${ico("campana")}</span> ` : ""}${esc(nombre)}</span><span class="f">${esc(fechaCorta(c.ultimo_mensaje))}</span>
-    <span class="d">${esc(detalle)} ${estado.whatsapp.marca || c.marca === "personal" ? "" : `<span class="pill ${c.marca === "trabajo" ? "AZUL" : "GRIS"}">${nombreMarca[c.marca]}</span>`} ${pillNumeros(c)} ${chips(c.etiquetas)}${c.claude_lee && c.marca !== "trabajo" ? ` <span class="claude-lee" title="Claude puede leer este chat">${ico("propuestas")}Claude</span>` : ""}</span></div>`;
+    <span class="d">${esc(detalle)} ${estado.whatsapp.marca || c.marca === "personal" ? "" : `<span class="pill ${c.marca === "trabajo" ? "AZUL" : "GRIS"}">${nombreMarca[c.marca]}</span>`} ${pillNumeros(c)} ${chips(c.etiquetas)}${c.claude_lee && c.marca !== "trabajo" ? ` <span class="claude-lee" title="Claude puede leer este chat">${ico("propuestas")}Claude</span>` : ""}${c.borrador === 2 ? ` <span class="pill P1" title="Claude le dejó un borrador de respuesta urgente (sin enviar)">Urgente</span>` : c.borrador === 1 ? ` <span class="claude-lee" title="Claude le dejó un borrador de respuesta (sin enviar)">${ico("propuestas")}Borrador</span>` : ""}</span></div>`;
 }
 
 async function abrirChat(c) {
@@ -1229,7 +1230,8 @@ async function pintarClaude(c) {
   }
   const w = estado.whatsapp;
   const charla = ((w.charlas ||= {})[c.id] ||= { sesion: null, mensajes: [], pensando: false, pestana: "charla" });
-  if (!charla.cargada && c.marca === "trabajo" && w.claudeLee) return cargarCharla(c, charla); // claude.js
+  const lee = c.marca === "trabajo" || c.claude_lee; // 3.3: «Claude puede leer este chat»
+  if (!charla.cargada && lee && w.claudeLee) return cargarCharla(c, charla); // claude.js
   const cab = `<div class="cl-cab">${ico("propuestas")}<b>Claude</b>
       <div class="seg cl-tabs"><button data-p="charla" class="${charla.pestana === "charla" ? "on" : ""}">Conversar</button><button data-p="regla" class="${charla.pestana === "regla" ? "on" : ""}">Responder solo</button></div>
       <span class="grow"></span><button class="btn sm fantasma" id="cl-cerrar" title="Cerrar (Ctrl+J)">×</button></div>`;
@@ -1243,8 +1245,8 @@ async function pintarClaude(c) {
     $("cl-conf").addEventListener("click", () => ((estado.conf = "claude"), ir("configuracion")));
     return;
   }
-  if (c.marca !== "trabajo") {
-    p.innerHTML = cab + `<div class="cl-cuerpo">${vacio("propuestas", "Solo chats de trabajo", "Claude no lee lo personal ni lo sin decidir. Si este chat es de trabajo, márquelo con «Es de trabajo».")}</div>`;
+  if (!lee) {
+    p.innerHTML = cab + `<div class="cl-cuerpo">${vacio("propuestas", "Solo chats de trabajo", "Claude no lee lo personal ni lo sin decidir. Si este chat es de trabajo, márquelo con «Es de trabajo» (o toque «Claude puede leerlo»).")}</div>`;
     enganchar();
     return;
   }
@@ -1254,7 +1256,8 @@ async function pintarClaude(c) {
     .map((m) => `<div class="cl-msg ${m.yo ? "yo" : m.error ? "mal" : ""}">${m.yo ? esc(m.texto) : textoClaude(m.texto)}</div>`)
     .join("");
   p.innerHTML = cab + `<div class="cl-cuerpo" id="cl-conv">
-      ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">Pregúntele a Claude sobre este chat. Lee los mensajes (y, si hace falta, el correo y los otros chats de trabajo) y le responde aquí. <b>No envía nada</b>: si le pide un mensaje, se lo deja abajo para que usted lo revise.</div>
+      <div class="cl-leyendo small">Claude está leyendo: <b>${esc(c.nombre || c.canal_id.split("@")[0])}</b></div>
+      ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">Pregúntele a Claude sobre este chat. Lee los mensajes (y, si hace falta, el correo y los otros chats de trabajo) y le responde aquí. <b>No envía nada</b>: si le pide un mensaje, para este chat o para otro, se lo deja abajo para que usted lo revise. Aquí se ve solo lo que pregunte desde este chat; todo junto, en la sección Claude.</div>
         <div class="cl-ideas">${ideas.map(([t], i) => `<button class="btn sm" data-idea="${i}">${esc(t)}</button>`).join("")}</div>`}
       ${notaClaude(charla)}
       ${burbujas}
@@ -1265,7 +1268,7 @@ async function pintarClaude(c) {
       <textarea id="cl-texto" rows="2" placeholder="Pregúntele a Claude (Enter envía, Mayús+Enter salto de línea)" ${charla.pensando ? "disabled" : ""}>${esc(charla.escrito || "")}</textarea>
       <button class="btn primary" id="cl-enviar" ${charla.pensando ? "disabled" : ""}>${ico("enviar")}</button>
     </div>
-    ${charla.mensajes.length ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cl-nueva">Empezar otra conversación</button></div>` : ""}`;
+    ${charla.mensajes.length && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cl-nueva" title="Es un solo Claude para todos los chats: empieza de cero en todos (esta queda guardada en la sección Claude)">Empezar otra conversación</button></div>` : ""}`;
   enganchar();
   engancharNota(c, charla);
   const conv = $("cl-conv");
@@ -1281,7 +1284,7 @@ async function pintarClaude(c) {
     }
   });
   p.querySelectorAll("[data-idea]").forEach((b) => b.addEventListener("click", () => preguntar(ideas[b.dataset.idea][1])));
-  $("cl-nueva")?.addEventListener("click", () => nuevaCharla(c, charla));
+  if ($("cl-nueva")) conConfirmacion($("cl-nueva"), "Sí, empezar de cero: es el mismo Claude de todos los chats y de la sección Claude (lo de ahora queda guardado)", () => nuevaCharla(c, charla));
   if (!charla.pensando) caja.focus({ preventScroll: true });
   pintarBorradores(c);
 }
@@ -1310,21 +1313,23 @@ async function preguntarAClaude(c, charla, texto) {
   }
 }
 
-// Los borradores que Claude dejó para este chat: se envían (versión 3.3, con confirmación) o se copian.
+// Los borradores que Claude dejó para este chat y (versión 3.4) los que se le pidieron desde aquí para otro chat, con
+// «Para:»: se envían (versión 3.3, con confirmación), se copian o se abre su chat.
 async function pintarBorradores(c) {
   let lista = [];
   try {
-    lista = (await pedir("propuestas")).filter((p) => p.objeto_tipo === "wa_chat" && p.objeto_id === c.id && p.tipo === "respuesta");
+    lista = (await pedir("propuestas")).filter((p) => p.objeto_tipo === "wa_chat" && p.tipo === "respuesta" && (p.objeto_id === c.id || p.pedido_en === c.id));
   } catch (e) {
     return;
   }
   const caja = $("cl-borradores");
-  if (!caja || !lista.length) return;
-  const envio = estado.whatsapp.envio && $("w-texto");
+  if (!caja || !lista.length || estado.whatsapp.sel !== c.id) return;
+  const envio = estado.whatsapp.envio && estado.whatsapp.motor;
+  const marcas = (p) => `${p.urgente ? '<span class="pill P1">Urgente</span> ' : ""}${p.automatica ? '<span class="small faint">Lo propuso el Vigilante</span>' : ""}`;
   caja.innerHTML = `<div class="cl-sub">Borradores de Claude</div>` + lista
-    .map((p) => `<div class="cl-borrador" data-id="${esc(p.id)}"><div>${textoClaude(p.valor)}</div>
+    .map((p) => `<div class="cl-borrador ${p.urgente ? "urgente" : ""}" data-id="${esc(p.id)}">${p.objeto_id !== c.id ? `<div class="small cl-para">Para: <b>${esc(p.objeto || "(ya no está)")}</b></div>` : ""}${p.urgente || p.automatica ? `<div>${marcas(p)}</div>` : ""}<div>${textoClaude(p.valor)}</div>
       <div class="row mt"><button class="btn sm fantasma" data-no>Descartar</button><span class="grow"></span>
-      <button class="btn sm" data-copiar>Copiar</button>${envio ? `<button class="btn sm primary" data-enviar>Enviar</button>` : ""}</div></div>`)
+      ${p.objeto_id !== c.id ? `<button class="btn sm" data-ir>Ir al chat</button>` : ""}<button class="btn sm" data-copiar>Copiar</button>${envio && p.objeto ? `<button class="btn sm primary" data-enviar>Enviar</button>` : ""}</div></div>`)
     .join("");
   lista.forEach((p) => {
     const b = caja.querySelector(`[data-id="${CSS.escape(p.id)}"]`);
@@ -1339,32 +1344,43 @@ async function pintarBorradores(c) {
     };
     b.querySelector("[data-no]").addEventListener("click", () => resolver(false));
     b.querySelector("[data-copiar]").addEventListener("click", () => {
-      copiarTexto(p.valor);
+      try {
+        copiarTexto(p.valor);
+      } catch (e) {
+        return fallo(e);
+      }
       aviso("Texto copiado.");
       resolver(true);
+    });
+    // Un borrador para otro chat: abre ese chat con el texto ya puesto para revisarlo (no se envía nada).
+    b.querySelector("[data-ir]")?.addEventListener("click", () => {
+      Object.assign(estado.whatsapp, { marca: "", etiqueta: "", buscar: "", sel: p.objeto_id, hasta: null, borrador: p.valor });
+      verWhatsapp();
     });
     // Versión 3.3: «Enviar» manda el borrador al chat por el camino de siempre (con el interruptor del envío) y lo da
     // por aceptado. Pide un segundo clic; si no sale, el borrador se queda.
     const boton = b.querySelector("[data-enviar]");
     if (boton) {
-      conConfirmacion(boton, "Sí, enviar este texto al chat", async () => {
-        const desde = $("w-desde") ? $("w-desde").value : null;
-        if ($("w-desde") && !desde) return aviso("En este chat están varios de sus números: escoja desde cuál sale.", true);
+      const otro = p.objeto_id !== c.id;
+      conConfirmacion(boton, otro ? `Sí, enviar este texto a «${p.objeto}»` : "Sí, enviar este texto al chat", async () => {
+        // Para otro chat no se sabe desde cuál de sus números: sale por el de ese chat (si hay varios, se lo dice).
+        const desde = !otro && $("w-desde") ? $("w-desde").value : null;
+        if (!otro && $("w-desde") && !desde) return aviso("En este chat están varios de sus números: escoja desde cuál sale.", true);
         boton.disabled = true;
         textoFijo(boton, "Enviando…");
         try {
-          await pedir("enviar_whatsapp", { chat_id: c.id, mensaje: p.valor, desde });
+          await pedir("enviar_whatsapp", { chat_id: p.objeto_id, mensaje: p.valor, desde });
         } catch (e) {
           boton.disabled = false;
           textoFijo(boton, "Enviar");
           return fallo(e);
         }
-        aviso("Enviado. Aparece en el chat en unos segundos.");
+        aviso(otro ? `Enviado a «${p.objeto}». Aparece en ese chat en unos segundos.` : "Enviado. Aparece en el chat en unos segundos.");
         resolver(true);
       });
     }
   });
-  $("cl-conv").scrollTop = $("cl-conv").scrollHeight;
+  if ($("cl-conv")) $("cl-conv").scrollTop = $("cl-conv").scrollHeight;
 }
 
 async function pintarRegla(c, p, cab, enganchar) {
@@ -1866,7 +1882,7 @@ async function verPropuestas() {
     <div class="card mb" data-id="${esc(p.id)}">
       <div class="row mb">
         <span class="pill AZUL">${esc(tiposPropuesta[p.tipo] || p.tipo)}</span>
-        <span>${p.objeto_tipo === "correo" ? "Correo" : "Chat"}: <b>${esc(p.objeto || "(ya no está)")}</b></span>
+        <span>${p.objeto_tipo === "correo" ? "Correo" : "Chat"}: <b>${esc(p.objeto || "(ya no está)")}</b></span>${p.urgente ? ' <span class="pill P1">Urgente</span>' : ""}${p.automatica ? ' <span class="small faint">Lo propuso el Vigilante</span>' : ""}
         <span class="grow"></span><span class="small muted">${esc(fechaLarga(p.creada))}</span>
       </div>
       ${p.tipo === "respuesta" ? `<div class="body">${esc(p.valor)}</div>` : p.tipo === "persona" ? `<p style="margin:0 0 6px">Es la misma persona que escribe desde <b>${esc(p.valor)}</b>: juntar su WhatsApp y su correo en una ficha.</p>` : `<p style="margin:0 0 6px">Propone: <b>${esc(p.valor)}</b></p>`}
@@ -2230,6 +2246,7 @@ async function confEtiquetas() {
       }
     })
   );
+  window.interruptoresEtiquetas?.(confEtiquetas); // vigilante.js (versión 3.4)
   document.querySelectorAll("[data-borrar]").forEach((b) =>
     conConfirmacion(b, "Sí, borrarla (los correos y chats se quedan)", async () => {
       try {
