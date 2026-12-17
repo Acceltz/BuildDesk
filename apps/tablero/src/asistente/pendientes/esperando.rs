@@ -240,7 +240,7 @@ pub async fn espera(
     let Some(primero) = piden.next() else {
         return Ok(None);
     };
-    let ultimo = piden.last().unwrap_or(primero);
+    let ultimo = piden.next_back().unwrap_or(primero);
     Ok(Some(Espera {
         desde: primero.fecha.clone(),
         mensaje: ultimo.id.clone(),

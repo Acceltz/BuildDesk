@@ -436,6 +436,7 @@ async function verHoy() {
   const i = estado.inicio || (await pedir("inicio"));
   estado.equipo = await pedir("equipo");
   await cargarNumeros();
+  if (estado.vista !== "hoy") return; // versión 3.6: el usuario ya se fue a otra sección
   const ahora = new Date();
   subtitulo(ahora.toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
   // Primero lo urgente (P1 y plazos vencidos o de hoy), luego lo de hoy (P2, chats, plazos de la semana).

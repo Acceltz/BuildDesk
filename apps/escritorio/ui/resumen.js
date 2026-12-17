@@ -21,7 +21,7 @@ function vieneDe(iso) {
   const dias = Math.round((dia(new Date()) - dia(f)) / 86400000);
   if (dias <= 0) return "";
   if (dias === 1) return "Viene de ayer";
-  const fecha = f.toLocaleDateString("es-CO", { weekday: "short", day: "numeric", month: "short" }).replace(/[.,]/g, "");
+  const fecha = f.toLocaleDateString("es-CO", { weekday: "short", day: "numeric", month: "short" }).replace(/[.,]/g, "").replace(/ de /g, " ");
   return `Viene del ${fecha}, hace ${dias} días`;
 }
 

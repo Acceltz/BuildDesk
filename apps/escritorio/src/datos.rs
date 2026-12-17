@@ -1714,7 +1714,12 @@ mod pruebas {
         )
         .await;
         // (chat, es grupo, [(mío, tipo, texto)]) del más viejo al más nuevo.
-        let chats: [(&str, bool, &[(bool, &str, &str)]); 6] = [
+        type Chat = (
+            &'static str,
+            bool,
+            &'static [(bool, &'static str, &'static str)],
+        );
+        let chats: [Chat; 6] = [
             (
                 "foto",
                 true,

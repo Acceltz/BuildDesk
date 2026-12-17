@@ -339,7 +339,12 @@ mod pruebas {
         let hace =
             |h: i64| (Utc::now() - Duration::hours(h)).to_rfc3339_opts(SecondsFormat::Secs, true);
         // (chat, es grupo, [(mío, tipo, texto)]) del más viejo al más nuevo.
-        let chats: [(&str, bool, &[(bool, &str, &str)]); 7] = [
+        type Chat = (
+            &'static str,
+            bool,
+            &'static [(bool, &'static str, &'static str)],
+        );
+        let chats: [Chat; 7] = [
             (
                 "foto",
                 true,
