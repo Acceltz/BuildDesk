@@ -66,14 +66,16 @@ const vacio = (icono, titulo, texto = "") => `<div class="empty">${ico(icono)}<b
 
 // Un círculo con las iniciales, del mismo color siempre para la misma persona.
 const tonos = ["#1565C0", "#0E7490", "#6D28D9", "#B45309", "#047857", "#BE185D", "#4338CA", "#0F766E", "#9A3412"];
-function avatar(nombre, chico) {
+// `jid`: el de un chat de WhatsApp, para ponerle su foto si tiene (versión 3.3, cada_chat.js).
+function avatar(nombre, chico, jid) {
   const limpio = String(nombre || "?").replace(/[<@].*$/, "").trim();
   const partes = limpio.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const letra = (p) => (p ? [...p][0] : "");
   let h = 0;
   for (const c of limpio) h = (h * 31 + c.codePointAt(0)) >>> 0;
   const ini = (letra(partes[0]) + letra(partes[1])).toUpperCase() || "?";
-  return `<span class="av ${chico ? "sm" : ""}" style="background:${tonos[h % tonos.length]}" aria-hidden="true">${esc(ini)}</span>`;
+  const foto = jid ? ` data-foto-jid="${esc(jid)}"` : "";
+  return `<span class="av ${chico ? "sm" : ""}" style="background:${tonos[h % tonos.length]}" aria-hidden="true"${foto}>${esc(ini)}</span>`;
 }
 
 const hoyTexto = () => new Date().toDateString();
@@ -461,7 +463,7 @@ async function verHoy() {
     const nombre = c.nombre || c.canal_id.split("@")[0];
     const que = c.texto || { image: "📷 Foto", video: "🎬 Video", audio: "🎤 Audio", document: "📎 Documento", sticker: "Sticker" }[c.tipo] || "";
     return `<div class="fila" data-n="${n}" tabindex="0">
-      <span class="canal">${avatar(nombre)}</span>
+      <span class="canal">${avatar(nombre, false, c.canal_id)}</span>
       <div class="tit">${c.vigilado ? `<span title="Vigilado">${ico("campana")}</span>` : ""}<span class="t">${esc(nombre)}</span>${c.es_grupo ? `<span class="pill GRIS">Grupo</span>` : ""}${pillNumeros(c)}</div>
       <div class="lado"><span class="cuando">${esc(hace(c.fecha))}</span><span class="rapido"><button class="btn sm">${ico("whatsapp")}Abrir</button></span>
         ${c.contrato ? `<span class="pill AZUL">${esc(c.contrato)}</span>` : ""}</div>
@@ -1079,9 +1081,9 @@ function itemChat(c) {
   const nombre = c.nombre || c.canal_id.split("@")[0];
   const detalle = [c.es_grupo ? "Grupo" : "Chat", c.contrato ? `contrato ${c.contrato}` : "", `${c.mensajes} mensajes`].filter(Boolean).join(" · ");
   return `<div class="chat ${estado.whatsapp.sel === c.id ? "sel" : ""}" data-id="${esc(c.id)}" data-nombre="${esc((c.nombre || c.canal_id).toLowerCase())}" tabindex="0">
-    ${avatar(nombre)}
+    ${avatar(nombre, false, c.canal_id)}
     <span class="n">${c.vigilado ? `<span title="Vigilado: avisa cada mensaje nuevo" style="color:var(--accent)">${ico("campana")}</span> ` : ""}${esc(nombre)}</span><span class="f">${esc(fechaCorta(c.ultimo_mensaje))}</span>
-    <span class="d">${esc(detalle)} ${estado.whatsapp.marca || c.marca === "personal" ? "" : `<span class="pill ${c.marca === "trabajo" ? "AZUL" : "GRIS"}">${nombreMarca[c.marca]}</span>`} ${pillNumeros(c)} ${chips(c.etiquetas)}</span></div>`;
+    <span class="d">${esc(detalle)} ${estado.whatsapp.marca || c.marca === "personal" ? "" : `<span class="pill ${c.marca === "trabajo" ? "AZUL" : "GRIS"}">${nombreMarca[c.marca]}</span>`} ${pillNumeros(c)} ${chips(c.etiquetas)}${c.claude_lee && c.marca !== "trabajo" ? ` <span class="claude-lee" title="Claude puede leer este chat">${ico("propuestas")}Claude</span>` : ""}</span></div>`;
 }
 
 async function abrirChat(c) {
@@ -1092,12 +1094,13 @@ async function abrirChat(c) {
   const nombre = esc(c.nombre || c.canal_id.split("@")[0]);
   const trabajo = c.marca === "trabajo";
   panel.innerHTML = `<div class="chatcab">
-      <div class="row wrap">${avatar(c.nombre || c.canal_id.split("@")[0], true)}<b style="font-size:14px">${nombre}</b><span class="pill ${trabajo ? "AZUL" : "GRIS"}">${nombreMarca[c.marca]}</span>${pillNumeros(c)}
+      <div class="row wrap">${avatar(c.nombre || c.canal_id.split("@")[0], true, c.canal_id)}<b style="font-size:14px">${nombre}</b><span class="pill ${trabajo ? "AZUL" : "GRIS"}">${nombreMarca[c.marca]}</span>${pillNumeros(c)}
         <label class="small muted" for="w-contrato" style="margin-left:6px">Contrato</label>
         <select id="w-contrato" style="padding:4px 8px">${opcionesContrato(c.contrato || "", "Varios o ninguno")}</select>
         ${trabajo ? "" : `<button class="btn sm primary" id="w-trabajo">Es de trabajo</button>`}
         ${c.marca === "personal" ? "" : `<button class="btn sm" id="w-personal">Es personal</button>`}
         ${estado.whatsapp.motor && !c.es_grupo ? `<button class="btn sm" id="w-auto" title="Un texto que sale solo cuando esta persona le escribe (como mucho una vez cada 12 horas)">Respuesta automática</button>` : ""}
+        ${trabajo ? "" : `<button class="btn sm ${c.claude_lee ? "tonal" : ""}" id="w-claude-lee" title="Que Claude pueda leer este chat aunque no sea de trabajo. Se queda así aunque cambie la marca, hasta que lo apague.">${pila(["Claude lo lee · apagar", "Claude puede leerlo"], c.claude_lee ? 0 : 1)}</button>`}
         <button class="btn sm ${estado.whatsapp.claude ? "tonal" : ""}" id="w-claude-ver" title="Hablar con Claude sobre este chat (Ctrl+J)">${ico("propuestas")}Claude</button>
         <button class="btn sm ${c.vigilado ? "tonal" : ""}" id="w-vigilar" title="Cada mensaje nuevo de otro sale como aviso de Windows, mientras BuildDesk esté abierto">${ico("campana")}${pila(["Vigilado · dejar de vigilar", "Vigilar"], c.vigilado ? 0 : 1)}</button>
         <button class="btn sm" data-borrar-que="chat" data-borrar-id="${esc(c.id)}" title="Lo borra de BuildDesk, con sus mensajes, archivos y lo de Claude (en el celular no cambia nada)">Borrar</button>
@@ -1146,6 +1149,7 @@ async function abrirChat(c) {
   });
   $("w-auto")?.addEventListener("click", () => respuestaAutomatica(c));
   $("w-claude-ver").addEventListener("click", () => alternarClaude(c));
+  $("w-claude-lee")?.addEventListener("click", () => cambiarClaudeLee(c));
   pintarClaude(c);
   $("w-contrato").addEventListener("change", (e) => trabajo && marcarChat(c, "trabajo", e.target.value));
   $("w-trabajo")?.addEventListener("click", () => marcarChat(c, "trabajo", $("w-contrato").value));

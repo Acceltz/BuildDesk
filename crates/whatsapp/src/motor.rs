@@ -285,13 +285,18 @@ pub async fn enviar(
     let (cuenta, cliente) = para_enviar(pool, org, panel, chat, desde).await?;
     let jid = jid_whatsapp(chat)?;
     let grupo = jid.server.as_str() == "g.us";
-    let enviado = match cliente.send_message(jid.clone(), wa::Message::text(texto)).await {
+    let enviado = match cliente
+        .send_message(jid.clone(), wa::Message::text(texto))
+        .await
+    {
         Ok(e) => e,
         // Versión 3.3 (n.º 390): un 400 a un grupo viene de las consultas que se hacen antes de mandar (los datos del
         // grupo o los aparatos de sus miembros), así que el mensaje no salió: se intenta una vez más pidiéndolos de
         // nuevo, sin lo guardado.
         Err(e) if grupo && rechazo(&e) == Some(400) => {
-            warn!("WhatsApp: WhatsApp rechazó un envío a un grupo (400); se intenta otra vez con el grupo al día");
+            warn!(
+                "WhatsApp: WhatsApp rechazó un envío a un grupo (400); se intenta otra vez con el grupo al día"
+            );
             let opciones = whatsapp_rust::SendOptions::default()
                 .with_group_metadata_freshness(whatsapp_rust::Freshness::Refresh)
                 .with_device_freshness(whatsapp_rust::Freshness::Refresh);
@@ -361,11 +366,11 @@ fn aviso_de_envio(
     };
     match codigo {
         Some(c) if grupo => format!(
-            "WhatsApp rechazó el mensaje para este grupo (código {c}).{otra} No salió: lo escrito sigue en la caja. \
+            "WhatsApp rechazó el mensaje para este grupo (código {c}).{otra} No salió: lo escrito no se perdió. \
              Pruebe más tarde, o envíelo desde el celular."
         ),
         Some(c) => format!(
-            "WhatsApp rechazó el mensaje (código {c}). No salió: lo escrito sigue en la caja. Pruebe más tarde."
+            "WhatsApp rechazó el mensaje (código {c}). No salió: lo escrito no se perdió. Pruebe más tarde."
         ),
         None if tiempo => "WhatsApp no respondió a tiempo. Mire el chat en el celular antes de volver a enviarlo: \
                            puede que sí haya salido."
@@ -373,7 +378,7 @@ fn aviso_de_envio(
         None if corte => "Se cortó la conexión con WhatsApp: el mensaje no salió. Vuelva a enviarlo cuando \
                           Configuración → WhatsApp diga «Conectado»."
             .into(),
-        None => "El mensaje no salió por un error del motor de WhatsApp. Lo escrito sigue en la caja.".into(),
+        None => "El mensaje no salió por un error del motor de WhatsApp. Lo escrito no se perdió.".into(),
     }
 }
 
@@ -3109,11 +3114,12 @@ mod pruebas {
         crate::sincronizar::revisar(&destino, &mut buzon.clone())
             .await
             .unwrap();
-        let en_pantalla: String = sqlx::query_scalar("SELECT nombre FROM wa_chats WHERE canal_id = ?")
-            .bind(lid)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let en_pantalla: String =
+            sqlx::query_scalar("SELECT nombre FROM wa_chats WHERE canal_id = ?")
+                .bind(lid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(en_pantalla, "Ana Ruiz Residente");
         let lista = crate::chats::buscar(&pool, &org, "ruiz").await.unwrap();
         assert_eq!(lista.canal_id, lid, "se encuentra por el nombre nuevo");
@@ -3199,7 +3205,10 @@ mod pruebas {
             [
                 ("100000000000021@lid".into(), "Carlos Topógrafo".into()),
                 ("573000000022@s.whatsapp.net".into(), "Diana Almacén".into()),
-                ("573000000023@s.whatsapp.net".into(), "Eva Proveedora".into()),
+                (
+                    "573000000023@s.whatsapp.net".into(),
+                    "Eva Proveedora".into()
+                ),
                 ("573000000024@s.whatsapp.net".into(), "Fabio Maestro".into()),
             ]
         );
@@ -3214,8 +3223,14 @@ mod pruebas {
         let hoy = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         assert!(nombres::decidir_repaso(None, 0, 5), "nunca se repasó");
         assert!(!nombres::decidir_repaso(None, 0, 0), "no falta ninguno");
-        assert!(!nombres::decidir_repaso(Some(&hoy), 0, 5), "hoy ya se intentó");
-        assert!(nombres::decidir_repaso(Some(&ayer), 0, 5), "pasó un día sin nombres");
+        assert!(
+            !nombres::decidir_repaso(Some(&hoy), 0, 5),
+            "hoy ya se intentó"
+        );
+        assert!(
+            nombres::decidir_repaso(Some(&ayer), 0, 5),
+            "pasó un día sin nombres"
+        );
         assert!(
             !nombres::decidir_repaso(Some(&ayer), 40, 5),
             "ya llegaron nombres: los que faltan no están en la agenda"
@@ -3226,8 +3241,14 @@ mod pruebas {
     #[test]
     fn el_aviso_de_un_envio_fallido_es_en_espanol() {
         let grupo = aviso_de_envio(Some(400), false, false, true, true);
-        assert!(grupo.starts_with("WhatsApp rechazó el mensaje para este grupo (código 400)"), "{grupo}");
-        assert!(grupo.contains("sigue en la caja") && grupo.contains("dos veces"), "{grupo}");
+        assert!(
+            grupo.starts_with("WhatsApp rechazó el mensaje para este grupo (código 400)"),
+            "{grupo}"
+        );
+        assert!(
+            grupo.contains("no se perdió") && grupo.contains("dos veces"),
+            "{grupo}"
+        );
         for a in [
             grupo,
             aviso_de_envio(Some(403), false, false, false, false),
@@ -3252,15 +3273,21 @@ mod pruebas {
             ("120363000000000001@g.us", 12),
             ("573000000003@s.whatsapp.net/573000000002", 11),
         ] {
-            guardar(&pool, &org, "n1", &[de(chat, "x", &format!("2026-12-{dia}T10:00:00Z"))])
-                .await
-                .unwrap();
+            guardar(
+                &pool,
+                &org,
+                "n1",
+                &[de(chat, "x", &format!("2026-12-{dia}T10:00:00Z"))],
+            )
+            .await
+            .unwrap();
             numeros::anotar(&pool, &org, chat, propio).await.unwrap();
         }
-        let siguiente = || async {
-            fotos::siguiente(&pool, &org, "n1", propio).await.unwrap()
-        };
-        assert_eq!(siguiente().await.as_deref(), Some("120363000000000001@g.us"));
+        let siguiente = || async { fotos::siguiente(&pool, &org, "n1", propio).await.unwrap() };
+        assert_eq!(
+            siguiente().await.as_deref(),
+            Some("120363000000000001@g.us")
+        );
         let hoy = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         sqlx::query(
             "INSERT INTO wa_fotos (organizacion_id, cuenta_id, jid, archivo, revisada)
@@ -3281,9 +3308,16 @@ mod pruebas {
             .execute(&pool)
             .await
             .unwrap();
-        assert_eq!(siguiente().await.as_deref(), Some("120363000000000001@g.us"), "cambió");
+        assert_eq!(
+            siguiente().await.as_deref(),
+            Some("120363000000000001@g.us"),
+            "cambió"
+        );
         let archivo = fotos::archivo_de("../120363000000000001@g.us");
-        assert!(archivo.ends_with(".jpg") && !archivo.contains(['/', '\\']), "{archivo}");
+        assert!(
+            archivo.ends_with(".jpg") && !archivo.contains(['/', '\\']),
+            "{archivo}"
+        );
         pool.close().await;
     }
 }

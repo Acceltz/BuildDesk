@@ -174,7 +174,9 @@ pub(super) async fn vaciar_agenda(b: &Buzon, cuenta: &str) -> Resultado<usize> {
                 Agenda::Poner(c) => {
                     contactos::anotar(&mut tx, &b.org, &propio, std::slice::from_ref(c)).await?
                 }
-                Agenda::Quitar(jid) => contactos::quitar_agenda(&mut tx, &b.org, &propio, jid).await?,
+                Agenda::Quitar(jid) => {
+                    contactos::quitar_agenda(&mut tx, &b.org, &propio, jid).await?
+                }
             }
         }
         tx.commit().await?;

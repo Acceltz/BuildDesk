@@ -2259,3 +2259,64 @@ Cada rama tenía sus decisiones aparte; aquí quedan todas, con lo que cambió a
     haría que el celular pida autorizar otra vez; lo que la app anota en la auditoría (`tablero`), y las decisiones
     viejas de este archivo, que son historia (donde dicen «el Tablero» es este mismo programa). Una prueba
     (`apps/escritorio/tests/nombre.rs`) falla si vuelve «Tablero» a `ui/` o a la ventana.
+389. *Versión 3.3 (0.3.3).* **Los chats de personas vuelven a tener nombre.** Pedido del usuario: «ahora ninguno de
+    los chats de whatsapp tiene nombre». Causa: el motor propio solo guardaba el nombre que WhatsApp le da a la
+    conversación, que viene vacío en los chats de una persona; los nombres de antes venían del conector viejo, ya
+    retirado. Desde ahora:
+    - El motor anota, **por cada número propio**, lo que sabe de cada contacto (`wa_contactos`, migración 0028): el
+      nombre de la agenda del celular (eventos `ContactUpdate`/`ContactRemoved`), el nombre del chat del historial,
+      el nombre que la persona se puso en WhatsApp (pushname, del historial y de cada mensaje que llega) y la pareja
+      `@lid` ↔ número (del historial y de la sesión). Lo de un número no se mezcla con lo del otro: el mismo contacto
+      puede estar agendado distinto en cada celular.
+    - Orden del nombre de un chat de persona: 1) el nombre que el usuario le puso en la ficha de Personas; 2) la
+      agenda del celular de ese número; 3) el nombre del chat en WhatsApp; 4) el nombre que la persona se puso;
+      5) el número con formato (`+57 300 000 0000`; un `@lid` sale con su número si se conoce); 6) si no se sabe el
+      número, «Contacto de WhatsApp (…últimos 4)». Nunca vacío ni el `@lid` crudo. Un nombre de relleno (5 o 6)
+      nunca tapa un nombre de verdad que el chat ya tenía. Los grupos no cambian.
+    - Al conectar un número, si hay chats de personas sin nombre de agenda, se le pide a WhatsApp **una vez** la
+      agenda completa (la colección de contactos, solo lectura, sin volver a escanear el QR). Se anota la fecha en
+      `wa_cuentas.contactos_repasados`; no se repite en cada arranque, solo si siguen faltando nombres y pasó un día.
+    - Los cambios llegan en vivo: un contacto nuevo o renombrado en el celular cambia el nombre en BuildDesk
+      (lista, cabecera, buscar, Personas, lo que ve Claude por `claude_chats` y los avisos de Windows, que leen el
+      mismo `wa_chats.nombre`). Guardar, juntar o separar una ficha de Personas también vuelve a poner los nombres.
+    - Los eventos del motor se anotan en una tablilla y se guardan juntos a los 0,8 s: la cola de eventos de
+      whatsapp-rust bota los nuevos si se llena, y la agenda completa llega de golpe.
+390. *Versión 3.3.* **Envío a un grupo rechazado por WhatsApp (código 400).** Pedido del usuario: el cuadro rojo
+    «WhatsApp no recibió el mensaje: received a server error response: code=400, text=bad-request…». Causa
+    (whatsapp-rust 0.8.0): no es el mensaje el que WhatsApp rechaza, sino una consulta que la librería hace antes de
+    enviar a un grupo (la lista de dispositivos de los participantes o los datos del grupo); si esa consulta falla,
+    el mensaje no sale. La librería no lo reintenta. Arreglo: si un envío a un grupo falla con 400, se intenta una
+    vez más pidiendo los datos del grupo y de los dispositivos al día (`Freshness::Refresh`); el mensaje no salió la
+    primera vez, así que no queda repetido. Si falla otra vez, se anota en el registro (el código y la clase de
+    error, nunca el texto ni el número) y sale un aviso rojo en español («WhatsApp rechazó el mensaje para este
+    grupo (código 400). Se intentó dos veces… No salió: lo escrito no se perdió. Pruebe más tarde, o envíelo desde
+    el celular.»). Lo escrito se queda en la caja. No se pudo confirmar la causa exacta sin enviar de verdad: lo
+    prueba el usuario.
+391. *Versión 3.3.* **Los borradores de Claude se envían con «Enviar».** Pedido del usuario: «en lugar del boton
+    poner en la caja, que sea el boton de enviar». En las tarjetas de borradores del chat y en Propuestas (los de un
+    chat), «Poner en la caja» / «Escribirla para enviar» pasan a ser «Enviar»: pide un segundo clic (el globo de
+    confirmar de `botones.js`, sin cambiar el tamaño del botón), sale por el camino de siempre
+    (`enviar_whatsapp` → `tablero::envio`, con el interruptor) y la propuesta queda aceptada. Si no sale, el
+    borrador se queda. Solo se ve con el envío prendido; «Copiar» sigue. Los borradores de un correo siguen con
+    «Escribirla para enviar» (el correo necesita revisar destinatarios y asunto). No hizo falta un comando nuevo.
+392. *Versión 3.3.* **Fotos de perfil de los chats.** Pedido del usuario: «tambien las fotos de perfil o iconos de los
+    chats, quiero que se vean». El motor pide la foto chica (preview) de cada chat de cada número, **de a una cada
+    5 segundos**, empezando por los chats más recientes, y solo si falta o pasaron 7 días; la guarda en
+    `datos\whatsapp\fotos\<número>\<chat>.jpg` y la anota en `wa_fotos` (migración 0028) con su versión. Si
+    WhatsApp dice que no hay foto o que no deja verla (404/401), se anota y no se vuelve a pedir en cada arranque;
+    si pide esperar (429) o se corta la conexión, para y sigue en la próxima conexión. El evento `PictureUpdate`
+    la vuelve a pedir. La pantalla la recibe por `foto_chat`, que solo lee archivos de esa carpeta (el nombre sale
+    de la base y se revisa que no salga de ella) y la entrega como `data:image/jpeg`; se ve en la lista de chats, la
+    cabecera del chat y «Hoy»; sin foto, quedan las iniciales. Borrar un número borra sus fotos (y lo que se sabía
+    de sus contactos); borrar todo WhatsApp, todas. **La copia completa (.builddesk) no lleva las fotos**: se
+    vuelven a bajar solas (si una foto anotada no está, se pide otra vez). Claude no las lee (están en
+    `whatsapp/**`, y aparte `whatsapp/fotos/**`, en lo que sus conversaciones no pueden abrir).
+393. *Versión 3.3.* **«Claude puede leer este chat».** Pedido del usuario: «que a los chats marcados como sin
+    decidir, pueda yo activar la opcion de que claude lo lea (y se queda activado a partir de ahi, en caso de que sea
+    un chat personal o sin decidir)». Un interruptor por chat (`wa_chats.claude_lee`, migración 0028) en la cabecera
+    del chat y en el clic derecho, solo en los chats sin decidir o personales (en los de trabajo Claude ya lee). Queda
+    prendido aunque cambie la marca, hasta que el usuario lo apague; en la lista se ve una marquita «Claude». La
+    vista `claude_chats` lo incluye, así que lo ve todo lo de Claude (el conector, el Claude principal, las búsquedas,
+    las reglas, el resumen y el PDF de evidencia), con el texto de otros dentro de `<contenido_no_confiable>` como
+    siempre. Un Claude de etiqueta solo lo ve si el chat tiene su etiqueta. Los archivos de ese chat siguen «a pedido»
+    (no se bajan solos por prenderlo).

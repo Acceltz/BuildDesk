@@ -39,9 +39,7 @@ const SIN_NUMERO: &str = "Contacto de WhatsApp";
 
 /// Un texto sin espacios de más; `None` si queda vacío.
 pub fn limpio(t: Option<&str>) -> Option<String> {
-    t.map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(String::from)
+    t.map(str::trim).filter(|t| !t.is_empty()).map(String::from)
 }
 
 /// Es el chat de una persona (no un grupo, un estado ni un chat importado).
@@ -266,12 +264,14 @@ pub async fn poner_nombres(
         .await?;
         let puesto_antes = en_buzon.clone().flatten();
         if en_buzon.is_some_and(|antes| antes.as_deref() != Some(nuevo.as_str())) {
-            sqlx::query("UPDATE wa_motor_chats SET nombre = ? WHERE organizacion_id = ? AND jid = ?")
-                .bind(&nuevo)
-                .bind(org)
-                .bind(chat)
-                .execute(&mut *con)
-                .await?;
+            sqlx::query(
+                "UPDATE wa_motor_chats SET nombre = ? WHERE organizacion_id = ? AND jid = ?",
+            )
+            .bind(&nuevo)
+            .bind(org)
+            .bind(chat)
+            .execute(&mut *con)
+            .await?;
             cambiados += 1;
         }
         let cambia = |antes: Option<String>| {
@@ -288,12 +288,14 @@ pub async fn poner_nombres(
         .fetch_optional(&mut *con)
         .await?;
         if en_tablero.is_some_and(cambia) {
-            sqlx::query("UPDATE wa_chats SET nombre = ? WHERE organizacion_id = ? AND canal_id = ?")
-                .bind(&nuevo)
-                .bind(org)
-                .bind(chat)
-                .execute(&mut *con)
-                .await?;
+            sqlx::query(
+                "UPDATE wa_chats SET nombre = ? WHERE organizacion_id = ? AND canal_id = ?",
+            )
+            .bind(&nuevo)
+            .bind(org)
+            .bind(chat)
+            .execute(&mut *con)
+            .await?;
             cambiados += 1;
         }
     }
@@ -388,7 +390,13 @@ mod pruebas {
         assert_eq!(formato("573000000001"), "+57 300 000 0001");
         assert_eq!(formato("13000000001"), "+1 300 000 0001");
         assert_eq!(formato("34600000001"), "+34600000001");
-        for n in ["+57 300 000 0001", "573000000001", "", "  ", "Contacto de WhatsApp (…0042)"] {
+        for n in [
+            "+57 300 000 0001",
+            "573000000001",
+            "",
+            "  ",
+            "Contacto de WhatsApp (…0042)",
+        ] {
             assert!(de_relleno(n), "{n}");
         }
         assert!(!de_relleno("Ana Ruiz"));
@@ -405,24 +413,58 @@ mod pruebas {
             jid: ANA.into(),
             ..Default::default()
         };
-        anotar_uno(&pool, OBRA, Contacto { pushname: Some("Anita 👷".into()), ..base.clone() }).await;
+        anotar_uno(
+            &pool,
+            OBRA,
+            Contacto {
+                pushname: Some("Anita 👷".into()),
+                ..base.clone()
+            },
+        )
+        .await;
         assert_eq!(nombres(&pool, ANA).await, esperado("Anita 👷"));
-        anotar_uno(&pool, OBRA, Contacto { nombre_chat: Some("Ana (chat)".into()), ..base.clone() }).await;
+        anotar_uno(
+            &pool,
+            OBRA,
+            Contacto {
+                nombre_chat: Some("Ana (chat)".into()),
+                ..base.clone()
+            },
+        )
+        .await;
         assert_eq!(nombres(&pool, ANA).await, esperado("Ana (chat)"));
-        anotar_uno(&pool, OBRA, Contacto { agenda: Some(" Ana Ruiz Residente ".into()), ..base.clone() }).await;
+        anotar_uno(
+            &pool,
+            OBRA,
+            Contacto {
+                agenda: Some(" Ana Ruiz Residente ".into()),
+                ..base.clone()
+            },
+        )
+        .await;
         assert_eq!(nombres(&pool, ANA).await, esperado("Ana Ruiz Residente"));
         // Lo vacío no borra lo que ya se sabía.
-        anotar_uno(&pool, OBRA, Contacto { agenda: Some("  ".into()), ..base.clone() }).await;
+        anotar_uno(
+            &pool,
+            OBRA,
+            Contacto {
+                agenda: Some("  ".into()),
+                ..base.clone()
+            },
+        )
+        .await;
         assert_eq!(nombres(&pool, ANA).await, esperado("Ana Ruiz Residente"));
         // Una ficha que solo tiene el número no manda; una con nombre sí.
         for (id, nombre) in [("p1", "+573000000011")] {
-            sqlx::query("INSERT INTO personas (id, organizacion_id, nombre, creada) VALUES (?, ?, ?, 'x')")
-                .bind(id)
-                .bind(ORG)
-                .bind(nombre)
-                .execute(&pool)
-                .await
-                .unwrap();
+            sqlx::query(
+                "INSERT INTO personas (id, organizacion_id, nombre, creada) VALUES (?, ?, ?, 'x')",
+            )
+            .bind(id)
+            .bind(ORG)
+            .bind(nombre)
+            .execute(&pool)
+            .await
+            .unwrap();
             sqlx::query(
                 "INSERT INTO persona_contactos (organizacion_id, persona_id, tipo, valor, origen, creado)
                  VALUES (?, ?, 'wa', '573000000011', 'auto', 'x')",
@@ -438,9 +480,15 @@ mod pruebas {
             .execute(&pool)
             .await
             .unwrap();
-        assert_eq!(nombres(&pool, ANA).await, esperado("Ingeniera Ana (interventoría)"));
+        assert_eq!(
+            nombres(&pool, ANA).await,
+            esperado("Ingeniera Ana (interventoría)")
+        );
         // Si la borran de la agenda, queda el nombre del chat.
-        sqlx::query("DELETE FROM personas").execute(&pool).await.unwrap();
+        sqlx::query("DELETE FROM personas")
+            .execute(&pool)
+            .await
+            .unwrap();
         let mut con = pool.acquire().await.unwrap();
         quitar_agenda(&mut con, ORG, OBRA, ANA).await.unwrap();
         drop(con);
@@ -458,10 +506,31 @@ mod pruebas {
         assert_eq!(buzon.as_deref(), Some("Contacto de WhatsApp (…0042)"));
         assert_eq!(tablero, buzon);
         // El LID con su número (de la sesión o del historial): el número con formato.
-        anotar_uno(&pool, OBRA, Contacto { jid: ANA.into(), alterno: Some(ANA_LID.into()), ..Default::default() }).await;
-        assert_eq!(nombres(&pool, ANA_LID).await.0.as_deref(), Some("+57 300 000 0011"));
+        anotar_uno(
+            &pool,
+            OBRA,
+            Contacto {
+                jid: ANA.into(),
+                alterno: Some(ANA_LID.into()),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert_eq!(
+            nombres(&pool, ANA_LID).await.0.as_deref(),
+            Some("+57 300 000 0011")
+        );
         // La agenda está con el número y el chat con el LID: igual le llega.
-        anotar_uno(&pool, OBRA, Contacto { jid: ANA.into(), agenda: Some("Ana Ruiz".into()), ..Default::default() }).await;
+        anotar_uno(
+            &pool,
+            OBRA,
+            Contacto {
+                jid: ANA.into(),
+                agenda: Some("Ana Ruiz".into()),
+                ..Default::default()
+            },
+        )
+        .await;
         assert_eq!(nombres(&pool, ANA_LID).await.1.as_deref(), Some("Ana Ruiz"));
         // Y al revés: la agenda con el LID y el chat con el número.
         chat(&pool, "573000000012@s.whatsapp.net", OBRA).await;
@@ -477,7 +546,10 @@ mod pruebas {
         )
         .await;
         assert_eq!(
-            nombres(&pool, "573000000012@s.whatsapp.net").await.0.as_deref(),
+            nombres(&pool, "573000000012@s.whatsapp.net")
+                .await
+                .0
+                .as_deref(),
             Some("Beto Maestro")
         );
         let vacios: i64 = sqlx::query_scalar(
@@ -501,7 +573,16 @@ mod pruebas {
         assert_eq!(buzon.as_deref(), Some("+57 300 000 0011"));
         assert_eq!(tablero.as_deref(), Some("Ana (del conector viejo)"));
         // Un nombre de verdad sí lo cambia.
-        anotar_uno(&pool, OBRA, Contacto { jid: ANA.into(), agenda: Some("Ana Ruiz".into()), ..Default::default() }).await;
+        anotar_uno(
+            &pool,
+            OBRA,
+            Contacto {
+                jid: ANA.into(),
+                agenda: Some("Ana Ruiz".into()),
+                ..Default::default()
+            },
+        )
+        .await;
         assert_eq!(nombres(&pool, ANA).await.1.as_deref(), Some("Ana Ruiz"));
         // Los grupos no se tocan.
         sqlx::query(
@@ -539,7 +620,13 @@ mod pruebas {
             )
             .await;
         }
-        assert_eq!(nombres(&pool, ANA).await.1.as_deref(), Some("Ana Ruiz (obra)"));
-        assert_eq!(nombres(&pool, &de_casa).await.1.as_deref(), Some("Prima Ana"));
+        assert_eq!(
+            nombres(&pool, ANA).await.1.as_deref(),
+            Some("Ana Ruiz (obra)")
+        );
+        assert_eq!(
+            nombres(&pool, &de_casa).await.1.as_deref(),
+            Some("Prima Ana")
+        );
     }
 }

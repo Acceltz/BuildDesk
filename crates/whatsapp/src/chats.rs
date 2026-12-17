@@ -187,7 +187,11 @@ pub async fn claude_lee(pool: &SqlitePool, org: &str, chat_id: &str, si: bool) -
         pool,
         org,
         "usuario",
-        if si { "claude_lee_chat" } else { "claude_no_lee_chat" },
+        if si {
+            "claude_lee_chat"
+        } else {
+            "claude_no_lee_chat"
+        },
         Some(chat_id),
     )
     .await?;

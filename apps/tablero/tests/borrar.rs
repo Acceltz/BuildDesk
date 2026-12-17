@@ -1168,7 +1168,10 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
         previo.archivos, 2,
         "el PDF y su foto de perfil; la foto del chat la usa también el número 2"
     );
-    assert_eq!(previo.bytes, (b"%PDF-1.4 acta".len() + b"JPEG".len()) as i64);
+    assert_eq!(
+        previo.bytes,
+        (b"%PDF-1.4 acta".len() + b"JPEG".len()) as i64
+    );
     assert!(!previo.ultimo);
     hacer(&b.pool, &b.carpeta, ORG, n1, Some("Celular de obra"))
         .await
@@ -1195,7 +1198,10 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
         .into_iter()
         .filter(|(r, _)| *r != pdf && !r.starts_with(&sesion_1) && *r != foto_1)
         .collect();
-    assert!(esperados.contains_key("whatsapp/fotos/n2/p.jpg"), "la foto del otro número se queda");
+    assert!(
+        esperados.contains_key("whatsapp/fotos/n2/p.jpg"),
+        "la foto del otro número se queda"
+    );
     assert_eq!(archivos_con_contenido(&b), esperados);
     assert!(esperados.contains_key(&foto));
     assert_eq!(

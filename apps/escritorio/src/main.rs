@@ -8,8 +8,8 @@
 #[cfg(windows)]
 mod avisos;
 mod comandos_borrar;
-mod comandos_cada_chat;
 mod comandos_cable;
+mod comandos_cada_chat;
 mod comandos_celular;
 mod comandos_claude;
 mod comandos_conector_viejo;

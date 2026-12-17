@@ -67,7 +67,8 @@ crates/whatsapp   paso 3: trait Canal; chats.rs (marcas); sincronizar.rs
                   (guarda todos los chats; archivos solos en los de trabajo, «a pedido» en los demás);
                   paso 4.2: motor.rs (motor propio con whatsapp-rust, un motor por número, buzón como Canal;
                   motor/historial.rs el año de historial de 4.6b; motor/salida.rs stickers, editar, borrar y
-                  reaccionar de 4.6e) y cuentas.rs (los números); juntar.rs (sin repetir lo que llega por caminos
+                  reaccionar de 4.6e; versión 3.3: motor/nombres.rs la agenda y motor/fotos.rs las fotos de perfil) y cuentas.rs (los números);
+                  contactos.rs (3.3: el nombre de cada chat de persona, por número propio); juntar.rs (sin repetir lo que llega por caminos
                   distintos); conector_viejo.rs (4.5h: trae una vez lo que faltaba del conector viejo); paso 4.6d:
                   celular.rs (trait Celular: la carpeta copiada a mano), cable.rs (el celular por cable, ADB con
                   rsadb dentro del programa), cifrado.rs y copia.rs (abrir la copia crypt15 y traer sus chats)
@@ -87,6 +88,7 @@ apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras es
                   src/comandos_<tema>.rs; src/main.rs la ventana; src/avisos.rs los avisos de Windows de los chats
                   vigilados; versión 3.1: ui/botones.js (botones de tamaño fijo y confirmar), ui/menu.js (menú del
                   clic derecho), ui/copia.js con src/datos/copia.rs y src/comandos_copia.rs (copia completa)
+                  versión 3.3: ui/cada_chat.js con src/datos/cada_chat.rs (foto de cada chat, «Claude puede leer este chat»)
 ```
 
 ## La app (paso 4)

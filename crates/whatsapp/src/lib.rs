@@ -13,9 +13,9 @@
 pub mod cable;
 pub mod celular;
 pub mod chats;
-pub mod contactos;
 pub mod cifrado;
 pub mod conector_viejo;
+pub mod contactos;
 pub mod copia;
 pub mod cuentas;
 pub mod ediciones;

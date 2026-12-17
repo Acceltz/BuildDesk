@@ -127,8 +127,14 @@ mod pruebas {
         .await
         .unwrap();
         let lista = fotos(&d).await.unwrap();
-        assert_eq!(lista.get("573000000001@s.whatsapp.net").map(String::as_str), Some("f1"));
-        assert!(!lista.contains_key("573000000003@s.whatsapp.net"), "sin foto");
+        assert_eq!(
+            lista.get("573000000001@s.whatsapp.net").map(String::as_str),
+            Some("f1")
+        );
+        assert!(
+            !lista.contains_key("573000000003@s.whatsapp.net"),
+            "sin foto"
+        );
         let ana = foto(&d, "573000000001@s.whatsapp.net/573000000009")
             .await
             .unwrap()

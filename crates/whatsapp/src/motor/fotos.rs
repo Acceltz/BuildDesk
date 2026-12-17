@@ -254,7 +254,10 @@ async fn pedir(
         .timeout(Some(std::time::Duration::from_secs(20)));
     match cliente.pictures().lookup(pedido).await {
         Ok(ProfilePictureLookup::Found(p)) => {
-            let r = cliente.http_client().execute(HttpRequest::get(&p.url)).await;
+            let r = cliente
+                .http_client()
+                .execute(HttpRequest::get(&p.url))
+                .await;
             match r {
                 Ok(r) if r.status_code == 200 && !r.body.is_empty() => {
                     std::fs::create_dir_all(dir).map_err(|fuente| Error::Archivo {
@@ -269,8 +272,15 @@ async fn pedir(
                             ruta: ruta.clone(),
                             fuente,
                         })?;
-                    anotar(&b.pool, &b.org, cuenta, base, Some(Some(&archivo)), Some(&p.id))
-                        .await?;
+                    anotar(
+                        &b.pool,
+                        &b.org,
+                        cuenta,
+                        base,
+                        Some(Some(&archivo)),
+                        Some(&p.id),
+                    )
+                    .await?;
                 }
                 // La dirección de la foto no sirvió: se intenta en la próxima vuelta.
                 _ => anotar(&b.pool, &b.org, cuenta, base, None, None).await?,
@@ -289,7 +299,8 @@ async fn pedir(
         }
         Err(e) => {
             let esperar = e.server_rejection().is_some_and(|r| r.code == 429);
-            if esperar || e.is_transport_unavailable() || e.is_timeout() || !cliente.is_logged_in() {
+            if esperar || e.is_transport_unavailable() || e.is_timeout() || !cliente.is_logged_in()
+            {
                 warn!("WhatsApp: las fotos de perfil siguen en la próxima conexión: {e}");
                 return Ok(Pedido::Parar);
             }
