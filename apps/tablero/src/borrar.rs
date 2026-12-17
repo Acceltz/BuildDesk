@@ -803,6 +803,9 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
         "DELETE FROM telefonos_en_firmas WHERE organizacion_id = ?1 AND correo_id IN (SELECT id FROM temp.b_correos)",
         "DELETE FROM preguntas WHERE objeto_tipo = 'correo' AND objeto_id IN (SELECT id FROM temp.b_correos)",
         "DELETE FROM propuestas WHERE objeto_tipo = 'correo' AND objeto_id IN (SELECT id FROM temp.b_correos)",
+        // Versión 3.6 (n.º 432): «Ya está» y «Archivar» de lo que se borra.
+        "DELETE FROM claude_resumen_estados WHERE organizacion_id = ?1 AND objeto_tipo = 'correo'
+           AND objeto_id IN (SELECT id FROM temp.b_correos)",
         "DELETE FROM etiquetados WHERE objeto_tipo = 'correo' AND objeto_id IN (SELECT id FROM temp.b_correos)",
         "DELETE FROM etiquetas_quitadas WHERE objeto_tipo = 'correo' AND objeto_id IN (SELECT id FROM temp.b_correos)",
         "DELETE FROM correos WHERE id IN (SELECT id FROM temp.b_correos)",
@@ -826,6 +829,8 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
         "UPDATE propuestas SET pedido_en = NULL WHERE organizacion_id = ?1 AND pedido_en IN (SELECT id FROM temp.b_chats)",
         "DELETE FROM claude_revisados WHERE organizacion_id = ?1 AND chat_id IN (SELECT id FROM temp.b_chats)",
         "DELETE FROM propuestas WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
+        "DELETE FROM claude_resumen_estados WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'
+           AND objeto_id IN (SELECT id FROM temp.b_chats)",
         "DELETE FROM preguntas WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
         "DELETE FROM etiquetados WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
         "DELETE FROM etiquetas_quitadas WHERE objeto_tipo = 'wa_chat' AND objeto_id IN (SELECT id FROM temp.b_chats)",
@@ -954,6 +959,7 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
                 "DELETE FROM claude_revisados WHERE organizacion_id = ?1",
                 "DELETE FROM claude_alertas WHERE organizacion_id = ?1",
                 "DELETE FROM propuestas WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'",
+                "DELETE FROM claude_resumen_estados WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'",
                 "DELETE FROM preguntas WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'",
                 "DELETE FROM etiquetados WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'",
                 "DELETE FROM etiquetas_quitadas WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'",
@@ -1300,40 +1306,48 @@ fn quitar_vacias(raiz: &Path, archivo: &Path) {
 /// Versión 3.6 (n.º 410): las carpetas de la copia semanal a otro disco (`<copia externa>\BuildDesk` y la
 /// `Tablero` de antes de la versión 3.2, si sigue ahí), si la copia está puesta en config.toml y el disco está
 /// conectado. No les cambia el nombre (eso lo hace la copia).
-fn copias_externas(carpeta: &Carpeta) -> Vec<std::path::PathBuf> {
+/// `None` si no hay copia puesta; si está puesta, sus carpetas que están conectadas (puede no haber ninguna).
+fn copias_externas(carpeta: &Carpeta) -> Option<Vec<std::path::PathBuf>> {
     let destino = match nucleo::config::Config::cargar(&carpeta.config()) {
         Ok(c) => c.respaldo.copia_externa.trim().to_string(),
-        Err(_) => return Vec::new(),
+        Err(_) => return None,
     };
     if destino.is_empty() {
-        return Vec::new();
+        return None;
     }
     let destino = Path::new(&destino);
-    [
-        nucleo::respaldo::CARPETA_EXTERNA,
-        nucleo::respaldo::CARPETA_EXTERNA_VIEJA,
-    ]
-    .iter()
-    .map(|c| destino.join(c))
-    .filter(|d| d.is_dir() && !d.starts_with(carpeta.raiz()) && !carpeta.raiz().starts_with(d))
-    .collect()
+    Some(
+        [
+            nucleo::respaldo::CARPETA_EXTERNA,
+            nucleo::respaldo::CARPETA_EXTERNA_VIEJA,
+        ]
+        .iter()
+        .map(|c| destino.join(c))
+        .filter(|d| d.is_dir() && !d.starts_with(carpeta.raiz()) && !carpeta.raiz().starts_with(d))
+        .collect(),
+    )
 }
 
 /// Lo que el usuario borró tampoco se queda en la copia semanal: se borra el mismo archivo allá (la copia no es un
-/// espejo: solo se quita lo que se borra aquí). Un error allá (disco desconectado a mitad, archivo abierto) no
-/// frena el borrado de aquí: se anota en el registro.
-fn quitar_de_la_copia(externas: &[std::path::PathBuf], ruta: &str) {
+/// espejo: solo se quita lo que se borra aquí). Un error allá (archivo abierto) no frena el borrado de aquí. Devuelve
+/// `false` si no se pudo quitar de todas (el disco no está conectado o algo falló): la ruta queda anotada (n.º 427).
+fn quitar_de_la_copia(externas: &[std::path::PathBuf], ruta: &str) -> bool {
+    let mut bien = !externas.is_empty();
     for raiz in externas {
         let archivo = raiz.join(ruta);
         match std::fs::remove_file(&archivo) {
             Ok(()) => quitar_vacias(raiz, &archivo),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => tracing::warn!(
-                "No se pudo borrar un archivo borrado de la copia en otro disco ({}): {e}",
-                raiz.display()
-            ),
+            Err(e) => {
+                bien = false;
+                tracing::warn!(
+                    "No se pudo borrar un archivo borrado de la copia en otro disco ({}): {e}",
+                    raiz.display()
+                )
+            }
         }
     }
+    bien
 }
 
 async fn quitar(pool: &SqlitePool, org: &str, ruta: &str) -> Result<()> {
@@ -1360,9 +1374,18 @@ pub async fn borrar_archivos(
     .await?;
     let (mut borrados, mut quedan) = (0, 0);
     let externas = if lista.is_empty() {
-        Vec::new()
+        None
     } else {
         copias_externas(carpeta)
+    };
+    // Versión 3.6 (n.º 427): lo que no se pudo quitar de la copia (disco desconectado) se quita en la próxima.
+    let mut sin_quitar = Vec::new();
+    let mut de_la_copia = |ruta: &str| {
+        if let Some(e) = &externas
+            && !quitar_de_la_copia(e, ruta)
+        {
+            sin_quitar.push(ruta.to_string());
+        }
     };
     for ruta in lista {
         if !segura(&ruta) || en_uso(pool, org, &ruta).await? {
@@ -1374,12 +1397,12 @@ pub async fn borrar_archivos(
             Ok(()) => {
                 borrados += 1;
                 quitar_vacias(carpeta.raiz(), &completa);
-                quitar_de_la_copia(&externas, &ruta);
+                de_la_copia(&ruta);
                 quitar(pool, org, &ruta).await?;
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 quitar_vacias(carpeta.raiz(), &completa);
-                quitar_de_la_copia(&externas, &ruta);
+                de_la_copia(&ruta);
                 quitar(pool, org, &ruta).await?;
             }
             Err(e) => {
@@ -1396,6 +1419,7 @@ pub async fn borrar_archivos(
             }
         }
     }
+    nucleo::respaldo::anotar_por_quitar(carpeta, &sin_quitar);
     Ok((borrados, quedan))
 }
 

@@ -165,10 +165,7 @@ pub async fn inicio(d: &Datos) -> R<Inicio> {
             .map_err(texto)?
             .len(),
         preguntas: pendientes::cuantas(&d.pool, d.org()).await.map_err(texto)? as usize,
-        propuestas: propuestas::pendientes(&d.pool, d.org(), false)
-            .await
-            .map_err(texto)?
-            .len(),
+        propuestas: propuestas(d).await?.len(),
         envio: d.config.envio.prendido,
     })
 }
@@ -177,9 +174,13 @@ pub async fn inicio(d: &Datos) -> R<Inicio> {
 
 /// Lo que Claude propuso y el usuario todavía no ha revisado.
 pub async fn propuestas(d: &Datos) -> R<Vec<Propuesta>> {
-    propuestas::pendientes(&d.pool, d.org(), false)
+    let leer = d.config.claude.leer;
+    Ok(propuestas::pendientes(&d.pool, d.org(), false)
         .await
-        .map_err(|e| format!("{e:#}"))
+        .map_err(|e| format!("{e:#}"))?
+        .into_iter()
+        .filter(|p| propuestas::visible(p, leer))
+        .collect())
 }
 
 /// Acepta (pone el contrato, la prioridad o la etiqueta) o descarta una propuesta.
@@ -223,7 +224,8 @@ pub async fn panel_claude(d: &Datos, chat_id: &str) -> R<PanelClaude> {
                 .await?
                 .into_iter()
                 .filter(|p| {
-                    p.objeto_tipo == "wa_chat"
+                    propuestas::visible(p, d.config.claude.leer)
+                        && p.objeto_tipo == "wa_chat"
                         && p.objeto_id == chat_id
                         && ["como_hablo", "que_contar"].contains(&p.tipo.as_str())
                 })
@@ -559,9 +561,14 @@ pub async fn chats(d: &Datos, marca: Option<&str>, etiqueta: Option<&str>) -> R<
     fn nada(x: Option<&str>) -> Option<&str> {
         x.filter(|v| !v.trim().is_empty())
     }
-    chats::lista(&d.pool, d.org(), nada(marca), nada(etiqueta))
+    let mut lista = chats::lista(&d.pool, d.org(), nada(marca), nada(etiqueta))
         .await
-        .map_err(texto)
+        .map_err(texto)?;
+    // n.º 431: con `[claude] leer` apagado no sale la marca «Borrador» (lo pendiente se guarda, sin verse).
+    if !d.config.claude.leer {
+        lista.iter_mut().for_each(|c| c.borrador = 0);
+    }
+    Ok(lista)
 }
 
 /// Un número de WhatsApp del motor propio para Configuración: cómo va y, si espera que lo vinculen, el QR
@@ -989,7 +996,24 @@ pub async fn buscar(
     limite: Option<i64>,
 ) -> R<Vec<Hallazgo>> {
     let limite = limite.unwrap_or(200).clamp(1, 100_000);
-    busqueda::buscar(&d.pool, d.org(), texto_buscado, quien, limite)
+    // Versión 3.6 (n.º 429): un número de WhatsApp busca también su identificador interno («LID») y al revés: la
+    // misma persona tiene mensajes guardados con los dos («Ver todo» de Gente traía solo los del número).
+    let otros = match quien.map(str::trim) {
+        Some(q) if !q.is_empty() && q.chars().all(|c| c.is_ascii_digit()) => sqlx::query_scalar(
+            "SELECT SUBSTR(alterno, 1, INSTR(alterno, '@') - 1) FROM wa_contactos
+             WHERE organizacion_id = ?1 AND jid IN (?2 || '@s.whatsapp.net', ?2 || '@lid') AND alterno IS NOT NULL
+             UNION
+             SELECT SUBSTR(jid, 1, INSTR(jid, '@') - 1) FROM wa_contactos
+             WHERE organizacion_id = ?1 AND alterno IN (?2 || '@s.whatsapp.net', ?2 || '@lid')",
+        )
+        .bind(d.org())
+        .bind(q)
+        .fetch_all(&d.pool)
+        .await
+        .map_err(texto)?,
+        _ => Vec::new(),
+    };
+    busqueda::buscar_de(&d.pool, d.org(), texto_buscado, quien, &otros, limite)
         .await
         .map_err(texto)
 }
@@ -1483,7 +1507,9 @@ mod pruebas {
     #[tokio::test]
     async fn las_propuestas_de_claude_se_cuentan_y_se_resuelven_una_vez() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let mut d = datos(&tmp).await;
+        // n.º 431: lo de los chats solo se ve con `[claude] leer` prendido.
+        d.config.claude.leer = true;
         sql(
             &d,
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
@@ -1530,7 +1556,7 @@ mod pruebas {
         .await;
         sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
                      fecha, texto, tipo, creado)
-                 VALUES ('viejo', ?, 'g', 'V', '570000000001', 'Residente', 0, '2026-12-01T10:00:00Z', 'Viejo',
+                 VALUES ('viejo', ?, 'g', 'V', '573000000041', 'Residente', 0, '2026-12-01T10:00:00Z', 'Viejo',
                      'texto', '2026-12-01')").await;
         assert!(avisos(&d).await.unwrap().is_empty(), "sin vigilar no avisa");
         vigilar_chat(&d, "g", true).await.unwrap();
@@ -1542,11 +1568,11 @@ mod pruebas {
 
         sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
                      fecha, texto, tipo, creado) VALUES
-                 ('n1', ?1, 'g', 'N1', '570000000001', 'Residente', 0, '2999-01-01T10:00:00Z', 'Hubo un accidente',
+                 ('n1', ?1, 'g', 'N1', '573000000041', 'Residente', 0, '2999-01-01T10:00:00Z', 'Hubo un accidente',
                      'texto', '2999-01-01'),
-                 ('n2', ?1, 'g', 'N2', '570000000002', NULL, 0, '2999-01-01T10:01:00Z', '', 'imagen', '2999-01-01'),
-                 ('mio', ?1, 'g', 'M1', '570000000009', NULL, 1, '2999-01-01T10:02:00Z', 'Voy para allá', 'texto', '2999-01-01'),
-                 ('tarde', ?1, 'g', 'T1', '570000000001', 'Residente', 0, '2026-11-01T10:00:00Z', 'Historial',
+                 ('n2', ?1, 'g', 'N2', '573000000042', NULL, 0, '2999-01-01T10:01:00Z', '', 'imagen', '2999-01-01'),
+                 ('mio', ?1, 'g', 'M1', '573000000049', NULL, 1, '2999-01-01T10:02:00Z', 'Voy para allá', 'texto', '2999-01-01'),
+                 ('tarde', ?1, 'g', 'T1', '573000000041', 'Residente', 0, '2026-11-01T10:00:00Z', 'Historial',
                      'texto', '2026-11-01')").await;
         let a = avisos(&d).await.unwrap();
         assert_eq!(a.len(), 1);
@@ -1557,7 +1583,7 @@ mod pruebas {
         );
         assert_eq!(
             (a[0].quien.as_str(), a[0].texto.as_str()),
-            ("+570000000002", "(foto o archivo)")
+            ("+573000000042", "(foto o archivo)")
         );
         assert!(
             avisos(&d).await.unwrap().is_empty(),
@@ -1568,7 +1594,7 @@ mod pruebas {
             &d,
             "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
                  fecha, texto, tipo, creado)
-             VALUES ('atrasado', ?, 'g', 'A1', '570000000003', 'Inspector', 0,
+             VALUES ('atrasado', ?, 'g', 'A1', '573000000043', 'Inspector', 0,
                  strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hour'), 'Voy en camino', 'texto', '2999-01-01')",
         )
         .await;
@@ -2111,7 +2137,7 @@ mod pruebas {
         )
         .await;
         sql(&d, "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
-                 ('w1', ?1, '570000000009@s.whatsapp.net', 'Proveedor', 0, 'trabajo', 'x')").await;
+                 ('w1', ?1, '573000000049@s.whatsapp.net', 'Proveedor', 0, 'trabajo', 'x')").await;
         let panel = whatsapp::motor::Panel::default();
         let b = correo::envio::Borrador {
             para: "ing@entidad.example".into(),
@@ -2182,10 +2208,10 @@ mod pruebas {
                  (?1, 'per', 'correo', 'co2', 'manual', 'x')").await;
         sql(&d, "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
                  ('w1', ?1, '120000000000000001@g.us', 'Obra', 1, 'trabajo', 'x'),
-                 ('w2', ?1, '570000000009@s.whatsapp.net', 'Familia', 0, 'sin_decidir', 'x')").await;
+                 ('w2', ?1, '573000000049@s.whatsapp.net', 'Familia', 0, 'sin_decidir', 'x')").await;
         sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado) VALUES
                  ('m1', ?1, 'w1', 'x1', '573001112233', 0, '2026-12-01', 'Vamos', 'texto', 'x'),
-                 ('m2', ?1, 'w2', 'x2', '570000000009', 0, '2026-12-01', 'Te quiero', 'texto', 'x')").await;
+                 ('m2', ?1, 'w2', 'x2', '573000000049', 0, '2026-12-01', 'Te quiero', 'texto', 'x')").await;
         for (ruta, texto) in [
             ("correo/co1.eml", "eml de trabajo"),
             ("correo/co2.eml", "eml personal"),
@@ -2342,14 +2368,14 @@ mod pruebas {
             &d,
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado) VALUES
                  ('w1', ?1, '120000000000000001@g.us', 'Obra de prueba', 1, '2026-12-14T00:00:00Z'),
-                 ('w2', ?1, '570000000009@s.whatsapp.net', 'Familia', 0, '2026-12-14T00:00:00Z')",
+                 ('w2', ?1, '573000000049@s.whatsapp.net', 'Familia', 0, '2026-12-14T00:00:00Z')",
         )
         .await;
 
         let canal = "120000000000000001@g.us";
         assert!(marcar(&d, canal, "trabajo", Some("C999")).await.is_err());
         marcar(&d, canal, "trabajo", Some("C001")).await.unwrap();
-        marcar(&d, "570000000009@s.whatsapp.net", "personal", None)
+        marcar(&d, "573000000049@s.whatsapp.net", "personal", None)
             .await
             .unwrap();
         assert!(marcar(&d, canal, "otra", None).await.is_err());
@@ -2390,12 +2416,12 @@ mod pruebas {
         sql(
             &d,
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
-                 VALUES ('w1', ?, '570000000009@s.whatsapp.net', 'Ana Ruiz', 0, '2026-12-14')",
+                 VALUES ('w1', ?, '573000000049@s.whatsapp.net', 'Ana Ruiz', 0, '2026-12-14')",
         )
         .await;
         sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
                      creado)
-                 VALUES ('m1', ?, 'w1', 'M1', '570000000009', 0, '2026-12-01T00:00:00Z', '', 'image', '2026-12-14')").await;
+                 VALUES ('m1', ?, 'w1', 'M1', '573000000049', 0, '2026-12-01T00:00:00Z', '', 'image', '2026-12-14')").await;
         sql(&d, "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, ruta, error, intentos)
                  VALUES ('a1', ?, 'm1', 'foto.jpg', 'image', 'x/foto.jpg', 'ya no está', 5)").await;
 
@@ -2430,12 +2456,12 @@ mod pruebas {
         sql(
             &d,
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
-                 VALUES ('w1', ?, '570000000009@s.whatsapp.net', 'Ana Ruiz', 0, '2026-12-14')",
+                 VALUES ('w1', ?, '573000000049@s.whatsapp.net', 'Ana Ruiz', 0, '2026-12-14')",
         )
         .await;
         sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
                      fecha, texto, tipo, creado)
-                 VALUES ('m1', ?, 'w1', 'M1', '570000000009', 'Ana Ruiz', 0, '2099-01-02T00:00:00Z',
+                 VALUES ('m1', ?, 'w1', 'M1', '573000000049', 'Ana Ruiz', 0, '2099-01-02T00:00:00Z',
                      'Le mandé el extracto por correo', 'texto', '2026-12-14')").await;
 
         // Una etiqueta con una regla: etiqueta lo guardado y sirve de filtro.
@@ -2717,5 +2743,50 @@ mod pruebas {
                 .cuantos,
             3
         );
+    }
+
+    /// Versión 3.6 (n.º 429): «Ver todo» de una persona que escribió con su número y con su LID trae los mensajes de
+    /// las dos formas (antes, solo los del número), buscando por cualquiera de las dos.
+    #[tokio::test]
+    async fn ver_todo_trae_lo_del_lid_y_lo_del_numero() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp).await;
+        sql(
+            &d,
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+                 VALUES ('g', ?, '120363000000000001@g.us', 'Obra · comité', 1, '2026-12-01')",
+        )
+        .await;
+        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
+                     creado) VALUES
+                 ('a1', ?1, 'g', 'A1', '100000000000011', 0, '2026-12-16T10:00:00Z', 'hola', 'texto', 'x'),
+                 ('a2', ?1, 'g', 'A2', '573000000011', 0, '2026-12-16T10:02:00Z', 'hola', 'texto', 'x'),
+                 ('x1', ?1, 'g', 'X1', '100000000000042', 0, '2026-12-16T10:03:00Z', 'hola', 'texto', 'x')").await;
+        sql(&d, "INSERT INTO wa_contactos (organizacion_id, propio, jid, alterno, agenda, actualizado)
+                 VALUES (?, '573000000002', '573000000011@s.whatsapp.net', '100000000000011@lid', 'Ana Ruiz', 'x')").await;
+        let ana = personas(&d)
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|p| p.quien == "573000000011")
+            .unwrap();
+        for quien in [ana.buscar.as_str(), "100000000000011"] {
+            let mut ids: Vec<String> = buscar(&d, "", Some(quien), None)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|h| h.objeto_id)
+                .collect();
+            ids.sort();
+            assert_eq!(ids, ["a1", "a2"], "buscando {quien}");
+        }
+        // Sin pareja conocida, solo lo suyo.
+        let solo: Vec<String> = buscar(&d, "", Some("100000000000042"), None)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|h| h.objeto_id)
+            .collect();
+        assert_eq!(solo, ["x1"]);
     }
 }

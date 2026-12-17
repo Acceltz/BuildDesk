@@ -11,7 +11,7 @@ use whatsapp::{Canal, Chat, Error, Mensaje, Resultado};
 
 const GRUPO: &str = "120000000000000001@g.us";
 const OTRO: &str = "120000000000000002@g.us";
-const PERSONA: &str = "570000000002@s.whatsapp.net";
+const PERSONA: &str = "573000000042@s.whatsapp.net";
 
 /// Un canal que no cumple del todo el contrato: entrega mensajes de antes de `desde` (como el conector cuando el
 /// PC cambió de zona horaria y compara fechas como texto), repite mensajes en la misma lista y puede fallar en un

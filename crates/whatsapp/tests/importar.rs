@@ -625,7 +625,7 @@ async fn en_un_grupo_los_nombres_se_vuelven_numeros_cuando_se_puede() {
     const GRUPO: &str = "120000000000000005@g.us";
     let mut c = Falso::default();
     let mut del_maestro = texto("G2", 2, 0, "Se necesita más formaleta");
-    del_maestro.remitente = "570000000004".into();
+    del_maestro.remitente = "573000000044".into();
     del_maestro.remitente_nombre = Some("Pepe".into());
     c.chat(
         GRUPO,
@@ -644,7 +644,7 @@ async fn en_un_grupo_los_nombres_se_vuelven_numeros_cuando_se_puede() {
         .unwrap();
     sqlx::query(
         "INSERT INTO persona_contactos (organizacion_id, persona_id, tipo, valor, origen, creado)
-         VALUES (?, 'p1', 'wa', '570000000007', 'manual', '2026-12-15')",
+         VALUES (?, 'p1', 'wa', '573000000047', 'manual', '2026-12-15')",
     )
     .bind(ORG)
     .execute(&b.pool)
@@ -694,10 +694,10 @@ async fn en_un_grupo_los_nombres_se_vuelven_numeros_cuando_se_puede() {
     assert_eq!(
         quienes,
         [
-            "570000000001",
-            "570000000004",
-            "570000000001",
-            "570000000007",
+            "573000000041",
+            "573000000044",
+            "573000000041",
+            "573000000047",
             "Desconocido"
         ]
     );
@@ -938,7 +938,7 @@ async fn varias_fotos_en_el_mismo_minuto_quedan_cada_una_en_su_mensaje() {
     const GRUPO: &str = "120000000000000013@g.us";
     let mut de_juan = con_medio("GJ", 0, "image", None);
     de_juan.fecha = t0 + TimeDelta::seconds(40);
-    de_juan.remitente = "570000000005".into();
+    de_juan.remitente = "573000000045".into();
     let mut c = Falso::default();
     c.chat(CHAT, "Residente", motor);
     c.chat(GRUPO, "Obra C013", vec![de_juan]);
@@ -984,12 +984,12 @@ async fn varias_fotos_en_el_mismo_minuto_quedan_cada_una_en_su_mensaje() {
     let t = android(
         t0,
         colombia(),
-        "+57 000 0000004",
+        "+57 300 0000044",
         "IMG-A.jpg (archivo adjunto)",
     ) + &android(
         t0,
         colombia(),
-        "+57 000 0000005",
+        "+57 300 0000045",
         "IMG-B.jpg (archivo adjunto)",
     );
     let (fa, fb) = (foto(21), foto(22));
@@ -1037,7 +1037,7 @@ async fn lo_omitido_y_las_menciones_que_trae_despues_el_motor_no_se_repiten() {
     foto_motor.texto = "Fisura viga eje 3".into();
     foto_motor.remitente = "573000000014".into();
     foto_motor.fecha = t0 + TimeDelta::seconds(20);
-    let mut mencion = texto("F2", 0, 0, "@570000000001 revisa el acta");
+    let mut mencion = texto("F2", 0, 0, "@573000000041 revisa el acta");
     mencion.remitente = "573000000014".into();
     mencion.fecha = t0 + TimeDelta::seconds(65);
     let mut c = Falso::default();
@@ -1073,12 +1073,12 @@ async fn en_un_grupo_el_motor_no_toma_la_foto_importada_de_otra_persona() {
     let t = android(
         t0,
         colombia(),
-        "+57 000 0000004",
+        "+57 300 0000044",
         "IMG-A.jpg (archivo adjunto)",
     ) + &android(
         t0,
         colombia(),
-        "+57 000 0000005",
+        "+57 300 0000045",
         "IMG-B.jpg (archivo adjunto)",
     );
     let (fa, fb) = (foto(31), foto(32));
@@ -1106,7 +1106,7 @@ async fn en_un_grupo_el_motor_no_toma_la_foto_importada_de_otra_persona() {
     );
     // La de Pepe se borró para todos: el motor solo trae la de Juan.
     let mut de_juan = con_medio("GB", 0, "image", None);
-    de_juan.remitente = "570000000005".into();
+    de_juan.remitente = "573000000045".into();
     de_juan.fecha = t0 + TimeDelta::seconds(40);
     c.chat(GRUPO, "Obra C015", vec![de_juan]);
     c.chats.remove(0);
@@ -1121,7 +1121,7 @@ async fn en_un_grupo_el_motor_no_toma_la_foto_importada_de_otra_persona() {
     .fetch_one(&b.pool)
     .await
     .unwrap();
-    assert_eq!(quien, "570000000005");
+    assert_eq!(quien, "573000000045");
 }
 
 #[tokio::test]
@@ -1426,8 +1426,8 @@ async fn en_un_grupo_con_nombres_la_mencion_se_adopta() {
         ..pedido(&ruta)
     };
     importar(&b.destino(), &p, &colombia()).await.unwrap();
-    let mut mencion = texto("M1", 0, 0, "@570000000004 revisa el acta");
-    mencion.remitente = "570000000005".into();
+    let mut mencion = texto("M1", 0, 0, "@573000000044 revisa el acta");
+    mencion.remitente = "573000000045".into();
     mencion.remitente_nombre = Some("Juanito".into());
     mencion.fecha = t0 + TimeDelta::seconds(5);
     c.chat(GRUPO, "Obra", vec![mencion]);
@@ -1435,7 +1435,7 @@ async fn en_un_grupo_con_nombres_la_mencion_se_adopta() {
     sincronizar(&b.destino(), &mut c).await.unwrap();
     let m = mensajes_de(&b, &grupo).await;
     assert_eq!(m.len(), 2, "{m:?}");
-    assert_eq!((m[1].0.as_str(), m[1].1.as_str()), ("M1", "570000000005"));
+    assert_eq!((m[1].0.as_str(), m[1].1.as_str()), ("M1", "573000000045"));
 }
 
 #[tokio::test]
@@ -1469,7 +1469,7 @@ async fn en_un_grupo_con_nombres_la_foto_va_a_su_autor_o_a_ninguno() {
         };
         importar(&b.destino(), &p, &colombia()).await.unwrap();
         let mut de_juan = con_medio("GB", 0, "image", None);
-        de_juan.remitente = "570000000005".into();
+        de_juan.remitente = "573000000045".into();
         de_juan.remitente_nombre = Some(nombre.into());
         de_juan.fecha = t0 + TimeDelta::seconds(40);
         c.chat(jid, "Obra", vec![de_juan]);

@@ -701,7 +701,7 @@ mod pruebas {
                  VALUES ('k1', ?1, 'C001', 'Vía de prueba', 'obra', 'x');
              INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, contrato_id, creado) VALUES
                  ('w1', ?1, '120000000000000001@g.us', 'Comité de obra 🚧', 1, 'trabajo', 'k1', 'x'),
-                 ('w2', ?1, '570000000009@s.whatsapp.net', 'Familia', 0, 'sin_decidir', NULL, 'x');
+                 ('w2', ?1, '573000000049@s.whatsapp.net', 'Familia', 0, 'sin_decidir', NULL, 'x');
              INSERT INTO wa_chat_numeros (organizacion_id, chat_jid, numero)
                  VALUES (?1, '120000000000000001@g.us', '573000000001');
              INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha,
@@ -711,7 +711,7 @@ mod pruebas {
                  ('m2', ?1, 'w1', 'x2', '573000000001', NULL, 1, '2026-12-14T13:10:00Z', 'Foto del frente 2', 'image', 'x'),
                  ('m3', ?1, 'w1', 'x3', '573000000002', 'Inspectora', 0, '2026-12-15T02:30:00Z', '', 'audio', 'x'),
                  ('m4', ?1, 'w1', 'x4', '573000000002', 'Inspectora', 0, '2026-12-15T15:00:00Z', 'Acta', 'document', 'x'),
-                 ('m5', ?1, 'w2', 'x5', '570000000009', 'Tía', 0, '2026-12-14T13:00:00Z', 'Hola', 'texto', 'x');
+                 ('m5', ?1, 'w2', 'x5', '573000000049', 'Tía', 0, '2026-12-14T13:00:00Z', 'Hola', 'texto', 'x');
              INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella) VALUES
                  ('a2', ?1, 'm2', 'frente2.jpg', 'image/jpeg', 300000, 'whatsapp/medios/w1/frente2.jpg', ?2),
                  ('a3', ?1, 'm3', 'nota.ogg', 'audio/ogg', 2048, 'whatsapp/medios/w1/nota.ogg', 'h3'),
@@ -728,12 +728,12 @@ mod pruebas {
                      '99000000000001@lid');
              -- De trabajo pero apartado con la etiqueta Personal: tampoco sale.
              INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
-                 VALUES ('w3', ?1, '570000000008@s.whatsapp.net', 'Mi hermano', 0, 'trabajo', 'x');
+                 VALUES ('w3', ?1, '573000000048@s.whatsapp.net', 'Mi hermano', 0, 'trabajo', 'x');
              INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('per', ?1, 'Personal', 'x');
              INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
                  VALUES (?1, 'per', 'wa_chat', 'w3', 'manual', 'x');
              INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
-                 VALUES ('m9', ?1, 'w3', 'x9', '570000000008', 0, '2026-12-14T13:00:00Z', 'Hola', 'texto', 'x')",
+                 VALUES ('m9', ?1, 'w3', 'x9', '573000000048', 0, '2026-12-14T13:00:00Z', 'Hola', 'texto', 'x')",
         )
         .bind(&org)
         .bind(correo::lectura::huella(&foto_de_prueba()))

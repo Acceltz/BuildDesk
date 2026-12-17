@@ -437,7 +437,7 @@ async fn no_se_exporta_dentro_de_la_carpeta_ni_a_un_disco_que_no_esta() {
     .await;
     assert!(format!("{:#}", falta.unwrap_err()).contains("no existe"));
     // N.º 406: ni a OneDrive ni a Dropbox (la subirían a internet con la base y las claves), aunque la carpeta exista.
-    for nube in ["OneDrive - Consorcio", "Dropbox"] {
+    for nube in ["OneDrive - Empresa", "Dropbox"] {
         let carpeta = tmp.path().join(nube);
         fs::create_dir_all(&carpeta).unwrap();
         let destino = carpeta.join("x.builddesk");

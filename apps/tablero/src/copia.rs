@@ -1071,6 +1071,8 @@ fn cambiar(carpeta: &Carpeta, cortar_en: Option<usize>) -> Result<Option<String>
     let _ = fs::create_dir_all(carpeta.registro());
     let _ = fs::write(carpeta.registro().join("aviso-al-abrir.txt"), &aviso);
     fs::remove_file(&ruta_marca).with_context(|| format!("al borrar {}", ruta_marca.display()))?;
+    // n.º 434: lo de la copia llega sin la marca de internet: el servicio la pone otra vez al empezar.
+    nucleo::carpeta::volver_a_marcar(carpeta);
     tracing::info!(
         "Copia completa cargada; lo de antes quedó en {}",
         aparte.display()

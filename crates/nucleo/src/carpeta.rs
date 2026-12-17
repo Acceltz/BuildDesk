@@ -165,8 +165,45 @@ impl Carpeta {
     }
 }
 
-/// Versión 3.6 (hallazgo 5): las carpetas de `datos` con archivos que mandaron otras personas.
-pub const DE_OTROS: [&str; 3] = ["correo/", "adjuntos/", "whatsapp/medios/"];
+/// Versión 3.6 (hallazgo 5): las carpetas de `datos` con archivos que mandaron otras personas (n.º 434: también
+/// `listas/`, donde se copian adjuntos de correos y chats).
+pub const DE_OTROS: [&str; 4] = ["correo/", "adjuntos/", "whatsapp/medios/", "listas/"];
+
+/// Versión 3.6 (n.º 434): se anota en `respaldos` cuando ya se marcó todo lo de antes (ver [`marcar_lo_de_antes`]).
+const MARCAS_PUESTAS: &str = "marcas-de-internet.txt";
+
+/// Versión 3.6 (n.º 434): una sola vez, la marca de internet a todo lo que mandaron otros y ya estaba guardado de
+/// antes de la 3.6 (o llegó al cargar una copia completa `.builddesk`, que no trae las marcas). Corre por detrás al
+/// empezar el servicio; si se corta, la próxima vez empieza de nuevo (marcar dos veces no cambia nada). Devuelve
+/// cuántos archivos marcó.
+pub fn marcar_lo_de_antes(carpeta: &Carpeta) -> usize {
+    let hecho = carpeta.respaldos().join(MARCAS_PUESTAS);
+    if hecho.exists() {
+        return 0;
+    }
+    fn recorrer(dir: &Path, n: &mut usize) {
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let Ok(tipo) = e.file_type() else { continue };
+            if tipo.is_dir() {
+                recorrer(&e.path(), n);
+            } else if tipo.is_file() && marcar_de_internet(&e.path()) {
+                *n += 1;
+            }
+        }
+    }
+    let mut n = 0;
+    for d in DE_OTROS {
+        recorrer(&carpeta.raiz().join(d), &mut n);
+    }
+    let _ = fs::create_dir_all(carpeta.respaldos());
+    let _ = fs::write(&hecho, format!("{n}\n"));
+    n
+}
+
+/// Después de cargar una copia completa: sus archivos llegan sin la marca, se vuelve a marcar todo.
+pub fn volver_a_marcar(carpeta: &Carpeta) {
+    let _ = fs::remove_file(carpeta.respaldos().join(MARCAS_PUESTAS));
+}
 
 /// ¿Esa ruta (relativa a la carpeta de datos, con `/` o `\`) es de algo que mandó otra persona?
 pub fn es_de_otros(relativa: &str) -> bool {
@@ -279,8 +316,9 @@ pub fn raices_sincronizadas() -> Vec<(PathBuf, &'static str)> {
         .collect()
 }
 
-/// Se niega si la ruta está dentro de OneDrive o Dropbox: por las raíces conocidas o por el
-/// nombre de alguna de sus carpetas («OneDrive», «OneDrive - Empresa», «Dropbox», «Dropbox (Personal)»).
+/// Se niega si la ruta está dentro de OneDrive, Dropbox, Google Drive o iCloud: por las raíces conocidas o por el
+/// nombre de alguna de sus carpetas («OneDrive», «OneDrive - Empresa», «Dropbox», «Dropbox (Personal)»; versión 3.6,
+/// n.º 433: «Google Drive», «Mi unidad», «My Drive», «iCloudDrive», «iCloud Drive»).
 pub fn revisar_no_sincronizada(ruta: &Path, raices: &[(PathBuf, &str)]) -> Resultado<()> {
     let negar = |servicio: &str| {
         Err(Error::CarpetaSincronizada {
@@ -295,6 +333,12 @@ pub fn revisar_no_sincronizada(ruta: &Path, raices: &[(PathBuf, &str)]) -> Resul
         }
         if nombre == "dropbox" || nombre.starts_with("dropbox (") {
             return negar("Dropbox");
+        }
+        if ["google drive", "mi unidad", "my drive"].contains(&nombre.as_str()) {
+            return negar("Google Drive");
+        }
+        if nombre == "iclouddrive" || nombre == "icloud drive" {
+            return negar("iCloud");
         }
     }
     let texto = normalizar(ruta);
@@ -366,7 +410,7 @@ mod pruebas {
     fn se_niega_dentro_de_onedrive_o_dropbox() {
         for (ruta, servicio) in [
             (r"C:\Users\alguien\OneDrive\TableroObras", "OneDrive"),
-            (r"C:\Users\alguien\OneDrive - Consorcio\Datos", "OneDrive"),
+            (r"C:\Users\alguien\OneDrive - Empresa\Datos", "OneDrive"),
             (r"K:\onedrive\Tablero", "OneDrive"),
             (r"C:\Users\alguien\Dropbox\TableroObras", "Dropbox"),
             (r"C:\Users\alguien\Dropbox (Personal)\T", "Dropbox"),
@@ -412,6 +456,39 @@ mod pruebas {
         c.escribir("exportes/x.csv", b"x").unwrap();
         assert_eq!(marca("exportes/x.csv"), None);
         assert!(es_de_otros(r"whatsapp\medios\c\x.jpg") && !es_de_otros("claves/x.bin"));
+        // n.º 434: lo copiado a una lista también.
+        c.escribir("listas/l1/ab12-cotizacion.xlsm", b"x").unwrap();
+        assert!(marca("listas/l1/ab12-cotizacion.xlsm").is_some());
+    }
+
+    /// Versión 3.6 (n.º 434): lo guardado antes de la marca (o llegado en una copia completa) se marca una vez.
+    #[cfg(windows)]
+    #[test]
+    fn lo_de_antes_se_marca_una_sola_vez() {
+        let tmp = ::pruebas::carpeta();
+        let c = Carpeta::en(tmp.path()).unwrap();
+        let marcado = |r: &str| {
+            let mut f = c.raiz().join(r).into_os_string();
+            f.push(":Zone.Identifier");
+            fs::metadata(f).is_ok()
+        };
+        let viejos = [
+            "correo/a@b.example/2025-01/1.eml",
+            "whatsapp/medios/chat/2025-01/x.docm",
+            "listas/l1/ab12-cotizacion.xlsm",
+        ];
+        for r in viejos.iter().chain(&["exportes/propio.csv"]) {
+            let ruta = c.raiz().join(r);
+            fs::create_dir_all(ruta.parent().unwrap()).unwrap();
+            fs::write(&ruta, b"x").unwrap();
+        }
+        assert!(viejos.iter().all(|r| !marcado(r)));
+        assert_eq!(marcar_lo_de_antes(&c), 3);
+        assert!(viejos.iter().all(|r| marcado(r)));
+        assert!(!marcado("exportes/propio.csv"), "lo propio no");
+        assert_eq!(marcar_lo_de_antes(&c), 0, "una sola vez");
+        volver_a_marcar(&c);
+        assert_eq!(marcar_lo_de_antes(&c), 3);
     }
 
     #[test]
@@ -423,6 +500,18 @@ mod pruebas {
         assert!(e.contains("OneDrive") && e.contains("memoria USB"), "{e}");
         assert!(revisar_copia_no_sincronizada(Path::new(r"D:\Dropbox (Personal)")).is_err());
         assert!(revisar_copia_no_sincronizada(Path::new(r"E:\Copias")).is_ok());
+        // n.º 433: Google Drive (la unidad G: de Google Drive para escritorio) e iCloud.
+        for (ruta, servicio) in [
+            (r"G:\Mi unidad\Copias", "Google Drive"),
+            (r"G:\My Drive", "Google Drive"),
+            (r"C:\Users\alguien\Google Drive\Copias", "Google Drive"),
+            (r"C:\Users\alguien\iCloudDrive\Copias", "iCloud"),
+            (r"C:\Users\alguien\iCloud Drive", "iCloud"),
+        ] {
+            let e = revisar_copia_no_sincronizada(Path::new(ruta)).unwrap_err();
+            assert!(e.contains(servicio), "{ruta}: {e}");
+        }
+        assert!(revisar_copia_no_sincronizada(Path::new(r"E:\Mi unidad vieja")).is_ok());
     }
 
     #[test]

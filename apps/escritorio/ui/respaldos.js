@@ -92,15 +92,26 @@ async function lineaCopiaExterna() {
 
 // Versión 3.6 (hallazgo 19): el único respaldo completo o el más reciente sano. Se explica qué pasa si se borra y el
 // botón pasa a rojo «Borrar de todos modos» (con la confirmación de siempre: el globo o el segundo toque).
+// Versión 3.6 (n.º 428): el aviso dice lo que de verdad pasa en cada caso.
+function avisoRespaldo(codigo, nombre, hoy) {
+  const que =
+    codigo === "ultimo_completo"
+      ? "Es su único respaldo completo. Si lo borra y la base se daña antes del próximo respaldo, no habrá de dónde recuperarla."
+      : "Es el respaldo más reciente que está sano. Si lo borra y la base se daña, habría que recuperar uno más viejo y se perderían los días desde ese.";
+  const deHoy = nombre === hoy ? " Como es el de hoy, BuildDesk hace otro enseguida." : "";
+  return `${que}${deHoy} ¿Borrarlo de todos modos?`;
+}
+
 function cuidarRespaldo(b, nombre, codigo) {
-  const cual = codigo === "ultimo_completo" ? "Es su único respaldo completo" : "Es el respaldo más reciente que está sano";
+  // La fecha de hoy en la hora del PC, como se llama el respaldo diario (AAAA-MM-DD).
+  const hoy = new Date().toLocaleDateString("sv-SE");
   const otro = document.createElement("button");
   otro.className = "btn sm peligro";
   otro.textContent = "Borrar de todos modos";
   b.replaceWith(otro);
   const nota = document.createElement("div");
   nota.className = "info mt";
-  nota.textContent = `${cual}. Si lo borra y la base se daña antes del próximo respaldo, no habrá de dónde recuperarla. (Si es el de hoy, BuildDesk hace otro enseguida.) ¿Borrarlo de todos modos?`;
+  nota.textContent = avisoRespaldo(codigo, nombre, hoy);
   otro.closest("tr")?.after(Object.assign(document.createElement("tr"), { innerHTML: '<td colspan="9"></td>' }));
   (otro.closest("tr")?.nextElementSibling?.firstElementChild ?? otro.parentElement).append(nota);
   conConfirmacion(otro, "Sí, borrarlo de todos modos (no se puede deshacer)", async () => {

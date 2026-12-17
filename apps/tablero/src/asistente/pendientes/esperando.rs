@@ -194,7 +194,9 @@ async fn mensajes(
     desde: &str,
     tras_lo_propio: bool,
 ) -> Result<Vec<Mensaje>> {
-    Ok(sqlx::query_as(
+    // Versión 3.6 (n.º 426): los 400 MÁS NUEVOS (antes, los más viejos: una mención al final de un chat largo no se
+    // veía), y se voltean para ir del más viejo al más nuevo.
+    let mut lista: Vec<Mensaje> = sqlx::query_as(
         "SELECT m.id, m.fecha, m.tipo, m.texto, m.eliminado IS NOT NULL AS eliminado,
                 (m.citado IS NOT NULL AND EXISTS (SELECT 1 FROM wa_mensajes y WHERE y.chat_id = m.chat_id
                     AND y.canal_id = m.citado AND y.mio = 1)) AS cita_mio
@@ -204,7 +206,7 @@ async fn mensajes(
                   AND x.chat_id = ?2 AND x.mio = 1 AND x.fecha >= ?3 ORDER BY x.fecha DESC LIMIT 1), ''))
            AND m.fecha > COALESCE((SELECT e.fecha FROM claude_resumen_estados e WHERE e.organizacion_id = ?1
                   AND e.objeto_tipo = 'wa_chat' AND e.objeto_id = ?2), '')
-         ORDER BY m.fecha, m.rowid LIMIT ?5",
+         ORDER BY m.fecha DESC, m.rowid DESC LIMIT ?5",
     )
     .bind(org)
     .bind(chat_id)
@@ -212,7 +214,9 @@ async fn mensajes(
     .bind(tras_lo_propio)
     .bind(MAXIMO)
     .fetch_all(pool)
-    .await?)
+    .await?;
+    lista.reverse();
+    Ok(lista)
 }
 
 /// Un chat que espera respuesta.
@@ -432,7 +436,7 @@ mod pruebas {
         let yo = Propios::de(
             [
                 "573000000001",
-                "123456789012345@lid",
+                "100000000000051@lid",
                 "57300:3@s.whatsapp.net",
             ]
             .into_iter(),
@@ -475,7 +479,7 @@ mod pruebas {
             &yo
         ));
         assert!(
-            pide_respuesta(&m("image", "@123456789012345 mire"), true, &yo),
+            pide_respuesta(&m("image", "@100000000000051 mire"), true, &yo),
             "mención por LID"
         );
         assert!(
