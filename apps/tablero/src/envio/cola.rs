@@ -526,11 +526,14 @@ pub enum Vuelta {
     Frenada(String),
 }
 
-/// Por qué un error de envío frena la cola (WhatsApp da señales raras). `None`: es un fallo de ese mensaje.
-fn freno(error: &str) -> Option<&'static str> {
+/// Por qué un error de envío frena la cola (WhatsApp da señales raras). `None`: es un fallo de ese mensaje. En el
+/// correo solo frena el interruptor apagado (sus fallos cuentan para los seguidos).
+fn freno(canal: &str, error: &str) -> Option<&'static str> {
     let e = error.to_lowercase();
     if e.contains("apagado") && e.contains("configuración → envío") {
         Some("El envío está apagado.")
+    } else if canal != "whatsapp" {
+        None
     } else if e.contains("sin el motor propio") {
         Some("WhatsApp está apagado en BuildDesk (Configuración → WhatsApp).")
     } else if e.contains("rechazó")
@@ -688,7 +691,7 @@ pub async fn una_vuelta<C: Canales>(
         }
         Err(e) => {
             let texto = format!("{e:#}");
-            if let Some(motivo) = freno(&texto) {
+            if let Some(motivo) = freno(&t.canal, &texto) {
                 // No salió: vuelve a esperar su turno (el primero) y la cola queda en pausa.
                 sqlx::query("UPDATE envio_cola SET estado = 'en_cola', error = ? WHERE id = ?")
                     .bind(&texto)

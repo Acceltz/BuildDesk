@@ -246,7 +246,16 @@ async fn encolar_una_lista_pone_cada_fila_lista_una_sola_vez() {
         0,
         "sin repetir"
     );
-    let filas: Vec<(String, String, String, Option<String>, Option<String>, Option<String>, String)> =
+    type FilaCola = (
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        String,
+    );
+    let filas: Vec<FilaCola> =
         sqlx::query_as(
             "SELECT fila_id, canal, destino, chat_id, cuenta_id, asunto, texto FROM envio_cola ORDER BY creado, rowid",
         )
@@ -404,7 +413,12 @@ async fn con_el_envio_apagado_o_fuera_de_horario_no_sale_nada() {
     assert!(e.to_string().contains("apagado"), "{e}");
     // Si el interruptor se apaga justo entre la revisión y el envío, el mensaje vuelve a la cola y la cola queda en
     // pausa diciendo por qué.
-    assert_eq!(freno(&e.to_string()), Some("El envío está apagado."));
+    assert_eq!(
+        freno("whatsapp", &e.to_string()),
+        Some("El envío está apagado.")
+    );
+    // Un correo que el servidor rechaza no es una señal de WhatsApp: cuenta como fallo, no frena.
+    assert_eq!(freno("correo", "El servidor rechazó la clave"), None);
     assert!(p.whatsapps().is_empty() && p.correos.lock().unwrap().is_empty());
     assert!(
         estado_de_filas(&pool, &config.organizacion.id, "l1")
