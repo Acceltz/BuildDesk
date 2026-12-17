@@ -627,7 +627,28 @@ pub async fn marcar(d: &Datos, canal_id: &str, marca: &str, contrato: Option<&st
         "personal" => chats::marcar_personal(&d.pool, d.org(), &chat).await,
         otra => return Err(format!("marca «{otra}» no válida")),
     }
-    .map_err(texto)
+    .map_err(texto)?;
+    sin_lectura(d, Some(&chat.id)).await;
+    Ok(())
+}
+
+/// Versión 3.6 (n.º 414): si un chat dejó de poder leerse (marcado personal, sin su etiqueta…), lo que Claude dejó
+/// pendiente ahí se descarta con sus sesiones. Lo hecho por el usuario ya quedó: si esto falla, solo se anota (el
+/// Vigilante lo vuelve a intentar en su vuelta).
+async fn sin_lectura(d: &Datos, chat: Option<&str>) {
+    if let Err(e) = tablero::propuestas::descartar_no_legibles(
+        &d.pool,
+        d.org(),
+        chat,
+        d.config.claude.leer,
+        tablero::borrar::dir_de_claude_code().as_deref(),
+    )
+    .await
+    {
+        tracing::warn!(
+            "No se pudieron descartar los borradores de un chat que Claude ya no lee: {e:#}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------- etiquetas y reglas
@@ -644,7 +665,11 @@ pub async fn crear_etiqueta(d: &Datos, nombre: &str) -> R<String> {
 
 /// Una madre con subetiquetas no se borra (el aviso lo explica): primero se borran o se mueven sus subetiquetas.
 pub async fn borrar_etiqueta(d: &Datos, id: &str) -> R<()> {
-    etiquetas::borrar(&d.pool, d.org(), id).await.map_err(texto)
+    etiquetas::borrar(&d.pool, d.org(), id)
+        .await
+        .map_err(texto)?;
+    sin_lectura(d, None).await;
+    Ok(())
 }
 
 /// Versión 3.5 (n.º 400): «Agregar subetiqueta» en Configuración → Etiquetas.
@@ -715,7 +740,12 @@ pub async fn etiquetar(
     } else {
         etiquetas::quitar(&d.pool, d.org(), etiqueta_id, objeto_tipo, objeto_id).await
     }
-    .map_err(texto)
+    .map_err(texto)?;
+    // Poner Personal o quitar la última etiqueta con Vigilante también le quita a Claude un chat.
+    if objeto_tipo == "wa_chat" {
+        sin_lectura(d, Some(objeto_id)).await;
+    }
+    Ok(())
 }
 
 pub async fn reglas_contrato(d: &Datos) -> R<Vec<FilaRegla>> {
@@ -1880,6 +1910,44 @@ mod pruebas {
         }
         todos.sort();
         todos
+    }
+
+    /// Versión 3.6 (n.º 414): marcar personal un chat (o ponerle Personal) descarta lo que Claude dejó pendiente ahí.
+    #[tokio::test]
+    async fn marcar_personal_descarta_lo_pendiente_de_claude() {
+        let tmp = ::pruebas::carpeta();
+        let mut d = datos(&tmp).await;
+        d.config.claude.leer = true;
+        sql(
+            &d,
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
+                 ('w1', ?1, '120000000000000001@g.us', 'Obra', 1, 'trabajo', 'x'),
+                 ('w2', ?1, '120000000000000002@g.us', 'Otra obra', 1, 'trabajo', 'x');
+             INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, creada) VALUES
+                 ('p1', ?1, 'wa_chat', 'w1', 'respuesta', 'Listo', 'x'),
+                 ('p2', ?1, 'wa_chat', 'w2', 'respuesta', 'Listo', 'x')",
+        )
+        .await;
+        let estado = |id: &'static str| {
+            let pool = d.pool.clone();
+            async move {
+                sqlx::query_scalar::<_, String>("SELECT estado FROM propuestas WHERE id = ?")
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap()
+            }
+        };
+        marcar(&d, "120000000000000001@g.us", "personal", None)
+            .await
+            .unwrap();
+        assert_eq!(estado("p1").await, "descartada");
+        assert_eq!(estado("p2").await, "pendiente");
+        let personal = crear_etiqueta(&d, "Personal").await.unwrap();
+        etiquetar(&d, &personal, "wa_chat", "w2", true)
+            .await
+            .unwrap();
+        assert_eq!(estado("p2").await, "descartada");
     }
 
     #[tokio::test]
