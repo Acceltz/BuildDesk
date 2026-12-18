@@ -61,6 +61,12 @@ pub struct Avisos {
     /// Correo: «personas» (lo que escribe una persona), «urgentes» (solo P1) o «ninguno». Los automáticos y los
     /// boletines nunca avisan.
     pub correo: String,
+    /// 0.4.3: el interruptor «Avisos de Windows» (así viene: prendido). Apagado no sale ningún aviso de Windows: ni
+    /// WhatsApp, ni correo, ni borradores de Claude, ni nada.
+    pub prendidos: bool,
+    /// 0.4.3: «Silenciar por…»: hasta cuándo están apagados (hora del PC, «AAAA-MM-DDTHH:MM:SS»). Vacío: hasta que el
+    /// usuario los vuelva a prender.
+    pub silencio_hasta: String,
 }
 
 impl Default for Avisos {
@@ -69,9 +75,27 @@ impl Default for Avisos {
             // Versión 3.7 (n.º 467): solo los de trabajo (y los vigilados); el usuario lo puede cambiar a «todos».
             whatsapp: "trabajo".into(),
             correo: "personas".into(),
+            prendidos: true,
+            silencio_hasta: String::new(),
         }
     }
 }
+
+impl Avisos {
+    /// 0.4.3: ¿están apagados los avisos de Windows a esa hora (la del PC)? Pasada la hora de «Silenciar por…», se
+    /// vuelven a prender solos. Una hora que no se entiende cuenta como «hasta que los vuelva a prender».
+    pub fn apagados_a(&self, ahora: chrono::NaiveDateTime) -> bool {
+        !self.prendidos && self.hasta().is_none_or(|h| ahora < h)
+    }
+
+    /// 0.4.3: hasta cuándo están silenciados, si es por un rato.
+    pub fn hasta(&self) -> Option<chrono::NaiveDateTime> {
+        chrono::NaiveDateTime::parse_from_str(self.silencio_hasta.trim(), HORA_SILENCIO).ok()
+    }
+}
+
+/// 0.4.3: cómo se escribe en config.toml la hora de «Silenciar por…».
+pub const HORA_SILENCIO: &str = "%Y-%m-%dT%H:%M:%S";
 
 // ---- 0.4.2 actualizar (paso 4.9)
 /// Cómo se pone una versión nueva de BuildDesk (Sistema › General › Actualizaciones). Se guarda sin reabrir BuildDesk
@@ -792,6 +816,10 @@ pdf_con_windows = {pdf_con_windows}
 # y vigilados), "todos", "vigilados" o "ninguno". Correo: "personas", "urgentes" (solo P1) o "ninguno".
 whatsapp = {avisos_wa}
 correo = {avisos_correo}
+# El interruptor «Avisos de Windows» (Sistema › Avisos). false: no sale ningún aviso de Windows. Con silencio_hasta
+# ("AAAA-MM-DDTHH:MM:SS", hora del PC) se vuelven a prender solos a esa hora; vacío: hasta que los vuelva a prender.
+prendidos = {avisos_prendidos}
+silencio_hasta = {avisos_hasta}
 
 [actualizar]
 # Versiones nuevas de BuildDesk (de GitHub, firmadas). "solo" (así viene): se bajan, se revisan y se ponen solas la
@@ -834,6 +862,8 @@ modo = {actualizar_modo}
             bajar_archivos = self.whatsapp.bajar_archivos,
             avisos_wa = toml::Value::String(self.avisos.whatsapp.clone()),
             avisos_correo = toml::Value::String(self.avisos.correo.clone()),
+            avisos_prendidos = self.avisos.prendidos,
+            avisos_hasta = toml::Value::String(self.avisos.silencio_hasta.clone()),
             actualizar_modo = toml::Value::String(self.actualizar.modo.clone()),
         )
     }
@@ -1218,5 +1248,46 @@ mod pruebas {
         )
         .unwrap();
         assert_eq!(Config::cargar(&ruta).unwrap().actualizar.modo, "solo");
+    }
+
+    /// 0.4.3: el interruptor «Avisos de Windows» viene prendido, se guarda y se lee igual, y «Silenciar por…» se
+    /// vuelve a prender solo a su hora.
+    #[test]
+    fn el_interruptor_de_los_avisos() {
+        let hora = |t: &str| chrono::NaiveDateTime::parse_from_str(t, HORA_SILENCIO).unwrap();
+        let ahora = hora("2026-12-18T15:00:00");
+        let mut c = Config::de_fabrica();
+        assert!(c.avisos.prendidos && !c.avisos.apagados_a(ahora));
+        c.avisos.prendidos = false;
+        assert!(c.avisos.apagados_a(ahora), "hasta que los vuelva a prender");
+        c.avisos.silencio_hasta = "2026-12-18T16:00:00".into();
+        assert!(c.avisos.apagados_a(ahora));
+        assert!(
+            !c.avisos.apagados_a(hora("2026-12-18T16:00:00")),
+            "a su hora se prenden"
+        );
+        c.avisos.silencio_hasta = "mañana".into();
+        assert!(
+            c.avisos.apagados_a(hora("2030-01-01T00:00:00")),
+            "lo raro: apagados"
+        );
+        let tmp = ::pruebas::carpeta();
+        let ruta = tmp.path().join("config.toml");
+        c.avisos.silencio_hasta = "2026-12-18T16:00:00".into();
+        c.guardar(&ruta).unwrap();
+        let leida = Config::cargar(&ruta).unwrap();
+        assert!(!leida.avisos.prendidos);
+        assert_eq!(leida.avisos.hasta(), Some(hora("2026-12-18T16:00:00")));
+        // Un config.toml de antes (sin el interruptor) los tiene prendidos.
+        let id = &c.organizacion.id;
+        fs::write(
+            &ruta,
+            format!(
+                "[organizacion]\nid = \"{id}\"\nnombre = \"P\"\n[avisos]\nwhatsapp = \"todos\"\n"
+            ),
+        )
+        .unwrap();
+        let vieja = Config::cargar(&ruta).unwrap();
+        assert!(vieja.avisos.prendidos && vieja.avisos.silencio_hasta.is_empty());
     }
 }

@@ -4,7 +4,7 @@
 
 // Lo que se ve del estado de una cuenta además de su error: la clave de otra cuenta de Windows y lo que no bajó.
 function avisosCuenta(c) {
-  const ajena = c.clave_ajena ? `<div class="small" style="color:var(--p1);max-width:260px">Su clave se guardó desde otra cuenta de Windows: aquí no se puede abrir.</div>` : "";
+  const ajena = c.clave_ajena ? `<div class="small" style="color:var(--p1);max-width:260px">Abra BuildDesk una vez en la cuenta de Windows donde agregó este correo, para que sirva en todas.</div>` : "";
   const saltados = c.saltados
     ? `<div class="small" style="color:var(--p1);max-width:260px">${c.saltados} correo(s) no se pudieron bajar. <button class="btn sm" data-reintentar="${esc(c.id)}">Reintentar</button></div>`
     : "";

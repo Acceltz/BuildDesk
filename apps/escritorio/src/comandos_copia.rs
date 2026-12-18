@@ -254,6 +254,7 @@ mod pruebas {
             motor: Arc::default(),
             ordenes: Mutex::new(None),
             ocupado: Mutex::new(None),
+            otra_cuenta: Default::default(),
         };
         let _ = e.datos.set(Ok(Datos {
             carpeta: escritor.carpeta.clone(),

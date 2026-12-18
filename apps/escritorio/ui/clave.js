@@ -33,10 +33,33 @@
     } catch (x) {
       return pintar(`<div class="error">${textoDe(x)}</div>`);
     }
+    if (e.otra_cuenta) return pintarOtraCuenta(e.otra_cuenta);
     if (e.abriendo) return pintar(`<p class="muted">Abriendo BuildDesk… Si la vez anterior todavía se está cerrando o el programa se acaba de actualizar, puede tardar unos minutos: no lo cierre, se abre solo.</p>`);
     if (e.error) return pintar(`<h1>No se pudo abrir BuildDesk</h1><div class="error">${limpio(e.error)}</div>`);
     if (e.abierta) return e.preguntar ? pintarPreguntar() : entrar();
     pintarClave(e.espera);
+  }
+
+  // 0.4.3: BuildDesk ya está abierto en la otra cuenta de Windows (uno a la vez: la base es la misma).
+  function pintarOtraCuenta(cuenta) {
+    pintar(`<h1>BuildDesk ya está abierto en otra cuenta</h1>
+      <p>BuildDesk ya está abierto en la cuenta de Windows «${limpio(cuenta)}». Ciérrelo allá y vuelva a intentar.</p>
+      <p class="small muted">Solo se puede usar en una cuenta de Windows a la vez. Sus correos y chats son los mismos en las dos.</p>
+      <div class="clave-msg"></div>
+      <div class="clave-botones"><span class="grow"></span><button class="btn primary" id="clave-reintentar">Intentar de nuevo</button></div>`);
+    const boton = document.getElementById("clave-reintentar");
+    boton.focus();
+    boton.addEventListener("click", async () => {
+      boton.disabled = true;
+      mensaje("Revisando…");
+      try {
+        await invocar("reintentar_abrir");
+      } catch (x) {
+        boton.disabled = false;
+        mensaje(textoDe(x), true);
+      }
+      // Si allá ya se cerró, llega «listo»; si sigue abierto, llega otra vez «otra-cuenta».
+    });
   }
 
   // «BuildDesk · Escriba su clave».
@@ -152,5 +175,6 @@
   }
 
   window.__TAURI__.event.listen("listo", mirar);
+  window.__TAURI__.event.listen("otra-cuenta", mirar);
   mirar();
 })();

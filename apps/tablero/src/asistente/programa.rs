@@ -400,7 +400,7 @@ pub fn patron(ruta: &Path) -> String {
 }
 
 /// Lo que hay en `datos\` aunque todavía no exista (se niega por su nombre): lo privado de BuildDesk.
-const EN_DATOS: [&str; 20] = [
+const EN_DATOS: [&str; 21] = [
     "claves",
     "respaldos",
     "correo",
@@ -418,6 +418,7 @@ const EN_DATOS: [&str; 20] = [
     "copia-temporal",
     "config.toml",
     "servicio.candado",
+    "servicio.quien",
     "tablero.db",
     "tablero.db-wal",
     "tablero.db-shm",

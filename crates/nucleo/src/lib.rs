@@ -3,7 +3,7 @@
 //! - [`carpeta`]: dónde viven los datos (`TABLERO_DATOS` o `datos\` junto al programa).
 //! - [`config`]: `config.toml` con valores de fábrica (nunca claves).
 //! - [`contratos`]: contratos con su código y su lado.
-//! - [`claves`]: contraseñas y tokens cifrados con DPAPI de Windows.
+//! - [`claves`]: contraseñas y tokens cifrados con DPAPI de Windows (para cualquier cuenta de Windows del PC).
 //! - [`base`]: `tablero.db` en modo WAL, migraciones y auditoría.
 //! - [`respaldo`]: copia diaria en caliente (se guardan 14), recuperar una y la copia a otro disco.
 //! - [`disco`]: espacio libre en el disco de los datos (aviso y descargas que se detienen, paso 4.6a).
@@ -79,7 +79,7 @@ pub enum Error {
     Dpapi(String),
 
     #[error(
-        "La clave «{0}» se guardó desde otra cuenta de Windows (o en otro PC) y aquí no se puede abrir: use BuildDesk desde esa cuenta, o toque «Volver a conectar» en Sistema › Cuentas"
+        "La clave «{0}» se guardó desde otra cuenta de Windows y todavía no sirve en esta: abra BuildDesk una vez en la cuenta de Windows donde la agregó, para que sirva en todas (o toque «Volver a conectar» en Sistema › Cuentas)"
     )]
     ClaveAjena(String),
 

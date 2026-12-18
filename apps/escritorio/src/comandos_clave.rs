@@ -32,7 +32,10 @@ pub async fn al_abrir(app: &AppHandle, d: &Datos) {
 #[tauri::command(rename_all = "snake_case")]
 pub async fn clave_estado(e: Pedido<'_>) -> R<Estado> {
     match e.datos.get() {
-        None => Ok(Estado::sin_datos(true, None)),
+        None => Ok(match e.otra_cuenta.cuenta() {
+            Some(cuenta) => Estado::en_otra_cuenta(cuenta),
+            None => Estado::sin_datos(true, None),
+        }),
         Some(Err(error)) => Ok(Estado::sin_datos(false, Some(error.clone()))),
         Some(Ok(d)) => clave::estado(d, clave::abierta()).await,
     }
@@ -105,6 +108,13 @@ pub async fn clave_quitar(e: Pedido<'_>, actual: Option<String>) -> R<()> {
         clave::devolver_recuperada(desde);
     }
     r
+}
+
+/// 0.4.3: «Intentar de nuevo» cuando BuildDesk está abierto en la otra cuenta de Windows.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn reintentar_abrir(e: Pedido<'_>) -> R<()> {
+    e.otra_cuenta.reintentar();
+    Ok(())
 }
 
 /// «Ahora no» a «Ponga una clave para abrir BuildDesk».
