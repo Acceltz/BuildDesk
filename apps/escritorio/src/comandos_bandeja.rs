@@ -1,4 +1,4 @@
-//! Versión 0.4.0: los comandos de Correo › Bandeja y de Sistema › Auditoría. Lo que hacen está en `datos::bandeja` y
+//! Versión 0.4.0: los comandos de Correo › Bandeja y de Sistema › Registro (antes Auditoría). Lo que hacen está en `datos::bandeja` y
 //! `datos::auditoria`, con sus pruebas.
 
 use crate::Pedido;

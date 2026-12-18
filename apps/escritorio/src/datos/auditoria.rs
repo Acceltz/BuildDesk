@@ -1,4 +1,4 @@
-//! Versión 0.4.0: Sistema › Auditoría. Lo que ya anota BuildDesk en la tabla `auditoria` (que solo se agrega: nadie
+//! Versión 0.4.0: Sistema › Registro (antes Auditoría). Lo que ya anota BuildDesk en la tabla `auditoria` (que solo se agrega: nadie
 //! la cambia ni la borra), lo más nuevo primero, para mirarlo. Solo se lee.
 
 use serde::Serialize;

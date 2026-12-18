@@ -141,8 +141,8 @@ El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de 
 - **Correo** (`ui/correo.js`, comando `bandeja`): vistas de arriba, niveles P1-P4 con casillas y cuentas por contrato;
   su «Contrato» es el mismo filtro de arriba (`ponerContrato`).
 - **Sistema** (`ui/sistema.js`, la Configuración de antes) son 9 pestañas (`PESTANAS_SISTEMA`) que juntan las 12
-  partes de antes (`estado.conf` es la parte; `irSistema("envio")` abre la pestaña que la tiene) y Auditoría
-  (comando `auditoria`). Los textos (también los de Rust) dicen «Sistema › Pestaña», nunca «Configuración → …»
+  partes de antes (`estado.conf` es la parte; `irSistema("envio")` abre la pestaña que la tiene) y Registro
+  (antes Auditoría; comando `auditoria`). Los textos (también los de Rust) dicen «Sistema › Pestaña», nunca «Configuración → …»
   (n.º 651); «Configuración» queda solo para la de Windows, Claude Desktop o el celular.
 - Clases del prototipo en `app.css`: `.card`, `.btn` (`.primary`, `.naranja`, `.sm`, `.fantasma`), `.pill`/`.st`
   (`.bad`, `.warn`, `.ok`, `.none`), `.info`, `.nota`, `.subtabs`, `.pildoras`, `.dt-views`, `.dt-bar`, `.dtw`,

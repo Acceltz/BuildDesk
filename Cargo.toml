@@ -80,6 +80,9 @@ tauri-build = "2.8.1"
 ammonia = "4"
 # Los ejecutables sin depender del vcruntime instalado.
 static_vcruntime = "3.0.0"
+# --- 0.4.2 clave (paso 4.8): la huella de la clave para abrir BuildDesk (argon2id con sal; 09-licencias).
+argon2 = "0.6.0"
+# --- fin 0.4.2 clave
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

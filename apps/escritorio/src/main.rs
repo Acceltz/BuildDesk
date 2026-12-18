@@ -8,6 +8,10 @@
 mod avisar;
 #[cfg(windows)]
 mod avisos;
+// --- 0.4.2 clave (paso 4.8): la clave para abrir.
+mod clave;
+mod comandos_clave;
+// --- fin 0.4.2 clave
 mod comandos_acciones;
 mod comandos_avisos;
 mod comandos_bandeja;
@@ -125,6 +129,10 @@ async fn arrancar(app: AppHandle) {
         vida::anotar(&format!("No se pudo abrir la carpeta: {error}"));
     }
     let _ = e.datos.set(hecho);
+    // 0.4.2 clave: sin clave (o al reabrirse solo con ella escrita) la pantalla abre sin pedirla.
+    if let Some(Ok(d)) = e.datos.get() {
+        comandos_clave::al_abrir(&app, d).await;
+    }
     let _ = app.emit("listo", ());
 }
 
@@ -141,24 +149,8 @@ fn arrancar_con(
         *e.anterior.lock().unwrap() = (!avisos.is_empty()).then(|| avisos.join(" "));
     }
     *e.candado.lock().unwrap() = Some(escritor.candado()?);
-    // Las fotos de WhatsApp y de los correos se muestran directo de su carpeta; la pantalla no puede
-    // leer nada más (ni la base ni las claves).
-    for carpeta in [
-        escritor.carpeta.raiz().join("whatsapp").join("medios"),
-        escritor.carpeta.raiz().join("adjuntos"),
-    ] {
-        app.asset_protocol_scope().allow_directory(carpeta, true)?;
-    }
-    // Los PDF de evidencia que arma el Tablero (paso 4.7a) se ven en el visor: solo los archivos sueltos de
-    // `exportes` (las exportaciones a CSV van en carpetas y no entran).
-    let exportes = escritor.carpeta.raiz().join("exportes");
-    std::fs::create_dir_all(&exportes)?;
-    app.asset_protocol_scope()
-        .allow_directory(exportes, false)?;
-    // Versión 0.3.9: lo sacado de un .zip para verlo (PDF, video, audio), en `datos\temporal\visor-zip`.
-    let zip = escritor.carpeta.temporal().join("visor-zip");
-    std::fs::create_dir_all(&zip)?;
-    app.asset_protocol_scope().allow_directory(zip, true)?;
+    // 0.4.2 clave: las carpetas de fotos y adjuntos se le abren a la pantalla con la clave escrita
+    // (`permitir_archivos`, desde `comandos_clave`).
     let datos = Datos {
         carpeta: escritor.carpeta.clone(),
         config: escritor.config.clone(),
@@ -187,6 +179,30 @@ fn arrancar_con(
     lanzar(app, e, escritor, &datos);
     Ok(datos)
 }
+
+// --- 0.4.2 clave (paso 4.8)
+/// Las fotos de WhatsApp y de los correos se muestran directo de su carpeta; la pantalla no puede leer nada más (ni
+/// la base ni las claves). 0.4.2: solo con la clave escrita (o sin clave), para que sin ella no se vea ninguna foto.
+pub(crate) fn permitir_archivos(app: &AppHandle, d: &Datos) -> Result<(), Box<dyn std::error::Error>> {
+    for carpeta in [
+        d.carpeta.raiz().join("whatsapp").join("medios"),
+        d.carpeta.raiz().join("adjuntos"),
+    ] {
+        app.asset_protocol_scope().allow_directory(carpeta, true)?;
+    }
+    // Los PDF de evidencia que arma el Tablero (paso 4.7a) se ven en el visor: solo los archivos sueltos de
+    // `exportes` (las exportaciones a CSV van en carpetas y no entran).
+    let exportes = d.carpeta.raiz().join("exportes");
+    std::fs::create_dir_all(&exportes)?;
+    app.asset_protocol_scope()
+        .allow_directory(exportes, false)?;
+    // Versión 0.3.9: lo sacado de un .zip para verlo (PDF, video, audio), en `datos\temporal\visor-zip`.
+    let zip = d.carpeta.temporal().join("visor-zip");
+    std::fs::create_dir_all(&zip)?;
+    app.asset_protocol_scope().allow_directory(zip, true)?;
+    Ok(())
+}
+// --- fin 0.4.2 clave
 
 /// Corre el servicio por detrás y lo deja en `e.servicio` (para detenerlo). Versión 3.1: también lo vuelve a
 /// arrancar después de la pausa de «Exportar todo» (`comandos_copia`), sin cerrar el Tablero.
@@ -311,7 +327,16 @@ fn main() {
             tauri::async_runtime::spawn(arrancar(app.handle().clone()));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        // 0.4.2 clave (paso 4.8): todo comando pasa antes por `clave::revisar` («Bloqueado» sin la clave).
+        .invoke_handler(con_clave(tauri::generate_handler![
+            // --- 0.4.2 clave: los de la clave para abrir.
+            comandos_clave::clave_estado,
+            comandos_clave::clave_abrir,
+            comandos_clave::clave_con_windows,
+            comandos_clave::clave_poner,
+            comandos_clave::clave_quitar,
+            comandos_clave::clave_ahora_no,
+            // --- fin 0.4.2 clave
             inicio,
             correo,
             agregar_cuenta,
@@ -533,7 +558,7 @@ fn main() {
             comandos_listas::respuestas_lista,
             comandos_listas::cuadro_lista,
             comandos_listas::borrar_lista,
-        ])
+        ]))
         .build(tauri::generate_context!())
         .expect("no se pudo abrir la ventana de BuildDesk");
 
@@ -590,6 +615,16 @@ fn main() {
         }
     });
 }
+
+// --- 0.4.2 clave (paso 4.8)
+/// Envuelve a todos los comandos de la pantalla: cada uno pasa antes por [`clave::revisar`], el único sitio donde se
+/// mira si la clave ya se escribió. Una prueba de `clave.rs` falla si `main.rs` registra comandos sin ella.
+fn con_clave<R: tauri::Runtime>(
+    todos: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    move |pedido| clave::revisar(pedido, &todos)
+}
+// --- fin 0.4.2 clave
 
 /// Cómo está la app por dentro, para la pantalla: si el servicio se cayó, y si la vez anterior no se cerró bien.
 #[derive(Serialize)]
@@ -649,6 +684,10 @@ fn config(e: Pedido<'_>) -> R<nucleo::config::Config> {
 async fn guardar_config(app: AppHandle, e: Pedido<'_>, config: nucleo::config::Config) -> R<()> {
     let d = e.datos()?;
     let amplio = datos::guardar_config(d, config)?;
+    // 0.4.2 clave: se reabre solo con la clave ya escrita; no la vuelve a pedir.
+    if let Err(error) = clave::reabrir_sin_pedir(d).await {
+        tracing::warn!("Clave: no se pudo anotar que se reabre sola: {error}");
+    }
     detener_servicio(&e).await;
     if amplio && let Err(error) = datos::releer_correo(d).await {
         tracing::error!("No se pudo volver a leer el historial del correo: {error}");

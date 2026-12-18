@@ -120,6 +120,8 @@ pub fn mostrar_con(
     etiqueta: Option<(&str, &str)>,
     al_tocar: impl Fn() + Send + Sync + 'static,
 ) -> windows::core::Result<()> {
+    // 0.4.2 clave (paso 4.8): mientras falta la clave, ningún aviso dice el chat, quién ni qué (todos pasan por aquí).
+    let (titulo, texto, foto) = crate::clave::aviso(!crate::clave::abierta(), titulo, texto, foto);
     let contenido = XmlDocument::new()?;
     contenido.LoadXml(&HSTRING::from(xml_aviso(titulo, texto, foto)))?;
     let aviso = ToastNotification::CreateToastNotification(&contenido)?;

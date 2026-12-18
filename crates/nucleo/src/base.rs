@@ -295,13 +295,13 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 40,
+            ultima, 41,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
              0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato, \
              0034 el agente de una lista, 0035 la cola de envío de las listas, \
              0036 lo que Claude leyó de los archivos, 0037 la cola ante un contacto nuevo y de quién es cada resumen, 0038 listas desde documentos y «Sale desde», 0039 la cola ante el WhatsApp mirado, \
-             0040 las acciones que el orquestador le pide al usuario"
+             0040 las acciones que el orquestador le pide al usuario, 0041 la clave para abrir"
         );
         // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
         let (archivos, silenciado): (Option<String>, bool) =
@@ -686,6 +686,56 @@ mod pruebas {
                 .execute(&pool)
                 .await
                 .is_err()
+        );
+    }
+
+    /// Versión 0.4.2 (paso 4.8): la 0041 sobre una base hasta la 0040 con datos: lo de antes queda igual, no hay
+    /// clave (BuildDesk abre sin pedirla) y la fila de la clave es una por organización.
+    #[tokio::test]
+    async fn la_0041_agrega_la_clave_para_abrir_sin_tocar_lo_de_antes() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(40, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO claude_acciones (id, organizacion_id, tipo, datos, creada) VALUES ('a', ?1, 'etiquetar', '{}', 'x')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let (acciones, claves): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM claude_acciones), (SELECT COUNT(*) FROM clave_abrir)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((acciones, claves), (1, 0));
+        sqlx::query("INSERT INTO clave_abrir (organizacion_id) VALUES (?)")
+            .bind(&o)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (huella, fallidos, preguntada): (Option<String>, i64, bool) =
+            sqlx::query_as("SELECT huella, fallidos, preguntada FROM clave_abrir")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!((huella, fallidos, preguntada), (None, 0, false));
+        assert!(
+            sqlx::query("INSERT INTO clave_abrir (organizacion_id) VALUES (?)")
+                .bind(&o)
+                .execute(&pool)
+                .await
+                .is_err(),
+            "una sola fila por organización"
         );
     }
 

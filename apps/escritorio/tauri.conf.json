@@ -11,6 +11,7 @@
     "windows": [
       {
         "title": "BuildDesk",
+        "url": "clave.html",
         "width": 1360,
         "height": 860,
         "minWidth": 960,

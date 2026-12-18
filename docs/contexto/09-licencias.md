@@ -155,3 +155,14 @@ Versión 3.7 (el correo con formato, 08-decisiones n.º 458-460), revisado el 20
 
 `ammonia` usa `html5ever` (MIT o Apache-2.0), que ya estaba en el `Cargo.lock`. `reqwest` (ya estaba) baja las
 imágenes de internet de un correo solo cuando el usuario las permite.
+
+Versión 0.4.2 (paso 4.8, la clave para abrir BuildDesk): la huella de la clave con argon2id y sal, de RustCrypto.
+`windows` (ya estaba) además con Windows Hello (`Security_Credentials_UI`, `Win32_System_WinRT`) y el cuadro de la
+clave de Windows (`Win32_Security`, `Win32_Security_Credentials`), puestas solo en `apps/escritorio/Cargo.toml`.
+
+| Librería | Versión | Licencia | Para qué |
+|---|---|---|---|
+| argon2 | 0.6.0 | MIT o Apache-2.0 | la huella de la clave para abrir (argon2id con sal; nunca se guarda la clave) |
+| password-hash | 0.6.1 | MIT o Apache-2.0 | el formato de la huella (PHC) y la sal al azar; la trae `argon2` |
+| phc | 0.6.1 | MIT o Apache-2.0 | leer y escribir el formato PHC; la trae `password-hash` |
+| blake2 | 0.11.0 | MIT o Apache-2.0 | la función que usa argon2 por dentro; la trae `argon2` |

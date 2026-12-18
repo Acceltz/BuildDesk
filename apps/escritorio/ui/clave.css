@@ -1,0 +1,17 @@
+/* Versión 0.4.2 (paso 4.8): la pantalla de la clave para abrir (clave.html) y la parte «Clave para abrir» de
+   Sistema › Usuarios y permisos. Usa las clases y colores de app.css. */
+body.pantalla-clave{display:block;overflow:auto}
+.clave-centro{min-height:100%;display:grid;place-items:center;padding:24px}
+.clave-caja{width:min(420px,100%);display:grid;gap:12px;padding:26px 28px}
+.clave-caja h1{margin:0;font-size:18px;letter-spacing:-.2px}
+.clave-caja p{margin:0}
+.clave-caja input{width:100%}
+.clave-caja label{color:var(--muted);font-weight:500;display:grid;gap:4px}
+.clave-marca{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px}
+.clave-marca i{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#3B82F6,#1565C0);display:grid;place-items:center;color:#fff;font-style:normal;font-weight:800;font-size:13px;flex:none}
+.clave-botones{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.clave-botones .grow{flex:1}
+.clave-enlace{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;text-align:left;justify-self:start}
+.clave-msg:empty{display:none}
+.clave-sistema{display:grid;gap:14px;max-width:680px}
+.clave-sistema .form{max-width:none}

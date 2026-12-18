@@ -69,7 +69,8 @@ const enSistema = () => seccionDe(estado.vista)?.id === "sistema";
 // ir("config") van a la pestaña de la parte que dice estado.conf (marco.js mira ALIAS_VISTA al entrar a ir()).
 (() => {
   for (const [vista, nombre, partes] of PESTANAS_SISTEMA) {
-    const fn = partes ? () => verPestanaSistema(vista) : vista === "sis-auditoria" ? verAuditoria : verEnConstruccion;
+    // 0.4.2 clave: Usuarios y permisos tiene «Clave para abrir» (usuarios.js); lo demás sigue en construcción.
+    const fn = partes ? () => verPestanaSistema(vista) : vista === "sis-auditoria" ? verAuditoria : vista === "sis-usuarios" ? () => verUsuarios() : verEnConstruccion;
     agregarPestana("sistema", vista, nombre, fn);
   }
   for (const nombre of ["configuracion", "sistema", "config"]) Object.defineProperty(ALIAS_VISTA, nombre, { get: () => pestanaDeParte(estado.conf), enumerable: true, configurable: true });
@@ -129,6 +130,12 @@ const QUE_AUDITORIA = {
   whatsapp_borrado_todo: "Borró todo WhatsApp",
   correos_borrados: "Borró correos",
   chat_borrado: "Borró un chat",
+  // 0.4.2 clave
+  clave_puesta: "Puso la clave para abrir BuildDesk",
+  clave_cambiada: "Cambió la clave para abrir BuildDesk",
+  clave_quitada: "Quitó la clave para abrir BuildDesk",
+  clave_windows: "Confirmó con Windows para poner otra clave",
+  clave_espera: "Cinco intentos con la clave equivocada: BuildDesk hizo esperar",
 };
 const QUIEN_AUDITORIA = { usuario: "Usted", claude: "Claude", servicio: "BuildDesk", tablero: "BuildDesk", correo: "Correo", whatsapp: "WhatsApp" };
 const VISTAS_AUDITORIA = [

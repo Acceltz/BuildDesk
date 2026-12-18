@@ -27,7 +27,7 @@ pub mod acciones;
 /// Versión 3.7: los archivos de WhatsApp (bajar solos, qué ocupa cada chat, borrar), los avisos de Windows y el
 /// correo con formato.
 pub mod archivos;
-/// Versión 0.4.0: Sistema › Auditoría (solo leer).
+/// Versión 0.4.0: Sistema › Registro (antes Auditoría) (solo leer).
 pub mod auditoria;
 pub mod avisos;
 /// Versión 0.4.0: Correo › Bandeja (vistas, niveles y números).

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>BuildDesk</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="clave.css">
+</head>
+<!-- Versión 0.4.2 (paso 4.8): la primera página al abrir BuildDesk. Si hay clave, solo esto; sin la clave no se ve
+     ningún correo, chat ni nombre (y la app, en Rust, responde «Bloqueado» a todo lo demás). -->
+<body class="pantalla-clave">
+<main class="clave-centro">
+  <div class="card clave-caja" id="clave-caja" aria-live="polite">
+    <div class="clave-marca"><i>B</i><span>BuildDesk</span></div>
+    <p class="muted">Abriendo BuildDesk…</p>
+  </div>
+</main>
+<script src="clave.js"></script>
+</body>
+</html>
