@@ -706,7 +706,12 @@ fn main() {
                 );
             }
             // ---- 0.4.3 actualizar: cerrada en orden con la página y el servicio, la versión abrió bien.
-            actualizar::prueba::al_salir(e.cerrado_bien.load(std::sync::atomic::Ordering::SeqCst));
+            // Cerrada mientras todavía abría (la carpeta sin abrir y sin falla): ese intento no cuenta (n.º 884).
+            let abriendo = e.datos.get().is_none() && e.caido.lock().unwrap().is_none();
+            actualizar::prueba::al_salir(
+                e.cerrado_bien.load(std::sync::atomic::Ordering::SeqCst),
+                abriendo,
+            );
             // ---- fin 0.4.3 actualizar
             #[cfg(windows)]
             vida::listo_para_apagar();

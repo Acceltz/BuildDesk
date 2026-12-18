@@ -33,6 +33,10 @@ const SUBCARPETAS: &[&str] = &[
 #[derive(Debug, Clone)]
 pub struct Carpeta {
     raiz: PathBuf,
+    /// 0.4.3 (n.º 885): las claves se cifran para cualquier cuenta de Windows del PC (DPAPI de máquina) solo cuando
+    /// los datos van junto al programa, que es lo que usan varias cuentas; en `%USERPROFILE%\BuildDesk\datos`, solo
+    /// para esa cuenta.
+    claves_de_maquina: bool,
 }
 
 impl Carpeta {
@@ -43,9 +47,13 @@ impl Carpeta {
             .ok()
             .and_then(|exe| exe.parent().map(Path::to_path_buf));
         // 0.4.3 instalador: la carpeta del usuario de Windows, para la copia instalada.
-        let raiz = ruta_de_datos(std::env::var_os(VARIABLE), programa, casa())?;
+        let raiz = ruta_de_datos(std::env::var_os(VARIABLE), programa.clone(), casa())?;
         revisar_no_sincronizada(&raiz, &raices_sincronizadas())?;
-        Ok(Self { raiz })
+        let claves_de_maquina = junto_al_programa(&raiz, programa.as_deref());
+        Ok(Self {
+            raiz,
+            claves_de_maquina,
+        })
     }
 
     /// Como [`Carpeta::ubicar`], y además crea la carpeta con todas sus subcarpetas.
@@ -66,9 +74,24 @@ impl Carpeta {
     /// Para pruebas: una carpeta temporal ya creada, sin mirar la variable.
     #[doc(hidden)]
     pub fn en(raiz: impl Into<PathBuf>) -> Resultado<Self> {
-        let carpeta = Self { raiz: raiz.into() };
+        let carpeta = Self {
+            raiz: raiz.into(),
+            claves_de_maquina: true,
+        };
         carpeta.crear_subcarpetas()?;
         Ok(carpeta)
+    }
+
+    /// Para pruebas: la misma carpeta con las claves de una sola cuenta de Windows (como la del instalador).
+    #[doc(hidden)]
+    pub fn con_claves_de_usuario(mut self) -> Self {
+        self.claves_de_maquina = false;
+        self
+    }
+
+    /// ¿Las claves se cifran para cualquier cuenta de Windows de este PC? (n.º 885)
+    pub fn claves_de_maquina(&self) -> bool {
+        self.claves_de_maquina
     }
 
     pub fn raiz(&self) -> &Path {
@@ -429,6 +452,21 @@ pub fn ruta_de_datos(
     }
 }
 
+/// 0.4.3 (n.º 885): ¿los datos van junto al programa (`datos\` al lado, también con la marca [`PORTATIL`])? Es la
+/// carpeta que comparten las cuentas de Windows del PC (la de `instalar.cmd`); la del instalador, en la carpeta del
+/// usuario, es de una sola cuenta. Compara sin mirar mayúsculas, como Windows.
+pub fn junto_al_programa(raiz: &Path, programa: Option<&Path>) -> bool {
+    let Some(programa) = programa else {
+        return false;
+    };
+    let normal = |p: &Path| {
+        p.to_string_lossy()
+            .trim_end_matches(['\\', '/'])
+            .to_lowercase()
+    };
+    normal(raiz) == normal(&programa.join(NOMBRE))
+}
+
 /// 0.4.3 instalador: la carpeta del usuario de Windows (`USERPROFILE`), donde va `BuildDesk\datos`.
 pub fn casa() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE")
@@ -550,6 +588,31 @@ mod pruebas {
         assert_eq!(
             ruta_de_datos(None, Some(programa.clone()), Some("relativa".into())).unwrap(),
             programa.join("datos")
+        );
+    }
+
+    /// N.º 885: las claves son de máquina solo con los datos junto al programa (`datos\` al lado o la marca
+    /// «portátil», que da la misma carpeta); en la carpeta del usuario (el instalador) o en otra, de esa cuenta.
+    #[test]
+    fn claves_de_maquina_solo_con_los_datos_junto_al_programa() {
+        let programa = Path::new(r"C:\Programas\BuildDesk");
+        assert!(junto_al_programa(&programa.join("datos"), Some(programa)));
+        assert!(junto_al_programa(
+            Path::new(r"c:\programas\buildDesk\DATOS\"),
+            Some(programa)
+        ));
+        assert!(!junto_al_programa(
+            Path::new(r"C:\Users\alguien\BuildDesk\datos"),
+            Some(programa)
+        ));
+        assert!(!junto_al_programa(&programa.join("datos"), None));
+        let tmp = ::pruebas::carpeta();
+        assert!(Carpeta::en(tmp.path()).unwrap().claves_de_maquina());
+        assert!(
+            !Carpeta::en(tmp.path())
+                .unwrap()
+                .con_claves_de_usuario()
+                .claves_de_maquina()
         );
     }
 

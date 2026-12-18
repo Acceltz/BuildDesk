@@ -22,9 +22,10 @@ pub fn es_pdf(e: Pedido<'_>, relativa: String) -> R<bool> {
 pub async fn audios_a_texto(e: Pedido<'_>) -> R<AudiosYModelo> {
     use tablero::whisper;
     let d = e.datos()?;
+    let ubicado = whisper::ubicar(d.carpeta.raiz());
     let audios = datos::visor::estado_audios(
         d,
-        whisper::ubicar(d.carpeta.raiz()).is_some(),
+        ubicado.is_some(),
         whisper::MODELO_MALO.load(std::sync::atomic::Ordering::Relaxed),
         whisper::procesador_sirve(),
     )
@@ -32,7 +33,14 @@ pub async fn audios_a_texto(e: Pedido<'_>) -> R<AudiosYModelo> {
     Ok(AudiosYModelo {
         audios,
         modelo: crate::voz::vista(),
+        carpeta_modelo: ubicado.as_ref().and_then(|w| carpeta_del_modelo(&w.modelo)),
     })
+}
+
+/// N.º 888: la carpeta donde está de verdad el modelo (junto al programa o en los datos), para decirla tal cual si
+/// hay que borrarlo.
+fn carpeta_del_modelo(modelo: &std::path::Path) -> Option<String> {
+    modelo.parent().map(|c| c.display().to_string())
 }
 
 /// 0.4.3 instalador: lo de siempre y la bajada del modelo de voz.
@@ -41,6 +49,8 @@ pub struct AudiosYModelo {
     #[serde(flatten)]
     pub audios: datos::visor::EstadoAudios,
     pub modelo: crate::voz::Vista,
+    /// La carpeta del modelo que se usa (`None` si no está).
+    pub carpeta_modelo: Option<String>,
 }
 
 /// La ventana del Tablero solo navega dentro de la app. Si algo de un archivo ajeno (un PDF o una página dentro del
@@ -61,6 +71,25 @@ fn es_de_la_app(url: &tauri::Url) -> bool {
 
 #[cfg(test)]
 mod pruebas {
+    /// N.º 888: el aviso de «modelo dañado» dice la carpeta donde está de verdad: la de los datos o la de junto al
+    /// programa.
+    #[test]
+    fn el_modelo_danado_dice_su_carpeta() {
+        let tmp = ::pruebas::carpeta();
+        for carpeta in [
+            tablero::whisper::carpeta_bajada(tmp.path()),
+            tmp.path().join("programa").join("whisper"),
+        ] {
+            std::fs::create_dir_all(&carpeta).unwrap();
+            std::fs::write(carpeta.join(tablero::whisper::MODELO), b"x").unwrap();
+            let w = tablero::whisper::en(&carpeta).unwrap();
+            assert_eq!(
+                super::carpeta_del_modelo(&w.modelo).as_deref(),
+                Some(carpeta.display().to_string().as_str())
+            );
+        }
+    }
+
     #[test]
     fn la_ventana_solo_va_a_paginas_de_la_app() {
         for (url, vale) in [

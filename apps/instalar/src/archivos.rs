@@ -103,14 +103,18 @@ fn libre(programa: &Path, nombre: &str) -> PathBuf {
 
 /// Quita de `programa` lo que puso el instalador (y lo que dejaron las actualizaciones). Lo que no se puede borrar
 /// porque está abierto (el desinstalador mismo, o el conector si Claude Desktop lo tiene) se mueve a `apartar`
-/// (`datos\temporal`, que BuildDesk limpia). Nada más se toca: ni `datos` si estuviera al lado, ni archivos ajenos.
-/// La carpeta se borra solo si quedó vacía.
+/// (`datos\temporal`, que BuildDesk limpia) si la carpeta de datos existe; si no, se aparta como `.viejo` dentro de la
+/// misma carpeta del programa (n.º 889: desinstalar nunca crea carpetas nuevas en el perfil; la próxima
+/// desinstalación lo quita). Nada más se toca: ni `datos` si estuviera al lado, ni archivos ajenos. La
+/// carpeta se borra solo si quedó vacía.
 pub fn quitar(programa: &Path, apartar: &Path) -> Result<(), String> {
     let Ok(entradas) = fs::read_dir(programa) else {
         return Ok(());
     };
+    let hay_datos = apartar.parent().is_some_and(Path::is_dir);
+    let entradas: Vec<_> = entradas.flatten().collect();
     let mut quedan = Vec::new();
-    for e in entradas.flatten() {
+    for e in entradas {
         let nombre = e.file_name().to_string_lossy().to_string();
         let nuestro = PROGRAMAS
             .iter()
@@ -122,8 +126,12 @@ pub fn quitar(programa: &Path, apartar: &Path) -> Result<(), String> {
         if fs::remove_file(e.path()).is_ok() {
             continue;
         }
-        let _ = fs::create_dir_all(apartar);
-        let destino = apartar.join(format!("{}-{nombre}", std::process::id()));
+        let destino = if hay_datos {
+            let _ = fs::create_dir_all(apartar);
+            apartar.join(format!("{}-{nombre}", std::process::id()))
+        } else {
+            libre(programa, &nombre)
+        };
         if fs::rename(e.path(), &destino).is_err() {
             quedan.push(nombre);
         }
@@ -291,6 +299,78 @@ mod pruebas {
         quitar(&solo, &apartar).unwrap();
         assert!(!solo.exists());
         assert!(quitar(&tmp.path().join("no-existe"), &apartar).is_ok());
+        assert!(!apartar.exists(), "sin datos no crea datos\\temporal");
+    }
+
+    /// El programa puesto en memoria como lo pone Windows al correrlo.
+    fn en_memoria(ruta: &Path) -> windows::Win32::System::Memory::MEMORY_MAPPED_VIEW_ADDRESS {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::System::Memory::{
+            CreateFileMappingW, FILE_MAP_READ, MapViewOfFile, PAGE_READONLY, SEC_IMAGE,
+        };
+        let f = fs::File::open(ruta).unwrap();
+        // SAFETY: el archivo está abierto durante la llamada; el mapeo se cierra y la vista queda hasta UnmapViewOfFile.
+        unsafe {
+            let mapeo = CreateFileMappingW(
+                HANDLE(f.as_raw_handle()),
+                None,
+                PAGE_READONLY | SEC_IMAGE,
+                0,
+                0,
+                windows::core::PCWSTR::null(),
+            )
+            .unwrap();
+            let vista = MapViewOfFile(mapeo, FILE_MAP_READ, 0, 0, 0);
+            assert!(!vista.Value.is_null());
+            CloseHandle(mapeo).unwrap();
+            vista
+        }
+    }
+
+    /// N.º 889: lo abierto (aquí, un archivo con el candado de Windows tomado) se aparta en la carpeta de datos solo si
+    /// esa carpeta existe; si no, dentro de la del programa, sin crear `datos\temporal`.
+    #[test]
+    fn lo_abierto_se_aparta_sin_crear_carpetas_nuevas() {
+        let tmp = ::pruebas::carpeta();
+        for con_datos in [false, true] {
+            let raiz = tmp.path().join(if con_datos { "con" } else { "sin" });
+            let programa = raiz.join("BuildDesk");
+            escribir(&programa.join("BuildDesk.exe"), b"x");
+            // Un programa de verdad (el de esta prueba, hecho aquí), para ponerlo en memoria como programa.
+            fs::copy(
+                std::env::current_exe().unwrap(),
+                programa.join("desinstalar.exe"),
+            )
+            .unwrap();
+            let datos = raiz.join("datos");
+            if con_datos {
+                fs::create_dir_all(&datos).unwrap();
+            }
+            // En memoria, como el desinstalador mientras corre: Windows no deja borrarlo, sí cambiarle el nombre.
+            let vista = en_memoria(&programa.join("desinstalar.exe"));
+            assert!(fs::remove_file(programa.join("desinstalar.exe")).is_err());
+            let r = quitar(&programa, &datos.join("temporal"));
+            // SAFETY: la vista la abrió `en_memoria` y se cierra una vez.
+            unsafe { windows::Win32::System::Memory::UnmapViewOfFile(vista).unwrap() };
+            r.unwrap();
+            assert!(!programa.join("BuildDesk.exe").exists());
+            assert!(!programa.join("desinstalar.exe").exists());
+            if con_datos {
+                assert_eq!(fs::read_dir(datos.join("temporal")).unwrap().count(), 1);
+            } else {
+                assert!(!datos.exists(), "no crea la carpeta de datos");
+                let quedan: Vec<_> = fs::read_dir(&programa)
+                    .unwrap()
+                    .flatten()
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .collect();
+                assert_eq!(quedan, ["desinstalar.exe.viejo"]);
+                // La próxima vez se quita.
+                quitar(&programa, &datos.join("temporal")).unwrap();
+                assert!(!programa.exists());
+            }
+        }
     }
 
     #[test]

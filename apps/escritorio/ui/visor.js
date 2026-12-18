@@ -295,7 +295,7 @@ async function confAudios() {
           : !a.instalado
             ? modeloDeVoz(a.modelo) // 0.4.3 instalador: se baja solo
             : a.danado
-              ? `<div class="nota mb">El modelo de voz está dañado o incompleto y no se pudo cargar. Cierre BuildDesk, borre la carpeta «whisper» de sus datos y vuelva a abrirlo: se baja otra vez solo.</div>`
+              ? `<div class="nota mb">El modelo de voz está dañado o incompleto y no se pudo cargar. Cierre BuildDesk, borre la carpeta ${a.carpeta_modelo ? `<b>${esc(a.carpeta_modelo)}</b>` : "«whisper» (junto al programa o en sus datos)"} y vuelva a abrirlo: se baja otra vez solo, a sus datos.</div>`
               : `<div class="info mb"><span class="pill OK">Listo</span> Modelo de voz: listo.</div>`
       }
       <table><tbody>

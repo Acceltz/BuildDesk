@@ -67,8 +67,9 @@ docs/contexto/    00-LEEME-PRIMERO (estado e historia), 08-decisiones, 09-licenc
 crates/pruebas    solo para las pruebas: ::pruebas::carpeta()
 crates/nucleo     lo común: carpeta.rs (datos\ y datos\temporal; `dentro`, la única revisión de «¿esta ruta de la base
                   queda dentro de datos?»), texto.rs (`plano`/`simple`: la única forma de quitar tildes, «Muñoz» =
-                  «Munoz»; `invisible`), config.rs (config.toml), claves.rs (DPAPI de la máquina: cualquier
-                  cuenta de Windows del PC las lee; las de antes se pasan solas al abrir), base.rs
+                  «Munoz»; `invisible`), config.rs (config.toml), claves.rs (DPAPI de la máquina, que
+                  lee cualquier cuenta de Windows del PC, solo con `datos\` junto al programa; en la carpeta del
+                  usuario, la del instalador, DPAPI de esa cuenta; `Carpeta::claves_de_maquina`), base.rs
                   (tablero.db) y migraciones/, respaldo.rs, registro.rs, dias_habiles.rs (con festivos; `Calendario`
                   es la única cuenta de días hábiles), disco.rs (espacio libre; `tamano`), etiquetas.rs (y sus
                   reglas; `ES_PERSONAL_SQL`, «Personal» igual en toda consulta), busqueda.rs (FTS5), personas.rs
@@ -101,7 +102,7 @@ apps/escritorio   BuildDesk.exe (Tauri 2): src/main.rs (la ventana; corre el ser
                   clave.rs (y clave/con_windows.rs), actualizar.rs y actualizar/prueba.rs (la versión a prueba y la
                   vuelta atrás), avisos.rs (`mostrar_con`: todo aviso pasa por ahí, con el interruptor) y avisar.rs,
                   otra_cuenta.rs (BuildDesk abierto en la otra cuenta de Windows), voz.rs (baja el modelo de voz a
-                  datos\whisper), vincular.rs, elegir.rs, importar.rs; src/datos.rs y src/datos/<tema>.rs lo que pide la pantalla (con
+                  datos\whisper, a medias como `.parcial`), vincular.rs, elegir.rs, importar.rs; src/datos.rs y src/datos/<tema>.rs lo que pide la pantalla (con
                   sus pruebas, armadas con `Datos::de_prueba`), src/comandos_<tema>.rs sus comandos
   ui/             la pantalla (HTML/CSS/JS sin npm). Antes de todo: clave.html, clave.js, guardia.js. Marco:
                   index.html, marco.js, app.js, sistema.js, botones.js, menu.js, vida.js. Secciones: hoy.js,
@@ -115,7 +116,8 @@ apps/escritorio   BuildDesk.exe (Tauri 2): src/main.rs (la ventana; corre el ser
                   ayudante.css, uso_claude.css, documentos.css (las clases doc-* las escribe Rust)
   tests/          pantalla.rs (vistas, orden de los archivos, partes de Sistema…) y nombre.rs
 apps/instalar     BuildDesk-instalar.exe: instala por usuario, sin administrador, en %LOCALAPPDATA%\Programs\BuildDesk
-                  (accesos, «Aplicaciones instaladas», WebView2 si falta); el desinstalador nunca borra los datos
+                  (accesos, «Aplicaciones instaladas», WebView2 si falta: solo se corre con firma de Microsoft,
+                  `WinVerifyTrust`); el desinstalador nunca borra los datos ni crea carpetas en el perfil
 ```
 
 ## La pantalla
@@ -222,11 +224,13 @@ solo al tocar el botón; todo otro programa externo va con `CREATE_NO_WINDOW`.
   `*.llave`** (`programa.rs`, n.º 770). `cerrar` (main.rs) corre una sola vez (`CERRANDO_APP`): cerrar la ventana
   mientras tanto solo espera (n.º 771).
 - **La versión nueva queda a prueba** (`src/actualizar/prueba.rs`, 0.4.3, marca en `datos\actualizar.json`): si no
-  abre bien dos veces seguidas, al tercer intento vuelve sola a la anterior (salvo que ya haya puesto al día la base:
+  abre bien dos veces seguidas, al tercer intento vuelve sola a la anterior (no cuentan la carpeta tomada por otro
+  BuildDesk, de esta o de la otra cuenta de Windows, ni cerrarla mientras todavía abre) (salvo que ya haya puesto al día la base:
   entonces avisa «Hay que instalar a mano»); los `.viejo` se borran solo cuando la nueva abrió bien. Antes de soltar el
   cambio, la versión que se va prueba los programas nuevos con `BuildDesk.exe --probar-arranque` (sin ventana ni datos):
   **toda versión desde la 0.4.3 tiene que entender ese argumento** y contestar en seguida. Al abrir una versión nueva,
-  Hoy dice qué cambió (las notas de su fila del 00-LEEME, sin los números de decisión).
+  Hoy dice qué cambió (las notas de su fila del 00-LEEME, sin los números de decisión), en lista: **la fila de cada
+  versión separa sus puntos con « · »**, uno corto por cosa que gana el usuario (n.º 891).
 
 ## WhatsApp
 
@@ -364,7 +368,7 @@ otra conversación; al borrar un chat o un correo se van las acciones que los no
 
 ## Entorno
 
-Windows 10/11, Rust (edición 2024, con clippy y rustfmt), Visual Studio Build Tools con C++ y WebView2. Desde la 0.4.3
-las claves van cifradas con DPAPI de la máquina: las lee cualquier cuenta de Windows de este PC (pedido del usuario),
-no otro PC. Dos cuentas abren el mismo BuildDesk y los mismos datos, uno a la vez (`otra_cuenta.rs`). Lo propio de cada PC (dónde está Rust,
+Windows 10/11, Rust (edición 2024, con clippy y rustfmt), Visual Studio Build Tools con C++ y WebView2. Desde la 0.4.3,
+con `datos\` junto al programa, las claves van cifradas con DPAPI de la máquina: las lee cualquier cuenta de Windows de
+este PC (pedido del usuario), no otro PC; con los datos en la carpeta del usuario (el instalador), solo esa cuenta. Dos cuentas abren el mismo BuildDesk y los mismos datos, uno a la vez (`otra_cuenta.rs`). Lo propio de cada PC (dónde está Rust,
 rutas, cuentas de Windows) va en `CLAUDE.local.md`, que no se sube al repositorio.

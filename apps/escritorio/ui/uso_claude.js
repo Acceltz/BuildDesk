@@ -45,6 +45,9 @@ const nombreQuien = (g) => (g.clave === "terminal" ? `Terminal · ${g.carpeta ||
 // Una fecha ISO como «lunes 21 de diciembre, 3:00 p. m.».
 const cuandoLargo = (iso) => (iso ? new Date(iso).toLocaleString("es-CO", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }) : "");
 
+// Un solo punto al final: «3:00 p. m.» ya termina en punto.
+const cerrarFrase = (t) => (t.endsWith(".") ? t : `${t}.`);
+
 // ---------------------------------------------------------------- la línea «Claude» del pie
 
 async function pintarPieClaude() {
@@ -104,7 +107,7 @@ async function verUsoClaude() {
     })
     .join("");
   const limite = pie?.porcentaje != null && (!u.cuenta || u.cuenta === u.actual)
-    ? `<p class="small">Límite semanal del plan (${esc(pie.nombre)}): <b>${decimalES(pie.porcentaje, 1)} % usado</b>${pie.renueva ? `; se renueva el ${esc(cuandoLargo(pie.renueva))}` : ""}. Lo dijo Claude Code el ${esc(cuandoLargo(pie.visto))}.</p>`
+    ? `<p class="small">Límite semanal del plan (${esc(pie.nombre)}): <b>${decimalES(pie.porcentaje, 1)} % usado</b>${pie.renueva ? esc(cerrarFrase(`; se renueva el ${cuandoLargo(pie.renueva)}`)) : "."} ${esc(cerrarFrase(`Lo dijo Claude Code el ${cuandoLargo(pie.visto)}`))}</p>`
     : "";
   $("vista").innerHTML = `
     <div class="card uso">

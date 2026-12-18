@@ -8,6 +8,11 @@
 //! ([`pasar_a_maquina`]).
 //!
 //! Un archivo de máquina empieza con [`MAQUINA`] y sigue el blob de DPAPI; uno de antes (de usuario) es el blob solo.
+//!
+//! Revisión de la 0.4.3 (n.º 885): el alcance de máquina solo cuando los datos van junto al programa (la carpeta que
+//! usan varias cuentas, [`Carpeta::claves_de_maquina`]). En la carpeta del usuario (la del instalador) se guardan con
+//! el alcance de esa cuenta, como antes: con el de máquina, quien se lleve el PC (o el disco, si no está cifrado con
+//! BitLocker) podría abrirlas sin la clave de Windows. Descifrar abre siempre las dos formas.
 
 use std::fs;
 use std::io::Write;
@@ -35,6 +40,15 @@ pub fn cifrar(datos: &[u8]) -> Resultado<Vec<u8>> {
     let mut salida = MAQUINA.to_vec();
     salida.extend(proteger(datos, true)?);
     Ok(salida)
+}
+
+/// Cifra como corresponde a la carpeta: de máquina si los datos van junto al programa, si no solo para esta cuenta.
+pub fn cifrar_para(carpeta: &Carpeta, datos: &[u8]) -> Resultado<Vec<u8>> {
+    if carpeta.claves_de_maquina() {
+        cifrar(datos)
+    } else {
+        proteger(datos, false)
+    }
 }
 
 /// Cifra con DPAPI: para la máquina o (como antes de la 0.4.3) solo para la cuenta de Windows de ahora.
@@ -145,7 +159,7 @@ fn anterior(destino: &Path) -> PathBuf {
 /// (la llave de Microsoft se reescribe cada pocos minutos; 4.4b, punto 7).
 pub fn guardar(carpeta: &Carpeta, nombre: &str, secreto: &str) -> Resultado<()> {
     let destino = ruta(carpeta, nombre)?;
-    let cifrado = cifrar(secreto.as_bytes())?;
+    let cifrado = cifrar_para(carpeta, secreto.as_bytes())?;
     let temporal = destino.with_extension("bin.nuevo");
     let mut f = fs::File::create(&temporal).map_err(archivo(&temporal))?;
     f.write_all(&cifrado).map_err(archivo(&temporal))?;
@@ -206,6 +220,10 @@ const PASANDO: &str = ".pasando";
 /// de Windows, o dañadas) no se tocan.
 pub fn pasar_a_maquina(carpeta: &Carpeta) -> Paso {
     let mut paso = Paso::default();
+    // N.º 885: en la carpeta de una sola cuenta (la del instalador) se quedan como están.
+    if !carpeta.claves_de_maquina() {
+        return paso;
+    }
     let Ok(entradas) = fs::read_dir(carpeta.claves()) else {
         return paso;
     };
@@ -396,6 +414,35 @@ mod pruebas {
             2,
             "sin restos"
         );
+    }
+
+    /// N.º 885: con los datos en la carpeta del usuario (el instalador) las claves son solo de esa cuenta de Windows,
+    /// no se pasan a la máquina, y se leen igual las de máquina que ya hubiera (por ejemplo, copiadas a mano).
+    #[test]
+    fn en_la_carpeta_del_usuario_las_claves_son_de_esa_cuenta() {
+        let tmp = ::pruebas::carpeta();
+        let carpeta = Carpeta::en(tmp.path()).unwrap().con_claves_de_usuario();
+        guardar(&carpeta, "correo-solo@ejemplo.invalid", SECRETO).unwrap();
+        let principal = ruta(&carpeta, "correo-solo@ejemplo.invalid").unwrap();
+        assert!(es_de_usuario(&fs::read(&principal).unwrap()));
+        assert_eq!(
+            leer(&carpeta, "correo-solo@ejemplo.invalid").unwrap(),
+            SECRETO
+        );
+        assert_eq!(pasar_a_maquina(&carpeta), Paso::default());
+        assert!(es_de_usuario(&fs::read(&principal).unwrap()), "no se pasa");
+        fs::write(ruta(&carpeta, "de-maquina").unwrap(), cifrar(b"m").unwrap()).unwrap();
+        assert_eq!(
+            leer(&carpeta, "de-maquina").unwrap(),
+            "m",
+            "las dos formas se abren"
+        );
+        // Junto al programa (la de siempre): de máquina.
+        let comun = Carpeta::en(tmp.path().join("otra")).unwrap();
+        guardar(&comun, "c", SECRETO).unwrap();
+        assert!(!es_de_usuario(
+            &fs::read(ruta(&comun, "c").unwrap()).unwrap()
+        ));
     }
 
     /// 0.4.3: una clave que no se abre aquí (dañada, o de la otra cuenta de Windows) no se toca, y lo que quedó a

@@ -223,7 +223,6 @@ pub async fn borrar_de_chat(d: &Datos, f: &Filtro) -> R<Libera> {
     tx.commit().await.map_err(texto)?;
     let mut hecho = sumar(&filas);
     let mut fallidas = std::collections::BTreeSet::new();
-    let mut quitados = Vec::new();
     let rutas: std::collections::BTreeSet<&str> =
         filas.iter().map(|(_, r, _)| r.as_str()).collect();
     for ruta in &rutas {
@@ -231,11 +230,8 @@ pub async fn borrar_de_chat(d: &Datos, f: &Filtro) -> R<Libera> {
             continue;
         };
         match std::fs::remove_file(&archivo) {
-            Ok(()) => {
-                tablero::borrar::quitar_vacias(d.carpeta.raiz(), &archivo);
-                quitados.push(ruta.to_string());
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => quitados.push(ruta.to_string()),
+            Ok(()) => tablero::borrar::quitar_vacias(d.carpeta.raiz(), &archivo),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
                 tracing::warn!(
                     "No se pudo borrar un archivo de WhatsApp para liberar espacio: {e}"
@@ -244,8 +240,8 @@ pub async fn borrar_de_chat(d: &Datos, f: &Filtro) -> R<Libera> {
             }
         }
     }
-    // 0.4.3: lo borrado tampoco se queda en la copia semanal, como al borrar un chat (n.º 404-436).
-    tablero::borrar::quitar_de_las_copias(&d.carpeta, &quitados);
+    // N.º 451 (y 882): la copia semanal NO se toca: es el respaldo de lo que se borra para liberar espacio (WhatsApp
+    // puede no volver a dar las fotos viejas). Solo borrar un chat o una cuenta la limpia.
     if !fallidas.is_empty() {
         let mut volver = 0;
         let mut bytes = 0;
@@ -357,7 +353,9 @@ mod pruebas {
     }
 
     #[tokio::test]
-    async fn lo_borrado_de_un_chat_sale_tambien_de_la_copia_semanal() {
+    /// N.º 451 y 882: «Borrar archivos» de un chat libera espacio en el PC, pero la copia semanal se queda entera (es
+    /// el respaldo de lo borrado; WhatsApp puede no volver a dar las fotos viejas).
+    async fn borrar_archivos_de_un_chat_no_toca_la_copia_semanal() {
         let tmp = ::pruebas::carpeta();
         let usb = ::pruebas::carpeta();
         let copia = usb.path().join(nucleo::respaldo::CARPETA_EXTERNA);
@@ -380,10 +378,22 @@ mod pruebas {
             etiqueta_id: None,
         };
         borrar_de_chat(&d, &fotos).await.unwrap();
-        assert!(!copia.join("whatsapp/medios/a/2026-01/foto.jpg").exists());
         assert!(
-            copia.join("whatsapp/medios/a/2026-01/comun.jpg").exists(),
-            "la que también está en otro chat se queda en la copia"
+            !d.carpeta
+                .raiz()
+                .join("whatsapp/medios/a/2026-01/foto.jpg")
+                .exists(),
+            "en el PC sí se borra"
+        );
+        for r in [
+            "whatsapp/medios/a/2026-01/foto.jpg",
+            "whatsapp/medios/a/2026-01/comun.jpg",
+        ] {
+            assert_eq!(std::fs::read(copia.join(r)).unwrap(), b"copia", "{r}");
+        }
+        assert!(
+            !d.carpeta.respaldos().join("copia-por-quitar.txt").exists(),
+            "ni queda anotado para quitarse después"
         );
     }
 

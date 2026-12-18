@@ -443,12 +443,20 @@ pub fn pagina(url: &tauri::Url) {
 
 /// La carpeta de datos no se pudo abrir porque otro BuildDesk la tiene (otra cuenta de Windows): no se cuenta.
 pub fn si_tomada(e: &anyhow::Error) {
-    if matches!(
-        e.downcast_ref::<nucleo::Error>(),
-        Some(nucleo::Error::ServicioYaCorriendo(_))
-    ) {
+    if tomada(e) {
         NO_CONTAR.store(true, Ordering::SeqCst);
     }
+}
+
+/// ¿La carpeta la tenía otro BuildDesk? De esta cuenta de Windows (`ServicioYaCorriendo`) o de la otra
+/// (`otra_cuenta::EnOtraCuenta`, n.º 883): no es culpa de la versión.
+pub fn tomada(e: &anyhow::Error) -> bool {
+    matches!(
+        e.downcast_ref::<nucleo::Error>(),
+        Some(nucleo::Error::ServicioYaCorriendo(_))
+    ) || e
+        .downcast_ref::<crate::otra_cuenta::EnOtraCuenta>()
+        .is_some()
 }
 
 /// Al terminar de abrir la carpeta: con el servicio andando, espera la página y 60 segundos; si no se cayó, abrió bien.
@@ -473,23 +481,52 @@ pub fn al_arrancar(ok: bool, caido: Arc<Mutex<Option<String>>>) {
 }
 
 /// Al salir. Cerrado en orden con la página y el servicio: abrió bien (el usuario solo cerró antes del minuto). Con la
-/// carpeta tomada por otro BuildDesk: el intento no cuenta. Lo demás (se cerró sin quedar bien) queda contado.
-pub fn al_salir(cerrado_bien: bool) {
+/// carpeta tomada por otro BuildDesk, o cerrada por el usuario mientras todavía abría (`abriendo`: la carpeta no
+/// terminó de abrirse, sin falla; por ejemplo mientras la primera apertura pone al día la base, n.º 884): el intento no
+/// cuenta. Lo demás (no pudo abrir la carpeta, o se cayó) queda contado.
+pub fn al_salir(cerrado_bien: bool, abriendo: bool) {
     if CONFIRMADA.load(Ordering::SeqCst) {
         return;
     }
     let Some((datos, _)) = LUGAR.get() else {
         return;
     };
-    if cerrado_bien && PAGINA.load(Ordering::SeqCst) && SERVICIO.load(Ordering::SeqCst) {
-        confirmar();
-    } else if NO_CONTAR.load(Ordering::SeqCst) {
-        let version = version();
-        cambiar(datos, |m| {
-            if let Some(p) = m.a_prueba.as_mut().filter(|p| p.version == version) {
-                p.intentos = p.intentos.saturating_sub(1);
-            }
-        });
+    let que = al_salir_que(
+        cerrado_bien && PAGINA.load(Ordering::SeqCst) && SERVICIO.load(Ordering::SeqCst),
+        NO_CONTAR.load(Ordering::SeqCst) || abriendo,
+    );
+    match que {
+        AlSalir::Confirmar => confirmar(),
+        AlSalir::Descontar => {
+            let version = version();
+            cambiar(datos, |m| descontar(m, &version));
+        }
+        AlSalir::Contado => {}
+    }
+}
+
+/// Lo que se hace al salir (sin tocar archivos, para las pruebas).
+#[derive(Debug, PartialEq)]
+pub enum AlSalir {
+    Confirmar,
+    Descontar,
+    Contado,
+}
+
+pub fn al_salir_que(abrio_bien: bool, no_contar: bool) -> AlSalir {
+    if abrio_bien {
+        AlSalir::Confirmar
+    } else if no_contar {
+        AlSalir::Descontar
+    } else {
+        AlSalir::Contado
+    }
+}
+
+/// El intento de este proceso no cuenta.
+pub fn descontar(m: &mut Marca, version: &str) {
+    if let Some(p) = m.a_prueba.as_mut().filter(|p| p.version == version) {
+        p.intentos = p.intentos.saturating_sub(1);
     }
 }
 
@@ -710,6 +747,57 @@ mod pruebas {
             fs::write(programa.join(format!("{p}.viejo")), format!("viejo {p}")).unwrap();
         }
         programa
+    }
+
+    /// N.º 883: la carpeta tomada por otro BuildDesk, de esta cuenta de Windows o de la otra, no cuenta como intento.
+    #[test]
+    fn la_carpeta_tomada_en_esta_o_en_la_otra_cuenta_no_cuenta() {
+        let de_esta: anyhow::Error = nucleo::Error::ServicioYaCorriendo("x".into()).into();
+        let de_la_otra: anyhow::Error = crate::otra_cuenta::EnOtraCuenta("Otra".into()).into();
+        assert!(tomada(&de_esta));
+        assert!(tomada(&de_la_otra));
+        assert!(
+            tomada(&de_la_otra.context("al abrir")),
+            "aunque venga envuelto"
+        );
+        assert!(!tomada(&anyhow::anyhow!("la base está dañada")));
+        assert_eq!(al_salir_que(false, true), AlSalir::Descontar);
+        assert_eq!(al_salir_que(false, false), AlSalir::Contado);
+        assert_eq!(al_salir_que(true, true), AlSalir::Confirmar);
+    }
+
+    /// N.º 884: la primera apertura de la 0.4.3 (después de la 0.4.2) pone al día la base mientras dice «Abriendo
+    /// BuildDesk…». Si el usuario la cierra dos veces en ese rato, al tercer intento sigue abriendo: no vuelve atrás
+    /// ni sale «Hay que instalar a mano».
+    #[test]
+    fn cerrarla_mientras_abre_no_cuenta_como_intento() {
+        let tmp = ::pruebas::carpeta();
+        let programa = programa_con_viejos(tmp.path());
+        let mut m = Marca::default();
+        for _ in 0..2 {
+            assert_eq!(
+                decidir_al_abrir(&mut m, &programa, "0.4.3", true, |_| Some(true)),
+                AlAbrir::Seguir
+            );
+            // El usuario cerró la ventana antes de que la carpeta terminara de abrirse.
+            assert_eq!(al_salir_que(false, true), AlSalir::Descontar);
+            descontar(&mut m, "0.4.3");
+        }
+        assert_eq!(
+            decidir_al_abrir(&mut m, &programa, "0.4.3", true, |_| Some(true)),
+            AlAbrir::Seguir,
+            "al tercer intento sigue abriendo"
+        );
+        assert_eq!(m.sin_volver, None);
+        assert_eq!(m.a_prueba.as_ref().unwrap().intentos, 1);
+        // Una de verdad sin abrir (contada) sí llega a «instalar a mano» al tercer intento, como antes.
+        let mut m = Marca::default();
+        decidir_al_abrir(&mut m, &programa, "0.4.3", true, |_| Some(true));
+        decidir_al_abrir(&mut m, &programa, "0.4.3", true, |_| Some(true));
+        assert!(matches!(
+            decidir_al_abrir(&mut m, &programa, "0.4.3", true, |_| Some(true)),
+            AlAbrir::Avisar(_)
+        ));
     }
 
     fn a_prueba(intentos: u32) -> Marca {
@@ -1068,5 +1156,21 @@ mod pruebas {
             "falta la fila de esta versión en 00-LEEME-PRIMERO.md"
         );
         assert!(!n.contains("**") && !n.contains('`'));
+    }
+
+    /// N.º 891: las notas de la 0.4.3 van en puntos cortos, separados con « · » (la tarjeta de Hoy los muestra en
+    /// lista), sin los números de decisión.
+    #[test]
+    fn las_notas_de_la_0_4_3_van_en_puntos_cortos() {
+        let n = notas_del_leeme(LEEME, "0.4.3");
+        let puntos: Vec<&str> = n.split(" · ").collect();
+        assert!(puntos.len() >= 10, "{n}");
+        for p in &puntos {
+            assert!(
+                !p.trim().is_empty() && p.chars().count() <= 260,
+                "punto largo o vacío: {p}"
+            );
+        }
+        assert!(!n.contains("n.º"));
     }
 }

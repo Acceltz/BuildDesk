@@ -5745,8 +5745,9 @@ donde debe» e «imagina que todos los usuarios son novatos». Sin migración.
     config.toml, el `--add-dir`, las `additionalDirectories` de Claude Desktop y ese aviso. Un config.toml viejo con la
     línea abre igual y al guardarse ya no la tiene (con prueba). Nadie pierde permisos.
 
-871. *Versión 0.4.3, limpieza.* **«Borrar archivos» de un chat los quita también de la copia semanal** (2.10), como ya
-    pasaba al borrar un chat o una cuenta (n.º 404-436): `borrar::quitar_de_las_copias`, la misma para los dos caminos.
+871. *Versión 0.4.3, limpieza.* (Ya no vale: se deshizo en la revisión, n.º 882; choca con el n.º 451, la copia
+    es el respaldo de lo que se borra para liberar espacio.) **«Borrar archivos» de un chat los quita también de la
+    copia semanal** (2.10), como ya pasaba al borrar un chat o una cuenta (n.º 404-436): `borrar::quitar_de_las_copias`, la misma para los dos caminos.
     Lo que no se pudo quitar (disco desconectado) queda anotado y se quita en la próxima copia. Lo que sigue en otro
     chat no se toca. Con prueba.
 
@@ -5815,3 +5816,86 @@ donde debe» e «imagina que todos los usuarios son novatos». Sin migración.
     usando; nada pasa a `%USERPROFILE%`), queda a prueba sola (n.º 831) y en Hoy dice qué trajo (las notas de su
     fila del 00-LEEME, sin los números de decisión). Al abrir pone la base al día (migraciones 0043 y 0044), así que si
     no abriera bien no puede volver a la 0.4.2 sola: avisa «Hay que instalar a mano» (n.º 830).
+
+### 0.4.3: Arreglos de la revisión
+
+882. *Versión 0.4.3, revisión.* **«Borrar archivos» de un chat ya no borra la copia semanal** (se deshace el n.º 871).
+    Choca con el n.º 451: la copia semanal es justamente el respaldo de lo que se borra para liberar espacio (WhatsApp
+    puede no volver a dar las fotos viejas). Solo borrar un chat entero o una cuenta la limpia, como antes.
+    `quitar_de_las_copias` queda privada del borrado. Prueba: `borrar_archivos_de_un_chat_no_toca_la_copia_semanal`.
+
+883. *Versión 0.4.3, revisión.* **La carpeta abierta en la otra cuenta de Windows no cuenta como intento fallido** de
+    una versión a prueba (n.º 829), igual que cuando la tiene otro BuildDesk de esta cuenta: `prueba::tomada` reconoce
+    también `otra_cuenta::EnOtraCuenta`. Prueba: `la_carpeta_tomada_en_esta_o_en_la_otra_cuenta_no_cuenta`.
+
+884. *Versión 0.4.3, revisión.* **Cerrar BuildDesk mientras todavía abre no cuenta como intento fallido.** La primera
+    apertura de la 0.4.3 pone al día la base mientras dice «Abriendo BuildDesk…»; si el usuario, impaciente, la cierra
+    dos veces, antes salía «Hay que instalar a mano» al tercer intento. Ahora `al_salir` descuenta el intento cuando
+    la carpeta no terminó de abrirse y no hubo falla (`e.datos` sin poner y sin `caido`). Lo que sí cuenta: no poder
+    abrir la carpeta (error), caerse (el proceso muere sin pasar por `al_salir`) o cerrarse sin que la página o el
+    servicio quedaran bien. Lo que se acepta: una versión que se quede colgada para siempre al abrir no vuelve sola a
+    la anterior si el usuario la cierra cada vez; nunca pierde datos y el usuario puede instalar otra. Prueba:
+    `cerrarla_mientras_abre_no_cuenta_como_intento`.
+
+885. *Versión 0.4.3, revisión.* **Las claves son de la máquina solo con los datos junto al programa** (`datos\` al lado
+    o la marca `portatil`), que es la carpeta que comparten las cuentas de Windows (n.º 808 y siguientes). Con los
+    datos en `%USERPROFILE%\BuildDesk\datos` (el instalador) cada cuenta de Windows tiene sus propios datos, así que se
+    cifran con DPAPI de esa cuenta, como antes de la 0.4.3, y no se pasan a la máquina. El riesgo que se evita: con
+    DPAPI de máquina, quien se lleve el PC, o solo el disco si no está cifrado con BitLocker, puede abrir las claves de
+    los correos sin saber la clave de Windows de nadie (le basta con arrancar ese Windows). Junto al programa se
+    acepta ese riesgo porque lo pidió el usuario para no reconectar en la otra cuenta. Descifrar sigue abriendo las dos
+    formas, así que mover los datos de un sitio al otro no pierde nada (las de usuario que lleguen junto al programa se
+    pasan a la máquina al abrir en la cuenta que las guardó). `Carpeta::claves_de_maquina` lo decide con
+    `carpeta::junto_al_programa`. Pruebas: `en_la_carpeta_del_usuario_las_claves_son_de_esa_cuenta`,
+    `claves_de_maquina_solo_con_los_datos_junto_al_programa`.
+
+886. *Versión 0.4.3, revisión.* **El instalador solo corre el WebView2 que baja si lo firmó Microsoft.** Antes de
+    abrirlo, `WinVerifyTrust` revisa que la firma Authenticode sea válida (con la cadena y su revocación) y el nombre
+    del firmante debe ser «Microsoft Corporation»; si no, lo borra sin abrirlo y dice «Baje WebView2 de la página de
+    Microsoft…». Además se baja con WinINet sin la caché de Internet Explorer (`INTERNET_FLAG_NO_CACHE_WRITE` y
+    `INTERNET_FLAG_RELOAD`) en vez de `URLDownloadToFileW`, que guardaba una copia en esa caché y podía devolver una
+    vieja; solo https y con tope de 64 MB. Pruebas: `solo_se_corre_lo_que_firmo_microsoft` (con el programa de la misma
+    prueba, sin firma, hecho aquí: nada de internet; y el `msedge.exe` del PC, que sí pasa) y `solo_se_baja_por_https`.
+
+887. *Versión 0.4.3, revisión.* **El modelo de voz bajado a medias ya no se pierde si la bajada tarda más de un día.**
+    Estaba en `datos\temporal\modelo-voz`, y `limpiar_temporal` borra lo que lleva un día sin tocarse (mirando la fecha
+    de la carpeta, que no cambia al seguir escribiendo el archivo). Ahora va a `datos\whisper\<modelo>.parcial`, fuera
+    del temporal; `whisper::en` nunca toma un `.parcial` como modelo, y solo se le quita el `.parcial` después de
+    revisar tamaño y sha256 (como antes). La copia completa no lo lleva (`datos\whisper` se queda, n.º 880). Prueba:
+    `lo_bajado_a_medias_aguanta_la_limpieza_del_temporal`.
+
+888. *Versión 0.4.3, revisión.* **El aviso de «modelo de voz dañado» dice la carpeta donde está de verdad** (junto al
+    programa o en los datos): `audios_a_texto` la manda en `carpeta_modelo` y la pantalla la escribe tal cual. Prueba:
+    `el_modelo_danado_dice_su_carpeta`.
+
+889. *Versión 0.4.3, revisión.* **Desinstalar no crea carpetas en el perfil.** Lo que no se puede borrar porque está
+    abierto (el desinstalador mismo) se aparta en `datos\temporal` solo si la carpeta de datos existe; si no (quien
+    instaló y nunca abrió BuildDesk), se aparta como `.viejo` dentro de la carpeta del programa (pesa poco; lo quita la
+    próxima desinstalación). Prueba: `lo_abierto_se_aparta_sin_crear_carpetas_nuevas` (pone un programa en
+    memoria como Windows lo pone al correrlo: no deja borrarlo, sí cambiarle el nombre).
+
+890. *Versión 0.4.3, revisión.* **El límite semanal de Claude termina con un solo punto.** En Sistema › Costos y
+    plazos decía «… 3:00 p. m..»: la hora ya termina en punto. `cerrarFrase` (uso_claude.js) solo pone el punto si
+    falta, igual que `conPunto` en los avisos.
+
+891. *Versión 0.4.3, revisión.* **Lo que trae una versión se lee en puntos cortos.** La tarjeta «BuildDesk se
+    actualizó» de Hoy mostraba la fila del 00-LEEME como un solo párrafo largo, difícil para quien empieza. Ahora la
+    fila separa cada punto con « · » (un punto por cosa que gana el usuario); `notas_del_leeme` y `publicar.py` lo dejan
+    tal cual, así que también llega así en `latest.json`, y la pantalla (`puntosNotas`, actualizar.js) lo muestra como
+    lista, en la tarjeta de Hoy y en «Qué trae». Unas notas sin « · » (de versiones de antes) salen como párrafo. Al
+    final de la tarjeta, «Ver la guía con imágenes» abre en el navegador la página de la versión en GitHub
+    (`https://github.com/Acceltz/BuildDesk/releases/tag/v<versión>`) con el comando `abrir` (ShellExecute, sin ventana
+    de cmd). Prueba: `las_notas_de_la_0_4_3_van_en_puntos_cortos`. Las filas desde la 0.4.3 se escriben así.
+
+892. *Versión 0.4.3, revisión.* **Probado el salto real de la 0.4.2 a la 0.4.3**, con los programas de verdad
+    (`programa\` de la 0.4.2, copiados sin tocar el original, y la 0.4.3 compilada en release) y una carpeta de datos de
+    la 0.4.2 con datos inventados (hecha con su consola; `auditoria` con filas), en una carpeta de prueba que se borró
+    al terminar. Se hizo a mano lo que hace `poner` de la 0.4.2 (`.viejo` y los nuevos). Resultó:
+    `--probar-arranque` contesta en menos de un segundo, sin ventana; la 0.4.3 queda a prueba sola, pone las
+    migraciones 0043 y 0044 (las filas de la auditoría y los datos siguen; lo pedido con «Bajar» pasa a su columna),
+    muestra en Hoy «BuildDesk se actualizó a la 0.4.3» con las notas del 00-LEEME, a los 60 s queda bien y borra los
+    `.viejo`, y no abre ninguna ventana de cmd (sus únicos hijos son los de WebView2). Cerrándola dos veces mientras
+    pone al día una base grande (un millón de filas en la auditoría; la primera vez se cortó a mitad de la 0044), la
+    tercera sigue abriendo y queda bien (n.º 884). Con una caída forzada antes de las migraciones (la base con
+    candado y el proceso terminado a la fuerza, dos veces), al tercer intento vuelve sola a la 0.4.2 (el mismo
+    programa, byte a byte), la deja en «avisar» y lo dice en un cuadro.

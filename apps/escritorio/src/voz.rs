@@ -6,8 +6,10 @@
 //! - **De dónde:** solo de [`FUENTE`] (el modelo publicado de whisper.cpp, en una versión fija), solo por https, y solo
 //!   se acepta si mide [`TAMANO`] y su sha256 es [`SHA256`] (fijos en el programa). Al redirigir, solo a los servidores
 //!   de esa misma página (`huggingface.co` y `*.hf.co`).
-//! - **Adónde:** se baja a `datos\temporal\modelo-voz` (nunca a la carpeta temporal de Windows) y, ya revisado, se
-//!   pasa a `datos\whisper`, en la carpeta de datos: actualizar o desinstalar el programa no lo borra.
+//! - **Adónde:** se baja a `datos\whisper\<modelo>.parcial` ([`parcial_en`]; nunca a la carpeta temporal de Windows,
+//!   ni a `datos\temporal`, que se limpia de lo que lleva un día sin tocarse y en una conexión lenta la bajada puede
+//!   tardar más, n.º 887) y, ya revisado el sha256, se le quita el `.parcial`: queda en `datos\whisper`, en la carpeta
+//!   de datos (actualizar o desinstalar el programa no lo borra). Un `.parcial` nunca se usa como modelo.
 //! - Mientras no está, los audios esperan su texto; el servicio los pasa solos cuando llega (mira cada minuto).
 //! - La copia de pruebas (debug) solo baja si se le da otra fuente con `TABLERO_WHISPER_FUENTE`
 //!   («dirección|sha256|tamaño», un servidor de mentira): nunca baja los 574 MB de verdad.
@@ -107,10 +109,7 @@ pub async fn vigilar(datos: PathBuf) {
         let Some(f) = fuente() else {
             return poner("no_baja", 0, "la copia de pruebas no baja el modelo");
         };
-        let parcial = datos
-            .join("temporal")
-            .join("modelo-voz")
-            .join(format!("{}.parcial", tablero::whisper::MODELO));
+        let parcial = parcial_en(&datos);
         let destino = tablero::whisper::carpeta_bajada(&datos).join(tablero::whisper::MODELO);
         let ya = fs::metadata(&parcial).map(|m| m.len()).unwrap_or(0);
         let falta = f.tamano.saturating_sub(ya);
@@ -135,7 +134,6 @@ pub async fn vigilar(datos: PathBuf) {
             match bajar(&f, &parcial, &destino, &avance).await {
                 Ok(()) => {
                     anotar("Modelo de voz: listo; los audios se pasan a texto solos.");
-                    let _ = fs::remove_dir(parcial.parent().unwrap_or(&parcial));
                     return poner("listo", 100, "");
                 }
                 Err(e) => {
@@ -152,6 +150,11 @@ pub async fn vigilar(datos: PathBuf) {
         }
         tokio::time::sleep(REINTENTO).await;
     }
+}
+
+/// Dónde queda lo bajado a medias: junto al modelo, fuera de `datos\temporal` (n.º 887).
+pub fn parcial_en(datos: &Path) -> PathBuf {
+    tablero::whisper::carpeta_bajada(datos).join(format!("{}.parcial", tablero::whisper::MODELO))
 }
 
 fn porcentaje(n: u64, de: u64) -> u8 {
@@ -438,6 +441,40 @@ mod pruebas {
     }
 
     /// La copia instalada solo va a la página del modelo, por https.
+    /// N.º 887: con una conexión lenta la bajada puede tardar más de un día. Lo bajado a medias no está en
+    /// `datos\temporal` (que se limpia de lo que lleva un día sin tocarse), así que sigue ahí; y nunca cuenta como
+    /// modelo mientras sea `.parcial`.
+    #[test]
+    fn lo_bajado_a_medias_aguanta_la_limpieza_del_temporal() {
+        let tmp = ::pruebas::carpeta();
+        let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
+        let parcial = parcial_en(carpeta.raiz());
+        assert!(!parcial.starts_with(carpeta.temporal()));
+        fs::create_dir_all(parcial.parent().unwrap()).unwrap();
+        fs::write(&parcial, b"pedazo").unwrap();
+        let hace_dos_dias = std::time::SystemTime::now() - Duration::from_secs(2 * 24 * 3600);
+        let f = OpenOptions::new().write(true).open(&parcial).unwrap();
+        f.set_modified(hace_dos_dias).unwrap();
+        drop(f);
+        // Lo viejo del temporal sí se va (como antes).
+        let viejo = carpeta.temporal().join("viejo.txt");
+        fs::create_dir_all(carpeta.temporal()).unwrap();
+        fs::write(&viejo, b"x").unwrap();
+        OpenOptions::new()
+            .write(true)
+            .open(&viejo)
+            .unwrap()
+            .set_modified(hace_dos_dias)
+            .unwrap();
+        carpeta.limpiar_temporal();
+        assert!(!viejo.exists());
+        assert_eq!(fs::read(&parcial).unwrap(), b"pedazo");
+        assert!(
+            tablero::whisper::en(parcial.parent().unwrap()).is_none(),
+            "un .parcial no es modelo"
+        );
+    }
+
     #[test]
     fn solo_https_y_de_la_pagina_del_modelo() {
         let u = |s: &str| reqwest::Url::parse(s).unwrap();

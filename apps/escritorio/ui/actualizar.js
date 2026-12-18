@@ -22,8 +22,23 @@ async function actualizarYa(boton) {
   }
 }
 
+// Las notas en puntos cortos (n.º 891): la fila del 00-LEEME, y con ella latest.json, separa cada punto con « · ».
+// Unas notas sin separador (de una versión de antes) salen como un párrafo.
+function puntosNotas(texto) {
+  const puntos = String(texto || "")
+    .split(" · ")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  return puntos.length > 1
+    ? `<ul class="small notas-puntos">${puntos.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
+    : `<p class="small">${esc(texto)}</p>`;
+}
+
+// La página de la versión en GitHub, con la guía con imágenes (solo con un número de versión de verdad).
+const paginaVersion = (v) => (/^\d+\.\d+\.\d+$/.test(v || "") ? `https://github.com/Acceltz/BuildDesk/releases/tag/v${v}` : "");
+
 // Las notas de la versión, plegadas (vienen firmadas de GitHub; igual van escapadas).
-const notasVersion = (l) => (l.notas ? `<details class="mt"><summary class="small">Qué trae</summary><p class="small">${esc(l.notas)}</p></details>` : "");
+const notasVersion = (l) => (l.notas ? `<details class="mt"><summary class="small">Qué trae</summary>${puntosNotas(l.notas)}</details>` : "");
 
 // El bloque de Sistema › General (debajo de lo de siempre).
 async function confActualizar() {
@@ -98,9 +113,19 @@ async function tarjetaActualizado() {
   if (!v.cambios && !verCambios) return "";
   return `<div class="info mb" id="h-actualizado" role="status">
     <div class="row"><b class="grow">BuildDesk se actualizó a la ${esc(v.instalada)}</b><button class="btn sm primary" id="h-entendido">Entendido</button></div>
-    <p class="small mt" style="max-height:9em;overflow:auto">${esc(v.notas)}</p></div>`;
+    <div class="mt" style="max-height:16em;overflow:auto">${puntosNotas(v.notas)}</div>${
+      paginaVersion(v.instalada) ? `<div class="row mt"><button class="btn sm fantasma" id="h-guia" data-enlace="${esc(paginaVersion(v.instalada))}">Ver la guía con imágenes</button></div>` : ""
+    }</div>`;
 }
 function engancharActualizado(caja) {
+  // Se abre en el navegador con Windows (ShellExecute, sin ventana de cmd).
+  caja.querySelector("#h-guia")?.addEventListener("click", async (ev) => {
+    try {
+      await pedir("abrir", { relativa: null, enlace: ev.currentTarget.dataset.enlace });
+    } catch (e) {
+      fallo(e);
+    }
+  });
   caja.querySelector("#h-entendido")?.addEventListener("click", async () => {
     verCambios = false;
     try {

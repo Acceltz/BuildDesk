@@ -1446,8 +1446,8 @@ async fn quitar(pool: &SqlitePool, org: &str, ruta: &str) -> Result<()> {
 
 /// Quita de la copia semanal en otro disco unos archivos que se borraron aquí (rutas relativas a la carpeta de datos).
 /// Lo que no se pudo quitar (disco desconectado) queda anotado y se quita en la próxima copia (versión 3.6, n.º 427).
-/// La usan el borrado de cuentas y chats y, desde la 0.4.3, «Borrar archivos» de un chat.
-pub fn quitar_de_las_copias(carpeta: &Carpeta, rutas: &[String]) {
+/// La usa el borrado de cuentas y chats; «Borrar archivos» de un chat NO (n.º 451 y 882: la copia es su respaldo).
+fn quitar_de_las_copias(carpeta: &Carpeta, rutas: &[String]) {
     if rutas.is_empty() {
         return;
     }

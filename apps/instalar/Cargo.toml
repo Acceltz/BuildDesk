@@ -18,10 +18,13 @@ embed-resource.workspace = true
 nucleo.workspace = true
 # Los programas vienen en el zip de la versión, pegado al final del instalador (`tools/publicar.py`).
 zip.workspace = true
-windows = { workspace = true, features = ["Win32_UI_Controls", "Win32_System_Com_Urlmon"] }
+# WinINet (bajar WebView2 sin la caché de Internet Explorer) y WinTrust (revisar que lo bajado lo firmó Microsoft).
+windows = { workspace = true, features = ["Win32_UI_Controls", "Win32_Networking_WinInet", "Win32_Security_WinTrust", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip"] }
 
 [dev-dependencies]
 pruebas.workspace = true
+# Las pruebas ponen un archivo en memoria, como Windows pone el desinstalador mientras corre.
+windows = { workspace = true, features = ["Win32_System_Memory"] }
 
 [lints]
 workspace = true

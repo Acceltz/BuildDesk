@@ -422,3 +422,6 @@ select{max-width:100%}
    «Continuar en Claude» y los botones de la derecha quedaban debajo de la barra de Claude). */
 header{flex-wrap:wrap;row-gap:8px;padding-top:11px;padding-bottom:11px}
 .buscador{flex:1 1 44px}
+/* 0.4.3 (n.º 891): lo que trae una versión, en puntos cortos. */
+.notas-puntos{margin:6px 0 0;padding-left:18px}
+.notas-puntos li{margin:2px 0}
