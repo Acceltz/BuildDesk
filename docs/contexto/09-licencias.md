@@ -1,7 +1,9 @@
 # Licencias
 
-Librerías que el proyecto usa directamente (revisado el 2026-12-14 con `cargo metadata`). Todas permiten uso
-comercial sin publicar el código propio.
+Librerías que el proyecto usa directamente (revisado el 2026-12-14 con `cargo metadata` y al agregar cada una).
+Todas permiten uso comercial sin publicar el código propio. **Ninguna es GPL ni AGPL** (se revisaron todas las del
+`Cargo.lock`); las pocas con MPL o con GPL o LGPL como alternativa están anotadas abajo, cada una con por qué no
+obliga a nada.
 
 | Librería | Versión | Licencia | Para qué |
 |---|---|---|---|
@@ -15,7 +17,7 @@ comercial sin publicar el código propio.
 | uuid | 1.29.3 | Apache-2.0 o MIT | identificadores |
 | thiserror | 2.0.21 | MIT o Apache-2.0 | mensajes de error |
 | anyhow | 1.0.105 | MIT o Apache-2.0 | errores del ejecutable |
-| clap | 4.6.10 | MIT o Apache-2.0 | comandos (`tablero servicio`) |
+| clap | 4.6.10 | MIT o Apache-2.0 | comandos (`builddesk-consola servicio`) |
 | tracing, tracing-appender, tracing-subscriber | 0.1.44 / 0.2.5 / 0.3.23 | MIT | registro |
 | tempfile (solo pruebas) | 3.27.0 | MIT o Apache-2.0 | carpetas temporales de prueba |
 
@@ -52,14 +54,11 @@ Agregadas en el paso 4.2 (motor propio de WhatsApp), revisado el 2026-12-14:
 | lettre (y sus partes `email-encoding`, `email_address` MIT o Apache-2.0, `quoted_printable` 0BSD) | 0.11.26 | MIT | armar y enviar correo por SMTP (paso 4.3d) |
 | base64 | 0.22.1 | MIT o Apache-2.0 | el correo armado que se le pasa a Microsoft Graph |
 
-Ninguna es GPL ni AGPL (se revisaron todas las del `Cargo.lock`; las únicas con MPL o GPL como alternativa son las
-de Tauri y las ya anotadas abajo).
-
 Tauri trae indirectas con MPL-2.0 (`cssparser`, `selectors`, `dtoa-short`, sin modificar), BSD-3-Clause
 (`brotli`) y CC0 (`dunce`); ninguna obliga a publicar el código de la app.
 
 SQLite es de dominio público. Entre las dependencias indirectas hay licencias MIT, Apache-2.0, Zlib, Unicode-3.0
-y una MPL-2.0 (`option-ext`, que trae `directories`): MPL solo obliga a publicar cambios hechos a ese mismo
+y una MPL-2.0 (`option-ext`, que trae `dirs-sys`, por `dirs` de Tauri): MPL solo obliga a publicar cambios hechos a ese mismo
 archivo, y no se modifica. Dos indirectas ofrecen GPL o LGPL *como alternativa* (`self_cell`, `r-efi`): se
 usan con su otra licencia (Apache-2.0 o MIT), que no obliga a nada.
 
@@ -75,7 +74,7 @@ Agregadas en la versión 2 y en la 3 (al final: la copia del celular, los sticke
 | pdf-writer | 0.16.0 | MIT o Apache-2.0 | escribir el PDF de evidencia de un chat (4.7a) |
 | ttf-parser | 0.25.1 | MIT o Apache-2.0 | leer la letra Arial de Windows (qué letras tiene y su ancho) |
 | subsetter | 0.2.6 | MIT o Apache-2.0 | recortar la letra a las que usa el PDF (pesa poco y se ve igual en cualquier PC) |
-| image (solo JPEG, PNG y WebP) | 0.25.10 | MIT o Apache-2.0 | reducir las fotos que van dentro del PDF, y pasar a JPEG las fotos de iPhone en el visor |
+| image (solo JPEG, PNG, WebP y GIF) | 0.25.10 | MIT o Apache-2.0 | reducir las fotos que van dentro del PDF, y pasar a JPEG las fotos de iPhone en el visor |
 | zune-jpeg, zune-core | 0.5.15 / 0.5.5 | MIT, Apache-2.0 o Zlib | leer JPEG (la trae image; zune-core también zune-heic) |
 | image-webp | 0.2.5 | MIT o Apache-2.0 | leer WebP (la trae image) |
 | moxcms, pxfm | 0.8.2 / 0.2.2 | BSD-3-Clause o Apache-2.0 | color de las imágenes (las trae image) |
@@ -90,7 +89,7 @@ Agregadas en la versión 2 y en la 3 (al final: la copia del celular, los sticke
 | zune-heic (y `zune-isobmff` 0.5.0, `zune-inflate` 0.2.55) | 0.5.1 | MIT, Apache-2.0 o Zlib | leer las fotos de iPhone (.heic) |
 | libsqlite3-sys (ya venía con sqlx; ahora se usa directo) | 0.40.0 | MIT | el respaldo en caliente con la función de copia de SQLite, sin `VACUUM INTO` (4.6a) |
 | aes, ctr, ghash (y `polyval`) | 0.9.4 / 0.10.1 / 0.6.0 / 0.7.3 | MIT o Apache-2.0 | abrir la copia cifrada del celular (crypt15, AES-256-GCM) por partes, sin cargarla entera (4.6d; ya venían con whatsapp-rust) |
-| hkdf (y `hmac`) | 0.13.0 / 0.13.0 | MIT o Apache-2.0 | sacar la llave de la copia a partir de la clave de 64 dígitos (4.6d) |
+| hkdf (y `hmac`, que trae hkdf; usada directo solo en las pruebas) | 0.13.0 / 0.13.0 | MIT o Apache-2.0 | sacar la llave de la copia a partir de la clave de 64 dígitos (4.6d) |
 | md-5 | 0.11.0 | MIT o Apache-2.0 | revisar la suma MD5 que WhatsApp pone al final de la copia (4.6d) |
 | flate2 (con `zlib-rs`, ya estaba por zip) | 1.1.11 | MIT o Apache-2.0 | descomprimir la base que va dentro de la copia del celular (4.6d) y las fotos sin comprimir de un PDF escaneado de una lista (4.7d) |
 | zeroize | 1.9.2 | Apache-2.0 o MIT | borrar de la memoria la clave de 64 dígitos apenas se usa (4.6d) |
@@ -112,7 +111,7 @@ Lo que no va en el repositorio (lo copia `instalar.cmd` desde `local\whisper`):
 |---|---|---|
 | Modelo `ggml-large-v3-turbo-q5_0.bin` (Whisper large-v3-turbo de OpenAI, cuantizado para whisper.cpp) | MIT | el modelo que usa Whisper |
 
-Ninguna es GPL ni AGPL. (El crate `heic`, que también lee HEIC, es AGPL: no se usa.)
+El crate `heic`, que también lee HEIC, es AGPL: no se usa.
 
 Agregadas en la versión 3, paso 4.6d (el celular por cable), revisado el 2026-12-16:
 
@@ -120,7 +119,7 @@ Agregadas en la versión 3, paso 4.6d (el celular por cable), revisado el 2026-1
 |---|---|---|---|
 | rsadb | 0.1.1 | MIT o Apache-2.0 | hablar ADB con el celular Android por USB dentro del programa (sin adb.exe, sin libusb, sin C) |
 
-Indirectas de rsadb, todas MIT o Apache-2.0 (algunas también BSD-2-Clause como alternativa): `nusb` (USB en Rust puro: en Windows usa WinUSB, que viene con Windows), `rsa`, `pkcs1`, `pkcs8`, `spki`, `der`, `pem-rfc7468`, `base64ct`, `const-oid`, `signature`, `sha1`, `digest`, `block-buffer`, `crypto-common`, `cpufeatures`, `num-bigint-dig`, `num-integer`, `num-iter`, `libm` (MIT), `rand`, `rand_chacha`, `rand_core`, `ppv-lite86`, `zerocopy`, `zerocopy-derive`, y solo para Mac `io-kit-sys` y `mach2`. Ninguna es GPL ni LGPL. (Se descartó `adb_client`: su USB usa libusb, que es LGPL y va metida dentro del programa.)
+Indirectas de rsadb, todas MIT o Apache-2.0 (algunas también BSD-2-Clause como alternativa): `nusb` (USB en Rust puro: en Windows usa WinUSB, que viene con Windows), `rsa`, `pkcs1`, `pkcs8`, `spki`, `der`, `pem-rfc7468`, `base64ct`, `const-oid`, `signature`, `sha1`, `digest`, `block-buffer`, `crypto-common`, `cpufeatures`, `num-bigint-dig`, `num-integer`, `num-iter`, `libm` (MIT), `rand`, `rand_chacha`, `rand_core`, `ppv-lite86`, `zerocopy`, `zerocopy-derive`, y solo para Mac `io-kit-sys` y `mach2`. (Se descartó `adb_client`: su USB usa libusb, que es LGPL y va metida dentro del programa.)
 
 Versión 3.5 (decisión 398), revisado el 2026-12-17: **whatsapp-rust se toma de git en un commit fijo**, no de
 crates.io. Los 11 paquetes de la familia (`whatsapp-rust`, `wacore`, `wacore-appstate`, `wacore-binary`,
@@ -129,7 +128,8 @@ crates.io. Los 11 paquetes de la familia (`whatsapp-rust`, `wacore`, `wacore-app
 en el commit `f793a8999f6b2009151d0db0ed047890c9864583` (2026-12-14), con `[patch.crates-io]` en el `Cargo.toml` del
 workspace. **Misma licencia que la 0.8.0** (MIT; `wacore-libsignal` MIT y BSD-3-Clause; `waproto` MIT y Apache-2.0).
 Por qué: ese commit arregla el «error 400» al enviar a algunos grupos, y todavía no está publicado. Se vuelve a
-crates.io (quitando el `[patch]`) cuando salga la 0.8.1 o la 0.9.
+crates.io (quitando el `[patch]`) cuando salga la 0.8.1 o la 0.9 (revisado el 2026-12-17: en crates.io la última
+sigue siendo la 0.8.0).
 
 Entran con ella (el cifrado post-cuántico Kyber / ML-KEM que ahora usa WhatsApp):
 
@@ -145,8 +145,6 @@ En el `Cargo.lock` aparecen también `hax-lib` (0.3.7 y 0.4.2, con sus macros), 
 `crabgrind`, pero **no se compilan en Windows** (son para
 verificar el código o para otros sistemas): no entran al programa. Salen del lock `aws-lc-rs`, `aws-lc-sys`,
 `jobserver` y versiones viejas de `foldhash` y `hashbrown`.
-
-Ninguna es GPL ni AGPL.
 
 Versión 3.7 (el correo con formato, 08-decisiones n.º 458-460), revisado el 2026-12-17:
 

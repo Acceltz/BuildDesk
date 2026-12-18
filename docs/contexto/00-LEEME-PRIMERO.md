@@ -1,14 +1,11 @@
 # Léame primero
 
-**El programa se llama BuildDesk** desde la versión 3.2 (0.3.2, decisión 388); antes, «Tablero de obras». Lo que ve
-el usuario dice BuildDesk (ventana, textos, avisos, `BuildDesk.exe` y `builddesk-consola.exe`, la copia `.builddesk`); por
-dentro el código sigue con sus nombres (`tablero`, `TABLERO_DATOS`, `tablero.db`, la carpeta `datos`), y la carpeta
-del repositorio en este PC sigue llamándose «Tablero».
+El programa se llama **BuildDesk** (antes «Tablero de obras»); qué cambió de nombre y qué no: `CLAUDE.md`, «Nombre».
 
 ## Objetivo
 
 Empezar la app de control de obras con solo los dos módulos prioritarios, **correo** y **WhatsApp**, en Rust y
-en versión temporal: sin Supabase, sin servidor y sin MCP. Todo vive en una carpeta del usuario de Windows y la
+en versión temporal: sin Supabase y sin servidor. Todo vive en una carpeta de este PC (la de datos, abajo) y la
 app la lee de ahí. Lo que se programe sirve igual después: pasar a Supabase es exportar la base.
 
 ## La carpeta de datos
@@ -16,33 +13,40 @@ app la lee de ahí. Lo que se programe sirve igual después: pasar a Supabase es
 Desde el 2026-12-14 (pedido del usuario): **`datos\` junto al programa**, o sea
 **`programa\datos\`** dentro de la carpeta del repositorio (antes estuvo en una carpeta del perfil del usuario).
 `instalar.cmd` compila y copia `BuildDesk.exe` (la app) y `builddesk-consola.exe` (la consola y el conector de Claude) a
-`programa\`, y quita los de antes de la 3.2 (`tablero-app.exe`, `tablero.exe`). Se puede cambiar con la variable
+`programa\`. Se puede cambiar con la variable
 `TABLERO_DATOS`, que también usan las pruebas para no tocar la real. La app se niega a usar una carpeta dentro
 de OneDrive o Dropbox. Ojo: un `cargo run` sin `TABLERO_DATOS` crearía `target\debug\datos`; usar `programa\`.
 
 ```
 programa\datos\
-  config.toml                 organización, respaldo, registro y correo (sin claves)
+  config.toml                 organización, respaldo, registro, correo, whatsapp, claude, envio, propuestos, visor
+                              y avisos (sin claves)
   tablero.db                  base SQLite de toda la app (+ tablero.db-wal y -shm)
   servicio.candado            impide dos servicios a la vez
   claves\                     claves cifradas con DPAPI de Windows (correo-<cuenta>.bin; cable-adb.bin, paso 4.6d)
   correo\<cuenta>\<AAAA-MM>\  correo original (.eml)           (paso 2)
   adjuntos\<cuenta>\<AAAA-MM>\                                 (paso 2)
-  whatsapp\medios\<chat>\<AAAA-MM>\  fotos, audios y documentos de los chats de trabajo (paso 3)
-  whatsapp\conector-viejo.toml  marca del conector viejo (paso 4.5h); ya no se usa desde la 0.3.9 y se puede borrar
+  whatsapp\medios\<chat>\<AAAA-MM>\  fotos, audios y documentos de los chats (los de trabajo solos; los demás a pedido)
+  whatsapp\motor\<id>.db      la sesión de cada número propio: guarda sus llaves (como una contraseña; nunca sale del PC)
+  whatsapp\fotos\<número>\     las fotos de perfil de los chats (versión 3.3)
   exportes\                   lo exportado a CSV (correo, WhatsApp o todo junto, 4.6f), los PDF de un chat (4.7a)
                               y los cuadros de las listas (4.7d)
   listas\<lista>\             copia de los documentos de cada lista (paso 4.7d)
+  claude\                     carpeta de trabajo de las reglas, el resumen del día y las listas (Claude sin herramientas)
   claude-fijas\<conversación>\ carpeta de trabajo del Claude principal y de cada etiqueta (paso 4.5j) y subetiqueta (3.5)
   claude-vigilante\<etiqueta>\ carpeta de trabajo del Opus del Vigilante (solo lee; versión 3.5)
   claude-agentes\<id>\        carpeta de trabajo de cada agente del orquestador (lo único que escribe; versión 3.7)
   claude-permisos\            los permisos de cada turno de Claude, en un archivo (versión 3.7, n.º 470)
   claude-terminal\            lo que necesita «Abrir en terminal» (paso 4.5j)
   respaldos\<AAAA-MM-DD>\     copia diaria de tablero.db (se guardan 14); antes-de-borrar-… (paso 4.5i);
-                              antes-de-cargar-copia-<fecha>\ lo de antes entero al cargar una copia completa (3.1)
-  registro\                   tablero.AAAA-MM-DD.log, uno por día
-  temporal\                   lo temporal del programa (SQLite, Claude, la copia del celular): TMP y TEMP del
-                              proceso apuntan aquí, nunca a la carpeta temporal de Windows; se limpia al abrir (3.1)
+                              antes-de-cargar-copia-<fecha>\ lo de antes entero al cargar una copia completa (3.1);
+                              sueltos en respaldos\: copia-externa.txt (la última copia a otro disco) y
+                              copia-por-quitar.txt (lo borrado que falta quitar de esa copia)
+  registro\                   tablero.AAAA-MM-DD.log, uno por día; app.log (la app); aviso-al-abrir.txt (lo que la
+                              app dice al abrir tras cargar una copia completa)
+  temporal\                   lo temporal del programa (SQLite, Claude, la copia del celular, visor-zip\ lo sacado de
+                              un .zip para verlo): TMP y TEMP del proceso apuntan aquí, nunca a la carpeta temporal de
+                              Windows; se limpia al abrir (3.1)
   copia-temporal\             lo que arma de paso la copia completa al exportar o cargar; se borra al terminar (3.1)
   copia-cargar.json           marca de una copia completa lista para ponerse al volver a abrir BuildDesk (3.1)
 ```
@@ -53,12 +57,12 @@ programa\datos\
 |---|---|---|
 | 0 | Preparar: herramientas, repositorio, workspace, CLAUDE.md, este archivo | Hecho 2026-12-14 |
 | 1 | Núcleo: carpeta, config.toml, DPAPI, tablero.db (WAL + migraciones), respaldo diario, días hábiles | Hecho 2026-12-14, revisado por el usuario |
-| 2 | Correo: `tablero correo agregar`, primera descarga (6 meses), solo lo nuevo, sin duplicados, reglas de contrato y prioridad, piloto con 5 cuentas | Programa hecho y probado 2026-12-14, revisado por el usuario. Falta el piloto con 5 cuentas reales (lo hace el usuario) y registrar la app en Microsoft Entra (`10-microsoft-365.md`) |
-| 3 | WhatsApp: leído del conector que ya corre en el PC (decisión del usuario, 08-decisiones n.º 61); chats de trabajo con su contrato; personales sin rastro | Programa hecho y probado 2026-12-14, **espera revisión del usuario**. Ya no hay piloto con el conector: se quitó en el 4.5h y WhatsApp llega por el motor propio (4.2) |
-| 4 | La app (Tauri): Inicio, Correo, WhatsApp y Contratos. **Al abrirla corre el servicio y al cerrarla se detiene** (08-decisiones n.º 33, 74-85) | Programa hecho y probado 2026-12-14; el usuario ya probó una cuenta de Gmail |
+| 2 | Correo: `builddesk-consola correo agregar`, primera descarga (6 meses), solo lo nuevo, sin duplicados, reglas de contrato y prioridad, piloto con 5 cuentas | Programa hecho y probado 2026-12-14, revisado por el usuario. Falta el piloto con 5 cuentas reales (lo hace el usuario) y registrar la app en Microsoft Entra (`10-microsoft-365.md`) |
+| 3 | WhatsApp: al principio leído del conector que ya corría en el PC (n.º 61); chats de trabajo con su contrato | Hecho 2026-12-14. El conector se quitó en el 4.5h: WhatsApp llega por el motor propio (4.2) y desde el 4.1b se guardan todos los chats (n.º 100) |
+| 4 | La app (Tauri): Hoy (antes Inicio), Correo, WhatsApp y Contratos. **Al abrirla corre el servicio y al cerrarla se detiene** (08-decisiones n.º 33, 74-85) | Programa hecho y probado 2026-12-14; el usuario ya probó una cuenta de Gmail |
 | 4.1 | Configuración en la app, todo el historial (correo y WhatsApp), «Traer lo nuevo» y pantalla al día sola, bandejas del correo, fotos y stickers, datos junto al programa (08-decisiones n.º 86-97) | Hecho y probado 2026-12-14, espera revisión del usuario |
 | 4.1b | Uso personal: todos los chats guardados, etiquetas con reglas, buscador, Personas y temas, archivos sin repetir, correo archivado de Gmail, Configuración aparte (n.º 99-106) | Hecho y probado 2026-12-14 |
-| 4.2 | Motor de WhatsApp propio en Rust dentro de la app (whatsapp-rust), con QR, varios números, nada se envía (n.º 108-113) | Hecho y probado 2026-12-14; se prende en Configuración → WhatsApp |
+| 4.2 | Motor de WhatsApp propio en Rust dentro de la app (whatsapp-rust), con QR, varios números, nada se envía (n.º 108-113) | Hecho y probado 2026-12-14; se prende en Sistema › Cuentas › WhatsApp |
 | 4.2b | Pedirle al celular el historial viejo y recuperar archivos vencidos, solo al tocar el botón (n.º 116) | Hecho y probado 2026-12-14 |
 | 4.3 | Claude: conector MCP para que Claude lea el Tablero, propuestas de mensaje, avisos de chats vigilados; envío construido pero apagado; personas con etiquetas, asignar y notas en correos; exportar correo y WhatsApp por separado | Partido en 4.3a-d (n.º 117) |
 | 4.3a | Claude lee lo de trabajo (conector MCP `tablero.exe mcp`; desde la 3.2, `builddesk-consola.exe mcp`) y deja propuestas que el usuario acepta en la app (n.º 117-121) | Hecho y probado 2026-12-14 |
@@ -73,36 +77,36 @@ programa\datos\
 | 4.5b | Pantalla para volver a vincular WhatsApp (QR o código por número) sin quitar el número ni perder nada | Hecho en la versión 1 (2026-12-15, n.º 156-160), revisado por el usuario |
 | 4.5c | Chats propuestos como de trabajo, sin IA (firmas de correo, Personas, nombres, grupos, palabras de obra), con sus razones; siguen «sin decidir» y Claude no los lee (n.º 152) | Hecho en la versión 1 (2026-12-15, n.º 156-160), revisado por el usuario |
 | 4.5d | Conversaciones con Claude guardadas por chat; Claude con más libertad (única regla: no cambiar el código; tampoco config, claves ni base: se pensó por la prohibición de envío, y siguen negados aunque el usuario prendió el envío el 2026-12-16, en la 0.3.4); buscar Claude Code | Hecho en la versión 1 (2026-12-15, n.º 156-160), revisado por el usuario |
-| 4.5e | Visor dentro de la app, solo ver: PDF (el visor de Edge que trae WebView2), imágenes, video, audio, texto; los PDF se pueden abrir con Windows si se escoge en Configuración | Hecho en la versión 2 (2026-12-16, n.º 163-166, 167-169, 176), espera revisión del usuario |
+| 4.5e | Visor dentro de la app, solo ver: PDF (el visor de Edge que trae WebView2), imágenes, video, audio, texto; los PDF se pueden abrir con Windows si se escoge en Sistema | Hecho en la versión 2 (2026-12-16, n.º 163-166, 167-169, 176), espera revisión del usuario |
 | 4.5e+ | Visor de documentos de oficina: Word, Excel, PowerPoint, .zip, .doc/.ppt viejos, .rtf, .eml y fotos de iPhone, dentro del mismo visor | Hecho en la versión 2 (2026-12-16, n.º 177-194), espera revisión del usuario |
 | 4.5f | Whisper: audios de trabajo a texto en este PC (whisper.cpp dentro del programa; solo el modelo en `programa\whisper\`); Claude también lee ese texto | Hecho en la versión 2 (2026-12-16, n.º 165, 170-176), espera revisión del usuario |
 | 4.5g | Piloto real: su número y sus cuentas de correo (empezó con el envío apagado); empieza tras 4.5c y cierra antes de 4.6 | En curso; lo hace el usuario |
 | 4.5h | Quitar el conector viejo de WhatsApp (`whatsapp-mcp`, su bandeja, el borrador, el módulo `conector`) y su dispositivo vinculado del celular | Hecho (versión 3, 2026-12-16, n.º 300-305, 333; el código del conector viejo se borró en la 0.3.9); falta que el usuario quite «Claude PC» del celular |
 | 4.5i | Restablecer o borrar una cuenta de correo, un número de WhatsApp o correos y chats sueltos, con lo de Claude de ellos (n.º 155) | Hecho en la versión 2 (2026-12-16, n.º 232-246); en la versión 3.1 quedan dos botones por cuenta («Volver a vincular» o «Volver a conectar», y «Borrar»), borrar sin reiniciar y borrar todo de verdad (n.º 355-362), espera revisión del usuario |
-| 4.5j | Claude principal (lo pendiente en todo), un Claude por etiqueta, «Abrir en terminal» y verlas desde Claude Desktop (n.º 299); sin tope diario desde la versión 3.4 (n.º 397). En el plan, en `08-decisiones.md` y en los comentarios del código figura también como 4.5i (había dos 4.5i) | Hecho en la versión 3 (2026-12-16, n.º 323-328, 334-336, 339), espera revisión del usuario. Verlas desde Claude Desktop: falta comprobarlo el usuario (n.º 328) |
+| 4.5j | Claude principal (lo pendiente en todo), un Claude por etiqueta, «Abrir en terminal» y verlas desde Claude Desktop (n.º 299). En el plan, en `08-decisiones.md` y en los comentarios del código figura también como 4.5i (había dos 4.5i) | Hecho en la versión 3 (2026-12-16, n.º 323-328, 334-336, 339), espera revisión del usuario. Verlas desde Claude Desktop: falta comprobarlo el usuario (n.º 328) |
 | 4.6a | Espacio en disco y velocidad (búsqueda, renombrar chats, respaldo grande) antes de traer años de historial | Hecho en la versión 2 (2026-12-16, n.º 247-260), espera revisión del usuario |
 | 4.6b | Historial de 1 año en los chats que el usuario escoja (pedido al celular por tandas); juntar sin repetir | Hecho en la versión 3 (2026-12-16, n.º 306-309), espera revisión del usuario; la prueba real necesita el número vinculado |
 | 4.6c | Importar el «Exportar chat» de WhatsApp (.txt o .zip, Android y iPhone) | Adelantado de la versión 3 (2026-12-16, n.º 276-288), espera revisión del usuario |
 | 4.6d | Historial del celular por cable (ADB): copia local cifrada con clave de 64 dígitos y sus archivos | Hecho en la versión 3 (2026-12-16, n.º 310-318, 337), espera revisión del usuario; solo Android, sin probar con el celular real |
 | 4.6e | Stickers, editar, borrar y reaccionar (también Claude, con límites); primero: que las ediciones y borrados que llegan se vean (n.º 148) | Hecho en la versión 3 (2026-12-16, n.º 261-275 la primera parte, 319-322 la segunda), espera revisión del usuario; el envío sigue apagado |
-| 4.6f | Exportar todo junto: un tercer botón en Configuración → Exportar que saca correo y WhatsApp en una sola carpeta (n.º 295) | Hecho en la versión 3 (2026-12-16, n.º 338), espera revisión del usuario |
+| 4.6f | Exportar todo junto: un tercer botón en Sistema › Espacio y respaldos › Exportar que saca correo y WhatsApp en una sola carpeta (n.º 295) | Hecho en la versión 3 (2026-12-16, n.º 338), espera revisión del usuario |
 | 4.7a | Exportar un chat a PDF como evidencia (quién, fecha y hora, fotos, huella de los archivos) | Hecho en la versión 2 (2026-12-16, n.º 195-213), espera revisión del usuario |
 | 4.7b | Resumen del día hecho por Claude en «Hoy» (solo trabajo; cada punto lleva a su correo o chat) | Hecho en la versión 2 (2026-12-16, n.º 214-231), espera revisión del usuario |
 | 4.7c | Prender el envío: lista de revisión con el usuario y por partes | El usuario lo prendió el 2026-12-16 (versión 3.4) en su configuración. Claude, como asistente, nunca envía por su cuenta ni toca el interruptor; ninguna prueba envía |
 | 4.7d | Listas para escribirle a muchos (cotizaciones, contratar personal u otro fin): leer una carpeta de documentos, tabla revisada por el usuario, buscar a cada uno, camino y mensaje por cada uno, cuadro comparativo de respuestas; sin envío (n.º 298) | Hecho en la versión 3 (2026-12-16, n.º 329-332, 334-336), espera revisión del usuario |
 | 4.7e | Envío escalonado de las listas: horario, tope de chats nuevos por día y por número, freno automático (n.º 298). Nota: el usuario pidió solo el horario, **sin tope** de chats por día (n.º 499) | Hecho en la versión 3.8 (2026-12-17, n.º 496-507, 530-531 y 533-546, migraciones 0035 y 0037), espera revisión del usuario |
-| 4.8 | Inicio de sesión del Tablero: una clave propia que cifra las claves de los correos y sirve desde cualquier cuenta de Windows; seguridad moderada (n.º 150) | Por hacer; de último, el usuario quiere probar antes; pasa a después de la 0.4.x (n.º 602) |
-| 4.9 | Actualizar el Tablero solo desde GitHub, sin preguntar a usuarios novatos, sin perder datos ni enlaces (WhatsApp vinculado, cuentas de correo, conector de Claude), con firma y vuelta atrás si falla (n.º 296) | Por hacer; versión 4, antes de compartir la app; pasa a después de la 0.4.x (n.º 602) |
+| 4.8 | Inicio de sesión del Tablero: una clave propia que cifra las claves de los correos y sirve desde cualquier cuenta de Windows; seguridad moderada (n.º 150) | Por hacer; de último, el usuario quiere probar antes; después de la 0.4.x (n.º 602) |
+| 4.9 | Actualizar el Tablero solo desde GitHub, sin preguntar a usuarios novatos, sin perder datos ni enlaces (WhatsApp vinculado, cuentas de correo, conector de Claude), con firma y vuelta atrás si falla (n.º 296) | Por hacer, antes de compartir la app; después de la 0.4.x (n.º 602) |
 | Versión 3.1 | Arreglos pedidos por el usuario sobre la versión 3: nada en la carpeta temporal de Windows (`datos\temporal`), las pruebas borran su carpeta, botones de tamaño fijo, menú del clic derecho, menos lentitud, dos botones por cuenta y borrar sin reiniciar, «Exportar todo (copia completa)» y «Cargar una copia completa» (n.º 340-378) | Hecho en la versión 3.1 (2026-12-16, migración 0027), espera revisión del usuario |
 | Versión 3.2 | El programa se llama BuildDesk en todo lo que ve el usuario: ventana, textos, avisos de Windows, `BuildDesk.exe` y `builddesk-consola.exe`, conector «builddesk», copia `.builddesk` (carga también `.tablero`), copia externa en `BuildDesk\`, zip de descarga; el código por dentro no cambia (n.º 388) | Hecho 2026-12-16, espera revisión del usuario |
 | Versión 3.3 | Los chats de personas vuelven a tener nombre (la agenda del celular, el historial o el número), fotos de perfil de los chats, el envío a un grupo rechazado por WhatsApp (error 400) dice por qué en español (el arreglo llegó en la 3.5), los borradores de Claude se envían con «Enviar», y «Claude puede leer este chat» en la cabecera y en el clic derecho (n.º 389-393, migración 0028) | Hecho 2026-12-16, espera revisión del usuario |
-| Versión 3.4 | El panel de Claude de cada chat ve solo lo suyo (un solo Claude que recuerda todo), un borrador para otro chat sale con «Para:» y «Enviar» donde se pidió, el **Vigilante** de Claude por etiqueta (Haiku lee lo nuevo, Opus deja un borrador; desde la 3.7 esos son los de fábrica y los modelos se escogen, n.º 462; nunca envía; `asistente/vigilante.rs`, `ui/vigilante.js`) y sin tope diario de consultas (n.º 394-397, migración 0029) | Hecho 2026-12-17, espera revisión del usuario |
-| Versión 3.5 | WhatsApp a grupos sin «error 400» (whatsapp-rust desde git en un commit fijo, la sesión sigue sin volver a vincular), etiquetar sin moverse de la lista, **subetiquetas** de un nivel con un Claude propio cada una (la madre es el coordinador), el Opus del Vigilante como Claude Code de solo lectura con su sesión y «Abrir en terminal», carpetas de referencia por etiqueta, y **control total de archivos menos la carpeta del programa** en las conversaciones del usuario (n.º 398-403 en `08-decisiones.md`, migración 0030) | Hecho 2026-12-17, espera revisión del usuario |
+| Versión 3.4 | El panel de Claude de cada chat ve solo lo suyo (un solo Claude que recuerda todo), un borrador para otro chat sale con «Para:» y «Enviar» donde se pidió, el **Vigilante** de Claude por etiqueta (Haiku lee lo nuevo, Opus deja un borrador; desde la 3.7 esos son los de fábrica y los modelos se escogen, n.º 462; nunca envía) y la cuenta de consultas sin tope (n.º 394-397, migración 0029) | Hecho 2026-12-17, espera revisión del usuario |
+| Versión 3.5 | WhatsApp a grupos sin «error 400» (n.º 398; la sesión sigue sin volver a vincular), etiquetar sin moverse de la lista, **subetiquetas** de un nivel con un Claude propio cada una (la madre es el coordinador), el Opus del Vigilante como Claude Code de solo lectura con su sesión y «Abrir en terminal», carpetas de referencia por etiqueta, y **control total de archivos menos la carpeta del programa** en las conversaciones del usuario (n.º 398-403 en `08-decisiones.md`, migración 0030) | Hecho 2026-12-17, espera revisión del usuario |
 | Versión 3.6 | Arreglos de la revisión de calidad: el Vigilante sin abrir páginas web, «sin consola» sin puerta de atrás, ninguna copia a OneDrive ni Dropbox, la marca de internet en lo que mandaron otros, borrar también en la copia semanal y las sesiones de los borradores, el chat abierto en cada pregunta a Claude, lo pendiente de Claude se descarta cuando ya no puede leer el chat, borrar el último respaldo con aviso, «Usar en Claude Desktop» por etiqueta, «Hecho» como etiqueta del correo, una sola regla de «chat que espera respuesta», terminado y archivado en el resumen del día, nombres en vez de LID y archivos que WhatsApp ya borró; en la revisión, más puertas de atrás cerradas, la terminal del borrador en una copia, apagar la lectura sin perder borradores, Google Drive e iCloud y nombres de conector estables (n.º 404-436, migración 0031) | Hecho 2026-12-17, espera revisión del usuario |
-| Versión 3.7 | El Claude principal es el **orquestador** (pregunta si algo es ambiguo y despliega **agentes**: otro Claude oculto por persona, chat o tarea, dos a la vez, que deja propuestas y nunca envía), la sección Claude con el orquestador, los agentes, los borradores del Vigilante y lo guardado, la **barra lateral** de Claude en todas las secciones (Ctrl+J), el **modelo de cada uso** en Configuración → Claude (sin reabrir), Por clasificar por correo con «Que Claude proponga», «Bajar archivos solos» general y por chat con «Ver qué ocupa» y «Borrar archivos de este chat», **avisos de Windows** de todo lo nuevo de otra persona (con foto, ráfagas y «Silenciar avisos»), la foto de quien escribe en la lista de correos y el **correo con formato** en un marco aislado (imágenes de internet bloqueadas); al juntar, borrar un chat lo saca de sus agentes y la pregunta a Claude lleva un bloque corto (lo pendiente con la herramienta `pendientes`); al revisar, los agentes «leen todo y escriben solo lo suyo», nadie escribe en el código, los avisos vienen solo de trabajo y se quitan al borrar, y Envío dice lo que sale solo; tras la revisión del código, los permisos van en un archivo (con decenas de agentes no arrancaban), «Detener» no usa el número de proceso, las imágenes del correo solo se bajan de internet y un agente se puede borrar (n.º 437-482, migraciones 0032-0033) | Hecho 2026-12-17, espera revisión del usuario |
-| Versión 3.8 | **Listas con el orquestador**: le pide una cotización, él pregunta lo que falta, arma la lista (sin revisar) y despliega **un agente por lista** (permisos como los del Vigilante, solo ve su lista) que escribe los mensajes para aprobar y llena el cuadro con precio y plazo de cada cosa; recordatorio a los 3 días hábiles; borrar la lista borra su agente. **Envío poco a poco** de las listas (paso 4.7e): una cola de a un mensaje, L-V 8-17 y sábado 8-12, espera al azar de 2 a 6 minutos, sin tope por día, freno solo si WhatsApp falla, «Pausar», «Seguir», «Cancelar lo que falta» y «¿Salió?»; la lista muestra cómo va cada fila y los recordatorios salen por la misma cola. **Claude lee los archivos de los chats** (fotos, PDF, Word, Excel; solo las primeras páginas, una vez, y guarda un resumen que usa la segunda vez). **Preguntas a Claude en cola**, el menú del clic derecho de los chats agrupado y con ayudas («Avisarme de cada mensaje» en vez de «Vigilar»), la barra de Claude fuera de Configuración, «Archivar y empezar otra» y los documentos al día (n.º 483-532, migraciones 0034-0036). Revisión antes de cerrar: «WhatsApp nuevo» solo a un número que sirve y la lista muestra a dónde sale cada mensaje, corregir el contacto saca de la cola lo que esperaba, «Aprobar» solo lo que el usuario vio (la lista se pone al día sola cada 10 s), nada se toca mientras un mensaje está «¿Salió?», topes a lo que Claude pide bajar y a los PDF que se inflan, y los resúmenes con su autor y su versión (n.º 533-551, migración 0037). Y el Claude principal arma una lista desde cotizaciones viejas (carpetas del PC, archivos de chats o adjuntos de correos) para escribirles a números que no están en los contactos, con «Sale desde» cuando hay varios números propios (n.º 552-556, migración 0038). Segunda revisión: el orquestador no copia nada que Claude no lee, «Quitar», «Juntar» y «Borrar lista» esperan «¿Salió?», tope de lopdf a los PDF, un chat que ya existe sale desde su número y topes al copiar documentos (n.º 557-566, migración 0039) | Hecho 2026-12-17, espera revisión del usuario |
-| Versión 3.9 | **El orquestador cambia BuildDesk cuando el usuario se lo pide, siempre con su «sí»**: etiquetas y subetiquetas, ponerlas o quitarlas en chats y correos, «Hecho», contrato, Terminado y Archivado, el tipo, los avisos y los archivos de un chat, «Claude puede leer este chat», el Vigilante y las carpetas de una etiqueta, ajustes de Configuración y borrar (chat, correo, etiqueta, lista o archivos de un chat). Cada pedido es una tarjeta con «Sí, hazlo» y «No» (y «Sí a todas») en la sección Claude, la barra lateral y el panel del chat; borrar dice qué y cuánto y pide dos toques; «Hecho por Claude» lista lo aprobado con «Deshacer»; las pendientes vencen al día o al empezar otra conversación; enviar y el interruptor del envío quedan fuera (n.º 567-581, migración 0040). **Limpieza**: se borró el código del conector viejo de WhatsApp, los errores de Claude salen en palabras simples, Buscar por el nombre de hoy encuentra lo que entró con el código raro (LID), el visor abre el PDF, video o audio dentro de un .zip, y «Borrar lo viejo de una etiqueta» en Configuración → Espacio (n.º 582-587). Revisión antes de cerrar: «Sí a todas» solo responde las tarjetas que se ven, lo que da más acceso lo avisa y nombra todos los chats, un chat que Claude no lee solo por su nombre exacto o su número, borrar no guarda el nombre, «Deshacer» no pisa lo que cambió después y «la conversación ya es muy larga» (n.º 588-600) | Hecho 2026-12-17, espera revisión del usuario |
-| Versión 4.0 (0.4.0) | **La pantalla como el prototipo del usuario** (una reorganización, no algo nuevo; solo su diseño, nunca sus datos): menú lateral oscuro y **fijo** (pedido del usuario) con Hoy, Correo, WhatsApp (Chats, Listas y Personas), Contratos, Claude (y «Propuestas de Claude»), siete secciones «En construcción» (Obra, Financiero, Jurídico y pólizas, Comunidad, Licitaciones, Talento humano, Administración) y Sistema; barra de arriba con el filtro **Contrato** (Hoy, Correo, Contratos y Chats), la **paleta Ctrl K** (ir a, buscar en todo, crear, preguntarle a Claude), «Crear» y «Continuar en Claude»; el **Claude de la esquina** (un mensaje armado con lo que hay: permisos pendientes, correos sin contrato, «¿Salió?» o lo de hoy; nunca llama a Claude). **Hoy** es una tabla de pendientes con «Restan» en días hábiles, filtros y Por revisar en una píldora; **Contratos** un registro con su ficha al lado; **Correo** tres columnas (cuentas por contrato y niveles, la lista con sus vistas, el correo con «Por qué está aquí»); **Sistema** pestañas (Cuentas, Claude, Envío, Etiquetas, Avisos, Espacio y respaldos, Auditoría de verdad); WhatsApp solo cambia de aspecto. Los textos dicen «Sistema › …» en vez de «Configuración → …» (n.º 601-662, sin migración; las 654-662 son su revisión) | Hecho 2026-12-18, espera revisión del usuario; sigue la 0.4.1 (quitar lo redundante), sola al instalar |
+| Versión 3.7 | El Claude principal es el **orquestador** (pregunta si algo es ambiguo y despliega **agentes**: otro Claude oculto por persona, chat o tarea, dos a la vez, que deja propuestas y nunca envía), la sección Claude con el orquestador, los agentes, los borradores del Vigilante y lo guardado, la **barra lateral** de Claude en todas las secciones (Ctrl+J), el **modelo de cada uso** en Configuración (hoy Sistema › Claude), sin reabrir, Por clasificar por correo con «Que Claude proponga», «Bajar archivos solos» general y por chat con «Ver qué ocupa» y «Borrar archivos de este chat», **avisos de Windows** de todo lo nuevo de otra persona (con foto, ráfagas y «Silenciar avisos»), la foto de quien escribe en la lista de correos y el **correo con formato** en un marco aislado (imágenes de internet bloqueadas); al juntar, borrar un chat lo saca de sus agentes y la pregunta a Claude lleva un bloque corto (lo pendiente con la herramienta `pendientes`); al revisar, los agentes «leen todo y escriben solo lo suyo», nadie escribe en el código, los avisos vienen solo de trabajo y se quitan al borrar, y Envío dice lo que sale solo; tras la revisión del código, los permisos van en un archivo (con decenas de agentes no arrancaban), «Detener» no usa el número de proceso, las imágenes del correo solo se bajan de internet y un agente se puede borrar (n.º 437-482, migraciones 0032-0033) | Hecho 2026-12-17, espera revisión del usuario |
+| Versión 3.8 | **Listas con el orquestador**: le pide una cotización, él pregunta lo que falta, arma la lista (sin revisar) y despliega **un agente por lista** (permisos como los del Vigilante, solo ve su lista) que escribe los mensajes para aprobar y llena el cuadro con precio y plazo de cada cosa; recordatorio a los 3 días hábiles; borrar la lista borra su agente. **Envío poco a poco** de las listas (paso 4.7e): una cola de a un mensaje, L-V 8-17 y sábado 8-12, espera al azar de 2 a 6 minutos, freno solo si WhatsApp falla, «Pausar», «Seguir», «Cancelar lo que falta» y «¿Salió?»; la lista muestra cómo va cada fila y los recordatorios salen por la misma cola. **Claude lee los archivos de los chats** (fotos, PDF, Word, Excel; solo las primeras páginas, una vez, y guarda un resumen que usa la segunda vez). **Preguntas a Claude en cola**, el menú del clic derecho de los chats agrupado y con ayudas («Avisarme de cada mensaje» en vez de «Vigilar»), la barra de Claude fuera de Configuración, «Archivar y empezar otra» y los documentos al día (n.º 483-532, migraciones 0034-0036). Revisión antes de cerrar: «WhatsApp nuevo» solo a un número que sirve y la lista muestra a dónde sale cada mensaje, corregir el contacto saca de la cola lo que esperaba, «Aprobar» solo lo que el usuario vio (la lista se pone al día sola cada 10 s), nada se toca mientras un mensaje está «¿Salió?», topes a lo que Claude pide bajar y a los PDF que se inflan, y los resúmenes con su autor y su versión (n.º 533-551, migración 0037). Y el Claude principal arma una lista desde cotizaciones viejas (carpetas del PC, archivos de chats o adjuntos de correos) para escribirles a números que no están en los contactos, con «Sale desde» cuando hay varios números propios (n.º 552-556, migración 0038). Segunda revisión: el orquestador no copia nada que Claude no lee, «Quitar», «Juntar» y «Borrar lista» esperan «¿Salió?», tope de lopdf a los PDF, un chat que ya existe sale desde su número y topes al copiar documentos (n.º 557-566, migración 0039) | Hecho 2026-12-17, espera revisión del usuario |
+| Versión 3.9 | **El orquestador cambia BuildDesk cuando el usuario se lo pide, siempre con su «sí»**: etiquetas y subetiquetas, ponerlas o quitarlas en chats y correos, «Hecho», contrato, Terminado y Archivado, el tipo, los avisos y los archivos de un chat, «Claude puede leer este chat», el Vigilante y las carpetas de una etiqueta, ajustes y borrar (chat, correo, etiqueta, lista o archivos de un chat). Cada pedido es una tarjeta con «Sí, hazlo» y «No» (y «Sí a todas») en la sección Claude, la barra lateral y el panel del chat; borrar dice qué y cuánto y pide dos toques; «Hecho por Claude» lista lo aprobado con «Deshacer»; las pendientes vencen al día o al empezar otra conversación; enviar y el interruptor del envío quedan fuera (n.º 567-581, migración 0040). **Limpieza**: se borró el código del conector viejo de WhatsApp, los errores de Claude salen en palabras simples, Buscar por el nombre de hoy encuentra lo que entró con el código raro (LID), el visor abre el PDF, video o audio dentro de un .zip, y «Borrar lo viejo de una etiqueta» en Sistema › Espacio y respaldos (n.º 582-587). Revisión antes de cerrar: «Sí a todas» solo responde las tarjetas que se ven, lo que da más acceso lo avisa y nombra todos los chats, un chat que Claude no lee solo por su nombre exacto o su número, borrar no guarda el nombre, «Deshacer» no pisa lo que cambió después y «la conversación ya es muy larga» (n.º 588-600) | Hecho 2026-12-17, espera revisión del usuario |
+| Versión 4.0 (0.4.0) | **La pantalla como el prototipo del usuario** (una reorganización, no algo nuevo; solo su diseño, nunca sus datos): menú lateral oscuro y **fijo** (pedido del usuario) con Hoy, Correo, WhatsApp (Chats, Listas y Personas), Contratos, Claude (y «Propuestas de Claude»), siete secciones «En construcción» (Obra, Financiero, Jurídico y pólizas, Comunidad, Licitaciones, Talento humano, Administración) y Sistema; barra de arriba con el filtro **Contrato** (Hoy, Correo, Contratos y Chats), la **paleta Ctrl K** (ir a, buscar en todo, crear, preguntarle a Claude), «Crear» y «Continuar en Claude»; el **Claude de la esquina** (un mensaje armado con lo que hay: permisos pendientes, correos sin contrato, «¿Salió?» o lo de hoy; nunca llama a Claude). **Hoy** es una tabla de pendientes con «Restan» en días hábiles, filtros y Por revisar en una píldora; **Contratos** un registro con su ficha al lado; **Correo** tres columnas (cuentas por contrato y niveles, la lista con sus vistas, el correo con «Por qué está aquí»); **Sistema** en 9 pestañas (Cuentas, Claude, Envío, Etiquetas, Avisos, Espacio y respaldos, Auditoría de verdad, y «En construcción» Usuarios y permisos y Costos y plazos); WhatsApp solo cambia de aspecto. Los textos dicen «Sistema › …» en vez de «Configuración → …» (n.º 601-662, sin migración; las 654-662 son su revisión) | Hecho 2026-12-18, espera revisión del usuario; sigue la 0.4.1 (quitar lo redundante), sola al instalar |
 
 Detalle de cada paso en el plan del proyecto (fuera del repositorio).
 
@@ -110,41 +114,43 @@ Detalle de cada paso en el plan del proyecto (fuera del repositorio).
 
 ```powershell
 cd <carpeta del repositorio>
-.\instalar.cmd                       # compila y deja la app en programa\ (con la app cerrada)
-programa\BuildDesk.exe                       # la app: abre programa\datos y corre el servicio mientras está abierta
-programa\builddesk-consola.exe servicio      # el servicio sin ventana: Ctrl+C para cerrar
-programa\builddesk-consola.exe estado        # muestra cómo está la carpeta, sin cambiar nada
-# (los ejemplos de abajo dicen «cargo run -p tablero --»: con la carpeta junto al programa, usar programa\builddesk-consola.exe)
+.\instalar.cmd                                                    # compila y deja la app en programa\ (con la app cerrada)
+programa\BuildDesk.exe                                            # la app: abre programa\datos y corre el servicio mientras está abierta
+programa\builddesk-consola.exe servicio                           # el servicio sin ventana: Ctrl+C para cerrar
+programa\builddesk-consola.exe estado                             # muestra cómo está la carpeta, sin cambiar nada
 
 # Correo (con el servicio cerrado, porque escriben):
-cargo run -p tablero -- contrato agregar --codigo C001 --nombre "Nombre del contrato" --lado obra
-cargo run -p tablero -- correo agregar             # pregunta tipo, servidor y contraseña (no se ve al escribirla)
-cargo run -p tablero -- correo agregar --contrato C001   # cuenta que atiende un solo contrato
-cargo run -p tablero -- correo revisar             # lee todas las cuentas una vez
-cargo run -p tablero -- regla agregar --tipo dominio --valor entidad.gov.co --contrato C001
+programa\builddesk-consola.exe contrato agregar --codigo C001 --nombre "Nombre del contrato" --lado obra
+programa\builddesk-consola.exe correo agregar                     # pregunta tipo, servidor y contraseña (no se ve al escribirla)
+programa\builddesk-consola.exe correo agregar --contrato C001     # cuenta que atiende un solo contrato
+programa\builddesk-consola.exe correo revisar                     # lee todas las cuentas una vez
+programa\builddesk-consola.exe regla agregar --tipo dominio --valor entidad.gov.co --contrato C001
 
 # Consultas (funcionan con el servicio corriendo):
-cargo run -p tablero -- correo cuentas             # estado de cada cuenta y su último error
-cargo run -p tablero -- correo lista --prioridad P1 --limite 20
-cargo run -p tablero -- preguntas                  # correos sin contrato claro
-cargo run -p tablero -- regla lista
+programa\builddesk-consola.exe correo cuentas                     # estado de cada cuenta y su último error
+programa\builddesk-consola.exe correo lista --prioridad P1 --limite 20
+programa\builddesk-consola.exe preguntas                          # correos sin contrato claro
+programa\builddesk-consola.exe regla lista
 
-# WhatsApp: llega por el motor propio (vincularlo en la app, Configuración → WhatsApp).
-cargo run -p tablero -- whatsapp revisar           # guarda lo que el motor dejó en su buzón (servicio cerrado)
-cargo run -p tablero -- whatsapp chats             # sin decidir y de trabajo, del más reciente al más viejo
-cargo run -p tablero -- whatsapp borrar-todo       # borra todos los números y todo WhatsApp (pide escribir BORRAR; app cerrada)
-cargo run -p tablero -- whatsapp marcar --chat "comité obra" --trabajo --contrato C001
-cargo run -p tablero -- whatsapp marcar --chat "mamá" --personal
-cargo run -p tablero -- whatsapp mensajes --chat "comité obra"
+# WhatsApp: llega por el motor propio (vincularlo en la app, Sistema › Cuentas › WhatsApp).
+programa\builddesk-consola.exe whatsapp revisar                   # guarda lo que el motor dejó en su buzón (servicio cerrado)
+programa\builddesk-consola.exe whatsapp chats                     # todos, del más reciente al más viejo (o --marca trabajo, personal o sin_decidir)
+programa\builddesk-consola.exe whatsapp borrar-todo               # borra todos los números y todo WhatsApp (pide escribir BORRAR; app cerrada)
+programa\builddesk-consola.exe whatsapp marcar --chat "comité obra" --trabajo --contrato C001
+programa\builddesk-consola.exe whatsapp marcar --chat "mamá" --personal
+programa\builddesk-consola.exe whatsapp mensajes --chat "comité obra"
+
+# Exportar lo de trabajo a CSV con sus archivos (en datos\exportes):
+programa\builddesk-consola.exe exportar correo                    # o whatsapp, o todo
 ```
 
-Para probar sin tocar la carpeta real: `$env:TABLERO_DATOS = "$env:TEMP\TableroPrueba"` antes de esos comandos.
+Para probar sin tocar la carpeta real: `$env:TABLERO_DATOS = "<carpeta del repositorio>\local\prueba"` antes de esos
+comandos (siempre dentro de `local\`, que no se sube; nunca en la carpeta temporal de Windows).
 
 ## Atajos conocidos
 
 Lo que el código deja a propósito más simple de lo ideal, marcado con `shortcut:` en un comentario. Sale de buscar
-`shortcut:` en todo el repositorio (versión 3.9: se quitaron las filas del conector viejo, que se borró); nada más
-cambió al hacer la lista.
+`shortcut:` en todo el repositorio.
 
 | Dónde | Qué límite tiene | Cuándo arreglarlo |
 |---|---|---|
@@ -155,12 +161,8 @@ cambió al hacer la lista.
 
 ## Documentos de esta carpeta
 
-- `08-decisiones.md`: cada decisión tomada, con fecha y por qué. Las de la versión 2 y lo adelantado de la 3 son
-  las 163-293 (juntadas el 2026-12-16; migraciones 0016-0021); las de la versión 3, las 300-339 (juntadas el
-  2026-12-16; migraciones 0022-0026); las de la versión 3.1, las 340-387 (con su revisión; migración 0027); la 388
-  es el nombre BuildDesk (3.2); las 389-393, la versión 3.3 (migración 0028); las 394-397, la 3.4 (migración 0029);
-  las 398-403, la 3.5 (migración 0030); las 404-436, la 3.6 (migración 0031); las 437-482, la 3.7 (migraciones
-  0032-0033); las 483-566, la 3.8 (migraciones 0034-0039); las 567-600, la 3.9 (migración 0040; las 588-600 son su revisión); las 601-662, la 4.0 (0.4.0, sin migración; las 654-662 son su revisión). Una decisión vieja que ya no vale no se renumera ni se borra: lleva al final una nota «(Ya no vale:
-  …)» o «(Al día: …)».
+- `08-decisiones.md`: cada decisión tomada, con fecha y por qué (los números de cada paso y versión están en la
+  tabla de arriba). Una decisión vieja que ya no vale no se renumera ni se borra: lleva al final una nota «(Ya no
+  vale: …)» o «(Al día: …)».
 - `09-licencias.md`: librerías usadas y su licencia.
 - `10-microsoft-365.md`: cómo registrar la app en Microsoft Entra para leer cuentas de Microsoft 365.
