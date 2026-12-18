@@ -26,7 +26,7 @@ function vieneDe(iso) {
 }
 
 // Terminado, Archivado o Pendiente (deshacer) para todas las fuentes de un punto (el estado va pegado al correo o al
-// chat, no al texto: migración 0031). Un correo terminado queda hecho, como con «Hecho».
+// chat, no al texto: migración 0031). 0.4.1 (n.º 705): un correo terminado sale de Hoy; en Correo sigue igual.
 async function estadoPunto(p, nuevo) {
   try {
     for (const f of p.fuentes.filter((x) => x.existe)) await pedir("estado_fuente", { objeto_tipo: f.tipo === "correo" ? "correo" : "wa_chat", objeto_id: f.id, estado: nuevo });
@@ -70,7 +70,7 @@ async function pintarResumen() {
     const puede = p.fuentes.some((f) => f.existe);
     const botones = !puede ? "" : p.cerrado
       ? `<button class="btn sm fantasma" data-pestado="pendiente" title="Volver a dejarlo pendiente">Deshacer</button>`
-      : `<button class="btn sm fantasma" data-pestado="terminado" title="Ya lo atendí (un correo queda hecho)">${ico("hecho")}Terminado</button><button class="btn sm fantasma" data-pestado="archivado" title="No me lo vuelva a mostrar (no toca el correo ni el chat)">Archivar</button>`;
+      : `<button class="btn sm fantasma" data-pestado="terminado" title="Ya lo atendí: sale de Hoy (en Correo sigue igual)">${ico("hecho")}Terminado</button><button class="btn sm fantasma" data-pestado="archivado" title="No me lo vuelva a mostrar (no toca el correo ni el chat)">Archivar</button>`;
     return `<div class="plazo" data-punto="${n}" style="align-items:flex-start;flex-wrap:wrap;gap:6px"><span class="grow" style="min-width:240px;white-space:pre-wrap">${esc(p.texto)}${p.quien ? ` <span class="faint">· ${esc(p.quien)}</span>` : ""}${viene || marcas ? `<span class="small faint" style="display:block;margin-top:2px">${esc([marcas, viene].filter(Boolean).join(" · "))}</span>` : ""}</span><span class="row wrap">${p.fuentes.map(fuente).join("")}${botones}</span></div>`;
   };
   const grupo = ([tipo, titulo]) => {

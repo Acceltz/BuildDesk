@@ -296,25 +296,18 @@ pub async fn estado_chat(
     Ok((!nuevo).then_some(estado))
 }
 
-/// El estado de un correo: el de su marca, o `terminado` si ya está hecho (por el botón «Hecho» de siempre).
+/// El estado de un correo en el resumen del día: el de su marca. 0.4.1 (n.º 705, corrección del usuario): «Terminado»
+/// y el «Hecho» de Correo ya no se tocan entre sí.
 pub async fn estado_correo(pool: &SqlitePool, org: &str, id: &str) -> Result<Option<String>> {
-    if let Some((estado, _)) = marca(pool, org, "correo", id).await? {
-        return Ok(Some(estado));
-    }
-    let hecho: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM correos WHERE organizacion_id = ? AND id = ? AND estado = 'hecho')",
-    )
-    .bind(org)
-    .bind(id)
-    .fetch_one(pool)
-    .await?;
-    Ok(hecho.then(|| "terminado".to_string()))
+    Ok(marca(pool, org, "correo", id)
+        .await?
+        .map(|(estado, _)| estado))
 }
 
 /// Marca un correo (`correo`) o un chat (`wa_chat`) como `terminado` o `archivado`; `None` lo deja pendiente otra
-/// vez (deshacer). Un correo terminado se marca hecho por el camino de siempre (`correo::pendientes::marcar_hecho`,
-/// que también cierra los anteriores de su conversación); al deshacerlo vuelve a no hecho. Archivar no toca el
-/// correo ni el chat.
+/// vez (deshacer). 0.4.1 (n.º 705, corrección del usuario: «Terminado cuenta como hecho y sale de hoy, pero como antes
+/// queda etiquetado y no sale de correo»): un correo terminado sale de Hoy (`datos::hoy`) y nada más; ni terminar ni
+/// archivar tocan el correo o el chat.
 pub async fn marcar(
     pool: &SqlitePool,
     org: &str,
@@ -338,7 +331,6 @@ pub async fn marcar(
     if !hay {
         bail!("ese correo o chat ya no está");
     }
-    let antes = marca(pool, org, objeto_tipo, objeto_id).await?;
     match estado {
         Some(estado) => {
             sqlx::query(
@@ -366,34 +358,6 @@ pub async fn marcar(
             .await?;
         }
     }
-    if objeto_tipo == "correo" {
-        let era_terminado = antes.as_ref().is_none_or(|(e, _)| e == "terminado");
-        match estado {
-            Some("terminado") => {
-                correo::pendientes::marcar_hecho(pool, org, objeto_id, true).await?;
-            }
-            // Deshacer un terminado (o un «Hecho» de siempre) lo vuelve a no hecho.
-            None if era_terminado => {
-                correo::pendientes::marcar_hecho(pool, org, objeto_id, false).await?;
-            }
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
-/// 0.4.1 (n.º 698): al quitar «Hecho» a un correo (en Correo, el clic derecho o una acción de Claude), su «Terminado» del
-/// resumen del día también se va: «Terminado» y «Hecho» son lo mismo y no pueden quedar distintos. «Archivado» se
-/// queda (solo lo saca del resumen).
-pub async fn quitar_terminado(pool: &SqlitePool, org: &str, correo_id: &str) -> Result<()> {
-    sqlx::query(
-        "DELETE FROM claude_resumen_estados
-         WHERE organizacion_id = ? AND objeto_tipo = 'correo' AND objeto_id = ? AND estado = 'terminado'",
-    )
-    .bind(org)
-    .bind(correo_id)
-    .execute(pool)
-    .await?;
     Ok(())
 }
 

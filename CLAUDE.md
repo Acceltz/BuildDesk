@@ -116,12 +116,14 @@ El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de 
   no existe.
 - **Pestañas dentro de una vista** (en píldora): `pildoras(caja, opciones, actual, alCambiar)`.
 - **Filtro «Contrato»** de arriba: `contratoFiltro()` ("" = todos); al cambiar se dispara `contrato-cambio` en
-  `document` y se vuelve a pintar la vista si está en `vistasConContrato` (hoy: Hoy, Correo, Contratos y WhatsApp › Chats).
-  En WhatsApp solo deja fuera chats de trabajo de otro contrato (`deContrato`): personales y sin decidir salen siempre.
+  `document` y se vuelve a pintar la vista si está en `vistasConContrato` (hoy: Hoy, Correo y Contratos). WhatsApp ›
+  Chats no lo sigue: tiene su propio filtro (`estado.whatsapp.contrato`, apagado al abrir), que solo deja fuera chats
+  de trabajo de otro contrato (`deContrato`); personales y sin decidir salen siempre.
 - **Ayudas comunes** (app.js, sistema.js; no repetirlas): `irAlChat(id, extra)` abre un chat sin filtros que lo
   escondan; `irSistema(parte)` abre una parte de Sistema; `guardarConfig(cambiar)` guarda config.toml sobre la config
-  de ese momento (nunca una copia vieja: otros ajustes se guardan por su lado); `tamano(bytes)` («1,5 MB»);
-  `diaLargo(fecha)` (un «AAAA-MM-DD» sin correrse un día); `esPersonal(nombre)`.
+  de ese momento (nunca una copia vieja: otros ajustes se guardan por su lado); `tamano(bytes)` («1,5 MB», la regla
+  de `nucleo::disco::tamano`); `diaLargo(fecha)` (un «AAAA-MM-DD» sin correrse un día); `esPersonal(nombre)`.
+- **Un solo botón de Claude por pestaña** (n.º 706): si dos abren Claude para lo mismo, queda el más a la vista.
 - **Hoy y Contratos** (`ui/hoy.js`, `ui/contratos.js`, `ui/hoy.css`; van entre marco.js y app.js): Hoy es la tabla
   de pendientes (comando `hoy_tabla`, `src/datos/hoy.rs`), con Por revisar y Avisos a obra en píldoras; Contratos ›
   Registro sale de `registro_contratos` (`src/datos/registro.rs`) y cada fila abre su ficha en el panel `cajon`.

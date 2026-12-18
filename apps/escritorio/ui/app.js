@@ -115,7 +115,7 @@ const estado = {
   etiquetas: [],
   correo: { cuenta: "", prioridad: "", contrato: "", origen: "persona", etiqueta: "", a_cargo: "", hechos: "", limite: 300, sel: null },
   equipo: [],
-  whatsapp: { marca: "trabajo", etiqueta: "", buscar: "", sel: null, hasta: null },
+  whatsapp: { marca: "trabajo", etiqueta: "", buscar: "", sel: null, hasta: null, contrato: "" }, // contrato: el filtro propio de Chats (n.º 707)
   buscar: { texto: "", quien: "", limite: 200 },
   conf: "cuentas",
 };
@@ -465,11 +465,14 @@ async function cargarImagenes(el) {
   );
 }
 
-// Un tamaño con coma decimal, como se escribe en Colombia: «850 B», «12 KB», «1,5 MB», «2,3 GB». Sin dato, nada.
+// Un tamaño con coma decimal, como se escribe en Colombia: «12 KB», «1,5 MB», «2,3 GB». Sin dato, nada.
+// 0.4.1 (revisión): la misma regla de `nucleo::disco::tamano` en Rust, para que «312 MB» salga igual en todos lados:
+// KB redondeado hacia arriba (sin «B»), MB y GB con un decimal y sin «,0».
 const tamano = (n) => {
   if (n == null) return "";
-  const [v, u] = n >= 1024 ** 3 ? [n / 1024 ** 3, "GB"] : n >= 1024 ** 2 ? [n / 1024 ** 2, "MB"] : n >= 1024 ? [Math.round(n / 1024), "KB"] : [n, "B"];
-  return `${u === "MB" || u === "GB" ? v.toFixed(1).replace(".", ",") : v} ${u}`;
+  if (n < 1024 ** 2) return `${Math.ceil(n / 1024)} KB`;
+  const [v, u] = n >= 1024 ** 3 ? [n / 1024 ** 3, "GB"] : [n / 1024 ** 2, "MB"];
+  return `${v.toFixed(1).replace(".", ",").replace(/,0$/, "")} ${u}`;
 };
 
 async function abrir({ relativa, enlace }) {
@@ -633,9 +636,11 @@ function formularioCorreo(f) {
 
 // ------------------------------------------------------------------ WhatsApp
 
-// 0.4.1 (n.º 674; el usuario: «lo de contrato solo aplica para trabajo»): el filtro «Contrato» de arriba solo deja fuera los
-// chats de trabajo de otro contrato; los personales y los sin decidir no tienen contrato y salen siempre.
-const deContrato = (c) => !contratoFiltro() || c.marca !== "trabajo" || c.contrato === contratoFiltro();
+// 0.4.1 (n.º 707; el usuario: «WhatsApp me muestra todos los chats de trabajo y contrato funciona como un filtro que me
+// muestra solo esos pero lo puedo activar y desactivar»): Chats no sigue el «Contrato» de la barra de arriba; tiene su
+// propio filtro (`estado.whatsapp.contrato`, apagado al abrir BuildDesk) que solo deja fuera chats de trabajo de otro
+// contrato. Los personales y los sin decidir no tienen contrato y salen siempre (n.º 674).
+const deContrato = (c) => !estado.whatsapp.contrato || c.marca !== "trabajo" || c.contrato === estado.whatsapp.contrato;
 
 async function verWhatsapp() {
   const w = estado.whatsapp;
@@ -656,9 +661,10 @@ async function verWhatsapp() {
   const fuera = lista.find((c) => c.id === w.sel && !deContrato(c));
   // Versión 3.5 (n.º 399): lo que se etiquetó o se marcó y ya no es de este filtro sigue en su sitio hasta cambiar de filtro.
   const faltan = [...(w.quedan || [])].filter((id) => !lista.some((c) => c.id === id));
-  // 0.4.1: con el filtro «Contrato» o el de número, los números de arriba («Trabajo (n)»…) cuentan solo esos chats,
-  // como la lista; sin filtros son los de `inicio` (la misma lista entera, ya contada).
-  const conFiltro = !!contratoFiltro() || (!!w.numero && variosNumeros());
+  // 0.4.1: con el filtro de contrato de Chats o el de número, los números de arriba («Trabajo (n)»…) cuentan solo esos
+  // chats, como la lista; sin filtros son los de `inicio` (la misma lista entera, ya contada).
+  if (w.contrato && !estado.contratos.some((k) => k.codigo === w.contrato)) w.contrato = ""; // lo borraron
+  const conFiltro = !!w.contrato || (!!w.numero && variosNumeros());
   const todos = faltan.length || conFiltro ? await pedir("chats", { marca: null, etiqueta: null }) : [];
   const cuantos = (m, total) => (conFiltro ? todos.filter((c) => c.marca === m && pasaNumero(c, w.numero) && deContrato(c)).length : total);
   if (faltan.length) {
@@ -691,11 +697,12 @@ async function verWhatsapp() {
             <input class="buscar" style="margin:0" id="w-buscar" placeholder="Buscar un chat" value="${esc(w.buscar)}">
             <select id="w-etiqueta" style="padding:5px 6px">${opcionesEtiqueta(w.etiqueta, "Toda etiqueta")}</select>
             ${filtroNumero("w-numero", w.numero)}
+            ${estado.contratos.length ? `<select id="w-filtro-contrato" style="padding:5px 6px" title="Ver solo los chats de trabajo de un contrato (los personales y sin decidir salen siempre)">${opcionesContrato(w.contrato, "Todo contrato")}</select>` : ""}
             <button class="btn sm" id="w-importar" title="Importar un chat que exportó desde el celular (.zip o .txt). También puede soltar el archivo en la ventana." aria-label="Importar chat exportado">${ico("importar")}</button>
             <button class="btn sm" id="w-cable" title="Traer historial del celular (solo Android): años de mensajes y fotos de la copia cifrada de WhatsApp, por cable o desde la carpeta copiada al PC" aria-label="Traer historial del celular">${ico("cable")}</button>
           </div>
         </div>
-        ${fuera ? `<div class="info small w-fuera">El chat abierto ${fuera.contrato ? `es del contrato ${esc(fuera.contrato)}` : "no tiene contrato"}: se muestra aunque arriba está escogido ${esc(contratoFiltro())}.</div>` : ""}
+        ${fuera ? `<div class="info small w-fuera">El chat abierto ${fuera.contrato ? `es del contrato ${esc(fuera.contrato)}` : "no tiene contrato"}: se muestra aunque el filtro es ${esc(w.contrato)}.</div>` : ""}
         <div id="w-lista">${vistos.length ? vistos.map(itemChat).join("") : vacio("whatsapp", "No hay chats aquí")}</div>
       </div>
       <div id="w-panel">${vacio("whatsapp", "Escoja un chat", "Todos los chats se guardan; los de trabajo bajan solos sus fotos y archivos, los demás solo si usted los pide.")}</div>
@@ -710,6 +717,11 @@ async function verWhatsapp() {
   );
   $("w-etiqueta").addEventListener("change", (e) => {
     w.etiqueta = e.target.value;
+    w.quedan = null;
+    verWhatsapp();
+  });
+  $("w-filtro-contrato")?.addEventListener("change", (e) => {
+    w.contrato = e.target.value;
     w.quedan = null;
     verWhatsapp();
   });

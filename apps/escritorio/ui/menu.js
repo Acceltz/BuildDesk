@@ -197,7 +197,7 @@ function itemsChat(c) {
     { t: "Tipo de chat", sub: () => itemsTipoChat(c) },
     { t: "Etiquetas", sub: () => itemsEtiquetas("wa_chat", c.id, c.etiquetas, verWhatsapp) },
     ...(window.itemsAvisosChat?.(c) || []), // avisos.js: «Avisos ›» y «Archivos ›»
-    { t: "Claude", sub: () => itemsClaudeChat(c) },
+    itemsClaudeChat(c).length > 0 && { t: "Claude", sub: () => itemsClaudeChat(c) },
     c.marca === "trabajo" && window.formularioPdf && { t: "Sacar a PDF de evidencia…", f: () => formularioPdf(c) },
     "-",
     { t: "Borrar chat…", peligro: true, f: () => pedirBorrarDesdeMenu("chat", c.id) },
@@ -236,23 +236,19 @@ function itemsTipoChat(c) {
   ];
 }
 
+// 0.4.1 (n.º 706, el usuario: «si hay dos botones de Claude en la misma pestaña deja 1 solo»): para hablar con Claude
+// de un chat queda el botón «Claude» de su cabecera (y Ctrl+J); aquí solo lo que el botón no hace. Sin nada, no hay
+// submenú «Claude».
 function itemsClaudeChat(c) {
-  return [
-    { t: "Preguntarle a Claude por este chat", ayuda: "Abre la barra de Claude con este chat, como el botón «Claude» del chat (Ctrl+J).", f: () => claudeDelChat(c) },
-    c.marca !== "trabajo" && {
-      t: c.claude_lee ? "Que Claude ya no lo lea" : "Dejar que Claude lea este chat",
-      ayuda: c.claude_lee ? "Claude deja de leerlo (no es de trabajo)." : "Claude lo lee aunque no sea de trabajo, hasta que usted lo apague.",
-      f: () => cambiarClaudeLee(c),
-    },
-  ];
-}
-
-// 0.4.1 (n.º 699): como el botón «Claude» de la cabecera del chat (y Ctrl+J): abre ese chat, si no estaba abierto, y la
-// barra lateral de Claude con su panel, sin salir de WhatsApp.
-async function claudeDelChat(c) {
-  if (estado.whatsapp.chatAbierto?.id !== c.id) await abrirChat(c); // app.js
-  if (!barra.abierta) alternarBarra(); // barra.js
-  else pintarBarra();
+  return c.marca !== "trabajo"
+    ? [
+        {
+          t: c.claude_lee ? "Que Claude ya no lo lea" : "Dejar que Claude lea este chat",
+          ayuda: c.claude_lee ? "Claude deja de leerlo (no es de trabajo)." : "Claude lo lee aunque no sea de trabajo, hasta que usted lo apague.",
+          f: () => cambiarClaudeLee(c),
+        },
+      ]
+    : [];
 }
 
 function itemsMensaje(g) {
@@ -303,7 +299,7 @@ function itemsPunto(p) {
   return p.cerrado
     ? [{ t: "Volver a pendiente", f: () => estadoPunto(p, null) }]
     : [
-        { t: "Terminado", ayuda: "Ya lo atendí (un correo queda hecho)", f: () => estadoPunto(p, "terminado") },
+        { t: "Terminado", ayuda: "Ya lo atendí: sale de Hoy (en Correo sigue igual)", f: () => estadoPunto(p, "terminado") },
         { t: "Archivar", ayuda: "No me lo vuelva a mostrar (no toca el correo ni el chat)", f: () => estadoPunto(p, "archivado") },
       ];
 }

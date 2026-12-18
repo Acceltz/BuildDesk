@@ -452,9 +452,14 @@ fn lo_arreglado_en_la_revision_de_la_040_sigue_arreglado() {
     assert!(ui("hoy.js").contains("data-clave=\"${esc(r.clave)}\""));
     // N.º 655: el chat pedido (de un aviso, Buscar, Hoy…) sale aunque sea de otro contrato que el escogido.
     assert!(app.contains("(deContrato(c) || c.id === w.sel)"));
-    // 0.4.1: el contrato solo deja fuera chats de trabajo de otro contrato (personales y sin decidir salen siempre).
+    // 0.4.1 (n.º 674 y 707): Chats tiene su propio filtro de contrato (no el de arriba), que solo deja fuera chats de
+    // trabajo de otro contrato (personales y sin decidir salen siempre).
+    assert!(ui("marco.js").contains("new Set([\"hoy\", \"correo\", \"contratos\"])"));
+    // N.º 706: un solo botón de Claude por pestaña: en un chat, el de su cabecera.
+    assert!(!ui("menu.js").contains("Preguntarle a Claude por este chat"));
+    assert!(!ui("barra.js").contains("id=\"bc-ir\""));
     assert!(app.contains(
-        "const deContrato = (c) => !contratoFiltro() || c.marca !== \"trabajo\" || c.contrato === contratoFiltro();"
+        "const deContrato = (c) => !estado.whatsapp.contrato || c.marca !== \"trabajo\" || c.contrato === estado.whatsapp.contrato;"
     ));
     // N.º 656: «Sistema › …», nunca «Sistema → …» (lo de Windows sí lleva flecha: Configuración → Sistema → …).
     let raiz = Path::new(env!("CARGO_MANIFEST_DIR"));

@@ -841,8 +841,8 @@ pub struct Fuente {
     /// Asunto o nombre del chat (lo escribió otra persona: la pantalla lo escapa).
     pub titulo: Option<String>,
     pub existe: bool,
-    /// Versión 3.6: `pendiente`, `terminado` o `archivado` (migración 0031; un correo hecho cuenta como terminado y
-    /// un chat vuelve a pendiente cuando otra persona escribe algo que pide respuesta).
+    /// Versión 3.6: `pendiente`, `terminado` o `archivado` (migración 0031; desde la 0.4.1 el «Hecho» de Correo no
+    /// cuenta aquí, n.º 705; un chat vuelve a pendiente cuando otra persona escribe algo que pide respuesta).
     pub estado: String,
     /// De cuándo viene: la fecha del correo; en un chat, el primer mensaje que espera respuesta (o, si no espera, el
     /// último de otra persona hasta la hora del resumen). UTC.
@@ -1384,7 +1384,7 @@ mod pruebas {
     }
 
     /// Versión 3.6 (hallazgo 16): terminar o archivar va pegado al correo o al chat. Lo archivado no se le pasa a
-    /// Claude hasta que otra persona escribe algo nuevo; un correo terminado queda hecho; deshacer funciona; un punto
+    /// Claude hasta que otra persona escribe algo nuevo; un correo terminado no se marca hecho (n.º 705); deshacer funciona; un punto
     /// con todas sus fuentes cerradas sale plegado; y Claude recibe el resumen anterior para no repetirlo igual.
     #[tokio::test]
     async fn terminado_y_archivado_van_pegados_a_las_fuentes() {
@@ -1424,7 +1424,7 @@ mod pruebas {
         assert_eq!(p[0].fuentes[0].estado, "pendiente");
         assert!(p[0].desde.is_some() && p[1].desde.is_some(), "{p:?}");
 
-        // Terminar el correo lo marca hecho (como «Hecho»), y su punto sale plegado.
+        // Terminar el correo no lo marca hecho (n.º 705: solo sale de Hoy), y su punto sale plegado.
         esperando::marcar(&pool, &org, "correo", "acta", Some("terminado"))
             .await
             .unwrap();
@@ -1434,7 +1434,7 @@ mod pruebas {
                 .await
                 .unwrap()
         };
-        assert_eq!(estado_acta().await, "hecho");
+        assert_ne!(estado_acta().await, "hecho");
         let p = puntos().await;
         assert!(p[0].cerrado && !p[1].cerrado);
         assert_eq!(p[0].fuentes[0].estado, "terminado");
@@ -1455,11 +1455,15 @@ mod pruebas {
             );
         }
 
-        // Deshacer el terminado: el correo vuelve a no hecho y su punto a pendiente.
+        // Deshacer el terminado: queda sin marca y el correo sigue igual.
         esperando::marcar(&pool, &org, "correo", "acta", None)
             .await
             .unwrap();
-        assert_eq!(estado_acta().await, "leido");
+        assert_ne!(estado_acta().await, "hecho");
+        assert_eq!(
+            esperando::estado_correo(&pool, &org, "acta").await.unwrap(),
+            None
+        );
         // Archivar un correo no lo marca hecho.
         esperando::marcar(&pool, &org, "correo", "oficio", Some("archivado"))
             .await

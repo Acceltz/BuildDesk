@@ -75,11 +75,11 @@ async function pintarBarraOrquestador(caja) {
     }
   }
   if (!barra.abierta || sinBarra() || (estado.vista === "whatsapp" && estado.whatsapp.chatAbierto)) return;
+  // 0.4.1 (n.º 706): sin «Ver todo», que hacía lo mismo que «Continuar en Claude» de la barra de arriba.
   const mira = queMira();
   const escribia = document.activeElement?.id === "bc-texto";
   caja.innerHTML = `<div class="claude-panel" style="display:flex">
     <div class="cl-cab">${ico("claude")}<b>Orquestador</b><span class="grow"></span>
-      <button class="btn sm fantasma" id="bc-ir" title="Ver todas las conversaciones y los agentes">Ver todo</button>
       <button class="btn sm fantasma" id="bc-cerrar" title="Cerrar (Ctrl+J)">×</button></div>
     <div class="cl-leyendo small">Mirando: <b>${esc(mira.titulo || mira.seccion)}</b>${mira.correo_id ? " · el correo abierto" : ""}</div>
     <div class="cl-cuerpo" id="bc-conv">
@@ -98,7 +98,6 @@ async function pintarBarraOrquestador(caja) {
   const conv = $("bc-conv");
   conv.scrollTop = conv.scrollHeight;
   $("bc-cerrar").addEventListener("click", alternarBarra);
-  $("bc-ir").addEventListener("click", () => ((fija().sel = "principal"), ir("claude")));
   const texto = $("bc-texto");
   texto.addEventListener("input", () => (charla.escrito = texto.value));
   volverACaja(texto, escribia);

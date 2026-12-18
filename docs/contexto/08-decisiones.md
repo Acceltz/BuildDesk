@@ -4433,7 +4433,8 @@ el usuario decidió (3.1-3.5 y 3.7 del informe). Sin migración.
 668. *Versión 0.4.1, pantalla.* **Tamaños: una sola función, con coma decimal y GB** (1.7, decidido): `tamano(n)` en
     `app.js` da «850 B», «12 KB», «1,5 MB», «2,3 GB», como se escribe en Colombia. Reemplaza la `tamano` de antes
     («1.5 MB», con punto), la de documentos.js y `tamanoGrande` de espacio.js. Cambio visible pequeño: donde decía
-    «1.5 MB» ahora dice «1,5 MB», y un archivo de menos de 1 KB dice «850 B» en vez de «1 KB».
+    «1.5 MB» ahora dice «1,5 MB», y un archivo de menos de 1 KB dice «850 B» en vez de «1 KB». (Al día: desde la n.º
+    708 sigue la regla de Rust: KB hacia arriba, sin «B».)
 
 669. *Versión 0.4.1, pantalla.* **Fecha larga: una sola función, `diaLargo(fecha, anio)`** (1.7). «jueves, 18 de
     diciembre» (con `anio`: «18 de diciembre de 2026», la forma que ya tenía el historial). Si recibe un día
@@ -4477,7 +4478,7 @@ el usuario decidió (3.1-3.5 y 3.7 del informe). Sin migración.
     muestran siempre todos (antes, con un contrato, decían 0). Una sola regla en `app.js` (`deContrato`) para la
     lista, los números y la nota de «chat de otro contrato» (n.º 655), que así sale solo para un chat de trabajo. Sin
     filtros, los números siguen saliendo de `inicio` (la lista entera se pide una vez más solo cuando hay filtro).
-    Probado por CDP.
+    Probado por CDP. (Al día: desde la n.º 707 Chats tiene su propio filtro de contrato; ya no sigue el de arriba.)
 
 675. *Versión 0.4.1, pantalla.* **Hoy: el `push` de las pestañas se queda** (3.8). No es repetido del todo:
     `agregarPestana` corre en `DOMContentLoaded`, pero el primer `ir("hoy")` de app.js pinta las pestañas antes; sin
@@ -4603,13 +4604,14 @@ el usuario decidió (3.1-3.5 y 3.7 del informe). Sin migración.
     `hecho_correo`) se va también su «Terminado» (`esperando::quitar_terminado`), para que nunca queden distintos.
     **«Archivar» no cuenta como «Hecho»**: solo lo saca del resumen; el correo sigue por hacer, y quitarle «Hecho» no
     lo desarchiva. Por qué: archivar es «no me lo muestres hoy», no «ya lo atendí». Sin migración. Prueba:
-    `terminado_en_el_resumen_es_hecho_y_quitar_hecho_lo_quita`.
+    `terminado_en_el_resumen_es_hecho_y_quitar_hecho_lo_quita`. (Corregida por la n.º 705: «Terminado» solo saca el
+    correo de Hoy.)
 
 699. *Versión 0.4.1, al cerrar.* **Los dos botones de Claude de un chat abren la barra lateral** (3.4). El botón
     «Claude» de la cabecera del chat y «Preguntarle a Claude por este chat» del clic derecho hacen lo mismo que
     Ctrl+J: abren la barra de Claude con el panel de ese chat, sin salir de WhatsApp (si el chat no estaba abierto, se
     abre; si la barra ya estaba abierta, se queda abierta). Antes el del clic derecho llevaba a la sección Claude, al
-    Claude de la etiqueta del chat. Probado por CDP.
+    Claude de la etiqueta del chat. Probado por CDP. (Corregida por la n.º 706: queda solo el botón de la cabecera.)
 
 700. *Versión 0.4.1, al cerrar.* **La empresa de un contrato se escribe en su ficha** (3.7). En Contratos › Registro,
     la ficha tiene el campo «Empresa» con «Guardar» (o Enter); se guarda en `empresas` y `contratos.empresa_id`, que
@@ -4638,3 +4640,45 @@ el usuario decidió (3.1-3.5 y 3.7 del informe). Sin migración.
     «Personal» sin recortar espacios (n.º 678: piden una migración); la diferencia a propósito de «respondido en el
     hilo» entre Correo y el resumen del día (n.º 682: solo anotada); y que Rust mande a la pantalla la espera más
     larga de la cola y la lista de modelos en un comando (n.º 672).
+
+### Versión 0.4.1: correcciones del usuario y de la revisión
+
+705. *Versión 0.4.1, correcciones.* **«Terminado» en el resumen del día solo saca el correo de Hoy** (corrige la n.º
+    698). Palabras del usuario: «Terminado cuenta como hecho y sale de hoy, pero como antes queda etiquetado y no sale
+    de correo». Terminar un correo en el resumen lo saca de Hoy (`datos::hoy` deja fuera lo «terminado» de
+    `claude_resumen_estados`) y lo deja plegado en el resumen; en Correo no cambia nada: sigue en sus listas, también
+    en Por hacer, con sus etiquetas y sin «Hecho». Ya no hay vínculo de ida y vuelta: terminar no marca «Hecho» y
+    deshacerlo no lo quita; el «Hecho» de Correo no se ve como «Terminado» en el resumen ni quita uno (salieron
+    `esperando::quitar_terminado` y las llamadas a `marcar_hecho`). Archivar sigue igual: no lo saca de Hoy ni de
+    Correo. Lo que se le pasa a Claude no cambia: ni lo hecho ni lo marcado en el resumen. Prueba:
+    `terminado_en_el_resumen_saca_de_hoy_y_no_toca_correo` (y la del resumen, al día); probado por CDP.
+
+706. *Versión 0.4.1, correcciones.* **Un solo botón de Claude por pestaña** (corrige la n.º 699). Palabras del
+    usuario: «Si hay dos botones de Claude en la misma pestaña deja 1 solo». Regla: si dos botones o entradas de menú
+    abren Claude para lo mismo, queda el más a la vista. Se quitó: en un chat, «Preguntarle a Claude por este chat»
+    del clic derecho (queda el botón «Claude» de la cabecera; el submenú «Claude» sale solo en chats que no son de
+    trabajo, con «Dejar que Claude lea este chat»); en la barra lateral, «Ver todo», que hacía lo mismo que «Continuar
+    en Claude» de la barra de arriba. No se tocó, porque no hacen lo mismo o no se ven a la vez: «Continuar en Claude»
+    (va a la sección Claude) frente al botón de la barra lateral de arriba (la abre o la cierra); «Continuar en
+    Claude» de la ficha del contrato (la ficha tapa el de arriba); «Preguntar a Claude» de la esquina (abre la
+    paleta); y los que abren el Claude de una etiqueta (Hoy, Listas, el Vigilante).
+
+707. *Versión 0.4.1, correcciones.* **WhatsApp › Chats tiene su propio filtro de contrato** (actualiza la n.º 674).
+    Palabras del usuario: «WhatsApp me muestra todos los chats de trabajo y contrato funciona como un filtro que me
+    muestra solo esos pero lo puedo activar y desactivar»; escogió «Propio de WhatsApp, apagado». Chats ya no sigue el
+    filtro «Contrato» de la barra de arriba (`vistasConContrato`: Hoy, Correo y Contratos). Junto a la lista hay un
+    filtro «Todo contrato» / un contrato (`estado.whatsapp.contrato`), apagado al abrir BuildDesk, que se prende y se
+    apaga ahí. Solo filtra Trabajo; Personales y Sin decidir no lo miran. Los números de arriba cuentan con él; el
+    filtro de número sigue igual. La nota «chat de otro contrato» (n.º 655) mira este filtro y solo sale para un chat
+    de trabajo; un chat pedido (aviso, Buscar, Hoy…) se muestra aunque el filtro esté puesto. Con el contrato de
+    arriba escogido, la barra lo dice: «Chats tiene su propio filtro de contrato». Probado por CDP.
+
+708. *Versión 0.4.1, correcciones.* **Los tamaños se escriben igual en la pantalla y en Rust** (revisión; actualiza la
+    n.º 668). `tamano` de `app.js` sigue la regla de `nucleo::disco::tamano`: KB redondeado hacia arriba (sin «B»: 850
+    bytes es «1 KB»), MB y GB con un decimal y sin «,0» («312 MB», «1,5 GB»).
+
+709. *Versión 0.4.1, correcciones.* **La prueba de los agentes ya no se puede quedar colgada** (revisión).
+    `la_fila_corre_dos_a_la_vez_y_detener_lo_para` soltaba los turnos con `Notify::notify_waiters()`, que solo
+    despierta a quien ya espera: con el equipo cargado, un turno que llegaba tarde esperaba para siempre. Ahora usa un
+    `Semaphore` que empieza en 0 y la prueba da un permiso por turno en marcha; un permiso dado antes de tiempo no se
+    pierde.

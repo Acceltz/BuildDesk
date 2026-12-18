@@ -1381,7 +1381,6 @@ pub async fn orden_terminal(
 mod pruebas {
     use super::*;
     use std::sync::Mutex as Cerrojo;
-    use tokio::sync::Notify;
 
     async fn base() -> (::pruebas::Temporal, SqlitePool, Arc<Config>) {
         let (tmp, _, pool, config) = crate::prueba::base(|c| {
@@ -1464,7 +1463,9 @@ mod pruebas {
                     .unwrap(),
             );
         }
-        let soltar = Arc::new(Notify::new());
+        // Un permiso por turno que se suelta: un permiso dado antes de que el turno espere no se pierde (con `Notify`,
+        // `notify_waiters` solo despertaba a quien ya esperaba y la prueba se podía quedar colgada).
+        let soltar = Arc::new(tokio::sync::Semaphore::new(0));
         let vistos: Arc<Cerrojo<Vec<Turno>>> = Arc::new(Cerrojo::new(Vec::new()));
         let pensar = {
             let (soltar, vistos) = (soltar.clone(), vistos.clone());
@@ -1472,7 +1473,7 @@ mod pruebas {
                 let (soltar, vistos) = (soltar.clone(), vistos.clone());
                 async move {
                     vistos.lock().unwrap().push(t.clone());
-                    soltar.notified().await;
+                    soltar.acquire().await.unwrap().forget();
                     let necesita = t.entrada.contains("dos");
                     Ok((
                         serde_json::json!({"resumen": format!("Hecho: {}", t.agente.tarea), "necesita_al_usuario": necesita}),
@@ -1513,7 +1514,7 @@ mod pruebas {
             "ya no trabaja"
         );
         // Uno en la fila también se detiene (no empieza).
-        soltar.notify_waiters();
+        soltar.add_permits(2);
         while en_marcha.join_next().await.is_some() {}
         assert_eq!(
             estados(pool.clone(), org.clone()).await,
@@ -1533,7 +1534,7 @@ mod pruebas {
                 .unwrap(),
             1
         );
-        soltar.notify_waiters();
+        soltar.add_permits(1);
         while en_marcha.join_next().await.is_some() {}
         let tercero = uno(&pool, &org, &ids[2]).await.unwrap();
         assert_eq!(
@@ -1554,7 +1555,7 @@ mod pruebas {
         vuelta(&pool, &config, &mut en_marcha, &pensar, None)
             .await
             .unwrap();
-        soltar.notify_waiters();
+        soltar.add_permits(1);
         while en_marcha.join_next().await.is_some() {}
         let t = vistos.lock().unwrap()[0].clone();
         assert!(t.entrada.contains("<conversacion_anterior>") && t.entrada.contains("Hecho: dos"));

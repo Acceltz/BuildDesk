@@ -47,7 +47,7 @@ pub async fn correo_del_resumen(d: &Datos, id: &str) -> R<FilaCorreo> {
 }
 
 /// Versión 3.6 (n.º 418 y 419): marca un correo (`correo`) o un chat (`wa_chat`) como `terminado` o `archivado`, o lo
-/// deja pendiente otra vez (`None`). Un correo terminado queda hecho, como con el botón «Hecho».
+/// deja pendiente otra vez (`None`). Un correo terminado sale de Hoy y nada más (n.º 705).
 pub async fn estado_fuente(
     d: &Datos,
     objeto_tipo: &str,

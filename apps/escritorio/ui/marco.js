@@ -46,7 +46,7 @@ const VISTAS_SUELTAS = { buscar: "Buscar en todo" };
 const SECCIONES_ATAJO = ["hoy", "correo", "whatsapp", "contratos", "claude"];
 // Las vistas que hacen caso al filtro «Contrato» (las demás muestran todo y la miga lo dice).
 // WhatsApp › Chats: verWhatsapp (app.js) deja solo los chats de ese contrato.
-const vistasConContrato = new Set(["hoy", "correo", "contratos", "whatsapp"]);
+const vistasConContrato = new Set(["hoy", "correo", "contratos"]); // WhatsApp › Chats tiene el suyo (n.º 707)
 
 const seccionDe = (vista) => SECCIONES.find((s) => s.pestanas.some(([v]) => v === vista));
 const marco = { ultima: {}, recientes: [] };
@@ -257,7 +257,7 @@ function pintarMiga() {
   if (!c) return (miga.innerHTML = "");
   const lado = c.lado === "obra" ? ["OBRA", "Obra"] : ["INT", "Interventoría"];
   miga.innerHTML = `<b>${esc(c.codigo)}</b> <span>${esc(c.nombre)}</span> <span class="side ${lado[0]}">${lado[1]}</span>
-    ${vistasConContrato.has(estado.vista) ? "" : `<span class="faint">· Esta pestaña todavía muestra todo, de todos los contratos.</span>`}
+    ${vistasConContrato.has(estado.vista) ? "" : `<span class="faint">· ${estado.vista === "whatsapp" ? "Chats tiene su propio filtro de contrato, junto a la lista." : "Esta pestaña todavía muestra todo, de todos los contratos."}</span>`}
     <span class="grow"></span><button class="btn sm fantasma" id="miga-todos">Ver todos los contratos</button>`;
   $("miga-todos").addEventListener("click", () => ponerContrato(""));
 }
