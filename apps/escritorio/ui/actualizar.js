@@ -58,7 +58,7 @@ async function confActualizar() {
     </div>
     ${v.sin_llave ? `<p class="small" style="color:var(--p1)">Esta copia de BuildDesk no tiene la llave de las actualizaciones: no se actualiza sola.</p>` : ""}
     ${lista}
-    <div class="row mt"><button class="btn sm" id="act-buscar" ${v.revisando ? "disabled" : ""}>Buscar ahora</button></div>`;
+    <div class="row mt"><button class="btn sm" id="act-buscar" ${v.revisando ? "disabled" : ""}>Buscar ahora</button><button class="btn sm fantasma" id="act-cambios">Qué trajo la última versión</button></div>`;
   $("act-modo").addEventListener("change", async (e) => {
     try {
       await pedir("actualizar_modo", { modo: e.target.value });
@@ -78,7 +78,40 @@ async function confActualizar() {
     }
   });
   $("act-ya")?.addEventListener("click", (e) => actualizarYa(e.target));
+  // 0.4.3: vuelve a mostrar en Hoy la tarjeta «BuildDesk se actualizó» de la versión instalada.
+  $("act-cambios").addEventListener("click", () => {
+    verCambios = true;
+    ir("hoy");
+  });
 }
+
+// ---- 0.4.3 actualizar: «BuildDesk se actualizó a la X» en Hoy, una vez por versión (hasta «Entendido»), con lo que
+// trae (las notas de latest.json o de la fila del 00-LEEME). «Qué trajo la última versión» (Sistema) la vuelve a sacar.
+let verCambios = false;
+async function tarjetaActualizado() {
+  let v;
+  try {
+    v = await pedir("actualizar_estado");
+  } catch {
+    return "";
+  }
+  if (!v.cambios && !verCambios) return "";
+  return `<div class="info mb" id="h-actualizado" role="status">
+    <div class="row"><b class="grow">BuildDesk se actualizó a la ${esc(v.instalada)}</b><button class="btn sm primary" id="h-entendido">Entendido</button></div>
+    <p class="small mt" style="max-height:9em;overflow:auto">${esc(v.notas)}</p></div>`;
+}
+function engancharActualizado(caja) {
+  caja.querySelector("#h-entendido")?.addEventListener("click", async () => {
+    verCambios = false;
+    try {
+      await pedir("actualizar_entendido", { que: "cambios" });
+    } catch (e) {
+      fallo(e);
+    }
+    caja.querySelector("#h-actualizado")?.remove();
+  });
+}
+// ---- fin 0.4.3 actualizar
 
 // La franja de arriba en modo «avisar»: «Hay una versión nueva (X.Y.Z)», sus notas y «Actualizar». «Ahora no» la
 // esconde hasta que llegue otra versión. N.º 774: también, en cualquier modo, si Claude Desktop sigue con el conector
@@ -94,7 +127,8 @@ async function revisarActualizacion() {
   let franja = $("franja-actualizar");
   const nueva = v.modo === "avisar" && v.lista && franjaActualizar.oculta !== v.lista.version;
   const conector = v.conector_viejo && !franjaActualizar.conector;
-  if (!nueva && !conector) return franja?.remove();
+  const volvimos = v.volvimos; // 0.4.3: la versión nueva no abrió y se volvió a la anterior
+  if (!nueva && !conector && !volvimos) return franja?.remove();
   if (!franja) {
     franja = document.createElement("div");
     franja.id = "franja-actualizar";
@@ -105,7 +139,8 @@ async function revisarActualizacion() {
   }
   franja.innerHTML =
     (nueva ? `<div class="row"><b class="grow">Hay una versión nueva (${esc(v.lista.version)})</b><button class="btn primary sm" id="fa-ya">Actualizar</button><button class="btn sm fantasma" id="fa-no">Ahora no</button></div>${notasVersion(v.lista)}` : "") +
-    (conector ? `<div class="row${nueva ? " mt" : ""}"><span class="grow"><b>Reinicie Claude Desktop para usar el conector nuevo.</b> BuildDesk se actualizó, pero Claude Desktop sigue con el de antes.</span><button class="btn sm fantasma" id="fa-conector">Entendido</button></div>` : "");
+    (conector ? `<div class="row${nueva ? " mt" : ""}"><span class="grow"><b>Reinicie Claude Desktop para usar el conector nuevo.</b> BuildDesk se actualizó, pero Claude Desktop sigue con el de antes.</span><button class="btn sm fantasma" id="fa-conector">Entendido</button></div>` : "") +
+    (volvimos ? `<div class="row${nueva || conector ? " mt" : ""}" id="fa-volvimos-fila"><b class="grow">${esc(volvimos)}</b><button class="btn sm fantasma" id="fa-volvimos">Entendido</button></div>` : "");
   $("fa-ya")?.addEventListener("click", (e) => actualizarYa(e.target));
   $("fa-no")?.addEventListener("click", () => {
     franjaActualizar.oculta = v.lista.version;
@@ -113,6 +148,14 @@ async function revisarActualizacion() {
   });
   $("fa-conector")?.addEventListener("click", () => {
     franjaActualizar.conector = true;
+    revisarActualizacion();
+  });
+  $("fa-volvimos")?.addEventListener("click", async () => {
+    try {
+      await pedir("actualizar_entendido", { que: "volvimos" });
+    } catch (e) {
+      fallo(e);
+    }
     revisarActualizacion();
   });
 }

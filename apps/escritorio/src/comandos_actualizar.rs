@@ -49,3 +49,11 @@ pub async fn actualizar_ahora(app: AppHandle, e: Pedido<'_>) -> R<()> {
     tauri::async_runtime::spawn(cerrar(app));
     Ok(())
 }
+
+// ---- 0.4.3 actualizar
+/// «Entendido»: en la tarjeta «BuildDesk se actualizó» de Hoy (`cambios`) o en el aviso de la vuelta atrás (`volvimos`).
+#[tauri::command(rename_all = "snake_case")]
+pub fn actualizar_entendido(e: Pedido<'_>, que: String) -> R<()> {
+    actualizar::entendido(e.datos()?, &que)
+}
+// ---- fin 0.4.3 actualizar

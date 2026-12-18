@@ -43,6 +43,8 @@ ed25519-dalek.workspace = true
 sha2.workspace = true
 hex.workspace = true
 zip.workspace = true
+# 0.4.3 actualizar: las notas de la versión desde su fila del 00-LEEME (la misma regla de tools/publicar.py).
+regex.workspace = true
 
 [dev-dependencies]
 pruebas.workspace = true

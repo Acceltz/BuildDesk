@@ -15,6 +15,10 @@
 //! - **No interrumpe el envío:** si la cola está mandando algo o hay un «¿Salió?» sin responder, se espera.
 //!
 //! Las migraciones nuevas corren solas al abrir la versión nueva, como siempre (con su respaldo de antes).
+//!
+//! 0.4.3 actualizar ([`prueba`]): la versión nueva queda a prueba hasta que abre bien (los `.viejo` se guardan hasta
+//! entonces); si no arranca o se cae al abrir, BuildDesk vuelve solo a la anterior. Y la tarjeta «BuildDesk se
+//! actualizó» de Hoy con lo que trajo.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -87,6 +91,8 @@ pub enum Revisado {
     /// No hay nada más nuevo (la versión publicada).
     AlDia(String),
     Lista(Lista),
+    /// 0.4.3 actualizar: la publicada es la que no abrió bien en este PC; no se vuelve a poner sola.
+    Descartada(String),
 }
 
 /// «0.4.2» (o «v0.4.2») como tres números, para comparar.
@@ -223,13 +229,15 @@ pub fn cliente() -> R<reqwest::Client> {
 }
 
 /// Revisa si hay una versión mayor que `instalada` en `base`; si la hay, la baja a `carpeta`, la revisa y saca sus
-/// programas. `Err` con el porqué en palabras (para el registro y Sistema).
+/// programas. `Err` con el porqué en palabras (para el registro y Sistema). 0.4.3: `descartada` (la que no abrió bien
+/// en este PC) no se baja.
 pub async fn revisar(
     cliente: &reqwest::Client,
     base: &str,
     llave: &VerifyingKey,
     instalada: &str,
     carpeta: &Path,
+    descartada: Option<&str>,
 ) -> R<Revisado> {
     let url = format!("{}/latest.json", base.trim_end_matches('/'));
     if !direccion_permitida(&url) {
@@ -273,6 +281,9 @@ pub async fn revisar(
     };
     if nueva <= actual {
         return Ok(Revisado::AlDia(u.version));
+    }
+    if descartada.and_then(numero) == Some(nueva) {
+        return Ok(Revisado::Descartada(u.version));
     }
     let sha = u.sha256.trim().to_lowercase();
     if sha.len() != 64 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -400,8 +411,8 @@ pub fn sacar(zip: &Path, dir: &Path) -> R<()> {
 // ---------------------------------------------------------------- poner la versión nueva
 
 /// Un nombre libre para apartar el programa en uso (`BuildDesk.exe.viejo`; si ese sigue tomado por un proceso viejo,
-/// `BuildDesk.exe.2.viejo`…).
-fn apartado(programa: &Path, p: &str) -> PathBuf {
+/// `BuildDesk.exe.2.viejo`…). 0.4.3: nunca uno de `evitar` (los programas de antes, al volver a ellos).
+fn apartado(programa: &Path, p: &str, evitar: &[PathBuf]) -> PathBuf {
     for n in 1..100 {
         let nombre = if n == 1 {
             format!("{p}{VIEJO}")
@@ -409,6 +420,9 @@ fn apartado(programa: &Path, p: &str) -> PathBuf {
             format!("{p}.{n}{VIEJO}")
         };
         let ruta = programa.join(nombre);
+        if evitar.contains(&ruta) {
+            continue;
+        }
         if !ruta.exists() || fs::remove_file(&ruta).is_ok() {
             return ruta;
         }
@@ -416,9 +430,17 @@ fn apartado(programa: &Path, p: &str) -> PathBuf {
     programa.join(format!("{p}.{}{VIEJO}", std::process::id()))
 }
 
-/// Pone los programas de `nuevos` en `programa`. Si algo falla, todo queda como estaba.
-pub fn poner(programa: &Path, nuevos: &Path) -> io::Result<()> {
+/// Pone los programas de `nuevos` en `programa`. Si algo falla, todo queda como estaba. 0.4.3: devuelve dónde
+/// quedaron los de antes (los `.viejo`), para volver a ellos si la nueva no abre.
+pub fn poner(programa: &Path, nuevos: &Path) -> io::Result<Vec<PathBuf>> {
     poner_con(programa, nuevos, &mut |_: &str| -> io::Result<()> {
+        Ok(())
+    })
+}
+
+/// 0.4.3: [`poner`] desde dos archivos sueltos (`origenes`, en el orden de [`PROGRAMAS`]): así se vuelve a los de antes.
+pub fn poner_desde(programa: &Path, origenes: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
+    poner_origenes(programa, origenes, &mut |_: &str| -> io::Result<()> {
         Ok(())
     })
 }
@@ -428,11 +450,22 @@ fn poner_con(
     programa: &Path,
     nuevos: &Path,
     paso: &mut dyn FnMut(&str) -> io::Result<()>,
-) -> io::Result<()> {
+) -> io::Result<Vec<PathBuf>> {
+    poner_origenes(programa, &PROGRAMAS.map(|p| nuevos.join(p)), paso)
+}
+
+fn poner_origenes(
+    programa: &Path,
+    origenes: &[PathBuf],
+    paso: &mut dyn FnMut(&str) -> io::Result<()>,
+) -> io::Result<Vec<PathBuf>> {
+    if origenes.len() != PROGRAMAS.len() {
+        return Err(io::Error::other("faltan programas"));
+    }
     let (mut copiados, mut apartados, mut puestos) = (Vec::new(), Vec::new(), Vec::new());
     let r = pasos(
         programa,
-        nuevos,
+        origenes,
         paso,
         &mut copiados,
         &mut apartados,
@@ -457,22 +490,22 @@ fn poner_con(
         }
         return Err(e);
     }
-    Ok(())
+    Ok(apartados.into_iter().map(|(_, viejo)| viejo).collect())
 }
 
 fn pasos(
     programa: &Path,
-    nuevos: &Path,
+    origenes: &[PathBuf],
     paso: &mut dyn FnMut(&str) -> io::Result<()>,
     copiados: &mut Vec<PathBuf>,
     apartados: &mut Vec<(PathBuf, PathBuf)>,
     puestos: &mut Vec<PathBuf>,
 ) -> io::Result<()> {
     // 1. Los nuevos, al lado, como `.nuevo` (si falla aquí, no se tocó nada).
-    for p in PROGRAMAS {
+    for (p, origen) in PROGRAMAS.iter().zip(origenes) {
         paso(&format!("copiar {p}"))?;
         let destino = programa.join(format!("{p}{NUEVO}"));
-        fs::copy(nuevos.join(p), &destino)?;
+        fs::copy(origen, &destino)?;
         copiados.push(destino);
     }
     // 2. Los de ahora, apartados como `.viejo` (Windows deja cambiarle el nombre a un .exe abierto).
@@ -482,7 +515,7 @@ fn pasos(
             continue;
         }
         paso(&format!("apartar {p}"))?;
-        let viejo = apartado(programa, p);
+        let viejo = apartado(programa, p, origenes);
         fs::rename(&actual, &viejo)?;
         apartados.push((actual, viejo));
     }
@@ -532,8 +565,9 @@ fn limpiar_viejos() {
     let Some(p) = PROGRAMA.as_deref() else {
         return;
     };
-    // Mientras se pone una versión, sus `.viejo` y `.nuevo` son parte del cambio: no se tocan.
-    if CERRANDO.load(Ordering::SeqCst) {
+    // Mientras se pone una versión, sus `.viejo` y `.nuevo` son parte del cambio: no se tocan. 0.4.3: tampoco mientras
+    // la versión nueva está a prueba (son la vuelta atrás).
+    if CERRANDO.load(Ordering::SeqCst) || prueba::en_prueba() {
         return;
     }
     let n = borrar_viejos(p);
@@ -592,6 +626,14 @@ pub struct Vista {
     pub sin_llave: bool,
     /// N.º 774: Claude Desktop sigue con el conector de antes (hay que reiniciarlo).
     pub conector_viejo: bool,
+    // ---- 0.4.3 actualizar
+    /// Mostrar en Hoy «BuildDesk se actualizó a la X» (hasta que toque «Entendido»).
+    pub cambios: bool,
+    /// Lo que trajo la versión instalada (las notas de `latest.json` o de su fila del 00-LEEME).
+    pub notas: String,
+    /// «La versión X no abrió bien en este PC; volvimos a la Y…» (hasta «Entendido»).
+    pub volvimos: Option<String>,
+    // ---- fin 0.4.3 actualizar
 }
 
 #[derive(Default)]
@@ -622,10 +664,28 @@ fn vista() -> std::sync::MutexGuard<'static, Vista> {
 /// Para la pantalla: cómo va, con el modo como está en config.toml.
 pub fn estado(d: &Datos) -> Vista {
     let mut v = vista().clone();
-    v.instalada = env!("CARGO_PKG_VERSION").into();
+    v.instalada = prueba::version();
     v.modo = d.config.actualizar_actual().modo;
     v.sin_llave = llave().is_none();
+    // ---- 0.4.3 actualizar
+    let m = prueba::leer(d.carpeta.raiz());
+    v.cambios = m.entendida.as_deref() != Some(v.instalada.as_str());
+    v.notas = prueba::notas_de(&m, &v.instalada);
+    v.volvimos = m.volvimos;
+    // ---- fin 0.4.3 actualizar
     v
+}
+
+/// 0.4.3: «Entendido» en la tarjeta de Hoy (`cambios`: no vuelve a salir para esta versión) o en el aviso de la vuelta
+/// atrás (`volvimos`).
+pub fn entendido(d: &Datos, que: &str) -> R<()> {
+    let version = prueba::version();
+    match que {
+        "cambios" => prueba::cambiar(d.carpeta.raiz(), |m| m.entendida = Some(version)),
+        "volvimos" => prueba::cambiar(d.carpeta.raiz(), |m| m.volvimos = None),
+        _ => return Err("No sé qué cerrar.".into()),
+    }
+    Ok(())
 }
 
 /// «Buscar ahora».
@@ -672,14 +732,16 @@ async fn una_vez(app: &tauri::AppHandle, d: &Datos) {
     };
     vista().revisando = true;
     let _ = app.emit("actualizacion", ());
+    let descartada = prueba::leer(d.carpeta.raiz()).descartada;
     let r = match cliente() {
         Ok(c) => {
             revisar(
                 &c,
                 &base(),
                 &llave,
-                env!("CARGO_PKG_VERSION"),
+                &prueba::version(),
                 &d.carpeta.temporal().join("actualizar"),
+                descartada.as_deref(),
             )
             .await
         }
@@ -705,6 +767,13 @@ async fn una_vez(app: &tauri::AppHandle, d: &Datos) {
                 v.resultado = Some(format!("La versión {} está lista.", l.version));
                 v.fallo = false;
                 v.lista = Some(l);
+            }
+            Ok(Revisado::Descartada(version)) => {
+                v.resultado = Some(format!(
+                    "La versión {version} no abrió bien en este PC: no se vuelve a poner sola; se espera una más nueva."
+                ));
+                v.fallo = false;
+                v.lista = None;
             }
             Err(e) => {
                 // Sin internet, repositorio privado, firma mala…: una línea y se intenta la próxima vez.
@@ -815,13 +884,23 @@ pub fn al_cerrar(a: Option<AlCerrar>, cerrado_bien: bool) {
         false
     } else {
         match poner(programa, &a.lista.carpeta) {
-            Ok(()) => {
-                anotar(&format!(
-                    "Actualizar: se puso la versión {} (los programas de antes se borran al abrir).",
-                    a.lista.version
-                ));
-                true
-            }
+            // ---- 0.4.3 actualizar: ¿arranca en este PC? Si no, vuelven los de antes en este mismo cierre.
+            Ok(viejos) => match prueba::probar(programa) {
+                Ok(()) => {
+                    prueba::empezar(a.carpeta.raiz(), &a.lista.version, &a.lista.notas, &viejos);
+                    anotar(&format!(
+                        "Actualizar: se puso la versión {}; queda a prueba (los programas de antes se guardan hasta \
+                         que abra bien).",
+                        a.lista.version
+                    ));
+                    true
+                }
+                Err(e) => {
+                    prueba::volver_ya(a.carpeta.raiz(), programa, &a.lista.version, &viejos, &e);
+                    false
+                }
+            },
+            // ---- fin 0.4.3 actualizar
             Err(e) => {
                 anotar(&format!(
                     "Actualizar: no se pudo poner la versión {} ({e}); BuildDesk sigue con la de antes.",
@@ -835,9 +914,17 @@ pub fn al_cerrar(a: Option<AlCerrar>, cerrado_bien: bool) {
         let _ = fs::remove_dir_all(a.carpeta.temporal().join("actualizar"));
     }
     if hay_que_reabrir(Some(&a), PEDIDO.load(Ordering::SeqCst)) {
+        // Solo en la copia de pruebas: el que se reabre dice ser la versión que quedó puesta.
+        if cfg!(debug_assertions) && puesta {
+            *VERSION_REABRIR.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(a.lista.version.clone());
+        }
         reabrir(programa);
     }
 }
+
+/// Solo en la copia de pruebas (debug): la versión que dice ser el BuildDesk que se reabre.
+static VERSION_REABRIR: Mutex<Option<String>> = Mutex::new(None);
 
 /// ¿Se vuelve a abrir BuildDesk al terminar de cerrar? Sí siempre que el usuario tocó «Actualizar» (`pedido`), se
 /// haya podido poner la versión nueva o no (n.º 773); al cerrar la ventana sin tocarlo, no.
@@ -852,6 +939,13 @@ fn reabrir(programa: &Path) {
     // N.º 772: solo este BuildDesk lleva el valor para entrar sin volver a pedir la clave.
     if let Some(v) = REABRIR_CON.lock().unwrap_or_else(|e| e.into_inner()).take() {
         orden.env(crate::clave::VARIABLE_REABRIR, v);
+    }
+    if let Some(v) = VERSION_REABRIR
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+    {
+        orden.env(prueba::VERSION_PRUEBA, v);
     }
     #[cfg(windows)]
     {
@@ -894,6 +988,8 @@ pub async fn pedir_ahora(d: &Datos) -> R<()> {
     PEDIDO.store(true, Ordering::SeqCst);
     Ok(())
 }
+
+pub mod prueba;
 
 #[cfg(test)]
 mod pruebas;

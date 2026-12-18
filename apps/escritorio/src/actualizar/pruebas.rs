@@ -76,6 +76,7 @@ async fn revisar_en(servidor: &MockServer, instalada: &str, carpeta: &Path) -> R
         &llave_de_prueba().verifying_key(),
         instalada,
         carpeta,
+        None,
     )
     .await
 }
@@ -181,6 +182,44 @@ async fn una_version_mayor_se_baja_se_revisa_y_queda_lista() {
     assert_eq!(otra, Revisado::Lista(l));
 }
 
+/// 0.4.3: la versión que no abrió bien en este PC no se vuelve a bajar ni a poner sola; una más nueva, sí.
+#[tokio::test]
+async fn la_version_que_no_abrio_no_se_vuelve_a_poner_sola() {
+    let tmp = ::pruebas::carpeta();
+    let carpeta = tmp.path().join("actualizar");
+    let servidor = MockServer::start().await;
+    let zip = zip_bueno("0.5.0");
+    let u = ultima(&llave_de_prueba(), "0.5.0", &zip, &servidor);
+    montar(&servidor, &u, zip, 0).await;
+    let r = revisar(
+        &cliente().unwrap(),
+        &servidor.uri(),
+        &llave_de_prueba().verifying_key(),
+        "0.4.3",
+        &carpeta,
+        Some("0.5.0"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r, Revisado::Descartada("0.5.0".into()));
+    assert!(!carpeta.exists(), "no se bajó nada");
+    let servidor = MockServer::start().await;
+    let zip = zip_bueno("0.5.1");
+    let u = ultima(&llave_de_prueba(), "0.5.1", &zip, &servidor);
+    montar(&servidor, &u, zip, 1).await;
+    let r = revisar(
+        &cliente().unwrap(),
+        &servidor.uri(),
+        &llave_de_prueba().verifying_key(),
+        "0.4.3",
+        &carpeta,
+        Some("0.5.0"),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(r, Revisado::Lista(l) if l.version == "0.5.1"));
+}
+
 #[tokio::test]
 async fn una_version_igual_o_menor_no_se_baja() {
     let tmp = ::pruebas::carpeta();
@@ -265,6 +304,7 @@ async fn sin_internet_o_repositorio_privado_falla_con_su_porque() {
         &llave_de_prueba().verifying_key(),
         "0.4.2",
         tmp.path(),
+        None,
     )
     .await
     .unwrap_err();

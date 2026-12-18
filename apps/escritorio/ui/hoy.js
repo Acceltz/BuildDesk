@@ -225,6 +225,7 @@ async function verHoy({ suave } = {}) {
   const numero = (n, [uno, varios], a) => `<button class="kl" ${a}><b>${n}</b> ${esc(n === 1 ? uno : varios)}</button>`;
   const enfocado = document.activeElement?.id === "h-q" ? $("h-q").selectionStart : null;
   const html = `
+    ${window.tarjetaActualizado ? await tarjetaActualizado() : ""}
     ${nadaQueHacer ? `<div class="info mb">Para empezar, agregue una cuenta de correo o vincule WhatsApp en <b>Sistema</b>. <button class="btn sm primary" id="h-empezar">Ir a Sistema</button></div>` : ""}
     ${malas.length ? `<div class="error mb row" style="white-space:normal">${ico("alerta")}<span class="grow">${malas.length === 1 ? "Una cuenta de correo no se pudo leer" : `${malas.length} cuentas de correo no se pudieron leer`}: ${malas.map((c) => `<b title="${esc(c.ultimo_error || "")}">${esc(c.direccion)}</b>`).join(", ")}. Lo nuevo de esas cuentas no está llegando.</span><button class="btn sm" data-ir-conf="cuentas">Ver el error</button></div>` : ""}
     ${avisoNumeros()}${await avisoEspacio()}
@@ -266,6 +267,7 @@ async function verHoy({ suave } = {}) {
   f.firma = firma;
   f.escogida = $("h-tabla")?.querySelector("tr.sel")?.dataset.clave; // n.º 654: al repintar (llegó algo) sigue escogida
   v.innerHTML = html;
+  window.engancharActualizado?.(v); // actualizar.js (0.4.3): «BuildDesk se actualizó» y su «Entendido»
   const tabla = { todas, conResp: h.a_cargo.length > 0 || todas.some((r) => r.resp) };
   pintarTablaHoy(tabla);
   v.querySelectorAll("[data-filtro]").forEach((b) =>
