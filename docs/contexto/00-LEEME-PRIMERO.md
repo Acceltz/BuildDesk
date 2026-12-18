@@ -114,6 +114,22 @@ programa\datos\
 
 Detalle de cada paso en el plan del proyecto (fuera del repositorio).
 
+## Plan a futuro
+
+- **Versiones retrocompatibles** (pedido del usuario, 2026-12-18: «agrega en el plan a futuro que las versiones serán
+  retrocompatibles»). Una versión nueva nunca deja a una anterior sin poder trabajar con los mismos datos:
+  - **La base solo crece:** las migraciones agregan tablas, columnas (con valor por defecto o que aceptan vacío) e
+    índices; no quitan, no cambian de nombre ni cambian lo que significa una columna o un valor. Lo que se deja de usar
+    se queda (marcado «sin uso» en su migración) y se quita solo con una decisión anotada, nunca de paso.
+  - **Una versión anterior abre una base ya usada por una más nueva:** pasa por alto las migraciones que no conoce
+    (con la regla de arriba eso no rompe nada). Así «volver a la versión anterior» (0.4.3) funciona siempre, también
+    después de una migración, y una copia `.builddesk` hecha con una versión más nueva se abre en una más vieja.
+  - **`config.toml`:** lo nuevo es opcional y tiene valor de fábrica; lo viejo se sigue leyendo aunque ya no se use.
+  - **El conector de Claude y `latest.json`:** no se quita una herramienta ni un campo, ni se vuelve obligatorio uno
+    nuevo; lo nuevo se agrega al lado.
+  - Cuando se haga, cada regla lleva su prueba (por ejemplo, una que falle si una migración trae `DROP`, `RENAME` o
+    `ALTER … NOT NULL` sin valor por defecto).
+
 ## Cómo correrlo
 
 ```powershell
