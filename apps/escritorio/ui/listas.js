@@ -140,7 +140,7 @@ async function refrescarLista(deLaFila) {
   scrolls.forEach(([el, y]) => (el.scrollTop = y));
 }
 setInterval(() => {
-  if (estado.vista !== "listas" || !listaAbierta || listaOcupada || document.visibilityState !== "visible") return;
+  if (estado.vista !== "listas" || !listaAbierta || listaOcupada || ventanaOculta()) return; // 0.4.2: tampoco minimizada (marco.js)
   if (!$("vista").querySelector("#l-volver") || (typeof confirmando !== "undefined" && confirmando)) return;
   listaOcupada++;
   refrescarLista()

@@ -95,6 +95,7 @@ async function verPestanaSistema(vista) {
     });
   subtitulo(secciones.find(([k]) => k === estado.conf)?.[1] || "");
   await partesSistema[estado.conf]();
+  window.ayudanteSigue?.(); // ayudante.js (0.4.2): al cambiar de píldora
 }
 
 // ------------------------------------------------------------------ Auditoría

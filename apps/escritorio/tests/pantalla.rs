@@ -526,3 +526,91 @@ fn nada_se_sale_de_la_pantalla() {
             && marco.contains("el.title = el.innerText")
     );
 }
+
+/// 0.4.2: el ayudante de Sistema (ayudante.js, pedido del usuario). Tiene de 3 a 5 consejos para cada parte y cada
+/// pestaña sin partes de Sistema; nunca pide nada a Rust ni a Claude (lo de «Ahora:» sale de lo que la pantalla ya
+/// tiene) y escribe los textos con textContent. Lo que se mueve sin fin solo se mueve con `.vivo.flota` (los 20 s
+/// después de algo; 0.4.2, pedido del usuario), todo con transform u opacity (nada que recoloque la página, n.º 711),
+/// y «Reducir movimiento» lo apaga. El ayudante, «datos nuevos», el Vigilante y Listas miran `ventanaOculta()`
+/// (marco.js), que también cuenta la ventana minimizada (WebView2 no pone `document.hidden`; corrige la n.º 711).
+#[test]
+fn el_ayudante_de_sistema_tiene_consejos_y_no_gasta() {
+    let html = ui("index.html");
+    assert!(html.contains("<link rel=\"stylesheet\" href=\"ayudante.css\">"));
+    assert!(html.contains("<script src=\"ayudante.js\"></script>"));
+    assert!(ui("marco.js").contains("window.ayudanteSigue?.();"));
+    assert!(ui("sistema.js").contains("window.ayudanteSigue?.();"));
+
+    let sis = ui("sistema.js");
+    let tramo = |t: &str, desde: &str| {
+        let t = &t[t.find(desde).unwrap()..];
+        t[..t.find("\n];").unwrap()].to_string()
+    };
+    let mut claves: Vec<String> = tramo(&sis, "const secciones = [")
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("[\""))
+        .map(|l| l[..l.find('"').unwrap()].to_string())
+        .collect();
+    for l in tramo(&sis, "const PESTANAS_SISTEMA = [").lines() {
+        if let Some(r) = l.trim().strip_prefix("[\"")
+            && !r.contains("[[")
+        {
+            claves.push(r[..r.find('"').unwrap()].to_string());
+        }
+    }
+    assert!(claves.len() >= 15, "12 partes y las pestañas sin partes");
+
+    let js = ui("ayudante.js");
+    let consejos = &js[js.find("const CONSEJOS = {").unwrap()..];
+    let consejos = &consejos[..consejos.find("\n  };").unwrap()];
+    for c in &claves {
+        let inicio = consejos
+            .find(&format!("\n    {c}: [\n"))
+            .or_else(|| consejos.find(&format!("\n    \"{c}\": [\n")))
+            .unwrap_or_else(|| panic!("el ayudante no tiene consejos para «{c}»"));
+        let bloque = &consejos[inicio..];
+        let bloque = &bloque[..bloque.find("\n    ],").unwrap()];
+        let n = bloque.lines().filter(|l| l.starts_with("      \"")).count();
+        assert!((3..=5).contains(&n), "«{c}» tiene {n} consejos");
+    }
+    assert!(!js.contains("pedir("), "el ayudante no pide nada nuevo");
+    assert!(!js.to_lowercase().contains("continúe con el trabajo"));
+    assert!(js.contains(".ay-consejo\").textContent = "));
+    assert!(js.contains("p.lastElementChild.textContent = ahora"));
+
+    let css = ui("ayudante.css");
+    for l in css.lines().filter(|l| l.contains("infinite")) {
+        assert!(
+            l.starts_with("#ayudante.vivo.flota "),
+            "se anima sin fin fuera de .vivo: {l}"
+        );
+    }
+    for k in css.lines().filter(|l| l.starts_with("@keyframes")) {
+        for parte in k.split(['{', ';']).filter_map(|p| p.split_once(':')) {
+            assert!(
+                ["transform", "opacity", "animation-timing-function"].contains(&parte.0.trim()),
+                "una animación mueve algo que no es transform ni opacity: {k}"
+            );
+        }
+    }
+    assert!(css.contains(
+        "@media (prefers-reduced-motion: reduce){#ayudante,#ayudante *{animation:none!important}}"
+    ));
+    assert!(js.contains("const FLOTAR_MS = 20000;"));
+
+    let marco = ui("marco.js");
+    assert!(marco.contains("const ventanaOculta = () => document.hidden || ventanaMinimizada;"));
+    assert!(marco.contains("\n  vigilarVentana();\n"));
+    for archivo in ["app.js", "vigilante.js", "listas.js", "ayudante.js"] {
+        let t = ui(archivo);
+        assert!(
+            t.contains("ventanaOculta()"),
+            "{archivo} no mira ventanaOculta()"
+        );
+        assert!(
+            !t.contains("visibilityState") && !t.contains("document.hidden"),
+            "{archivo} mira la visibilidad por su lado (al minimizar sigue «visible»)"
+        );
+    }
+    assert!(ui("app.js").contains("document.addEventListener(\"ventana-cambio\", alLlegar);"));
+}
