@@ -136,6 +136,10 @@ async fn arrancar(app: AppHandle) {
                 Duration::from_secs(180),
             )
             .await;
+            // ---- 0.4.3 actualizar: la carpeta tomada por otro BuildDesk no cuenta como intento fallido.
+            if let Err(e) = &r {
+                actualizar::prueba::si_tomada(e);
+            }
             match otra_cuenta::cual(&r) {
                 Some(cuenta) => e.otra_cuenta.esperar(&app, cuenta).await,
                 None => break r.map_err(|e| format!("{e:#}")),
@@ -152,6 +156,9 @@ async fn arrancar(app: AppHandle) {
     if let Ok(d) = &hecho {
         comandos_clave::al_abrir(&app, d).await;
     }
+    // ---- 0.4.3 actualizar: con el servicio andando y la página cargada, a los 60 s la versión abrió bien.
+    actualizar::prueba::al_arrancar(hecho.is_ok(), e.caido.clone());
+    // ---- fin 0.4.3 actualizar
     let _ = e.datos.set(hecho);
     let _ = app.emit("listo", ());
 }
@@ -320,6 +327,11 @@ fn avisar_borradores(app: &AppHandle) {
 }
 
 fn main() {
+    // ---- 0.4.3 actualizar: la versión anterior prueba que este programa arranca (responde y sale, sin tocar nada).
+    if actualizar::prueba::es_prueba_de_arranque() {
+        return;
+    }
+    // ---- fin 0.4.3 actualizar
     // El registro de la app va en la carpeta de datos, desde antes de abrirla (para anotar también las fallas).
     let carpeta = nucleo::carpeta::Carpeta::ubicar().ok();
     if let Some(c) = &carpeta {
@@ -339,8 +351,19 @@ fn main() {
     if carpeta.as_ref().is_some_and(otra_cuenta::traer_al_frente) {
         return;
     }
+    // ---- 0.4.3 actualizar: cuenta el intento de la versión a prueba; al tercero sin quedar bien vuelve a la anterior.
+    if let Some(c) = &carpeta {
+        actualizar::prueba::al_abrir_proceso(c);
+    }
+    // ---- fin 0.4.3 actualizar
     let app = tauri::Builder::default()
         .plugin(comandos_visor::solo_la_app())
+        // ---- 0.4.3 actualizar: la ventana cargó index.html o clave.html.
+        .on_page_load(|_, p| {
+            if p.event() == tauri::webview::PageLoadEvent::Finished {
+                actualizar::prueba::pagina(p.url());
+            }
+        })
         .setup(move |app| {
             app.manage(Estado {
                 datos: OnceLock::new(),
@@ -609,6 +632,9 @@ fn main() {
             comandos_actualizar::actualizar_modo,
             comandos_actualizar::actualizar_ahora,
             // ---- fin 0.4.2 actualizar
+            // ---- 0.4.3 actualizar
+            comandos_actualizar::actualizar_entendido,
+            // ---- fin 0.4.3 actualizar
         ]))
         .build(tauri::generate_context!())
         .expect("no se pudo abrir la ventana de BuildDesk");
@@ -670,6 +696,9 @@ fn main() {
                     "La app se cerró sin el respaldo final: el servicio ya no estaba andando.",
                 );
             }
+            // ---- 0.4.3 actualizar: cerrada en orden con la página y el servicio, la versión abrió bien.
+            actualizar::prueba::al_salir(e.cerrado_bien.load(std::sync::atomic::Ordering::SeqCst));
+            // ---- fin 0.4.3 actualizar
             #[cfg(windows)]
             vida::listo_para_apagar();
         }
