@@ -52,6 +52,7 @@ nav{background:var(--side);color:var(--side-text);display:flex;flex-direction:co
 .nav-item .ico{width:18px;height:18px;stroke-width:1.7;color:var(--side-faint)}
 .nav-item:hover{background:var(--side-2);color:#fff} .nav-item:hover .ico{color:#fff}
 .nav-item.on{background:#1565C0;color:#fff;font-weight:700} .nav-item.on .ico{color:#fff}
+.nav-item[data-seccion="sistema"]:not(.on),.nav-item[data-seccion="sistema"]:not(.on) .ico{color:var(--claude)}
 .nav-item.pronto{color:var(--side-faint);font-weight:500}
 .nav-item.pronto.on{color:#fff;font-weight:700}
 .nav-item .nombre{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
