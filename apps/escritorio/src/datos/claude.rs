@@ -1,4 +1,4 @@
-//! Paso 4.5i: la sección «Claude» de la pantalla (la conversación principal y una por etiqueta, la cuenta de consultas
+//! Paso 4.5j: la sección «Claude» de la pantalla (la conversación principal y una por etiqueta, la cuenta de consultas
 //! del día, «Abrir en terminal») y la conversación de la etiqueta de un chat. Lo que hacen está en
 //! `tablero::asistente::fijas`, con sus pruebas; aquí lo que pide la pantalla.
 
@@ -23,7 +23,7 @@ fn ambito(a: &str) -> R<Ambito> {
 /// Lo que se ve al abrir la sección Claude.
 #[derive(Debug, Serialize)]
 pub struct SeccionClaude {
-    /// Si Claude puede leer (Configuración → Claude).
+    /// Si Claude puede leer (Sistema › Claude).
     pub prendido: bool,
     /// La principal primero y luego las de cada etiqueta con Claude.
     pub conversaciones: Vec<Conversacion>,
@@ -189,10 +189,6 @@ pub async fn de_chat(d: &Datos, chat_id: &str) -> R<Vec<EtiquetaClaude>> {
         .map_err(texto)
 }
 
-pub async fn leer_anterior(d: &Datos, id: &str) -> R<Vec<MensajeClaude>> {
-    fijas::leer(&d.pool, d.org(), id).await.map_err(texto)
-}
-
 /// Versión 3.5 (n.º 402): agrega las carpetas que escogió el usuario a una etiqueta o subetiqueta; deja al día los
 /// ajustes de las conversaciones. Devuelve cuántas quedaron.
 pub async fn agregar_carpetas(
@@ -255,19 +251,13 @@ pub async fn abrir_terminal_borrador(d: &Datos, propuesta: &str) -> R<()> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
-    use nucleo::config::Config;
 
     async fn datos(tmp: &::pruebas::Temporal, leer: bool) -> Datos {
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let mut config = Config::de_fabrica();
-        config.claude.leer = leer;
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
-        sqlx::query(
+        let d = Datos::de_prueba(tmp.path(), |c| {
+            c.claude.leer = leer;
+        })
+        .await;
+        d.sql(
             "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES
                  ('cot', ?1, 'Cotizaciones', 'x'), ('per', ?1, 'Personal', 'x');
              INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
@@ -275,15 +265,8 @@ mod pruebas {
              INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
                  (?1, 'cot', 'wa_chat', 'prov', 'manual', 'x')",
         )
-        .bind(&config.organizacion.id)
-        .execute(&pool)
-        .await
-        .unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
+        .await;
+        d
     }
 
     /// Versión 3.6: el bloque de «Usar en Claude Desktop» de cada etiqueta lleva su `TABLERO_ETIQUETA`, el programa
@@ -368,7 +351,6 @@ mod pruebas {
         assert_eq!(s.conversaciones[1].ambito, "etiqueta:cot");
         assert!(mensajes(&d, "etiqueta:cot", None).await.unwrap().is_empty());
         otra(&d, "principal").await.unwrap();
-        assert!(leer_anterior(&d, "no-hay").await.unwrap().is_empty());
         assert!(pendientes(&d).await.unwrap().is_empty());
         assert!(mensajes(&d, "chat:prov", None).await.is_err());
         prender_etiqueta(&d, "cot", false).await.unwrap();

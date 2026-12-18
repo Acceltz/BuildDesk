@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::StreamExt;
+use nucleo::disco::tamano;
 use rsadb::services::sync::{S_IFDIR, S_IFMT, S_IFREG};
 use serde::Serialize;
 
@@ -342,8 +343,8 @@ impl Celular for Cable {
             return Err(io::Error::other(format!(
                 "No hay espacio en el disco para traer {ruta}: pesa {}, quedan {} libres y se dejan 2 GB para \
                  la base y Windows. Libere espacio (Sistema › Espacio y respaldos) y vuelva a intentar.",
-                legible(total),
-                legible(libre)
+                tamano(total),
+                tamano(libre)
             )));
         }
         // Se escribe aparte y se cambia de nombre al final: un archivo a medias nunca queda con el nombre bueno.
@@ -373,8 +374,8 @@ impl Celular for Cable {
             if avance.hecho < total {
                 return Err(io::Error::other(format!(
                     "{ruta} llegó incompleto ({} de {}). Vuelva a intentar.",
-                    legible(avance.hecho),
-                    legible(total)
+                    tamano(avance.hecho),
+                    tamano(total)
                 )));
             }
             if avance.hecho > total {
@@ -395,16 +396,6 @@ impl Celular for Cable {
             });
         }
         hecho
-    }
-}
-
-/// «312 MB», para los mensajes.
-fn legible(n: u64) -> String {
-    const MB: u64 = 1024 * 1024;
-    match n {
-        n if n >= 1024 * MB => format!("{:.1} GB", n as f64 / (1024 * MB) as f64),
-        n if n >= MB => format!("{} MB", n / MB),
-        n => format!("{} KB", n.div_ceil(1024)),
     }
 }
 
@@ -925,7 +916,5 @@ mod pruebas {
         );
         assert_eq!(modelo(&p(&[]), Some("Galaxy")), "Galaxy");
         assert_eq!(modelo(&p(&[]), None), "Celular Android");
-        assert_eq!(legible(312 * 1024 * 1024), "312 MB");
-        assert_eq!(legible(3 * 1024 * 1024 * 1024 / 2), "1.5 GB");
     }
 }

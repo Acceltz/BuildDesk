@@ -40,28 +40,11 @@ pub async fn importar_exportado(d: &Datos, pedido: Pedido) -> R<Hecho> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
-    use nucleo::config::Config;
-
-    async fn datos(tmp: &Path) -> Datos {
-        let carpeta = Carpeta::en(tmp).unwrap();
-        let config = Config::de_fabrica();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
-    }
 
     #[tokio::test]
     async fn revisa_importa_y_se_ve_en_la_lista_de_chats() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp.path().join("datos")).await;
+        let d = Datos::de_prueba(tmp.path().join("datos"), |_| {}).await;
         assert!(revisar_exportado(&d, " ", None).await.is_err());
         let ruta = tmp.path().join("Chat de WhatsApp con Maestro de obra.txt");
         std::fs::write(

@@ -1,6 +1,6 @@
 //! Versión 3.9: las herramientas con que el Claude principal (el orquestador, `TABLERO_ORQUESTADOR`) cambia BuildDesk
 //! cuando el usuario se lo pide: etiquetas, correos, chats, el Vigilante y las carpetas de una etiqueta, ajustes de
-//! Configuración y borrar. Ninguna cambia nada: cada una revisa lo pedido, lo deja como acción pendiente
+//! Sistema y borrar. Ninguna cambia nada: cada una revisa lo pedido, lo deja como acción pendiente
 //! (`crate::acciones::dejar`) y le dice a Claude que espere. La app la muestra como tarjeta y la hace, con las
 //! funciones de la pantalla, solo cuando el usuario toca «Sí, hazlo» (`apps/escritorio/src/datos/acciones.rs`).
 //!
@@ -760,7 +760,7 @@ fn ajuste(args: &Value) -> Result<(Value, String)> {
     })
 }
 
-/// La herramienta `ajustes`: lo de Configuración que estas herramientas cambian, y las etiquetas.
+/// La herramienta `ajustes`: lo de Sistema que estas herramientas cambian, y las etiquetas.
 async fn ajustes(ctx: &Contexto, config: &Config) -> Result<String> {
     let (pool, org) = (&ctx.pool, ctx.org.as_str());
     let etiquetas: Vec<(String, String, Option<String>, bool, bool, bool)> =
@@ -770,10 +770,10 @@ async fn ajustes(ctx: &Contexto, config: &Config) -> Result<String> {
                 EXISTS (SELECT 1 FROM claude_vigilante_activas v WHERE v.etiqueta_id = e.id),
                 EXISTS (SELECT 1 FROM claude_vigilante_etiquetas v WHERE v.organizacion_id = e.organizacion_id
                           AND v.etiqueta_id = e.id)
-             FROM etiquetas e WHERE e.organizacion_id = ? AND LOWER(e.nombre) <> 'personal'
-               AND NOT EXISTS (SELECT 1 FROM etiquetas m WHERE m.id = e.madre_id AND LOWER(m.nombre) = 'personal')
+             FROM etiquetas e WHERE e.organizacion_id = ? AND NOT {}
              ORDER BY ruta",
-            nucleo::etiquetas::RUTA_SQL
+            nucleo::etiquetas::RUTA_SQL,
+            nucleo::etiquetas::ES_PERSONAL_SQL
         )))
         .bind(org)
         .fetch_all(pool)

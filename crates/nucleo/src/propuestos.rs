@@ -9,11 +9,13 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Datelike, FixedOffset, Timelike, Weekday};
+use chrono::{DateTime, Datelike, Timelike, Weekday};
 use serde::Serialize;
 use sqlx::{FromRow, SqlitePool};
 
 use crate::base::ahora;
+use crate::dias_habiles::hora_colombia as colombia;
+use crate::etiquetas::ES_PERSONAL_SQL;
 use crate::{Error, Resultado};
 
 /// Desde cuántos puntos se propone un chat.
@@ -111,10 +113,6 @@ fn ultimos10(numero: &str) -> Option<String> {
     (d.len() >= 10).then(|| d[d.len() - 10..].to_string())
 }
 
-fn colombia() -> FixedOffset {
-    FixedOffset::west_opt(5 * 3600).expect("UTC-5")
-}
-
 #[derive(FromRow)]
 struct Candidato {
     id: String,
@@ -165,15 +163,15 @@ pub async fn recalcular(
         return Ok(lista(pool, org).await?.len());
     }
 
-    let candidatos: Vec<Candidato> = sqlx::query_as(
+    let candidatos: Vec<Candidato> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT w.id, w.canal_id, w.nombre, w.es_grupo FROM wa_chats w
          WHERE w.organizacion_id = ?1 AND w.marca = 'sin_decidir'
            AND NOT EXISTS (SELECT 1 FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
                             WHERE x.organizacion_id = w.organizacion_id AND x.objeto_tipo = 'wa_chat'
-                              AND x.objeto_id = w.id AND LOWER(e.nombre) = 'personal')
+                              AND x.objeto_id = w.id AND {ES_PERSONAL_SQL})
            AND NOT EXISTS (SELECT 1 FROM wa_propuestos p WHERE p.organizacion_id = w.organizacion_id
-                            AND p.chat_id = w.id AND p.estado = 'rechazado')",
-    )
+                            AND p.chat_id = w.id AND p.estado = 'rechazado')"
+    )))
     .bind(org)
     .fetch_all(pool)
     .await?;
@@ -413,7 +411,7 @@ fn senales_de_mensajes(mensajes: &[Msj], palabras_obra: &[String], cuenta: &mut 
 /// Los propuestos para mostrar (sin los rechazados, los de «Más tarde» que no han vencido, ni los que ya se
 /// decidieron), de más a menos puntos.
 pub async fn lista(pool: &SqlitePool, org: &str) -> Resultado<Vec<Propuesto>> {
-    Ok(sqlx::query_as(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.chat_id, p.puntos, p.razones, c.codigo AS contrato
          FROM wa_propuestos p JOIN wa_chats w ON w.id = p.chat_id
          LEFT JOIN contratos c ON c.id = p.contrato_id
@@ -421,9 +419,9 @@ pub async fn lista(pool: &SqlitePool, org: &str) -> Resultado<Vec<Propuesto>> {
            AND (p.estado = 'propuesto' OR p.hasta IS NULL OR p.hasta <= ?2)
            AND NOT EXISTS (SELECT 1 FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
                             WHERE x.organizacion_id = w.organizacion_id AND x.objeto_tipo = 'wa_chat'
-                              AND x.objeto_id = w.id AND LOWER(e.nombre) = 'personal')
-         ORDER BY p.puntos DESC, w.ultimo_mensaje DESC",
-    )
+                              AND x.objeto_id = w.id AND {ES_PERSONAL_SQL})
+         ORDER BY p.puntos DESC, w.ultimo_mensaje DESC"
+    )))
     .bind(org)
     .bind(ahora())
     .fetch_all(pool)

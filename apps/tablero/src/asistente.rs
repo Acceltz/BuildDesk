@@ -3,7 +3,7 @@
 //!
 //! Se usa Claude Code del PC (`claude -p`), con la suscripción del usuario, sin ventana y sin ninguna configuración
 //! suya (`--setting-sources ""`):
-//! - en la charla del panel tiene el conector del Tablero (`tablero.exe mcp`, lee lo de trabajo y deja propuestas) y
+//! - en la charla del panel tiene el conector del Tablero (`builddesk-consola.exe mcp`, lee lo de trabajo y deja propuestas) y
 //!   las herramientas de Claude Code para leer, buscar, ir a internet y escribir archivos, sin consola y sin poder
 //!   cambiar el código, config.toml, las claves ni la base ([`programa::permisos`]). Lo hablado queda en la base
 //!   (migración 0015) y se ve al volver al chat;
@@ -62,9 +62,7 @@ const LARGO_INSTRUCCION: usize = 4_000;
 /// Cuánto de una conversación guardada se le pasa a Claude cuando su sesión ya no está en este PC.
 const LARGO_HISTORIAL: usize = 30_000;
 
-fn ahora() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
-}
+use nucleo::base::ahora;
 
 /// Lo que va en toda llamada: sin las herramientas de Claude Code, sin otros conectores y sin ninguna
 /// configuración suya (ni la personal ni un CLAUDE.md de las carpetas de arriba, n.º 141).
@@ -133,7 +131,7 @@ fn argumentos_charla(
     etiqueta: Option<&str>,
 ) -> Vec<String> {
     let mut entorno = json!({"TABLERO_DATOS": datos.display().to_string()});
-    // Paso 4.5i: la conversación de una etiqueta solo consulta lo de esa etiqueta (`claude::abrir_para_etiqueta`).
+    // Paso 4.5j: la conversación de una etiqueta solo consulta lo de esa etiqueta (`claude::abrir_para_etiqueta`).
     if let Some(e) = etiqueta {
         entorno["TABLERO_ETIQUETA"] = e.into();
     }
@@ -188,7 +186,7 @@ fn argumentos_charla(
 /// respuesta de forma fija.
 fn argumentos_regla(modelo: &str) -> Vec<String> {
     let mut a = base(&["--no-session-persistence"]);
-    // Versión 3.7: el modelo de «reglas» en Configuración → Claude (vacío: sin `--model`).
+    // Versión 3.7: el modelo de «reglas» en Sistema › Claude (vacío: sin `--model`).
     a.extend(nucleo::config::con_modelo(modelo));
     a.extend(["--json-schema".into(), ESQUEMA.into()]);
     a
@@ -274,7 +272,7 @@ pub(crate) struct Turnos {
     pub nuevo: String,
 }
 
-/// Sigue una conversación guardada (la de un chat o, paso 4.5i, la principal o la de una etiqueta): guarda la
+/// Sigue una conversación guardada (la de un chat o, paso 4.5j, la principal o la de una etiqueta): guarda la
 /// pregunta, le pregunta a Claude con la sesión o con lo guardado (`antes`) y guarda lo que contestó o el error. Los
 /// tres quedan con `chat_id`, el chat desde donde se preguntó (versión 3.4).
 #[allow(clippy::too_many_arguments)]
@@ -998,16 +996,12 @@ mod pruebas {
     use whatsapp::motor::salida::{Hecho, Mentira};
 
     async fn base() -> (::pruebas::Temporal, SqlitePool, Config) {
-        let tmp = ::pruebas::carpeta();
-        let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
-        let mut config = Config::de_fabrica();
-        config.envio.prendido = true;
-        config.whatsapp.motor = true;
-        config.claude.leer = true;
-        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
-        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
+        let (tmp, _, pool, config) = crate::prueba::base(|c| {
+            c.envio.prendido = true;
+            c.whatsapp.motor = true;
+            c.claude.leer = true;
+        })
+        .await;
         (tmp, pool, config)
     }
 
@@ -1065,7 +1059,7 @@ mod pruebas {
         .unwrap();
     }
 
-    /// Versión 3.7: cada uso de Claude lleva el modelo escogido en Configuración → Claude (`--model <alias>`), y
+    /// Versión 3.7: cada uso de Claude lleva el modelo escogido en Sistema › Claude (`--model <alias>`), y
     /// «El de Claude Code» (vacío) no lleva `--model`. Los de fábrica son los de antes.
     #[test]
     fn cada_uso_lleva_el_modelo_escogido() {
@@ -1737,7 +1731,7 @@ mod pruebas {
             "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
              VALUES (?1, 'per', 'wa_chat', 'obra', 'manual', 'x')",
         ] {
-            sqlx::query(q).bind(&org).execute(&pool).await.unwrap();
+            crate::prueba::sql(&pool, &org, q).await;
         }
         assert!(
             poner_regla(&pool, &org, "obra", "Responde", 5, true)

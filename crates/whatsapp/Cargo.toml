@@ -16,27 +16,25 @@ serde.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
-toml.workspace = true
 tracing.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 whatsapp-rust.workspace = true
 zip.workspace = true
 # Paso 4.6d: abrir la copia cifrada del celular (crypt15) dentro del programa.
-aes = "0.9"
-ctr = "0.10"
-ghash = "0.6"
-hkdf = "0.13"
-md5 = { package = "md-5", version = "0.11", default-features = false }
-flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
-zeroize = "1.9"
+aes.workspace = true
+ctr.workspace = true
+ghash.workspace = true
+hkdf.workspace = true
+md5.workspace = true
+flate2 = { workspace = true, features = ["zlib-rs"] }
+zeroize.workspace = true
 base64.workspace = true
 
 [dev-dependencies]
 pruebas.workspace = true
-aes-gcm = { version = "0.11", default-features = false, features = ["aes"] }
-hmac = "0.13"
-serde_json.workspace = true
+aes-gcm.workspace = true
+hmac.workspace = true
 
 [lints]
 workspace = true

@@ -92,14 +92,46 @@ impl Datos {
 
     /// El id del contrato a partir de su código (vacío: ninguno).
     async fn contrato_id(&self, codigo: Option<&str>) -> R<Option<String>> {
-        let Some(codigo) = codigo.map(str::trim).filter(|c| !c.is_empty()) else {
-            return Ok(None);
-        };
-        contratos::por_codigo(&self.pool, self.org(), codigo)
+        Ok(contrato(self, codigo).await?.map(|c| c.id))
+    }
+}
+
+/// Para las pruebas (versión 0.4.1: una sola copia en vez de una por archivo). Nada real: la carpeta sale de
+/// `::pruebas::carpeta()`.
+#[cfg(test)]
+impl Datos {
+    /// La carpeta `raiz` con la base vacía y la configuración de fábrica, que `ajustar` puede cambiar antes (p. ej.
+    /// `|c| c.claude.leer = true`). No escribe config.toml: ver [`Datos::con_config_guardada`].
+    pub async fn de_prueba(raiz: impl AsRef<Path>, ajustar: impl FnOnce(&mut Config)) -> Datos {
+        let carpeta = Carpeta::en(raiz.as_ref()).unwrap();
+        let mut config = Config::de_fabrica();
+        ajustar(&mut config);
+        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
+        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
             .await
-            .map_err(texto)?
-            .map(|c| Some(c.id))
-            .ok_or_else(|| format!("no existe el contrato {codigo}"))
+            .unwrap();
+        Datos {
+            carpeta,
+            config,
+            pool,
+        }
+    }
+
+    /// Además guarda esa configuración en config.toml y la vuelve a leer de ahí, como la app (lo que se guarda sin
+    /// reabrir BuildDesk, como el horario del envío, se lee del archivo).
+    pub fn con_config_guardada(mut self) -> Datos {
+        self.config.guardar(&self.carpeta.config()).unwrap();
+        self.config = Config::cargar(&self.carpeta.config()).unwrap();
+        self
+    }
+
+    /// Una consulta de prueba; su primer parámetro (`?` o `?1`) es la organización.
+    pub async fn sql(&self, consulta: &'static str) {
+        sqlx::query(consulta)
+            .bind(self.org())
+            .execute(&self.pool)
+            .await
+            .unwrap();
     }
 }
 
@@ -160,14 +192,13 @@ pub async fn inicio(d: &Datos) -> R<Inicio> {
     let whatsapp = if !d.config.whatsapp.prendido() {
         None
     } else {
-        let lista = chats::lista(&d.pool, d.org(), None, None)
+        let (trabajo, personales, sin_decidir) = chats::cuantos_por_marca(&d.pool, d.org())
             .await
             .map_err(texto)?;
-        let cuantos = |m: &str| lista.iter().filter(|c| c.marca == m).count();
         Some(ResumenWhatsapp {
-            trabajo: cuantos("trabajo"),
-            personales: cuantos("personal"),
-            sin_decidir: cuantos("sin_decidir"),
+            trabajo,
+            personales,
+            sin_decidir,
             motor: d.config.whatsapp.motor,
         })
     };
@@ -276,17 +307,7 @@ pub async fn revisar_alertas(d: &Datos, chat_id: &str) -> R<()> {
         .map_err(|e| format!("{e:#}"))
 }
 
-/// Revisa una carpeta que el usuario quiere dejar escribir a Claude (Configuración → Claude) y la devuelve completa.
-/// No vale ninguna del Tablero: el código, el programa ni los datos.
-pub fn carpeta_claude(d: &Datos, carpeta: &str) -> R<String> {
-    let programa = PathBuf::from(conector_claude()?);
-    let programa = programa.parent().unwrap_or(Path::new(""));
-    tablero::asistente::carpeta_para_escribir(programa, d.carpeta.raiz(), carpeta)
-        .map(|r| r.display().to_string())
-        .map_err(|e| format!("{e:#}"))
-}
-
-/// Dónde está Claude Code (el escogido o el que se encuentra solo), para Configuración → Claude.
+/// Dónde está Claude Code (el escogido o el que se encuentra solo), para Sistema › Claude.
 pub fn claude_programa(d: &Datos) -> R<String> {
     tablero::asistente::buscar_programa(&d.config.claude.programa)
         .map(|p| p.ruta.display().to_string())
@@ -312,56 +333,6 @@ pub async fn poner_regla_claude(
 }
 
 // ---------------------------------------------------------------- correo
-
-#[derive(Deserialize, Default)]
-pub struct FiltroCorreo {
-    pub contrato: Option<String>,
-    pub cuenta: Option<String>,
-    pub prioridad: Option<String>,
-    /// persona, automatico o boletin (vacío: todos).
-    #[serde(default)]
-    pub origen: Option<String>,
-    /// Id de una etiqueta (vacío: todas).
-    #[serde(default)]
-    pub etiqueta: Option<String>,
-    /// Id de la persona del equipo que lo tiene a cargo (vacío: de todos).
-    #[serde(default)]
-    pub a_cargo: Option<String>,
-    /// La etiqueta «Hecho» (n.º 420): solo los hechos (`true`), solo lo por hacer (`false`) o todos (vacío).
-    #[serde(default)]
-    pub hechos: Option<bool>,
-    /// Cuántos (300 si no se dice; «Ver más» pide más).
-    #[serde(default)]
-    pub limite: Option<i64>,
-}
-
-/// Los últimos correos con ese filtro (vacío o ausente: todos).
-pub async fn correos(d: &Datos, f: FiltroCorreo) -> R<Vec<FilaCorreo>> {
-    let nada = |x: Option<String>| x.filter(|v| !v.trim().is_empty());
-    consultas::correos(
-        &d.pool,
-        d.org(),
-        &Filtro {
-            contrato: nada(f.contrato),
-            cuenta: nada(f.cuenta),
-            prioridad: nada(f.prioridad),
-            origen: nada(f.origen),
-            etiqueta: nada(f.etiqueta),
-            a_cargo: nada(f.a_cargo),
-            hechos: match f.hechos {
-                None => consultas::Hechos::Todos,
-                Some(true) => consultas::Hechos::Solo,
-                Some(false) => consultas::Hechos::PorHacer,
-            },
-            para_hoy: None,
-            prioridades: None,
-            vista: None,
-            limite: f.limite.unwrap_or(300).clamp(1, 100_000),
-        },
-    )
-    .await
-    .map_err(texto)
-}
 
 // ---------------------------------------------------------------- hoy (pantalla de entrada)
 
@@ -424,11 +395,19 @@ pub async fn hoy(d: &Datos) -> R<Hoy> {
     // Versión 3.6 (n.º 418): la misma regla de lo pendiente del Claude principal y del resumen
     // (`pendientes::esperando`): no basta con que el último mensaje sea de otro.
     let desde_chats = (ahora - chrono::TimeDelta::hours(HORAS_CHATS)).to_rfc3339();
-    let candidatos: Vec<(String, bool)> = sqlx::query_as(
+    // Versión 0.4.1: uno de trabajo con la etiqueta Personal (aunque tenga espacios de más) no sale; uno vigilado sí,
+    // porque el usuario pidió que le avisara de ese chat.
+    let candidatos: Vec<(String, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT w.id, w.es_grupo FROM wa_chats w
-         WHERE w.organizacion_id = ? AND (w.marca = 'trabajo' OR w.vigilado = 1) AND w.ultimo_mensaje >= ?
+         WHERE w.organizacion_id = ? AND w.ultimo_mensaje >= ?
+           AND (w.vigilado = 1
+                OR (w.marca = 'trabajo'
+                    AND NOT EXISTS (SELECT 1 FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
+                                    WHERE x.organizacion_id = w.organizacion_id AND x.objeto_tipo = 'wa_chat'
+                                      AND x.objeto_id = w.id AND {})))
          ORDER BY w.ultimo_mensaje DESC LIMIT 300",
-    )
+        nucleo::etiquetas::ES_PERSONAL_SQL
+    )))
     .bind(d.org())
     .bind(&desde_chats)
     .fetch_all(&d.pool)
@@ -589,7 +568,7 @@ pub async fn chats(d: &Datos, marca: Option<&str>, etiqueta: Option<&str>) -> R<
     Ok(lista)
 }
 
-/// Un número de WhatsApp del motor propio para Configuración: cómo va y, si espera que lo vinculen, el QR
+/// Un número de WhatsApp del motor propio para Sistema: cómo va y, si espera que lo vinculen, el QR
 /// en SVG.
 #[derive(Debug, Serialize)]
 pub struct MotorVista {
@@ -617,7 +596,7 @@ pub async fn motores(d: &Datos, panel: &whatsapp::motor::Panel) -> R<Vec<MotorVi
         .collect())
 }
 
-/// Agrega un número de WhatsApp: en segundos su QR aparece en Configuración.
+/// Agrega un número de WhatsApp: en segundos su QR aparece en Sistema › Cuentas.
 pub async fn agregar_numero(d: &Datos, nombre: &str) -> R<()> {
     whatsapp::cuentas::agregar(&d.pool, d.org(), nombre)
         .await
@@ -742,7 +721,7 @@ pub async fn borrar_etiqueta(d: &Datos, id: &str) -> R<()> {
     Ok(())
 }
 
-/// Versión 3.5 (n.º 400): «Agregar subetiqueta» en Configuración → Etiquetas.
+/// Versión 3.5 (n.º 400): «Agregar subetiqueta» en Sistema › Etiquetas.
 pub async fn crear_subetiqueta(d: &Datos, madre_id: &str, nombre: &str) -> R<String> {
     etiquetas::crear_sub(&d.pool, d.org(), madre_id, nombre)
         .await
@@ -997,7 +976,7 @@ pub struct SaleSolo {
     pub texto: String,
 }
 
-/// «Lo que hoy sale solo» (Configuración → Envío).
+/// «Lo que hoy sale solo» (Sistema › Envío).
 pub async fn sale_solo(d: &Datos) -> R<Vec<SaleSolo>> {
     sqlx::query_as(
         "SELECT w.id AS chat_id, COALESCE(w.nombre, w.canal_id) AS nombre, 'respuesta' AS que, r.texto
@@ -1446,33 +1425,21 @@ mod pruebas {
     use super::*;
     use nucleo::base;
 
-    /// Una carpeta temporal con la base vacía. Nada real.
-    async fn datos(tmp: &::pruebas::Temporal) -> Datos {
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let config = Config::de_fabrica();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
+    /// La lista de Correo (`bandeja`, la de la pantalla) con ese filtro (versión 0.4.1: antes, el comando `correos`).
+    async fn lista_correo(d: &Datos, filtro: serde_json::Value) -> Vec<FilaCorreo> {
+        bandeja::bandeja(d, serde_json::from_value(filtro).unwrap())
             .await
-            .unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
-    }
-
-    async fn sql(d: &Datos, consulta: &'static str) {
-        sqlx::query(consulta)
-            .bind(d.org())
-            .execute(&d.pool)
-            .await
-            .unwrap();
+            .unwrap()
+            .correos
+            .into_iter()
+            .map(|c| c.fila)
+            .collect()
     }
 
     #[tokio::test]
     async fn inicio_con_la_base_vacia() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         let i = inicio(&d).await.unwrap();
         assert!(i.cuentas.is_empty());
         assert!(i.whatsapp.is_none(), "sin el motor, WhatsApp apagado");
@@ -1483,15 +1450,12 @@ mod pruebas {
     #[tokio::test]
     async fn claude_solo_con_permiso_y_en_chats_de_trabajo() {
         let tmp = ::pruebas::carpeta();
-        let mut d = datos(&tmp).await;
-        sql(
-            &d,
-            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
+        let mut d = Datos::de_prueba(&tmp, |_| {}).await;
+        d.sql("INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
                  VALUES ('obra', ?1, '573000000001@s.whatsapp.net', 'Obra', 0, 'trabajo', '2026-12-14'),
-                        ('casa', ?1, '573000000002@s.whatsapp.net', 'Casa', 0, 'sin_decidir', '2026-12-14')",
-        )
+                        ('casa', ?1, '573000000002@s.whatsapp.net', 'Casa', 0, 'sin_decidir', '2026-12-14')")
         .await;
-        // Sin «Dejar que Claude lea», ni se abre Claude Code (paso 4.5i: desde un chat se pregunta con
+        // Sin «Dejar que Claude lea», ni se abre Claude Code (paso 4.5j: desde un chat se pregunta con
         // `claude::preguntar`, a la conversación de su etiqueta o a la principal).
         let e = claude::preguntar(&d, "principal", Some("obra"), "¿Qué falta?", &|_| {})
             .await
@@ -1532,10 +1496,6 @@ mod pruebas {
         assert!(p.propuestas_nota.is_empty());
         assert_eq!(p.nota.que_contar, "Solo avances.");
         assert_eq!(p.nota.como_hablo, "De usted, formal.");
-        // Carpetas donde Claude puede escribir: una de afuera sí, la de datos no.
-        let afuera = ::pruebas::carpeta();
-        assert!(carpeta_claude(&d, &afuera.path().display().to_string()).is_ok());
-        assert!(carpeta_claude(&d, &d.carpeta.raiz().display().to_string()).is_err());
         assert!(
             poner_regla_claude(&d, "casa", "Responde", 5, true)
                 .await
@@ -1561,18 +1521,15 @@ mod pruebas {
         assert!(regla_claude(&d, "obra").await.unwrap().regla.is_none());
     }
 
-    /// Versión 3.7 (n.º 468): Configuración → Envío dice lo que hoy sale solo (respuestas automáticas y reglas de
+    /// Versión 3.7 (n.º 468): Sistema › Envío dice lo que hoy sale solo (respuestas automáticas y reglas de
     /// Claude prendidas) y lo apaga chat por chat con las funciones de siempre.
     #[tokio::test]
     async fn lo_que_sale_solo_se_ve_y_se_apaga() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
-        sql(
-            &d,
-            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
+        d.sql("INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
                  VALUES ('obra', ?1, '573000000001@s.whatsapp.net', 'Obra', 0, 'trabajo', '2026-12-14'),
-                        ('prov', ?1, '573000000003@s.whatsapp.net', 'Proveedor', 0, 'trabajo', '2026-12-14')",
-        )
+                        ('prov', ?1, '573000000003@s.whatsapp.net', 'Proveedor', 0, 'trabajo', '2026-12-14')")
         .await;
         assert!(sale_solo(&d).await.unwrap().is_empty());
         poner_respuesta_auto(&d, "prov", "Estoy en obra, le respondo luego.")
@@ -1609,11 +1566,10 @@ mod pruebas {
     #[tokio::test]
     async fn las_propuestas_de_claude_se_cuentan_y_se_resuelven_una_vez() {
         let tmp = ::pruebas::carpeta();
-        let mut d = datos(&tmp).await;
+        let mut d = Datos::de_prueba(&tmp, |_| {}).await;
         // n.º 431: lo de los chats solo se ve con `[claude] leer` prendido.
         d.config.claude.leer = true;
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
                  VALUES ('obra', ?, 'G1@g.us', 'Obra', 1, 'trabajo', '2026-12-14')",
         )
@@ -1650,9 +1606,8 @@ mod pruebas {
     #[tokio::test]
     async fn un_chat_se_vigila_y_se_deja_de_vigilar() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
-        sql(
-            &d,
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
+        d.sql(
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
                  VALUES ('g', ?, 'G1@g.us', 'Comité de obra', 1, '2026-12-01')",
         )
@@ -1666,10 +1621,10 @@ mod pruebas {
     #[tokio::test]
     async fn un_correo_a_cargo_de_alguien_del_equipo_con_su_nota() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
-        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
+        d.sql("INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
                  VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-x', '2026-12-14T00:00:00Z')").await;
-        sql(&d, "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, remitente_nombre,
+        d.sql("INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, remitente_nombre,
                      asunto, fecha, texto, ruta_eml, creado)
                  VALUES ('co1', ?, 'cu1', 'm1', 'recibidos', 'Ing@Entidad.example', 'Ingeniera', 'Acta 7',
                      '2026-12-14T15:00:00Z', 'Adjunto el acta.', 'x.eml', '2026-12-14T15:00:00Z')").await;
@@ -1685,15 +1640,7 @@ mod pruebas {
             abierto.detalle.nota.as_deref(),
             Some("Revisar con el residente el viernes")
         );
-        let suyos = correos(
-            &d,
-            FiltroCorreo {
-                a_cargo: Some(residente.clone()),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
+        let suyos = lista_correo(&d, serde_json::json!({ "a_cargo": residente })).await;
         assert_eq!(suyos[0].a_cargo.as_deref(), Some("Residente de obra"));
         asignar_correo(&d, "co1", Some("")).await.unwrap();
         nota_correo(&d, "co1", " ").await.unwrap();
@@ -1734,61 +1681,51 @@ mod pruebas {
     #[tokio::test]
     async fn correo_con_su_texto_y_adjuntos() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         agregar_contrato(&d, "C001", "Vía de prueba", "obra")
             .await
             .unwrap();
-        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+        d.sql("INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
                  VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-x', '2026-12-14T00:00:00Z')").await;
-        sql(&d, "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, para, asunto,
+        d.sql("INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, para, asunto,
                      fecha, texto, ruta_eml, contrato_id, prioridad, creado)
                  SELECT 'co1', ?1, 'cu1', '<m1@empresa.example>', 'recibidos', 'ing@entidad.example',
                      'obra@empresa.example', 'Acta 7', '2026-12-14T15:00:00Z', 'Adjunto el acta.', 'correo/x.eml',
                      (SELECT id FROM contratos WHERE codigo = 'C001'), 'P2', '2026-12-14T15:00:00Z'").await;
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO adjuntos (id, organizacion_id, correo_id, nombre, tamano, ruta, huella)
                  VALUES ('a1', ?, 'co1', 'Acta 7.pdf', 2048, 'adjuntos/x/Acta 7.pdf', 'h')",
         )
         .await;
 
-        let lista = correos(
+        let lista = lista_correo(
             &d,
-            FiltroCorreo {
-                contrato: Some("c001".into()),
-                cuenta: Some(String::new()),
-                prioridad: None,
-                origen: Some("persona".into()),
-                etiqueta: None,
-                a_cargo: None,
-                ..Default::default()
-            },
+            serde_json::json!({ "contrato": "c001", "cuenta": "", "vista": "personas" }),
         )
-        .await
-        .unwrap();
+        .await;
         assert_eq!(lista.len(), 1);
         assert_eq!(lista[0].inicio.as_deref(), Some("Adjunto el acta."));
         assert_eq!(lista[0].estado, "nuevo");
         let abierto = correo(&d, &lista[0].id).await.unwrap();
         assert_eq!(abierto.detalle.texto.as_deref(), Some("Adjunto el acta."));
-        let otra_vez = correos(&d, FiltroCorreo::default()).await.unwrap();
+        let otra_vez = lista_correo(&d, serde_json::json!({})).await;
         assert_eq!(otra_vez[0].estado, "leido", "abrirlo lo deja leído");
         assert_eq!(abierto.adjuntos[0].nombre, "Acta 7.pdf");
         assert!(correo(&d, "no-existe").await.is_err());
-        let otra = FiltroCorreo {
-            prioridad: Some("P1".into()),
-            ..Default::default()
-        };
-        assert!(correos(&d, otra).await.unwrap().is_empty());
+        assert!(
+            lista_correo(&d, serde_json::json!({ "vista": "p1" }))
+                .await
+                .is_empty()
+        );
     }
 
     #[tokio::test]
     async fn hoy_junta_lo_urgente_los_plazos_y_los_chats_que_esperan() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         let hace = |h: i64| (chrono::Utc::now() - chrono::TimeDelta::hours(h)).to_rfc3339();
         let manana = (chrono::Local::now().date_naive() + chrono::TimeDelta::days(1)).to_string();
-        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+        d.sql("INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
                  VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-x', '2026-12-14T00:00:00Z')").await;
         for (id, prioridad, fecha, origen, estado) in [
             ("urgente", "P1", hace(2), "persona", "nuevo"),
@@ -1823,21 +1760,28 @@ mod pruebas {
         .execute(&d.pool)
         .await
         .unwrap();
-        sql(
-            &d,
-            "UPDATE correos SET plazo_id = 'pl1' WHERE id = 'plazo' AND organizacion_id = ?",
-        )
-        .await;
+        d.sql("UPDATE correos SET plazo_id = 'pl1' WHERE id = 'plazo' AND organizacion_id = ?")
+            .await;
         let residente = nuevo_del_equipo(&d, "Residente").await.unwrap();
         asignar_correo(&d, "urgente", Some(&residente))
             .await
             .unwrap();
 
-        // Tres chats: uno espera respuesta, en otro ya respondí, el tercero es personal.
+        // Tres chats: uno espera respuesta, en otro ya respondí, el tercero es personal. Versión 0.4.1: dos más de
+        // trabajo pero con la etiqueta «Personal » (con un espacio) o una subetiqueta suya: tampoco salen.
+        d.sql(
+            "INSERT INTO etiquetas (id, organizacion_id, nombre, madre_id, creada) VALUES
+                 ('per', ?1, 'Personal ', NULL, 'x'), ('fam', ?1, 'Familia', 'per', 'x');
+             INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
+                 (?1, 'per', 'wa_chat', 'apartado', 'manual', 'x'), (?1, 'fam', 'wa_chat', 'hijo', 'manual', 'x')",
+        )
+        .await;
         for (chat, marca) in [
             ("espera", "trabajo"),
             ("respondido", "trabajo"),
             ("casa", "sin_decidir"),
+            ("apartado", "trabajo"),
+            ("hijo", "trabajo"),
         ] {
             sqlx::query(
                 "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, ultimo_mensaje, creado)
@@ -1904,10 +1848,9 @@ mod pruebas {
     #[tokio::test]
     async fn hoy_solo_muestra_los_chats_que_piden_respuesta() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         let hace = |m: i64| (chrono::Utc::now() - chrono::TimeDelta::minutes(m)).to_rfc3339();
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
                  VALUES ('n1', ?, 'Obra', '573000000001', 'x')",
         )
@@ -2051,7 +1994,7 @@ mod pruebas {
     #[tokio::test]
     async fn el_correo_hecho_se_queda_en_la_lista_pero_no_cuenta() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         let hace_rato = (chrono::Utc::now() - chrono::TimeDelta::hours(1)).to_rfc3339();
         sqlx::query(
             "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
@@ -2096,15 +2039,12 @@ mod pruebas {
         assert_eq!(a_cargo().await, 2);
         hecho_correo(&d, "u1", true).await.unwrap();
         assert_eq!(
-            ids(correos(&d, FiltroCorreo::default()).await.unwrap()),
+            ids(lista_correo(&d, serde_json::json!({})).await),
             ["u1", "u2"],
             "marcarlo hecho no lo saca de la lista"
         );
-        let hechos = FiltroCorreo {
-            hechos: Some(true),
-            ..Default::default()
-        };
-        assert_eq!(ids(correos(&d, hechos).await.unwrap()), ["u1"]);
+        let hechos = serde_json::json!({ "hechos": "solo" });
+        assert_eq!(ids(lista_correo(&d, hechos).await), ["u1"]);
         assert_eq!(
             urgentes_de_hoy().await,
             1,
@@ -2117,32 +2057,25 @@ mod pruebas {
     async fn hecho_es_una_etiqueta_y_ver_mas_trae_lo_siguiente() {
         // N.º 423: marcar hecho no lo saca de la lista; «Hecho» y «Por hacer» son filtros, como una etiqueta.
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
-        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
+        d.sql("INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
                  VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-x', '2026-12-14T00:00:00Z')").await;
-        sql(&d, "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, asunto, fecha,
+        d.sql("INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, asunto, fecha,
                      ruta_eml, hilo, estado, creado) VALUES
                  ('r1', ?1, 'cu1', 'm1', 'recibidos', 'a@x.example', 'Uno', '2026-12-01', 'x', 'h1', 'nuevo', 'x'),
                  ('r2', ?1, 'cu1', 'm2', 'recibidos', 'a@x.example', 'Dos', '2026-12-02', 'x', 'h2', 'nuevo', 'x'),
                  ('e1', ?1, 'cu1', 'm3', 'enviados', 'obra@empresa.example', 'Re: Uno', '2026-12-03', 'x', 'h1', 'hecho', 'x')").await;
         let ids = |l: Vec<FilaCorreo>| l.into_iter().map(|c| c.id).collect::<Vec<_>>();
-        let todos = || correos(&d, FiltroCorreo::default());
-        let con = |hechos| {
-            correos(
+        let todos = || lista_correo(&d, serde_json::json!({}));
+        let con = |hechos: bool| {
+            lista_correo(
                 &d,
-                FiltroCorreo {
-                    hechos: Some(hechos),
-                    ..Default::default()
-                },
+                serde_json::json!({ "hechos": if hechos { "solo" } else { "por_hacer" } }),
             )
         };
-        assert_eq!(
-            ids(todos().await.unwrap()),
-            ["e1", "r2", "r1"],
-            "lo enviado se ve"
-        );
+        assert_eq!(ids(todos().await), ["e1", "r2", "r1"], "lo enviado se ve");
         assert_eq!(hecho_correo(&d, "r2", true).await.unwrap(), 1);
-        let lista = todos().await.unwrap();
+        let lista = todos().await;
         assert_eq!(
             lista
                 .iter()
@@ -2151,24 +2084,13 @@ mod pruebas {
             [("e1", "hecho"), ("r2", "hecho"), ("r1", "nuevo")],
             "el hecho sigue en la lista, con su marca"
         );
-        assert_eq!(
-            ids(con(true).await.unwrap()),
-            ["r2"],
-            "lo enviado no es «Hecho»"
-        );
-        assert_eq!(
-            ids(con(false).await.unwrap()),
-            ["r1"],
-            "por hacer: solo recibidos"
-        );
-        let dos = FiltroCorreo {
-            limite: Some(2),
-            ..Default::default()
-        };
-        assert_eq!(ids(correos(&d, dos).await.unwrap()), ["e1", "r2"]);
+        assert_eq!(ids(con(true).await), ["r2"], "lo enviado no es «Hecho»");
+        assert_eq!(ids(con(false).await), ["r1"], "por hacer: solo recibidos");
+        let dos = serde_json::json!({ "limite": 2 });
+        assert_eq!(ids(lista_correo(&d, dos).await), ["e1", "r2"]);
         hecho_correo(&d, "r2", false).await.unwrap();
-        assert!(con(true).await.unwrap().is_empty(), "se quitó la marca");
-        assert_eq!(ids(con(false).await.unwrap()), ["r2", "r1"]);
+        assert!(con(true).await.is_empty(), "se quitó la marca");
+        assert_eq!(ids(con(false).await), ["r2", "r1"]);
         // Hoy (y lo que cuenta) sigue sin los hechos.
         hecho_correo(&d, "r1", true).await.unwrap();
         let hoy = consultas::correos(
@@ -2187,15 +2109,14 @@ mod pruebas {
     #[tokio::test]
     async fn con_el_envio_apagado_la_pantalla_no_deja_salir_nada() {
         let tmp = ::pruebas::carpeta();
-        let mut d = datos(&tmp).await;
+        let mut d = Datos::de_prueba(&tmp, |_| {}).await;
         assert!(!inicio(&d).await.unwrap().envio, "viene apagado");
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
                  VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-x', 'x')",
         )
         .await;
-        sql(&d, "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
+        d.sql("INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
                  ('w1', ?1, '573000000049@s.whatsapp.net', 'Proveedor', 0, 'trabajo', 'x')").await;
         let panel = whatsapp::motor::Panel::default();
         let b = correo::envio::Borrador {
@@ -2232,8 +2153,7 @@ mod pruebas {
                 .contains("motor")
         );
         d.config.whatsapp.motor = true;
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
                  VALUES ('n1', ?, 'Obra', '573000000002', 'x')",
         )
@@ -2247,28 +2167,28 @@ mod pruebas {
     #[tokio::test]
     async fn exportar_saca_solo_lo_de_trabajo_con_sus_archivos() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         agregar_contrato(&d, "C001", "Vía; de \"prueba\"", "obra")
             .await
             .unwrap();
-        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+        d.sql("INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
                  VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-clave-secreta', '2026-12-14T00:00:00Z')").await;
-        sql(&d, "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, asunto, fecha,
+        d.sql("INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, asunto, fecha,
                      texto, ruta_eml, hilo, creado) VALUES
                  ('co1', ?1, 'cu1', 'm1', 'recibidos', 'ing@entidad.example', 'Acta 7', '2026-12-01',
                      'Línea uno\nLínea dos', 'correo/co1.eml', 'h1', 'x'),
                  ('co2', ?1, 'cu1', 'm2', 'recibidos', 'tia@familia.example', 'Cumpleaños', '2026-12-02',
                      'Hola', 'correo/co2.eml', 'h2', 'x')").await;
-        sql(&d, "INSERT INTO adjuntos (id, organizacion_id, correo_id, nombre, tamano, ruta, huella) VALUES
+        d.sql("INSERT INTO adjuntos (id, organizacion_id, correo_id, nombre, tamano, ruta, huella) VALUES
                  ('a1', ?1, 'co1', 'Acta 7.pdf', 2048, 'adjuntos/h/Acta 7.pdf', 'h'),
                  ('a2', ?1, 'co2', 'foto.jpg', 10, 'adjuntos/f/foto.jpg', 'f')").await;
-        sql(&d, "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('per', ?1, 'Personal', 'x')").await;
-        sql(&d, "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
+        d.sql("INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('per', ?1, 'Personal', 'x')").await;
+        d.sql("INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
                  (?1, 'per', 'correo', 'co2', 'manual', 'x')").await;
-        sql(&d, "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
+        d.sql("INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
                  ('w1', ?1, '120000000000000001@g.us', 'Obra', 1, 'trabajo', 'x'),
                  ('w2', ?1, '573000000049@s.whatsapp.net', 'Familia', 0, 'sin_decidir', 'x')").await;
-        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado) VALUES
+        d.sql("INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado) VALUES
                  ('m1', ?1, 'w1', 'x1', '573001112233', 0, '2026-12-01', 'Vamos', 'texto', 'x'),
                  ('m2', ?1, 'w2', 'x2', '573000000049', 0, '2026-12-01', 'Te quiero', 'texto', 'x')").await;
         for (ruta, texto) in [
@@ -2282,8 +2202,7 @@ mod pruebas {
         }
 
         // Versión 3.5: las subetiquetas salen con su madre.
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id) VALUES
                  ('cot', ?1, 'Cotizaciones', 'x', NULL), ('sub-a', ?1, 'Empresa A', 'x', 'cot')",
         )
@@ -2382,17 +2301,14 @@ mod pruebas {
     #[tokio::test]
     async fn marcar_personal_descarta_lo_pendiente_de_claude() {
         let tmp = ::pruebas::carpeta();
-        let mut d = datos(&tmp).await;
+        let mut d = Datos::de_prueba(&tmp, |_| {}).await;
         d.config.claude.leer = true;
-        sql(
-            &d,
-            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
+        d.sql("INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
                  ('w1', ?1, '120000000000000001@g.us', 'Obra', 1, 'trabajo', 'x'),
                  ('w2', ?1, '120000000000000002@g.us', 'Otra obra', 1, 'trabajo', 'x');
              INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, creada) VALUES
                  ('p1', ?1, 'wa_chat', 'w1', 'respuesta', 'Listo', 'x'),
-                 ('p2', ?1, 'wa_chat', 'w2', 'respuesta', 'Listo', 'x')",
-        )
+                 ('p2', ?1, 'wa_chat', 'w2', 'respuesta', 'Listo', 'x')")
         .await;
         let estado = |id: &'static str| {
             let pool = d.pool.clone();
@@ -2419,12 +2335,11 @@ mod pruebas {
     #[tokio::test]
     async fn marcar_chats_desde_la_app() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         agregar_contrato(&d, "C001", "Vía de prueba", "obra")
             .await
             .unwrap();
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado) VALUES
                  ('w1', ?1, '120000000000000001@g.us', 'Obra de prueba', 1, '2026-12-14T00:00:00Z'),
                  ('w2', ?1, '573000000049@s.whatsapp.net', 'Familia', 0, '2026-12-14T00:00:00Z')",
@@ -2451,7 +2366,7 @@ mod pruebas {
     #[tokio::test]
     async fn varios_numeros_de_whatsapp_cada_uno_con_su_estado() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         let panel = whatsapp::motor::Panel::default();
         agregar_numero(&d, "Celular de obra").await.unwrap();
         agregar_numero(&d, "Personal").await.unwrap();
@@ -2470,18 +2385,17 @@ mod pruebas {
     #[tokio::test]
     async fn pedidos_a_mano_del_motor_sin_conexion_avisan_y_no_cambian_nada() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         let panel = whatsapp::motor::Panel::default();
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
                  VALUES ('w1', ?, '573000000049@s.whatsapp.net', 'Ana Ruiz', 0, '2026-12-14')",
         )
         .await;
-        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
+        d.sql("INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
                      creado)
                  VALUES ('m1', ?, 'w1', 'M1', '573000000049', 0, '2026-12-01T00:00:00Z', '', 'image', '2026-12-14')").await;
-        sql(&d, "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, ruta, error, intentos)
+        d.sql("INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, ruta, error, intentos)
                  VALUES ('a1', ?, 'm1', 'foto.jpg', 'image', 'x/foto.jpg', 'ya no está', 5)").await;
 
         let e = historial_viejo(&d, &panel, "w1").await.unwrap_err();
@@ -2501,24 +2415,23 @@ mod pruebas {
     #[tokio::test]
     async fn etiquetas_buscar_personas_y_temas() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         agregar_contrato(&d, "C001", "Vía de prueba", "obra")
             .await
             .unwrap();
-        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+        d.sql("INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
                  VALUES ('cu1', ?, 'yo@empresa.example', 'imap', 'correo-x', '2026-12-14T00:00:00Z')").await;
-        sql(&d, "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, remitente_nombre,
+        d.sql("INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, remitente_nombre,
                      asunto, fecha, texto, ruta_eml, contrato_id, prioridad, creado)
                  SELECT 'co1', ?1, 'cu1', 'm1', 'recibidos', 'Ana@Banco.example', 'Ana Ruiz', 'Extracto de diciembre',
                      '2099-01-01T00:00:00Z', 'Su extracto está listo', 'x.eml',
                      (SELECT id FROM contratos WHERE codigo = 'C001'), 'P2', '2026-12-14'").await;
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
                  VALUES ('w1', ?, '573000000049@s.whatsapp.net', 'Ana Ruiz', 0, '2026-12-14')",
         )
         .await;
-        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
+        d.sql("INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio,
                      fecha, texto, tipo, creado)
                  VALUES ('m1', ?, 'w1', 'M1', '573000000049', 'Ana Ruiz', 0, '2099-01-02T00:00:00Z',
                      'Le mandé el extracto por correo', 'texto', '2026-12-14')").await;
@@ -2531,11 +2444,7 @@ mod pruebas {
                 .unwrap(),
             1
         );
-        let filtro = FiltroCorreo {
-            etiqueta: Some(bancos.clone()),
-            ..Default::default()
-        };
-        let lista = correos(&d, filtro).await.unwrap();
+        let lista = lista_correo(&d, serde_json::json!({ "etiqueta": bancos })).await;
         assert_eq!(lista[0].etiquetas.as_deref(), Some("Bancos"));
         etiquetar(&d, &bancos, "wa_chat", "w1", true).await.unwrap();
         assert_eq!(chats(&d, None, Some(&bancos)).await.unwrap().len(), 1);
@@ -2588,9 +2497,8 @@ mod pruebas {
     #[tokio::test]
     async fn subetiquetas_desde_la_pantalla() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
-        sql(
-            &d,
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
+        d.sql(
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
                  VALUES ('w1', ?1, '573000000001@s.whatsapp.net', 'Proveedor A', 0, 'x'),
                         ('w2', ?1, '573000000002@s.whatsapp.net', 'Proveedor B', 0, 'x')",
@@ -2649,31 +2557,31 @@ mod pruebas {
     #[tokio::test]
     async fn solo_se_abren_archivos_de_la_carpeta_de_datos() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         d.carpeta
             .escribir("whatsapp/medios/x/foto.jpg", b"jpg")
             .unwrap();
         let ruta = archivo(&d, "whatsapp/medios/x/foto.jpg").unwrap();
         assert_eq!(std::fs::read(ruta).unwrap(), b"jpg");
         assert!(archivo(&d, "whatsapp/medios/x/no-esta.jpg").is_err());
-        // Un archivo que existe pero fuera de la carpeta.
-        let fuera = tempfile::NamedTempFile::new().unwrap();
-        let rel = format!("../{}", fuera.path().file_name().unwrap().to_string_lossy());
-        let afuera = tmp
-            .path()
-            .parent()
-            .unwrap()
-            .join(fuera.path().file_name().unwrap());
-        if afuera.exists() {
-            assert!(archivo(&d, &rel).is_err());
-        }
-        assert!(archivo(&d, fuera.path().to_str().unwrap()).is_err());
+        // Un archivo que existe pero fuera de la carpeta: en otra carpeta de prueba, junto a la de datos.
+        let otra = ::pruebas::carpeta();
+        let fuera = otra.path().join("afuera.jpg");
+        std::fs::write(&fuera, b"jpg").unwrap();
+        let nombre = otra.path().file_name().unwrap().to_string_lossy();
+        let rel = format!("../{nombre}/afuera.jpg");
+        assert!(
+            d.carpeta.raiz().join(&rel).is_file(),
+            "la ruta relativa llega al archivo de afuera"
+        );
+        assert!(archivo(&d, &rel).is_err());
+        assert!(archivo(&d, fuera.to_str().unwrap()).is_err());
     }
 
     #[tokio::test]
     async fn la_configuracion_se_guarda_sin_cambiar_la_organizacion() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         d.config.guardar(&d.carpeta.config()).unwrap();
         let mut nueva = d.config.clone();
         nueva.organizacion.id = "otra".into();
@@ -2707,8 +2615,8 @@ mod pruebas {
 
         // Con la base compartida ya cerrada (como queda al detener el servicio), las cuentas olvidan
         // hasta dónde leyeron.
-        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada) VALUES ('k', ?, 'a@b.example', 'gmail', 'k', '2026-01-01')").await;
-        sql(&d, "INSERT INTO cuentas_carpetas (cuenta_id, organizacion_id, carpeta, ultimo_uid, actualizada) VALUES ('k', ?, 'recibidos', 99, '2026-01-01')").await;
+        d.sql("INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada) VALUES ('k', ?, 'a@b.example', 'gmail', 'k', '2026-01-01')").await;
+        d.sql("INSERT INTO cuentas_carpetas (cuenta_id, organizacion_id, carpeta, ultimo_uid, actualizada) VALUES ('k', ?, 'recibidos', 99, '2026-01-01')").await;
         d.pool.close().await;
         releer_correo(&d).await.unwrap();
         let pool = base::abrir(&d.carpeta.base()).await.unwrap();
@@ -2725,20 +2633,19 @@ mod pruebas {
     #[tokio::test]
     async fn personas_junta_el_lid_con_su_numero_y_nunca_muestra_el_codigo() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
-        sql(
-            &d,
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
+        d.sql(
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
                  VALUES ('g', ?, '120363000000000001@g.us', 'Obra · comité', 1, '2026-12-01')",
         )
         .await;
-        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
+        d.sql("INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
                      creado) VALUES
                  ('a1', ?1, 'g', 'A1', '100000000000011', 0, '2026-12-16T10:00:00Z', 'hola', 'texto', 'x'),
                  ('a2', ?1, 'g', 'A2', '100000000000011', 0, '2026-12-16T10:01:00Z', 'hola', 'texto', 'x'),
                  ('a3', ?1, 'g', 'A3', '573000000011', 0, '2026-12-16T10:02:00Z', 'hola', 'texto', 'x'),
                  ('x1', ?1, 'g', 'X1', '100000000000042', 0, '2026-12-16T10:03:00Z', 'hola', 'texto', 'x')").await;
-        sql(&d, "INSERT INTO wa_contactos (organizacion_id, propio, jid, alterno, agenda, actualizado)
+        d.sql("INSERT INTO wa_contactos (organizacion_id, propio, jid, alterno, agenda, actualizado)
                  VALUES (?, '573000000002', '573000000011@s.whatsapp.net', '100000000000011@lid', 'Ana Ruiz', 'x')").await;
         // Sin haber pasado todavía el nombre a los mensajes: igual sale bien.
         for vuelta in 0..2 {
@@ -2787,8 +2694,7 @@ mod pruebas {
             .unwrap();
         assert_eq!((ana.cuantos, ana.nombre.as_deref()), (3, Some("Ana Ruiz")));
         // Una ficha vieja abierta con el LID también junta las dos formas.
-        sql(
-            &d,
+        d.sql(
             "UPDATE persona_contactos SET valor = '100000000000011' WHERE valor = '573000000011'",
         )
         .await;
@@ -2809,19 +2715,18 @@ mod pruebas {
     #[tokio::test]
     async fn ver_todo_trae_lo_del_lid_y_lo_del_numero() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
-        sql(
-            &d,
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
+        d.sql(
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
                  VALUES ('g', ?, '120363000000000001@g.us', 'Obra · comité', 1, '2026-12-01')",
         )
         .await;
-        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
+        d.sql("INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
                      creado) VALUES
                  ('a1', ?1, 'g', 'A1', '100000000000011', 0, '2026-12-16T10:00:00Z', 'hola', 'texto', 'x'),
                  ('a2', ?1, 'g', 'A2', '573000000011', 0, '2026-12-16T10:02:00Z', 'hola', 'texto', 'x'),
                  ('x1', ?1, 'g', 'X1', '100000000000042', 0, '2026-12-16T10:03:00Z', 'hola', 'texto', 'x')").await;
-        sql(&d, "INSERT INTO wa_contactos (organizacion_id, propio, jid, alterno, agenda, actualizado)
+        d.sql("INSERT INTO wa_contactos (organizacion_id, propio, jid, alterno, agenda, actualizado)
                  VALUES (?, '573000000002', '573000000011@s.whatsapp.net', '100000000000011@lid', 'Ana Ruiz', 'x')").await;
         let ana = personas(&d)
             .await

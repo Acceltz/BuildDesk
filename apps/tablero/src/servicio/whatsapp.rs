@@ -73,7 +73,7 @@ pub async fn una_revision(
 }
 
 /// Los motores corriendo, uno por número de WhatsApp (tabla `wa_cuentas`). Se ponen al día solos: un número
-/// agregado en Configuración arranca (y muestra su QR) en segundos; uno quitado se cierra y se borra su sesión.
+/// agregado en Sistema arranca (y muestra su QR) en segundos; uno quitado se cierra y se borra su sesión.
 #[derive(Default)]
 pub struct Motores {
     corriendo: HashMap<String, Motor>,

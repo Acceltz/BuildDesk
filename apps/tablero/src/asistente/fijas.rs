@@ -1,4 +1,4 @@
-//! Paso 4.5i: pocas conversaciones con Claude y fijas, para que no haya «muchísimas conversaciones que no se puedan
+//! Paso 4.5j: pocas conversaciones con Claude y fijas, para que no haya «muchísimas conversaciones que no se puedan
 //! controlar» (pedido del usuario el 2026-12-16): la del **Claude principal**, que mira lo pendiente en todo lo de
 //! trabajo, y **una por etiqueta** a la que el usuario le prende «Claude para esta etiqueta» (las etiquetas las crea
 //! solo él). La de una etiqueta solo ve, por el conector, los chats y correos con esa etiqueta
@@ -111,10 +111,11 @@ pub async fn etiquetas(pool: &SqlitePool, org: &str) -> Result<Vec<EtiquetaClaud
                         WHERE v.organizacion_id = e.organizacion_id AND v.etiqueta_id = e.id) AS vigilante,
                 EXISTS (SELECT 1 FROM claude_vigilante_etiquetas v
                         WHERE v.organizacion_id = e.organizacion_id AND v.etiqueta_id = e.madre_id) AS vigilante_madre
-         FROM etiquetas e WHERE e.organizacion_id = ? AND LOWER(e.nombre) <> 'personal'
+         FROM etiquetas e WHERE e.organizacion_id = ? AND NOT {}
          ORDER BY COALESCE((SELECT m.nombre FROM etiquetas m WHERE m.id = e.madre_id), e.nombre) COLLATE NOCASE,
                   e.madre_id IS NOT NULL, e.nombre COLLATE NOCASE",
-        nucleo::etiquetas::RUTA_SQL
+        nucleo::etiquetas::RUTA_SQL,
+        nucleo::etiquetas::ES_PERSONAL_SQL
     )))
     .bind(org)
     .fetch_all(pool)
@@ -921,7 +922,7 @@ const ORQUESTADOR: &str = "El usuario te dice muchas cosas de distintas personas
 
 /// Versión 3.7: lo que cada ámbito agrega a los argumentos: el principal es el orquestador (su conector tiene
 /// `desplegar_agente`, `agentes` y `etiquetas`: `TABLERO_ORQUESTADOR`) y todos van con el modelo escogido en
-/// Configuración → Claude (`[claude.modelos] principal`; vacío: sin `--model`).
+/// Sistema › Claude (`[claude.modelos] principal`; vacío: sin `--model`).
 pub(crate) fn del_ambito(mut args: Vec<String>, ambito: &Ambito, config: &Config) -> Vec<String> {
     if matches!(ambito, Ambito::Principal)
         && let Some(i) = args.iter().position(|a| a == "--mcp-config")
@@ -1022,7 +1023,7 @@ fn con_chat(mut args: Vec<String>, chat_id: Option<&str>) -> Vec<String> {
 }
 
 /// Una pregunta del usuario a la conversación principal o a la de una etiqueta (desde la sección Claude, o desde un
-/// chat: `chat_id`). `tablero` es `tablero.exe` (el conector); `paso` recibe lo que Claude va haciendo.
+/// chat: `chat_id`). `tablero` es `builddesk-consola.exe` (el conector); `paso` recibe lo que Claude va haciendo.
 #[allow(clippy::too_many_arguments)]
 pub async fn charla(
     pool: &SqlitePool,
@@ -1287,14 +1288,7 @@ mod pruebas {
     use std::sync::{Arc, Mutex as Cerrojo};
 
     async fn base() -> (::pruebas::Temporal, Carpeta, SqlitePool, Config) {
-        let tmp = ::pruebas::carpeta();
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let mut config = Config::de_fabrica();
-        config.claude.leer = true;
-        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
-        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
+        let (tmp, carpeta, pool, config) = crate::prueba::base(|c| c.claude.leer = true).await;
         let org = config.organizacion.id.clone();
         for q in [
             "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES
@@ -1308,7 +1302,7 @@ mod pruebas {
                  (?1, 'obra', 'wa_chat', 'resi', 'manual', 'x'),
                  (?1, 'cot', 'wa_chat', 'casa', 'manual', 'x'), (?1, 'per', 'wa_chat', 'casa', 'manual', 'x')",
         ] {
-            sqlx::query(q).bind(&org).execute(&pool).await.unwrap();
+            crate::prueba::sql(&pool, &org, q).await;
         }
         (tmp, carpeta, pool, config)
     }

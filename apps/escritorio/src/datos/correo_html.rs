@@ -377,9 +377,6 @@ pub async fn permitir_imagenes(d: &Datos, remitente: &str, si: bool) -> R<()> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
-    use nucleo::config::Config;
 
     /// Un correo inventado con HTML, una imagen de dentro (cid) y una de afuera.
     const CON_FORMATO: &[u8] = b"From: Ana Prueba <ana@entidad.example>\r\n\
@@ -415,20 +412,6 @@ Content-Transfer-Encoding: base64\r\n\
 \r\n\
 iVBORw0KGgo=\r\n\
 --B1--\r\n";
-
-    async fn datos(tmp: &::pruebas::Temporal) -> Datos {
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let config = Config::de_fabrica();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
-    }
 
     #[test]
     fn solo_se_sigue_y_se_pide_lo_de_internet() {
@@ -567,7 +550,7 @@ iVBORw0KGgo=\r\n\
     #[tokio::test]
     async fn el_correo_guardado_se_muestra_con_su_imagen_y_la_de_afuera_bloqueada() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         let l = correo::lectura::leer(CON_FORMATO);
         d.carpeta
             .escribir("adjuntos/x/foto.png", &l.adjuntos[0].contenido)

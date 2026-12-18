@@ -47,17 +47,6 @@ mod pruebas {
 
     use super::*;
 
-    async fn datos(tmp: &::pruebas::Temporal) -> Datos {
-        let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
-        let config = nucleo::config::Config::de_fabrica();
-        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
-    }
-
     fn html(d: Documento) -> String {
         match d {
             Documento::Html { html, .. } => html,
@@ -77,7 +66,7 @@ mod pruebas {
     #[tokio::test]
     async fn solo_se_abren_adjuntos_y_archivos_de_whatsapp() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         let raiz = d.carpeta.raiz().to_path_buf();
         std::fs::create_dir_all(raiz.join("adjuntos/2026")).unwrap();
         std::fs::create_dir_all(raiz.join("whatsapp/medios")).unwrap();

@@ -16,7 +16,7 @@ pub fn es_pdf(e: Pedido<'_>, relativa: String) -> R<bool> {
     datos::visor::es_pdf(e.datos()?, &relativa)
 }
 
-/// Configuración → Audios a texto: si Whisper está junto al programa y cuántos audios van.
+/// Sistema › Avisos («Visor y audios a texto»): si Whisper está junto al programa y cuántos audios van.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn audios_a_texto(e: Pedido<'_>) -> R<datos::visor::EstadoAudios> {
     use tablero::whisper;

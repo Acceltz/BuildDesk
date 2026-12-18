@@ -1,6 +1,5 @@
 //! Los números de WhatsApp del motor propio (como las cuentas de correo, pueden ser varios).
 
-use chrono::Utc;
 use nucleo::base::SqlitePool;
 use serde::Serialize;
 
@@ -24,7 +23,7 @@ pub async fn lista(pool: &SqlitePool, org: &str) -> Resultado<Vec<Numero>> {
 }
 
 /// Agrega un número con el nombre que le pone el usuario (no puede quedar vacío; el Tablero nunca lo inventa): el
-/// motor lo arranca solo y muestra su QR en Configuración.
+/// motor lo arranca solo y muestra su QR en Sistema.
 pub async fn agregar(pool: &SqlitePool, org: &str, nombre: &str) -> Resultado<String> {
     let nombre = nombre.trim();
     if nombre.is_empty() {
@@ -37,7 +36,7 @@ pub async fn agregar(pool: &SqlitePool, org: &str, nombre: &str) -> Resultado<St
         .bind(&id)
         .bind(org)
         .bind(nombre)
-        .bind(Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        .bind(nucleo::base::ahora())
         .execute(pool)
         .await?;
     Ok(id)

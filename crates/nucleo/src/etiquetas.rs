@@ -28,12 +28,16 @@ pub struct Etiqueta {
     pub ruta: String,
 }
 
-/// Lo que separa la madre de la subetiqueta en lo que se ve («Cotizaciones › Empresa A»).
-pub const SEPARADOR: &str = " › ";
-
 /// El nombre como se ve, en SQL: «Madre › Sub» o solo el nombre (`e` es la etiqueta).
 pub const RUTA_SQL: &str =
     "COALESCE((SELECT m.nombre FROM etiquetas m WHERE m.id = e.madre_id) || ' › ', '') || e.nombre";
+
+/// En SQL, como [`es_personal`]: la etiqueta `e` es Personal (sin importar mayúsculas ni espacios de los lados) o
+/// una subetiqueta de Personal (no se pueden crear, pero una base vieja podría tenerlas). Con `NOT` deja fuera lo
+/// personal. Una sola copia para todas las consultas (versión 0.4.1).
+pub const ES_PERSONAL_SQL: &str = "(LOWER(TRIM(e.nombre, ' ' || char(9, 10, 13))) = 'personal'
+     OR EXISTS (SELECT 1 FROM etiquetas pm WHERE pm.id = e.madre_id
+                  AND LOWER(TRIM(pm.nombre, ' ' || char(9, 10, 13))) = 'personal'))";
 
 #[derive(Debug, Clone, PartialEq, FromRow, serde::Serialize)]
 pub struct ReglaEtiqueta {
@@ -75,7 +79,8 @@ async fn nombre_y_madre(
         .ok_or_else(|| Error::Datos("esa etiqueta ya no existe".into()))
 }
 
-fn es_personal(nombre: &str) -> bool {
+/// ¿Es el nombre de la etiqueta Personal? (sin importar mayúsculas ni espacios de los lados).
+pub fn es_personal(nombre: &str) -> bool {
     nombre.trim().eq_ignore_ascii_case(PERSONAL)
 }
 
@@ -564,6 +569,31 @@ mod pruebas {
         .fetch_all(pool)
         .await
         .unwrap()
+    }
+
+    /// Versión 0.4.1: `ES_PERSONAL_SQL` dice lo mismo que `es_personal` (sin importar mayúsculas ni espacios) y
+    /// también cuenta las subetiquetas de Personal que pudiera tener una base vieja.
+    #[tokio::test]
+    async fn personal_en_sql_recorta_y_cuenta_subetiquetas() {
+        let (_tmp, pool) = base_con_correos().await;
+        sqlx::query(
+            "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id) VALUES
+                 ('p', ?1, ' PERSONAL ', 'x', NULL), ('fam', ?1, 'Familia', 'x', 'p'),
+                 ('obra', ?1, 'Obra', 'x', NULL), ('sub', ?1, 'Personales', 'x', 'obra')",
+        )
+        .bind(ORG)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let personales: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT e.id FROM etiquetas e WHERE e.organizacion_id = ? AND {ES_PERSONAL_SQL} ORDER BY e.id"
+        )))
+        .bind(ORG)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(personales, ["fam", "p"]);
+        assert!(es_personal(" PERSONAL ") && !es_personal("Personales"));
     }
 
     /// Versión 3.5 (n.º 400): un solo nivel, Personal no entra, una madre con hijas no se borra, y filtrar por la

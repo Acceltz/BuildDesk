@@ -43,7 +43,7 @@ pub async fn agente_terminal(e: Pedido<'_>, id: String) -> R<()> {
     o::abrir_terminal_agente(e.datos()?, &id).await
 }
 
-/// Configuración → Claude: el modelo de cada uso (sin reabrir BuildDesk).
+/// Sistema › Claude: el modelo de cada uso (sin reabrir BuildDesk).
 #[tauri::command(rename_all = "snake_case")]
 pub fn guardar_modelos(e: Pedido<'_>, modelos: nucleo::config::Modelos) -> R<()> {
     o::guardar_modelos(e.datos()?, modelos)

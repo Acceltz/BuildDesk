@@ -1,7 +1,7 @@
 //! Solo para las pruebas: la carpeta temporal de cada prueba, que se borra al terminar.
 //!
 //! `tempfile::tempdir()` intenta borrar su carpeta al soltarla, pero en Windows no puede si algo la tiene
-//! abierta (la base SQLite que todavía se está cerrando, un `tablero.exe` hijo) y calla el error: así quedaron
+//! abierta (la base SQLite que todavía se está cerrando, un `builddesk-consola.exe` hijo) y calla el error: así quedaron
 //! miles de carpetas `.tmp*` con copias de `tablero.db` (pedido del usuario del 2026-12-16). Aquí, lo que no se
 //! pudo borrar se anota y un PowerShell sin ventana lo borra cuando termina el proceso de pruebas.
 

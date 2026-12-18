@@ -2,7 +2,7 @@
 //! (`Databases/msgstore.db.crypt15`) con la clave de 64 dígitos que el usuario escribe en el Tablero.
 //!
 //! Cómo es el archivo (sacado de documentación pública y de proyectos de código abierto, ver
-//! `docs/contexto/decisiones-v3-copia-cifrada.md`; no se copió código de ninguno):
+//! `docs/contexto/08-decisiones.md`, n.º 315; no se copió código de ninguno):
 //!
 //! - Al comienzo, el largo de la cabecera (un número «varint» de protobuf) y la cabecera (`BackupPrefix`, protobuf).
 //!   El campo 3 de la cabecera (`C15IV`) trae en su campo 1 el vector inicial de 16 bytes.

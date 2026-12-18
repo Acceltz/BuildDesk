@@ -1,4 +1,4 @@
-//! Paso 4.5i: lo pendiente que mira el Claude principal, en todo lo que Claude puede leer (vistas `claude_correos` y
+//! Paso 4.5j: lo pendiente que mira el Claude principal, en todo lo que Claude puede leer (vistas `claude_correos` y
 //! `claude_chats`, nunca lo Personal): preguntas sin responder, chats y correos esperando respuesta, lo que quedó a
 //! medias en las conversaciones de etiqueta y las propuestas sin revisar. Lo arma el Tablero con la base (rápido, sin
 //! gastar consultas y sin inventar nada); se muestra en «Hoy» junto al resumen del día y el Claude principal lo

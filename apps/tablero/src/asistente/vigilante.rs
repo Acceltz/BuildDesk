@@ -36,7 +36,8 @@ use tracing::{info, warn};
 
 use super::{Linea, consultas, nota, programa, vigilancia};
 
-/// Los modelos, por su alias de Claude Code (sin versión: siempre el último de cada uno). Solo se nombran aquí.
+/// Los dos pasos del Vigilante, con el alias del modelo que traen de fábrica. Desde la 3.7 el modelo de cada uno sale
+/// de config.toml (`[claude.modelos]`, `modelo_de`); estas constantes solo dicen de qué paso se trata.
 pub const MODELO_VIGILANTE: &str = "haiku";
 pub const MODELO_BORRADOR: &str = "opus";
 
@@ -194,11 +195,12 @@ pub struct Barra {
 pub async fn barra(pool: &SqlitePool, config: &Config) -> Result<Barra> {
     let org = config.organizacion.id.as_str();
     let i = interruptor(pool, org).await?;
-    let etiquetas: i64 = sqlx::query_scalar(
+    let etiquetas: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COUNT(*) FROM claude_vigilante_etiquetas v
          JOIN etiquetas e ON e.organizacion_id = v.organizacion_id AND e.id = v.etiqueta_id
-         WHERE v.organizacion_id = ? AND LOWER(e.nombre) <> 'personal'",
-    )
+         WHERE v.organizacion_id = ? AND NOT {}",
+        nucleo::etiquetas::ES_PERSONAL_SQL
+    )))
     .bind(org)
     .fetch_one(pool)
     .await?;
@@ -267,7 +269,7 @@ pub fn argumentos(modelo: &'static str) -> Vec<String> {
     argumentos_con(modelo, modelo)
 }
 
-/// Versión 3.7: como [`argumentos`], con el modelo escogido en Configuración → Claude (`modelo`; vacío: sin
+/// Versión 3.7: como [`argumentos`], con el modelo escogido en Sistema › Claude (`modelo`; vacío: sin
 /// `--model`). `paso` dice cuál de los dos es ([`MODELO_VIGILANTE`] o [`MODELO_BORRADOR`]) para la forma de la
 /// respuesta.
 pub fn argumentos_con(paso: &'static str, modelo: &str) -> Vec<String> {
@@ -293,7 +295,7 @@ fn modelo_de(config: &Config, paso: &'static str) -> String {
 
 /// Versión 3.5 (n.º 401 y 403): los argumentos del Opus del borrador. Claude Code con Read, Glob, Grep, WebSearch (sin WebFetch, n.º 404) y el
 /// conector tapado a la etiqueta (`TABLERO_ETIQUETA`), sin consola, con `dontAsk` y los permisos de solo lectura de
-/// [`programa::permisos_vigilante`]; sin las carpetas para escribir de Configuración → Claude. `sesion`: la nueva
+/// [`programa::permisos_vigilante`]; sin las carpetas para escribir de Sistema › Claude. `sesion`: la nueva
 /// (`--session-id`) o, con `seguir`, la que se abre en la terminal (`--resume`, sin la forma fija de la respuesta).
 pub(crate) fn argumentos_borrador(
     tablero: &Path,
@@ -1052,18 +1054,10 @@ where
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::carpeta::Carpeta;
     use std::sync::Mutex as Cerrojo;
 
     async fn base() -> (::pruebas::Temporal, SqlitePool, Config) {
-        let tmp = ::pruebas::carpeta();
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let mut config = Config::de_fabrica();
-        config.claude.leer = true;
-        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
-        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
+        let (tmp, _, pool, config) = crate::prueba::base(|c| c.claude.leer = true).await;
         let org = config.organizacion.id.clone();
         for q in [
             "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES
@@ -1078,7 +1072,7 @@ mod pruebas {
                  (?1, 'cot', 'wa_chat', 'prov', 'manual', 'x'), (?1, 'obra', 'wa_chat', 'prov', 'manual', 'x'),
                  (?1, 'obra', 'wa_chat', 'resi', 'manual', 'x'), (?1, 'cot', 'wa_chat', 'fam', 'manual', 'x')",
         ] {
-            sqlx::query(q).bind(&org).execute(&pool).await.unwrap();
+            crate::prueba::sql(&pool, &org, q).await;
         }
         (tmp, pool, config)
     }

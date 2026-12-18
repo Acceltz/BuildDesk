@@ -372,7 +372,7 @@ pub async fn antes_de_borrar(
     Ok(dir.join("tablero.db"))
 }
 
-/// «Borrar» un respaldo (Configuración → Respaldos), para liberar espacio. Nunca el único completo ni el más reciente
+/// «Borrar» un respaldo (Sistema › Espacio y respaldos), para liberar espacio. Nunca el único completo ni el más reciente
 /// que está sano (el más nuevo que pasa `quick_check`); uno a medias sí.
 pub async fn borrar(carpeta: &Carpeta, nombre: &str, aun_asi: bool) -> Resultado<()> {
     let todos = lista(carpeta)?;
@@ -433,7 +433,7 @@ fn podar_nombres(
     Ok(())
 }
 
-/// Un respaldo, como lo muestra Configuración → Respaldos.
+/// Un respaldo, como lo muestra Sistema › Espacio y respaldos.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Copia {
     /// Nombre de su carpeta en `respaldos\` (la fecha, o «antes-de-…»).

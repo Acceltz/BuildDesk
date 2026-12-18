@@ -235,14 +235,7 @@ mod pruebas {
     use crate::asistente::fijas::{self, Ambito};
 
     async fn base() -> (::pruebas::Temporal, SqlitePool, String) {
-        let tmp = ::pruebas::carpeta();
-        let config = nucleo::config::Config::de_fabrica();
-        let pool = nucleo::base::abrir(&tmp.path().join("tablero.db"))
-            .await
-            .unwrap();
-        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
+        let (tmp, _, pool, config) = crate::prueba::base(|_| {}).await;
         (tmp, pool, config.organizacion.id)
     }
 

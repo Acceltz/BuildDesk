@@ -838,10 +838,7 @@ pub fn ajustes_en_archivo(args: &[String], datos: &Path, nombre: &str) -> Result
     };
     let dir = datos.join(CARPETA_PERMISOS);
     std::fs::create_dir_all(&dir)?;
-    let limpio: String = nombre
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
+    let limpio = limpio(nombre);
     let ruta = dir.join(format!("{limpio}.json"));
     if std::fs::read_to_string(&ruta).ok().as_deref() != Some(v.as_str()) {
         let nuevo = dir.join(format!("{limpio}.{}.nuevo", uuid::Uuid::new_v4()));
@@ -855,7 +852,7 @@ pub fn ajustes_en_archivo(args: &[String], datos: &Path, nombre: &str) -> Result
     Ok(a)
 }
 
-/// Paso 4.5i: la carpeta de trabajo de una conversación fija (`principal`, `etiqueta-<id>`). Cada una tiene la
+/// Paso 4.5j: la carpeta de trabajo de una conversación fija (`principal`, `etiqueta-<id>`). Cada una tiene la
 /// suya, para que no vea lo que escribió otra y `/resume` (que lista las sesiones de la carpeta) no muestre las de
 /// las demás.
 pub fn carpeta_fija(datos: &Path, clave: &str) -> PathBuf {
@@ -871,11 +868,15 @@ pub fn carpeta_vigilante(datos: &Path, clave: &str) -> PathBuf {
 /// Versión 3.7: la carpeta de trabajo de un agente del orquestador (lo único que puede escribir dentro de la carpeta
 /// del programa).
 pub fn carpeta_agente(datos: &Path, id: &str) -> PathBuf {
-    let limpio: String = id
+    datos.join("claude-agentes").join(limpio(id))
+}
+
+/// Un nombre que sirve de carpeta o archivo: solo letras y números sin tilde; lo demás, guion.
+fn limpio(nombre: &str) -> String {
+    nombre
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
-    datos.join("claude-agentes").join(limpio)
+        .collect()
 }
 
 /// Versión 3.7 (n.º 465, «leer todo, escribir solo lo suyo»): los permisos de un agente que desplegó el orquestador.
@@ -945,11 +946,7 @@ pub fn permisos_lista(
 
 /// La carpeta de los documentos de una lista (`datos\listas\<lista>`).
 pub fn carpeta_lista(datos: &Path, lista: &str) -> PathBuf {
-    let limpio: String = lista
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
-    datos.join("listas").join(limpio)
+    datos.join("listas").join(limpio(lista))
 }
 
 fn solo_lectura(
@@ -985,7 +982,7 @@ fn solo_lectura(
     })
 }
 
-/// Paso 4.5i: los ajustes de la carpeta de una conversación fija (`.claude\settings.json`), que leen Claude Desktop
+/// Paso 4.5j: los ajustes de la carpeta de una conversación fija (`.claude\settings.json`), que leen Claude Desktop
 /// (pestaña Code) y un `claude` abierto a mano en esa carpeta, donde no van los permisos del panel: los mismos de
 /// [`permisos_fija`] (salen de esa misma función, para que no se separen), las carpetas que el usuario autorizó y sin
 /// memoria ni CLAUDE.md. Además ahí no se usa el conector del Tablero: desde Claude Desktop no se sabe de qué
@@ -1540,7 +1537,7 @@ mod pruebas {
         assert!(sin_escribir.iter().all(|x| x.starts_with("//**/")));
     }
 
-    /// Paso 4.5i: Claude Desktop y la terminal a mano leen el `.claude\settings.json` de la carpeta de cada
+    /// Paso 4.5j: Claude Desktop y la terminal a mano leen el `.claude\settings.json` de la carpeta de cada
     /// conversación: las mismas prohibiciones de la conversación (salen de la misma función), sin el conector y sin
     /// memoria; Claude no puede cambiarlo.
     #[test]

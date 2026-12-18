@@ -30,6 +30,7 @@ use std::sync::Mutex;
 use chrono::Local;
 use nucleo::base;
 use nucleo::dias_habiles::Calendario;
+use nucleo::etiquetas::{ES_PERSONAL_SQL, es_personal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::FromRow;
@@ -37,9 +38,9 @@ use tablero::asistente::consultas::Uso;
 use tablero::asistente::listas::{Imagen, Pedido};
 use tablero::asistente::{no_confiable, nombre_seguro};
 use tablero::listas::{
-    CAMINOS, DIAS_RECORDATORIO, Fila, Llegado, Nueva, PERSONAL_NO, campos_respuesta, correo,
-    dia_local, es_personal, juntar, nit, nueva_de, numero_de, partes, simple, sin_enlaces,
-    sin_espacios_de_mas, telefono, ultimos10, unir,
+    CAMINOS, Fila, Llegado, Nueva, PERSONAL_NO, campos_respuesta, correo, juntar, nit, nueva_de,
+    numero_de, partes, simple, sin_enlaces, sin_espacios_de_mas, telefono, toca_recordar,
+    ultimos10, unir,
 };
 
 use super::{Datos, R, texto};
@@ -203,7 +204,7 @@ async fn guardar_nuevas(d: &Datos, lista: &str, nuevas: Vec<Nueva>) -> R<usize> 
 }
 
 async fn calendario(d: &Datos) -> Calendario {
-    tablero::listas::calendario(&d.pool, d.org()).await
+    Calendario::para_mostrar(&d.pool, d.org()).await
 }
 
 fn recordatorio(l: &ListaFila, f: &Fila) -> String {
@@ -463,11 +464,8 @@ pub async fn ver_lista(d: &Datos, id: &str) -> R<Lista> {
             None => None,
         };
         // Versión 3.8: en una lista con agente, el recordatorio lo pone la fila de agentes como mensaje por aprobar.
-        let recordatorio = (f.estado == "enviado" && agente.is_none())
-            .then(|| f.enviado.as_deref().and_then(dia_local))
-            .flatten()
-            .filter(|dia| cal.habiles_entre(*dia, hoy).unwrap_or(0) >= DIAS_RECORDATORIO)
-            .map(|_| recordatorio(&l, &f));
+        let recordatorio =
+            (agente.is_none() && toca_recordar(&cal, &f, hoy)).then(|| recordatorio(&l, &f));
         vistas.push(FilaVista {
             telefonos: f.telefonos(),
             correos: f.correos(),
@@ -1193,13 +1191,13 @@ pub async fn buscar_existentes(d: &Datos, lista: &str, panel: &whatsapp::motor::
     let org = d.org();
     // Los chats de personas (no grupos) que no son Personal, y quienes mandan correos. Por el número se une a
     // cualquiera de esos chats; por el nombre solo a los de trabajo (los que Claude puede leer).
-    let chats: Vec<(String, String, Option<String>, bool)> = sqlx::query_as(
+    let chats: Vec<(String, String, Option<String>, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT w.id, w.canal_id, w.nombre, w.id IN (SELECT id FROM claude_chats) FROM wa_chats w
          WHERE w.organizacion_id = ?1 AND w.es_grupo = 0
            AND NOT EXISTS (SELECT 1 FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
                            WHERE x.organizacion_id = ?1 AND x.objeto_tipo = 'wa_chat' AND x.objeto_id = w.id
-                             AND LOWER(e.nombre) = 'personal')",
-    )
+                             AND {ES_PERSONAL_SQL})"
+    )))
     .bind(org)
     .fetch_all(&d.pool)
     .await

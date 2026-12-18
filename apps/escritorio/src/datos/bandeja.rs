@@ -5,15 +5,12 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{Local, NaiveDate};
+use chrono::Local;
 use correo::consultas::{self, FilaCorreo, Filtro, Hechos};
+use nucleo::dias_habiles::{Calendario, dia_de};
 use serde::{Deserialize, Serialize};
 
-use super::{Datos, R};
-
-fn texto(e: impl std::fmt::Display) -> String {
-    e.to_string()
-}
+use super::{Datos, R, texto};
 
 /// Las vistas de arriba de la lista, en orden. `todo` no filtra nada.
 pub const VISTAS: [&str; 8] = [
@@ -133,19 +130,20 @@ pub async fn bandeja(d: &Datos, f: FiltroBandeja) -> R<Bandeja> {
         .map_err(texto)?;
     let hoy = Local::now().date_naive();
     let calendario = if filas.iter().any(|x| x.vence.is_some()) {
-        Some(tablero::listas::calendario(&d.pool, d.org()).await)
+        Some(Calendario::para_mostrar(&d.pool, d.org()).await)
     } else {
         None
     };
     let correos = filas
         .into_iter()
         .map(|fila| {
+            // La misma cuenta de Hoy (`Calendario::habiles`, n.º 658).
             let habiles = fila
                 .vence
                 .as_deref()
-                .and_then(|v| v.parse::<NaiveDate>().ok())
+                .and_then(dia_de)
                 .zip(calendario.as_ref())
-                .and_then(|(v, cal)| cal.habiles_entre(hoy, v).ok());
+                .and_then(|(v, cal)| cal.habiles(hoy, v));
             FilaBandeja { fila, habiles }
         })
         .collect();
@@ -157,20 +155,23 @@ pub async fn bandeja(d: &Datos, f: FiltroBandeja) -> R<Bandeja> {
 /// consulta de la lista.
 async fn conteos(d: &Datos, contrato: Option<&str>, cuenta: Option<&str>) -> R<Conteos> {
     type Grupo = (String, Option<String>, String, bool, bool, i64);
-    let grupos: Vec<Grupo> = sqlx::query_as(
-        "SELECT cu.direccion, c.prioridad, c.origen,
-                EXISTS (SELECT 1 FROM preguntas q WHERE q.organizacion_id = c.organizacion_id
-                          AND q.objeto_tipo = 'correo' AND q.objeto_id = c.id AND q.estado = 'abierta') AS sin,
-                (p.vence IS NOT NULL AND p.estado IN ('por_revisar', 'confirmado')) AS con_plazo,
-                COUNT(*)
+    // Las condiciones son las de la lista (`correo::sql_…!`, versión 0.4.1).
+    let grupos: Vec<Grupo> = sqlx::query_as(concat!(
+        "SELECT cu.direccion, c.prioridad, c.origen, ",
+        correo::sql_pregunta_abierta!(),
+        " AS sin, ",
+        correo::sql_plazo_vigente!(),
+        " AS con_plazo, COUNT(*)
          FROM correos c
             JOIN cuentas_correo cu ON cu.id = c.cuenta_id
             LEFT JOIN contratos ct ON ct.id = c.contrato_id
             LEFT JOIN plazos p ON p.id = c.plazo_id
-         WHERE c.organizacion_id = ? AND c.carpeta = 'recibidos' AND c.estado <> 'hecho'
+         WHERE c.organizacion_id = ? AND ",
+        correo::sql_por_hacer!(),
+        "
            AND (? IS NULL OR UPPER(ct.codigo) = UPPER(?))
-         GROUP BY 1, 2, 3, 4, 5",
-    )
+         GROUP BY 1, 2, 3, 4, 5"
+    ))
     .bind(d.org())
     .bind(contrato)
     .bind(contrato)
@@ -213,23 +214,6 @@ async fn conteos(d: &Datos, contrato: Option<&str>, cuenta: Option<&str>) -> R<C
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
-    use nucleo::config::Config;
-
-    async fn datos(tmp: &std::path::Path) -> Datos {
-        let carpeta = Carpeta::en(tmp).unwrap();
-        let config = Config::de_fabrica();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
-    }
 
     fn ids(b: &Bandeja) -> Vec<&str> {
         b.correos.iter().map(|x| x.fila.id.as_str()).collect()
@@ -238,7 +222,7 @@ mod pruebas {
     #[tokio::test]
     async fn la_bandeja_filtra_por_vista_y_nivel_y_cuenta_lo_pendiente() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(tmp.path()).await;
+        let d = Datos::de_prueba(tmp.path(), |_| {}).await;
         let en_diez = (Local::now().date_naive() + chrono::TimeDelta::days(10)).to_string();
         for sql in [
             "INSERT INTO contratos (id, organizacion_id, codigo, nombre, lado, creado)
@@ -369,5 +353,29 @@ mod pruebas {
             q.conteos.cuentas["obra@propia.example"], 2,
             "las cuentas no se filtran por cuenta"
         );
+
+        // Versión 0.4.1: cada número es lo que lista su vista, su nivel o su cuenta con «Por hacer».
+        for contrato in [None, Some("IN-02"), Some("OB-01")] {
+            let con = |f: FiltroBandeja| FiltroBandeja {
+                contrato: contrato.map(String::from),
+                hechos: Some("por_hacer".into()),
+                ..f
+            };
+            let c = ver(con(FiltroBandeja::default())).await.unwrap().conteos;
+            let cuantos = |f| async { ver(con(f)).await.unwrap().correos.len() as i64 };
+            for (v, n) in &c.vistas {
+                assert_eq!(cuantos(vista(v)).await, *n, "vista {v}, {contrato:?}");
+            }
+            for (p, n) in &c.niveles {
+                assert_eq!(cuantos(niveles(&[p])).await, *n, "nivel {p}, {contrato:?}");
+            }
+            for (cuenta, n) in &c.cuentas {
+                let f = FiltroBandeja {
+                    cuenta: Some(cuenta.clone()),
+                    ..Default::default()
+                };
+                assert_eq!(cuantos(f).await, *n, "cuenta {cuenta}, {contrato:?}");
+            }
+        }
     }
 }

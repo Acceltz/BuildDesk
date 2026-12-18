@@ -1,4 +1,4 @@
-//! Paso 4.5i: lo que se habla con Claude fuera del panel (en la terminal de «Abrir en terminal» o en Claude Desktop)
+//! Paso 4.5j: lo que se habla con Claude fuera del panel (en la terminal de «Abrir en terminal» o en Claude Desktop)
 //! queda en la sesión de Claude Code, un archivo `.jsonl` en el perfil del usuario (`~\.claude\projects\<carpeta>\
 //! <sesión>.jsonl`). De ahí se saca solo lo necesario para verlo en el panel: el texto del usuario y el de Claude.
 //! El formato es de Claude Code y puede cambiar: una línea que no se entiende se salta, nunca rompe nada.

@@ -162,11 +162,11 @@ fn cortar(t: &str, n: usize) -> String {
 /// El plazo como lo debe decir Claude: se decide por la fecha (vencido, hoy, después) y los días hábiles son solo el
 /// dato de cuántos (un fin de semana entre medio no lo vuelve «hoy»).
 fn decir_plazo(
-    calendario: Option<&nucleo::dias_habiles::Calendario>,
+    calendario: &nucleo::dias_habiles::Calendario,
     hoy: NaiveDate,
     v: NaiveDate,
 ) -> String {
-    let habiles = calendario.and_then(|cal| cal.habiles_entre(hoy, v).ok());
+    let habiles = calendario.habiles(hoy, v);
     match v.cmp(&hoy) {
         std::cmp::Ordering::Less => match habiles {
             Some(n) if n != 0 => format!("venció el {v}, hace {} días hábiles", n.unsigned_abs()),
@@ -280,9 +280,8 @@ async fn material(pool: &SqlitePool, org: &str, desde_nuevo: &str) -> Result<Mat
     let propios = esperando::Propios::leer(pool, org).await?;
     let desde_chats =
         (ahora_utc - Duration::hours(HORAS_CHATS)).to_rfc3339_opts(SecondsFormat::Secs, true);
-    let calendario = nucleo::dias_habiles::Calendario::desde_base(pool, org)
-        .await
-        .ok();
+    // La misma cuenta de días hábiles de Hoy y Correo (con la ley si a la base le falta el año).
+    let calendario = nucleo::dias_habiles::Calendario::para_mostrar(pool, org).await;
 
     let mut m = Material {
         pedido: String::new(),
@@ -298,8 +297,8 @@ async fn material(pool: &SqlitePool, org: &str, desde_nuevo: &str) -> Result<Mat
         let plazo = c
             .vence
             .as_deref()
-            .and_then(|v| v.parse::<NaiveDate>().ok())
-            .map(|v| decir_plazo(calendario.as_ref(), hoy_local, v));
+            .and_then(nucleo::dias_habiles::dia_de)
+            .map(|v| decir_plazo(&calendario, hoy_local, v));
         let nuevo = c.creado.as_str() >= desde_nuevo;
         let texto_ajeno = format!(
             "De: {} ({})\nAsunto: {}\n{}",
@@ -684,7 +683,7 @@ where
         fila.puntos = Some(&[]);
         return guardar(pool, org, fila).await;
     }
-    // Paso 4.5i: queda en la cuenta de consultas del día (sin tope desde la versión 3.4).
+    // Paso 4.5j: queda en la cuenta de consultas del día (sin tope desde la versión 3.4).
     let respuesta =
         match super::consultas::contar(pool, config, super::consultas::Uso::Resumen).await {
             Err(e) => Err(e),
@@ -736,7 +735,7 @@ pub async fn pensar_con_claude(
 }
 
 /// Los argumentos del resumen: sin herramientas ni configuración, con el modelo de «resumen del día» de
-/// Configuración → Claude (versión 3.7; vacío: sin `--model`) y la respuesta de forma fija.
+/// Sistema › Claude (versión 3.7; vacío: sin `--model`) y la respuesta de forma fija.
 pub fn argumentos(modelo: &str) -> Vec<String> {
     let mut a = super::base(&["--no-session-persistence"]);
     a.extend(nucleo::config::con_modelo(modelo));
@@ -1048,7 +1047,6 @@ pub async fn ver(pool: &SqlitePool, config: &Config, dia: Option<&str>) -> Resul
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::carpeta::Carpeta;
     use serde_json::json;
     use std::sync::{Arc, Mutex};
 
@@ -1070,14 +1068,7 @@ mod pruebas {
 
     /// Una base temporal con lo de trabajo y lo que no: nada real, y ninguna prueba llama a Claude.
     async fn base() -> (::pruebas::Temporal, SqlitePool, Config) {
-        let tmp = ::pruebas::carpeta();
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let mut config = Config::de_fabrica();
-        config.claude.leer = true;
-        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
-        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
+        let (tmp, _, pool, config) = crate::prueba::base(|c| c.claude.leer = true).await;
         let hace =
             |h: i64| (Utc::now() - Duration::hours(h)).to_rfc3339_opts(SecondsFormat::Secs, true);
         sqlx::query(
@@ -1657,14 +1648,7 @@ mod pruebas {
     #[tokio::test]
     async fn sin_nada_de_trabajo_no_se_le_pregunta_y_dos_a_la_vez_no() {
         let _fila = EN_FILA.lock().await;
-        let tmp = ::pruebas::carpeta();
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let mut config = Config::de_fabrica();
-        config.claude.leer = true;
-        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
-        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
+        let (_tmp, _, pool, config) = crate::prueba::base(|c| c.claude.leer = true).await;
         // Si le hubiera preguntado, quedaría como fallo.
         hacer(&pool, &config, Como::Boton, |_| async {
             Err(anyhow::anyhow!("no debió preguntarle a Claude"))
@@ -1841,24 +1825,18 @@ mod pruebas {
         let d = |s: &str| s.parse::<NaiveDate>().unwrap();
         let sabado = d("2026-12-19");
         assert_eq!(
-            decir_plazo(Some(&cal), sabado, d("2026-12-18")),
+            decir_plazo(&cal, sabado, d("2026-12-18")),
             "venció el 2026-12-18"
         );
-        assert_eq!(
-            decir_plazo(Some(&cal), sabado, sabado),
-            "vence hoy (2026-12-19)"
-        );
+        assert_eq!(decir_plazo(&cal, sabado, sabado), "vence hoy (2026-12-19)");
+        assert!(decir_plazo(&cal, sabado, d("2026-12-22")).starts_with("vence el 2026-12-22, en "));
         assert!(
-            decir_plazo(Some(&cal), sabado, d("2026-12-22"))
-                .starts_with("vence el 2026-12-22, en ")
-        );
-        assert!(
-            decir_plazo(Some(&cal), d("2026-12-22"), d("2026-12-17"))
+            decir_plazo(&cal, d("2026-12-22"), d("2026-12-17"))
                 .starts_with("venció el 2026-12-17, hace ")
         );
         assert_eq!(
-            decir_plazo(None, sabado, d("2026-12-20")),
-            "vence el 2026-12-20"
+            decir_plazo(&cal, sabado, d("9999-01-01")),
+            "vence el 9999-01-01"
         );
     }
 

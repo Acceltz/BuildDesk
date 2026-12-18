@@ -6,9 +6,7 @@ use sqlx::{FromRow, SqlitePool};
 
 use crate::Resultado;
 
-/// Marcas del pedazo de texto donde está lo encontrado (la pantalla las vuelve resaltado).
-pub const DESDE: char = '\u{1}';
-pub const HASTA: char = '\u{2}';
+// El pedazo de texto donde está lo encontrado va entre char(1) y char(2) (la pantalla los vuelve resaltado).
 
 #[derive(Debug, Clone, PartialEq, FromRow, serde::Serialize)]
 pub struct Hallazgo {

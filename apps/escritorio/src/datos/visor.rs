@@ -1,4 +1,4 @@
-//! Paso 4.5e: el visor de archivos (solo ver) y paso 4.5f: cómo van los audios pasados a texto (Configuración).
+//! Paso 4.5e: el visor de archivos (solo ver) y paso 4.5f: cómo van los audios pasados a texto (Sistema).
 //!
 //! Las fotos, PDF, videos y audios los muestra la pantalla directo de su carpeta (protocolo `asset` de Tauri, que
 //! solo deja leer `adjuntos\` y `whatsapp\medios\`). Aquí va lo que la pantalla no puede leer sola: el texto de un
@@ -118,7 +118,7 @@ fn decodificar(bytes: Vec<u8>, recortado: bool) -> String {
 /// Un byte de Windows-1252: desde la versión 3.8 está con el visor de documentos, en la librería.
 pub(crate) use tablero::documentos::windows_1252;
 
-/// Configuración → Audios a texto: si Whisper está junto al programa y cuántos audios de trabajo van.
+/// Sistema › Avisos («Visor y audios a texto»): si Whisper está junto al programa y cuántos audios de trabajo van.
 #[derive(Debug, Serialize, PartialEq)]
 pub struct EstadoAudios {
     pub instalado: bool,
@@ -162,29 +162,13 @@ pub async fn estado_audios(
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
-    use nucleo::config::Config;
-
-    async fn datos(tmp: &std::path::Path) -> Datos {
-        let carpeta = Carpeta::en(tmp).unwrap();
-        let config = Config::de_fabrica();
-        config.guardar(&carpeta.config()).unwrap();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
-    }
 
     #[tokio::test]
     async fn el_visor_solo_lee_adjuntos_y_archivos_de_whatsapp() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(tmp.path()).await;
+        let d = Datos::de_prueba(tmp.path(), |_| {})
+            .await
+            .con_config_guardada();
         let raiz = d.carpeta.raiz();
         let acta = raiz.join("adjuntos/obra@empresa.example/2026-12");
         std::fs::create_dir_all(&acta).unwrap();
@@ -274,7 +258,9 @@ mod pruebas {
     #[tokio::test]
     async fn cuenta_los_audios_de_los_chats_de_trabajo() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(tmp.path()).await;
+        let d = Datos::de_prueba(tmp.path(), |_| {})
+            .await
+            .con_config_guardada();
         assert_eq!(
             estado_audios(&d, false, false, true).await.unwrap(),
             EstadoAudios {

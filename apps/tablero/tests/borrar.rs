@@ -1337,10 +1337,6 @@ async fn borrar_un_numero_no_deja_nada_y_el_otro_queda_igual() {
             "INSERT INTO preguntas (id, organizacion_id, tipo, objeto_tipo, objeto_id, texto, creada)
              SELECT 'q-' || ?3, ?1, 'contrato', 'wa_chat', id, '¿De qué contrato?', 'x' FROM wa_chats
              WHERE canal_id = ?2",
-            "INSERT INTO plazos (id, organizacion_id, origen_tipo, origen_id, descripcion, desde, dias, tipo_dias,
-                                 vence, creado)
-             SELECT 'pl-' || ?3, ?1, 'wa_mensaje', m.id, 'Responder', '2026-12-01', 10, 'habiles', '2026-12-15', 'x'
-             FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id WHERE w.canal_id = ?2 LIMIT 1",
             "INSERT INTO wa_juntados (organizacion_id, chat_id, origen, clave, mensaje_id, creado)
              SELECT ?1, m.chat_id, 'exportacion', 'k-' || m.id, m.id, 'x'
              FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id WHERE w.canal_id = ?2",
@@ -1629,7 +1625,7 @@ async fn whatsapp_vacio(b: &Banco) {
     assert!(archivos.is_empty(), "{archivos:?}");
 }
 
-/// `tablero whatsapp borrar-todo` (la función de librería, la misma del botón): todos los números y todo WhatsApp,
+/// `builddesk-consola whatsapp borrar-todo` (la función de librería, la misma del botón): todos los números y todo WhatsApp,
 /// con respaldo antes; `[whatsapp] motor` sigue como estaba.
 #[tokio::test]
 async fn borrar_todo_whatsapp() {

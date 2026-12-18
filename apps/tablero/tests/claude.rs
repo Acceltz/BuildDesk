@@ -1,5 +1,5 @@
 //! El conector de Claude (paso 4.3a) con datos inventados en una carpeta temporal: solo ve lo de trabajo, solo
-//! propone, y nada funciona hasta que el usuario lo prende. También el ejecutable `tablero mcp` de punta a punta.
+//! propone, y nada funciona hasta que el usuario lo prende. También el ejecutable `builddesk-consola mcp` de punta a punta.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -410,7 +410,7 @@ async fn el_protocolo_responde_lo_que_pide_mcp() {
     assert_eq!(r["id"], "a");
 }
 
-/// `tablero mcp` de verdad: una línea por mensaje en la salida y nada más (si se cuela otra cosa, Claude se
+/// `builddesk-consola mcp` de verdad: una línea por mensaje en la salida y nada más (si se cuela otra cosa, Claude se
 /// confunde).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn el_ejecutable_habla_mcp_por_la_entrada_y_la_salida() {
@@ -772,7 +772,7 @@ async fn un_chat_personal_con_permiso_lo_lee_claude() {
     ctx.pool.close().await;
 }
 
-/// Paso 4.5i: el conector de la conversación de una etiqueta (`tablero mcp` con `TABLERO_ETIQUETA`) solo ve los
+/// Paso 4.5j: el conector de la conversación de una etiqueta (`builddesk-consola mcp` con `TABLERO_ETIQUETA`) solo ve los
 /// chats y correos con esa etiqueta, dentro de lo de trabajo: ponerle la etiqueta a algo Personal no lo abre, y lo de
 /// otras etiquetas no se ve con ninguna herramienta. El conector normal sigue viendo todo lo de trabajo.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1078,6 +1078,38 @@ async fn la_lista_de_chats_tiene_tope_y_se_busca_por_nombre() {
     assert!(
         chats.contains("\"obra\""),
         "el viejo se encuentra por nombre: {chats}"
+    );
+}
+
+/// Versión 0.4.1: una etiqueta «Personal » escrita con un espacio (la app ya no deja crearla así, pero pudo quedar de
+/// antes) tampoco se le muestra al Claude principal entre las etiquetas.
+#[tokio::test]
+async fn personal_con_espacio_no_sale_en_las_etiquetas_de_un_chat() {
+    let tmp = ::pruebas::carpeta();
+    let mut ctx = banco(tmp.path(), true).await;
+    sql(
+        &ctx,
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES
+             ('e8', ?1, 'Personal ', '2026-12-01'), ('e9', ?1, 'Frente 2', '2026-12-01')",
+    )
+    .await;
+    sql(
+        &ctx,
+        "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
+             (?1, 'e8', 'wa_chat', 'obra', 'manual', '2026-12-12'), (?1, 'e9', 'wa_chat', 'obra', 'manual', '2026-12-12')",
+    )
+    .await;
+    ctx.orquestador = true;
+    let (error, chats) = usar(&ctx, "chats", json!({"nombre": "obra"})).await;
+    assert!(!error, "{chats}");
+    assert!(
+        chats.contains("Frente 2") && !chats.contains("Personal"),
+        "{chats}"
+    );
+    let (_, etiquetas) = usar(&ctx, "etiquetas", json!({})).await;
+    assert!(
+        etiquetas.contains("Frente 2") && !etiquetas.contains("Personal"),
+        "{etiquetas}"
     );
 }
 

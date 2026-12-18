@@ -87,7 +87,7 @@ pub async fn abrir(carpeta: Carpeta, quien: &str) -> Result<Escritor> {
     })
 }
 
-/// Para el conector de Claude (`tablero mcp`): lee y solo escribe propuestas, así que corre con la app abierta
+/// Para el conector de Claude (`builddesk-consola mcp`): lee y solo escribe propuestas, así que corre con la app abierta
 /// (no toma el candado). No crea la carpeta: si falta, hay que abrir el Tablero una vez.
 pub async fn para_claude() -> Result<crate::claude::Contexto> {
     let carpeta = Carpeta::ubicar()?;
@@ -95,7 +95,7 @@ pub async fn para_claude() -> Result<crate::claude::Contexto> {
         bail!("todavía no hay base de datos: abra BuildDesk una vez");
     }
     let config = Config::cargar(&carpeta.config())?;
-    // Paso 4.5i: el conector de la conversación de una etiqueta solo ve lo de esa etiqueta.
+    // Paso 4.5j: el conector de la conversación de una etiqueta solo ve lo de esa etiqueta.
     let etiqueta = std::env::var("TABLERO_ETIQUETA")
         .ok()
         .map(|e| e.trim().to_string())

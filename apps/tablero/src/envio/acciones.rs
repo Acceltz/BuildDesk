@@ -458,15 +458,11 @@ mod pruebas {
     /// Un chat de trabajo con mensajes propios de hace 14 y 16 minutos, de hace un día y de hace 2 días y 1 minuto,
     /// y uno de la otra persona. El envío se prende solo en esta copia de la configuración (canal de mentira).
     async fn base(prendido: bool) -> (::pruebas::Temporal, SqlitePool, Config) {
-        let tmp = ::pruebas::carpeta();
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let mut config = Config::de_fabrica();
-        config.envio.prendido = prendido;
-        config.whatsapp.motor = true;
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
+        let (tmp, _, pool, config) = crate::prueba::base(|c| {
+            c.envio.prendido = prendido;
+            c.whatsapp.motor = true;
+        })
+        .await;
         let org = config.organizacion.id.clone();
         sqlx::query(
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)

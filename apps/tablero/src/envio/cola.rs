@@ -1055,7 +1055,7 @@ pub struct Linea {
     pub enviado: Option<String>,
 }
 
-/// Configuración → Envío, «Envío poco a poco».
+/// Sistema › Envío, «Envío poco a poco».
 #[derive(Debug, Serialize)]
 pub struct Vista {
     pub prendido: bool,

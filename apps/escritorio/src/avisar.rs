@@ -196,7 +196,7 @@ async fn correo(app: &AppHandle, d: &Datos, nivel: regla::NivelCorreo) {
     }
 }
 
-/// «Probar un aviso» (Configuración → Avisos): uno con texto de ejemplo y la foto de perfil más reciente que haya,
+/// «Probar un aviso» (Sistema › Avisos): uno con texto de ejemplo y la foto de perfil más reciente que haya,
 /// para ver cómo se ve y que Windows los deja salir.
 pub async fn probar(app: &AppHandle, d: &Datos) -> Result<bool, String> {
     let foto = regla::alguna_foto(d).await?;

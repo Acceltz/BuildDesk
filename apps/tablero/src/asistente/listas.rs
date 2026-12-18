@@ -74,7 +74,7 @@ pub fn argumentos(esquema: Option<&str>, modelo: &str) -> Vec<String> {
     ]
     .map(String::from)
     .into();
-    // Versión 3.7: el modelo de «listas» en Configuración → Claude (vacío: sin `--model`).
+    // Versión 3.7: el modelo de «listas» en Sistema › Claude (vacío: sin `--model`).
     a.extend(nucleo::config::con_modelo(modelo));
     if let Some(e) = esquema {
         a.extend(["--json-schema".into(), e.into()]);

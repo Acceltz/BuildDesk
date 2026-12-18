@@ -73,7 +73,7 @@ pub async fn silenciar_chat(e: Pedido<'_>, chat_id: String, si: bool) -> R<()> {
     datos::avisos::silenciar(e.datos()?, &chat_id, si).await
 }
 
-/// Configuración → Avisos.
+/// Sistema › Avisos.
 #[tauri::command(rename_all = "snake_case")]
 pub fn poner_avisos(e: Pedido<'_>, whatsapp: String, correo: String) -> R<()> {
     datos::avisos::poner_niveles(e.datos()?, &whatsapp, &correo)

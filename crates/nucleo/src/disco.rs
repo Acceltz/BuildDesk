@@ -12,6 +12,21 @@ pub const AVISO: u64 = 5 * 1024 * 1024 * 1024;
 /// Con menos de esto libre, no se baja ningún archivo ni correo (queda para la base, los respaldos y Windows).
 pub const PARAR: u64 = 2 * 1024 * 1024 * 1024;
 
+/// El tamaño de un archivo como se lee: «12 KB», «2,5 MB», «312 MB», «1,5 GB» (coma decimal y sin «,0»). Una sola
+/// copia para Rust (versión 0.4.1).
+pub fn tamano(bytes: u64) -> String {
+    const KB: u64 = 1024;
+    const MB: u64 = KB * KB;
+    const GB: u64 = MB * KB;
+    let (n, unidad) = match bytes {
+        b if b >= GB => (b as f64 / GB as f64, "GB"),
+        b if b >= MB => (b as f64 / MB as f64, "MB"),
+        b => return format!("{} KB", b.div_ceil(KB)),
+    };
+    let n = format!("{n:.1}").replace('.', ",");
+    format!("{} {unidad}", n.strip_suffix(",0").unwrap_or(&n))
+}
+
 /// Pruebas: carpetas con un espacio libre de mentira (cada prueba con la suya, así no se estorban).
 static SIMULADO: Mutex<Vec<(PathBuf, u64)>> = Mutex::new(Vec::new());
 
@@ -91,6 +106,16 @@ pub fn estado(ruta: &Path) -> Disco {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn el_tamano_se_lee_con_coma() {
+        assert_eq!(tamano(0), "0 KB");
+        assert_eq!(tamano(1), "1 KB");
+        assert_eq!(tamano(1_500), "2 KB");
+        assert_eq!(tamano(2_621_440), "2,5 MB");
+        assert_eq!(tamano(312 * 1024 * 1024), "312 MB");
+        assert_eq!(tamano(3 * 1024 * 1024 * 1024 / 2), "1,5 GB");
+    }
 
     #[test]
     fn el_disco_de_verdad_se_lee_y_el_de_mentira_avisa_y_para() {

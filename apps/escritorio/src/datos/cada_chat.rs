@@ -113,28 +113,11 @@ async fn claude_lee_con(
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
-    use nucleo::config::Config;
-
-    async fn datos(tmp: &::pruebas::Temporal) -> Datos {
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let config = Config::de_fabrica();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
-    }
 
     #[tokio::test]
     async fn las_fotos_salen_solo_de_su_carpeta() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         let dir = fotos::carpeta_de(&d.carpeta, "n1");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("ana.jpg"), b"\xFF\xD8foto").unwrap();
@@ -178,7 +161,7 @@ mod pruebas {
     #[tokio::test]
     async fn claude_lee_un_chat_personal_hasta_que_se_apague() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         sqlx::query(
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
              VALUES ('casa', ?1, '573000000002@s.whatsapp.net', 'Casa', 0, 'sin_decidir', 'x')",
@@ -209,7 +192,7 @@ mod pruebas {
     #[tokio::test]
     async fn apagar_la_lectura_descarta_los_borradores_de_claude() {
         let tmp = ::pruebas::carpeta();
-        let mut d = datos(&tmp).await;
+        let mut d = Datos::de_prueba(&tmp, |_| {}).await;
         d.config.claude.leer = true;
         let claude = tmp.path().join("claude-code");
         let proyecto = claude.join("projects").join("x");
@@ -297,7 +280,7 @@ mod pruebas {
     #[tokio::test]
     async fn apagar_la_lectura_general_solo_esconde_los_borradores() {
         let tmp = ::pruebas::carpeta();
-        let mut d = datos(&tmp).await;
+        let mut d = Datos::de_prueba(&tmp, |_| {}).await;
         let claude = tmp.path().join("claude-code");
         sqlx::query(
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, claude_lee, creado)

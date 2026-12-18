@@ -4,7 +4,6 @@
 //! `como_hablo` y `que_contar`), y el usuario la acepta con un clic en el panel de ese chat.
 
 use anyhow::{Context, Result, bail};
-use chrono::{SecondsFormat, Utc};
 use nucleo::base::SqlitePool;
 use serde::Serialize;
 
@@ -63,7 +62,7 @@ pub async fn poner_nota(
     .bind(chat_id)
     .bind(como_hablo.map(str::trim).unwrap_or(&antes.como_hablo))
     .bind(que_contar.map(str::trim).unwrap_or(&antes.que_contar))
-    .bind(Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true))
+    .bind(nucleo::base::ahora())
     .execute(pool)
     .await?;
     Ok(())

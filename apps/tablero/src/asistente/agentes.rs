@@ -104,8 +104,9 @@ fn ahora() -> String {
 /// Nunca Personal.
 pub async fn etiqueta_de(pool: &SqlitePool, org: &str, texto: &str) -> Result<String> {
     let filas: Vec<(String, String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT e.id, e.nombre, {} FROM etiquetas e WHERE e.organizacion_id = ? AND LOWER(e.nombre) <> 'personal'",
-        nucleo::etiquetas::RUTA_SQL
+        "SELECT e.id, e.nombre, {} FROM etiquetas e WHERE e.organizacion_id = ? AND NOT {}",
+        nucleo::etiquetas::RUTA_SQL,
+        nucleo::etiquetas::ES_PERSONAL_SQL
     )))
     .bind(org)
     .fetch_all(pool)
@@ -1005,7 +1006,7 @@ async fn pasar_por_listas(
     if de_listas.is_empty() {
         return Ok(pasada);
     }
-    let cal = crate::listas::calendario(pool, org).await;
+    let cal = nucleo::dias_habiles::Calendario::para_mostrar(pool, org).await;
     // N.º 541: los chats por número, una vez por pasada.
     let chats = crate::listas::ChatsPorNumero::leer(pool, org).await?;
     for (id, lista, estado) in de_listas {
@@ -1383,15 +1384,11 @@ mod pruebas {
     use tokio::sync::Notify;
 
     async fn base() -> (::pruebas::Temporal, SqlitePool, Arc<Config>) {
-        let tmp = ::pruebas::carpeta();
-        let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
-        let mut config = Config::de_fabrica();
-        config.claude.leer = true;
-        config.claude.modelos.agentes = "sonnet".into();
-        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
-        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
+        let (tmp, _, pool, config) = crate::prueba::base(|c| {
+            c.claude.leer = true;
+            c.claude.modelos.agentes = "sonnet".into();
+        })
+        .await;
         for q in [
             "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES
                  ('cot', ?1, 'Cotizaciones', 'x'), ('per', ?1, 'Personal', 'x'), ('obra', ?1, 'Obra norte', 'x')",
@@ -1402,11 +1399,7 @@ mod pruebas {
             "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
                  (?1, 'cot', 'wa_chat', 'prov', 'manual', 'x')",
         ] {
-            sqlx::query(q)
-                .bind(&config.organizacion.id)
-                .execute(&pool)
-                .await
-                .unwrap();
+            crate::prueba::sql(&pool, &config.organizacion.id, q).await;
         }
         (tmp, pool, Arc::new(config))
     }

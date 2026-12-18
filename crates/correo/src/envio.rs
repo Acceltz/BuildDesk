@@ -1,5 +1,5 @@
 //! Paso 4.3d: enviar correo. Construido pero apagado: solo se llama si el usuario prendió el envío
-//! (Configuración → Envío), y eso lo mira quien llama (`tablero::envio`). Gmail y hosting salen por SMTP con la
+//! (Sistema › Envío), y eso lo mira quien llama (`tablero::envio`). Gmail y hosting salen por SMTP con la
 //! misma clave del IMAP (en hosting se deja la copia en Enviados por IMAP); Microsoft 365, por Graph `sendMail`.
 //! Lo enviado entra al Tablero en la próxima revisión, desde la carpeta de enviados, como cualquier correo.
 

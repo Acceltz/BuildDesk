@@ -59,7 +59,7 @@ pub async fn whatsapp_por_tipo(d: &Datos) -> R<Vec<DeTipo>> {
     Ok(lista)
 }
 
-/// Cuánto queda en el disco de la carpeta de datos (para el aviso de «Hoy» y Configuración).
+/// Cuánto queda en el disco de la carpeta de datos (para el aviso de «Hoy» y Sistema).
 pub fn disco(d: &Datos) -> Disco {
     nucleo::disco::estado(d.carpeta.raiz())
 }

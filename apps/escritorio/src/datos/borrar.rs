@@ -100,28 +100,11 @@ pub async fn borrar_cuenta(
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
-    use nucleo::config::Config;
-
-    async fn datos(tmp: &std::path::Path) -> Datos {
-        let carpeta = Carpeta::en(tmp).unwrap();
-        let config = Config::de_fabrica();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
-    }
 
     #[tokio::test]
     async fn borrar_desde_la_pantalla() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(tmp.path()).await;
+        let d = Datos::de_prueba(tmp.path(), |_| {}).await;
         for sql in [
             "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
              VALUES ('k', ?1, 'obra@propia.example', 'imap', 'k', '2026-12-01')",

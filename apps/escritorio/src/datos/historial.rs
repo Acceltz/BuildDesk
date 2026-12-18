@@ -37,32 +37,21 @@ pub async fn detener_anio(d: &Datos, chat_id: &str) -> R<()> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
-    use nucleo::config::Config;
 
     async fn datos(tmp: &std::path::Path, motor: bool) -> Datos {
-        let carpeta = Carpeta::en(tmp).unwrap();
-        let mut config = Config::de_fabrica();
-        config.whatsapp.motor = motor;
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
-        let org = config.organizacion.id.clone();
+        let d = Datos::de_prueba(tmp, |c| {
+            c.whatsapp.motor = motor;
+        })
+        .await;
         for q in [
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado)
              VALUES ('w1', ?1, '573000000001@s.whatsapp.net', 'Ana', 0, 'trabajo', '2026-01-01')",
             "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
              VALUES ('m1', ?1, 'w1', 'ABC', '573000000001', 0, '2026-06-01T12:00:00Z', 'hola', 'texto', '2026-06-01')",
         ] {
-            sqlx::query(q).bind(&org).execute(&pool).await.unwrap();
+            d.sql(q).await;
         }
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
+        d
     }
 
     #[tokio::test]

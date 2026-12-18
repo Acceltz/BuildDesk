@@ -257,7 +257,7 @@ pub async fn respuesta_auto(pool: &SqlitePool, org: &str, chat_id: &str) -> Resu
     .await?)
 }
 
-/// Los chats con respuesta automática, para Configuración → Envío.
+/// Los chats con respuesta automática, para Sistema › Envío.
 #[derive(Debug, serde::Serialize, sqlx::FromRow)]
 pub struct ConRespuesta {
     pub chat_id: String,
@@ -410,13 +410,7 @@ mod pruebas {
     use super::*;
 
     async fn base() -> (::pruebas::Temporal, SqlitePool, Config) {
-        let tmp = ::pruebas::carpeta();
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let config = Config::de_fabrica();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
+        let (tmp, _, pool, config) = crate::prueba::base(|_| {}).await;
         (tmp, pool, config)
     }
 

@@ -1,4 +1,4 @@
-//! Configuración → Respaldos (paso 4.4c): la lista de respaldos, recuperar uno y la copia a otro disco.
+//! Sistema › Espacio y respaldos (paso 4.4c): la lista de respaldos, recuperar uno y la copia a otro disco.
 
 use std::path::Path;
 
@@ -45,7 +45,7 @@ pub async fn borrar_respaldo(d: &Datos, nombre: &str, aun_asi: bool) -> R<Borrad
     }
 }
 
-/// Cómo va la copia a otro disco (para Configuración y para el aviso de «Hoy»).
+/// Cómo va la copia a otro disco (para Sistema y para el aviso de «Hoy»).
 #[derive(Serialize)]
 pub struct CopiaExterna {
     /// La carpeta escogida; vacía: sin copia.
@@ -75,29 +75,13 @@ pub async fn copiar_ahora(d: &Datos, carpeta: &str) -> R<Copiado> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
-    use nucleo::config::Config;
-
-    async fn datos(tmp: &Path) -> Datos {
-        let carpeta = Carpeta::en(tmp).unwrap();
-        let config = Config::de_fabrica();
-        config.guardar(&carpeta.config()).unwrap();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
-    }
 
     #[tokio::test]
     async fn borrar_un_respaldo_desde_la_pantalla() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp.path().join("datos")).await;
+        let d = Datos::de_prueba(tmp.path().join("datos"), |_| {})
+            .await
+            .con_config_guardada();
         for dia in [12, 13] {
             let dia = chrono::NaiveDate::from_ymd_opt(2026, 12, dia).unwrap();
             respaldo::respaldar(&d.pool, &d.carpeta, dia, 14)
@@ -149,7 +133,9 @@ mod pruebas {
     #[tokio::test]
     async fn lista_recupera_y_copia_afuera() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp.path().join("datos")).await;
+        let d = Datos::de_prueba(tmp.path().join("datos"), |_| {})
+            .await
+            .con_config_guardada();
         assert!(respaldos(&d).unwrap().is_empty());
         let dia = chrono::NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
         respaldo::respaldar(&d.pool, &d.carpeta, dia, 14)
@@ -164,7 +150,9 @@ mod pruebas {
         assert!(Path::new(&aparte).ends_with("tablero.db") && Path::new(&aparte).exists());
         assert!(recuperar_respaldo(&d, "no-existe").await.is_err());
 
-        let d = datos(&tmp.path().join("datos")).await;
+        let d = Datos::de_prueba(tmp.path().join("datos"), |_| {})
+            .await
+            .con_config_guardada();
         assert!(copiar_ahora(&d, " ").await.is_err());
         let usb = tmp.path().join("usb");
         std::fs::create_dir(&usb).unwrap();

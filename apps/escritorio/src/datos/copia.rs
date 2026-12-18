@@ -1,4 +1,4 @@
-//! Versión 3.1, Configuración → Exportar: «Exportar todo (copia completa)» y «Cargar una copia completa». Lo que
+//! Versión 3.1, Sistema › Espacio y respaldos: «Exportar todo (copia completa)» y «Cargar una copia completa». Lo que
 //! hacen está en `tablero::copia`; aquí va lo que pide la pantalla (y el avance, que consulta cada medio segundo).
 
 use std::path::Path;
@@ -64,30 +64,14 @@ pub async fn preparar(d: &Datos, ruta: &str) -> R<Vista> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
-    use nucleo::config::Config;
-
-    async fn datos(raiz: &Path) -> Datos {
-        let carpeta = Carpeta::en(raiz).unwrap();
-        let config = Config::de_fabrica();
-        config.guardar(&carpeta.config()).unwrap();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
-    }
 
     #[tokio::test]
     async fn exportar_revisar_y_preparar_desde_la_pantalla() {
         let _una = UNA_COPIA.lock().await;
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp.path().join("pc1")).await;
+        let d = Datos::de_prueba(tmp.path().join("pc1"), |_| {})
+            .await
+            .con_config_guardada();
         assert!(nombre_sugerido().starts_with("BuildDesk "));
         assert!(nombre_sugerido().ends_with(".builddesk"));
         // Sin escoger dónde: no se hace nada.
@@ -104,7 +88,9 @@ mod pruebas {
         assert!(v.problema.is_none() && v.manifiesto.sesiones == 0);
         assert!(revisar(tmp.path().join("no-hay.builddesk").to_str().unwrap()).is_err());
 
-        let otra = datos(&tmp.path().join("pc2")).await;
+        let otra = Datos::de_prueba(tmp.path().join("pc2"), |_| {})
+            .await
+            .con_config_guardada();
         preparar(&otra, &hecha.archivo).await.unwrap();
         // Una segunda vez, mientras la primera espera a que se abra de nuevo el Tablero, no.
         assert!(preparar(&otra, &hecha.archivo).await.is_err());

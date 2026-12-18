@@ -80,7 +80,7 @@ pub struct Filtro {
     #[serde(default)]
     pub chat_id: String,
     /// Versión 0.3.9 (n.º 106): en vez de un chat, los chats de WhatsApp de esta etiqueta y de sus subetiquetas
-    /// («Borrar lo viejo» de Configuración → Espacio). Solo archivos, nunca mensajes.
+    /// («Borrar lo viejo» de Sistema › Espacio y respaldos). Solo archivos, nunca mensajes.
     #[serde(default)]
     pub etiqueta_id: Option<String>,
     /// «todos», «fotos», «videos», «audios» o «documentos».
@@ -230,7 +230,7 @@ pub async fn borrar_de_chat(d: &Datos, f: &Filtro) -> R<Libera> {
             continue;
         };
         match std::fs::remove_file(&archivo) {
-            Ok(()) => quitar_vacias(d, &archivo),
+            Ok(()) => tablero::borrar::quitar_vacias(d.carpeta.raiz(), &archivo),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => {
                 tracing::warn!(
@@ -282,18 +282,6 @@ fn seguro(d: &Datos, relativa: &str) -> R<std::path::PathBuf> {
     Ok(d.carpeta.raiz().join(p))
 }
 
-/// Las carpetas del mes y del chat que quedaron vacías (nunca `whatsapp\medios`).
-fn quitar_vacias(d: &Datos, archivo: &std::path::Path) {
-    let medios = d.carpeta.raiz().join("whatsapp").join("medios");
-    let mut dir = archivo.parent();
-    while let Some(x) = dir {
-        if x == medios || !x.starts_with(&medios) || std::fs::remove_dir(x).is_err() {
-            break;
-        }
-        dir = x.parent();
-    }
-}
-
 /// «Bajar archivos solos» general: se guarda en config.toml (sin reabrir) y lo pendiente se pone al día.
 pub async fn poner_bajar_solos(d: &Datos, prendido: bool) -> R<()> {
     let ruta = d.carpeta.config();
@@ -323,27 +311,8 @@ pub async fn archivos_de_chat(d: &Datos, chat_id: &str, modo: Option<&str>) -> R
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
+
     use nucleo::config::Config;
-
-    async fn datos(tmp: &::pruebas::Temporal) -> Datos {
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let config = Config::cargar_o_crear(&carpeta.config()).unwrap();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
-    }
-
-    async fn sql(d: &Datos, s: &'static str) {
-        sqlx::query(s).bind(d.org()).execute(&d.pool).await.unwrap();
-    }
 
     /// Dos chats; una foto vieja solo del chat A, otra que está en A y en B (reenviada), un audio pasado a texto y
     /// un documento nuevo de A.
@@ -356,17 +325,17 @@ mod pruebas {
         ] {
             d.carpeta.escribir(ruta, bytes).unwrap();
         }
-        sql(d, "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
+        d.sql("INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
                 ('A', ?1, 'a@g.us', 'Comité de obra', 1, 'trabajo', 'x'),
                 ('B', ?1, 'b@g.us', 'Interventoría', 1, 'trabajo', 'x')").await;
-        sql(d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
+        d.sql("INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
                     creado, transcripcion, transcripcion_estado) VALUES
                 ('m1', ?1, 'A', 'M1', '57', 0, '2026-01-10T10:00:00Z', '', 'image', 'x', NULL, NULL),
                 ('m2', ?1, 'A', 'M2', '57', 0, '2026-01-10T10:01:00Z', '', 'image', 'x', NULL, NULL),
                 ('m3', ?1, 'B', 'M3', '57', 0, '2026-01-11T10:00:00Z', '', 'image', 'x', NULL, NULL),
                 ('m4', ?1, 'A', 'M4', '57', 0, '2026-01-12T10:00:00Z', '', 'audio', 'x', 'Llegó el concreto', 'hecha'),
                 ('m5', ?1, 'A', 'M5', '57', 0, '2999-01-01T10:00:00Z', '', 'document', 'x', NULL, NULL)").await;
-        sql(d, "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella) VALUES
+        d.sql("INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella) VALUES
                 ('a1', ?1, 'm1', 'foto.jpg', 'image', 10, 'whatsapp/medios/a/2026-01/foto.jpg', 'h1'),
                 ('a2', ?1, 'm2', 'comun.jpg', 'image', 9, 'whatsapp/medios/a/2026-01/comun.jpg', 'h2'),
                 ('a3', ?1, 'm3', 'comun.jpg', 'image', 9, 'whatsapp/medios/a/2026-01/comun.jpg', 'h2'),
@@ -377,7 +346,9 @@ mod pruebas {
     #[tokio::test]
     async fn cada_chat_con_lo_suyo_y_lo_compartido_una_vez() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(tmp.path(), |_| {})
+            .await
+            .con_config_guardada();
         con_archivos(&d).await;
         let r = por_chat(&d).await.unwrap();
         assert_eq!(
@@ -395,7 +366,9 @@ mod pruebas {
     #[tokio::test]
     async fn borrar_no_toca_lo_que_otro_usa_y_bajar_de_nuevo_lo_deja_pendiente() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(tmp.path(), |_| {})
+            .await
+            .con_config_guardada();
         con_archivos(&d).await;
         let raiz = d.carpeta.raiz().to_path_buf();
         // Fotos de hace más de 1 mes del chat A: solo la que no está en B.
@@ -405,8 +378,7 @@ mod pruebas {
             meses: 1,
             etiqueta_id: None,
         };
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO claude_archivos (adjunto_id, organizacion_id, resumen) VALUES
                  ('a1', ?1, 'Foto vieja del andén'), ('a2', ?1, 'Foto del andén')",
         )
@@ -478,17 +450,16 @@ mod pruebas {
                 .unwrap();
         assert_eq!(texto, "Llegó el concreto");
         // Lo que un correo usa tampoco se borra.
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
                  VALUES ('cu', ?1, 'o@x.example', 'imap', 'c', 'x')",
         )
         .await;
-        sql(&d, "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, ruta_eml, creado)
+        d.sql("INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, ruta_eml, creado)
                  VALUES ('co', ?1, 'cu', 'mid', 'recibidos', 'x.eml', 'x')").await;
-        sql(&d, "INSERT INTO adjuntos (id, organizacion_id, correo_id, nombre, tamano, ruta, huella)
+        d.sql("INSERT INTO adjuntos (id, organizacion_id, correo_id, nombre, tamano, ruta, huella)
                  VALUES ('j', ?1, 'co', 'comun.jpg', 9, 'whatsapp/medios/a/2026-01/comun.jpg', 'h2')").await;
-        sql(&d, "DELETE FROM wa_adjuntos WHERE id = 'a3'").await;
+        d.sql("DELETE FROM wa_adjuntos WHERE id = 'a3'").await;
         let b = Filtro {
             chat_id: "A".into(),
             tipo: "fotos".into(),
@@ -505,27 +476,28 @@ mod pruebas {
     #[tokio::test]
     async fn borrar_lo_viejo_de_una_etiqueta_solo_quita_archivos() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(tmp.path(), |_| {})
+            .await
+            .con_config_guardada();
         con_archivos(&d).await;
         let raiz = d.carpeta.raiz().to_path_buf();
         d.carpeta
             .escribir("whatsapp/medios/c/2026-01/plano.pdf", b"plano viejo")
             .unwrap();
-        sql(&d, "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
+        d.sql("INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
                  ('C', ?1, 'c@g.us', 'Proveedor', 0, 'trabajo', 'x')").await;
-        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
+        d.sql("INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
                      creado) VALUES ('m6', ?1, 'C', 'M6', '57', 0, '2026-01-05T10:00:00Z', 'el plano', 'document', 'x')").await;
-        sql(&d, "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella) VALUES
+        d.sql("INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella) VALUES
                  ('a6', ?1, 'm6', 'plano.pdf', 'document', 11, 'whatsapp/medios/c/2026-01/plano.pdf', 'h6')").await;
         // «Obra» con el chat A, su subetiqueta «Obra › Planos» con C; «Otra» con B.
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id) VALUES
                  ('obra', ?1, 'Obra', 'x', NULL), ('planos', ?1, 'Planos', 'x', 'obra'),
                  ('otra', ?1, 'Otra', 'x', NULL)",
         )
         .await;
-        sql(&d, "INSERT INTO etiquetados (etiqueta_id, organizacion_id, objeto_tipo, objeto_id, origen, creado) VALUES
+        d.sql("INSERT INTO etiquetados (etiqueta_id, organizacion_id, objeto_tipo, objeto_id, origen, creado) VALUES
                  ('obra', ?1, 'wa_chat', 'A', 'manual', 'x'), ('planos', ?1, 'wa_chat', 'C', 'manual', 'x'),
                  ('otra', ?1, 'wa_chat', 'B', 'manual', 'x')").await;
         let viejo = |etiqueta: &str| Filtro {
@@ -578,15 +550,17 @@ mod pruebas {
     #[tokio::test]
     async fn el_interruptor_general_y_el_de_cada_chat() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(tmp.path(), |_| {})
+            .await
+            .con_config_guardada();
         assert!(bajar_solos(&d), "viene prendido");
-        sql(&d, "INSERT INTO wa_chats (id, organizacion_id, canal_id, es_grupo, marca, creado) VALUES
+        d.sql("INSERT INTO wa_chats (id, organizacion_id, canal_id, es_grupo, marca, creado) VALUES
                  ('T', ?1, 't@g.us', 1, 'trabajo', 'x'), ('P', ?1, 'p@g.us', 1, 'sin_decidir', 'x')").await;
-        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
+        d.sql("INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
                      creado) VALUES
                  ('mt', ?1, 'T', 'MT', '57', 0, '2026-12-01T10:00:00Z', '', 'image', 'x'),
                  ('mp', ?1, 'P', 'MP', '57', 0, '2026-12-01T10:00:00Z', '', 'image', 'x')").await;
-        sql(&d, "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, ruta, intentos, a_pedido)
+        d.sql("INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, ruta, intentos, a_pedido)
                  VALUES ('at', ?1, 'mt', 'f.jpg', 'image', 'whatsapp/medios/t/f.jpg', 0, 0),
                         ('ap', ?1, 'mp', 'g.jpg', 'image', 'whatsapp/medios/p/g.jpg', 0, 1)").await;
         let cola = |general: bool| {

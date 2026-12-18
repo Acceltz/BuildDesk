@@ -438,8 +438,11 @@ async fn carga_grande() {
     anotar("Hoy", t);
     let t = medir("Inicio", || inicio(&d)).await;
     anotar("Inicio", t);
-    let t = medir("Lista de correos", || correos(&d, FiltroCorreo::default())).await;
-    anotar("Lista de correos", t);
+    let t = medir("Lista de correos (bandeja)", || {
+        super::bandeja::bandeja(&d, Default::default())
+    })
+    .await;
+    anotar("Lista de correos (bandeja)", t);
     let t = medir("Abrir un correo", || correo(&d, "correo000123")).await;
     anotar("Abrir un correo", t);
     let t = medir("Chats de trabajo", || chats(&d, Some("trabajo"), None)).await;
@@ -615,7 +618,12 @@ async fn carga_usuario() {
     t.push(medir("Contratos", || contratos(&d)).await);
     t.push(medir("Etiquetas", || etiquetas(&d)).await);
     t.push(medir("Equipo", || equipo(&d)).await);
-    t.push(medir("Lista de correos", || correos(&d, FiltroCorreo::default())).await);
+    t.push(
+        medir("Lista de correos (bandeja)", || {
+            super::bandeja::bandeja(&d, Default::default())
+        })
+        .await,
+    );
     t.push(medir("Chats de trabajo", || chats(&d, Some("trabajo"), None)).await);
     t.push(medir("Todos los chats", || chats(&d, None, None)).await);
     t.push(

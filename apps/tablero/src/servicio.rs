@@ -1,4 +1,4 @@
-//! El servicio: el único que escribe en la base mientras corre (lo corren `tablero servicio` y la app
+//! El servicio: el único que escribe en la base mientras corre (lo corren `builddesk-consola servicio` y la app
 //! de escritorio). Lleva los turnos del correo ([`correo`]) y de WhatsApp ([`whatsapp`]), y hace el
 //! respaldo diario y el del cierre.
 
@@ -36,7 +36,7 @@ pub struct Enlace {
     pub ahora: Arc<Notify>,
     /// Se llama con «correo» o «whatsapp» cuando llegó algo, para que la pantalla se ponga al día.
     pub aviso: Option<Box<dyn Fn(&'static str) + Send + Sync>>,
-    /// Cómo va el motor propio de cada número de WhatsApp (el QR para vincular), para Configuración.
+    /// Cómo va el motor propio de cada número de WhatsApp (el QR para vincular), para Sistema.
     pub motor: Arc<::whatsapp::motor::Panel>,
     /// Versión 3.1: lo que la pantalla le pide al servicio (borrar una cuenta o un número sin reiniciar la app).
     pub ordenes: Option<tokio::sync::mpsc::Receiver<cuentas::Orden>>,
@@ -75,7 +75,7 @@ pub async fn correr(
     let mut correos = correo::Turnos::default();
     let mut chats = whatsapp::Turnos::default();
     // El motor propio de WhatsApp, si está prendido: uno por número, mientras corre el servicio. Los números los
-    // agrega el usuario en Configuración, siempre con el nombre que él escoge (nunca se crea uno solo).
+    // agrega el usuario en Sistema, siempre con el nombre que él escoge (nunca se crea uno solo).
     let buzon = config.whatsapp.motor.then(|| {
         ::whatsapp::motor::Buzon::nuevo(s.pool.clone(), org.clone(), enlace.motor.clone())
     });

@@ -1,4 +1,4 @@
-//! Las consultas del Tablero a Claude (paso 4.5i): cada vez que le pregunta (el panel, las reglas, el resumen del día,
+//! Las consultas del Tablero a Claude (paso 4.5j): cada vez que le pregunta (el panel, las reglas, el resumen del día,
 //! las listas y el Vigilante) queda una cuenta, solo para mostrar «hoy: N consultas». Desde la versión 3.4 no hay
 //! tope del día (08-decisiones, n.º 397): Claude nunca espera al otro día. Las reglas ya anotan cada consulta en
 //! `wa_claude_respuestas` y se suman de ahí. Lo que el usuario hable con Claude en la terminal o en Claude Desktop no

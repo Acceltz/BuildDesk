@@ -17,6 +17,22 @@ use nucleo::dias_habiles::Calendario;
 use crate::AgregarCuenta;
 use tablero::sesion::{escritor, lector};
 
+/// El id del contrato con ese código (`None`: ninguno); error si no existe.
+async fn contrato_id(
+    s: &tablero::sesion::Escritor,
+    codigo: Option<&str>,
+) -> Result<Option<String>> {
+    let Some(c) = codigo else {
+        return Ok(None);
+    };
+    let contrato = contratos::por_codigo(&s.pool, s.org(), c)
+        .await?
+        .with_context(|| {
+            format!("no existe el contrato {c}: agréguelo primero con «builddesk-consola contrato agregar»")
+        })?;
+    Ok(Some(contrato.id))
+}
+
 pub async fn estado() -> Result<()> {
     let carpeta = nucleo::carpeta::Carpeta::ubicar()?;
     println!("Carpeta de datos: {}", carpeta.raiz().display());
@@ -57,13 +73,10 @@ pub async fn estado() -> Result<()> {
     if !l.config.whatsapp.prendido() {
         println!("WhatsApp: apagado (falta whatsapp.motor = true en config.toml)");
     } else {
-        let chats = ::whatsapp::chats::lista(&l.pool, l.org(), None, None).await?;
-        let cuantos = |m: &str| chats.iter().filter(|c| c.marca == m).count();
+        let (trabajo, personales, sin_decidir) =
+            ::whatsapp::chats::cuantos_por_marca(&l.pool, l.org()).await?;
         println!(
-            "WhatsApp: {} chats de trabajo, {} personales, {} sin decidir",
-            cuantos("trabajo"),
-            cuantos("personal"),
-            cuantos("sin_decidir")
+            "WhatsApp: {trabajo} chats de trabajo, {personales} personales, {sin_decidir} sin decidir"
         );
     }
     l.pool.close().await;
@@ -151,15 +164,8 @@ pub async fn correo_agregar(a: AgregarCuenta) -> Result<()> {
             otro => bail!("opción «{otro}» no válida"),
         },
     };
-    let contrato_id = match a.contrato.filter(|c| !c.trim().is_empty()) {
-        Some(c) => Some(
-            contratos::por_codigo(&s.pool, s.org(), &c)
-                .await?
-                .with_context(|| format!("no existe el contrato {c}: agréguelo primero con «builddesk-consola contrato agregar»"))?
-                .id,
-        ),
-        None => None,
-    };
+    let contrato_id =
+        contrato_id(&s, a.contrato.as_deref().filter(|c| !c.trim().is_empty())).await?;
 
     if tipo == "microsoft" {
         let cfg = GraphConfig::de(&s.config.correo.microsoft)?;
@@ -352,15 +358,7 @@ pub async fn regla_agregar(
     prioridad: Option<&str>,
 ) -> Result<()> {
     let s = escritor("comando").await?;
-    let contrato_id = match contrato {
-        Some(c) => Some(
-            contratos::por_codigo(&s.pool, s.org(), c)
-                .await?
-                .with_context(|| format!("no existe el contrato {c}"))?
-                .id,
-        ),
-        None => None,
-    };
+    let contrato_id = contrato_id(&s, contrato).await?;
     let prioridad = prioridad.map(str::to_uppercase);
     cuentas::agregar_regla(
         &s.pool,

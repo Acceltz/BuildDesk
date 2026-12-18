@@ -20,7 +20,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail};
-use chrono::{DateTime, Local, SecondsFormat, Utc};
+use chrono::{DateTime, Local, Utc};
 use nucleo::base;
 use nucleo::carpeta::Carpeta;
 use nucleo::config::Config;
@@ -68,7 +68,7 @@ const SE_QUEDAN: &[&str] = &[
 
 /// Lo que no sale en la copia (además de [`SE_QUEDAN`]) o sale aparte: las claves van descifradas en `claves.json`;
 /// la base, config.toml y las sesiones, al final y con el servicio quieto; `claude-terminal` lo arma el Tablero cada
-/// vez (con rutas de este PC); `vacuum-into.db` es un resto viejo.
+/// vez (con rutas de este PC).
 const APARTE_DE_LOS_ARCHIVOS: &[&str] = &[
     "claves",
     "tablero.db",
@@ -78,7 +78,6 @@ const APARTE_DE_LOS_ARCHIVOS: &[&str] = &[
     "claude-terminal",
     // N.º 470: los permisos de cada conversación, con rutas de este PC (se escriben en cada pregunta).
     crate::asistente::programa::CARPETA_PERMISOS,
-    "vacuum-into.db",
 ];
 
 /// Archivos a medias de cualquier parte del Tablero (se escriben aparte y luego se cambian de nombre).
@@ -198,11 +197,9 @@ fn va_con_los_archivos(rel: &str) -> bool {
     {
         return false;
     }
-    // Versión 3.3 (n.º 392): las fotos de perfil no van; se vuelven a bajar solas. `.conector-viejo`: la copia que
-    // hacía del conector viejo (borrado en la 0.3.9) por si quedó en el PC de alguien; no va.
+    // Versión 3.3 (n.º 392): las fotos de perfil no van; se vuelven a bajar solas.
     if rel == "whatsapp/motor"
         || rel.starts_with("whatsapp/motor/")
-        || rel.starts_with("whatsapp/.conector-viejo")
         || rel == "whatsapp/fotos"
         || rel.starts_with("whatsapp/fotos/")
     {
@@ -595,7 +592,7 @@ async fn resumen(base_copia: &Path) -> Result<Manifiesto> {
     let mut m = Manifiesto {
         formato: FORMATO,
         programa: env!("CARGO_PKG_VERSION").to_string(),
-        fecha: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
+        fecha: nucleo::base::ahora(),
         migraciones: migraciones(&pool).await?,
         ..Manifiesto::default()
     };

@@ -4,7 +4,7 @@
 //!
 //! whisper.cpp va dentro del programa (librería whisper-rs, en un hilo aparte de poca prioridad); lo único de afuera
 //! es el modelo, que no viene en el repositorio (pesa 574 MB): `instalar.cmd` lo copia a `whisper\` junto al
-//! programa. Si no está, no se transcribe nada y Configuración lo dice. Las notas de voz de WhatsApp (Ogg Opus) se
+//! programa. Si no está, no se transcribe nada y Sistema lo dice. Las notas de voz de WhatsApp (Ogg Opus) se
 //! decodifican aquí mismo con librerías de Rust ([`opus_a_muestras`]).
 
 use std::future::Future;
@@ -43,7 +43,7 @@ pub static MODELO_MALO: AtomicBool = AtomicBool::new(false);
 
 /// Si este procesador puede correr el Whisper que trae el programa. La versión publicada se compila para
 /// procesadores con AVX2 (`tools/publicar.py` pone `GGML_NATIVE=OFF`); en uno sin esas instrucciones whisper.cpp
-/// tumbaría el programa entero, así que ni se intenta y Configuración lo dice. La que compila `instalar.cmd` es para
+/// tumbaría el programa entero, así que ni se intenta y Sistema lo dice. La que compila `instalar.cmd` es para
 /// el procesador del mismo PC (sin `GGML_NATIVE`): esa siempre sirve.
 pub fn procesador_sirve() -> bool {
     if option_env!("GGML_NATIVE").is_none_or(|v| !v.eq_ignore_ascii_case("OFF")) {
@@ -320,7 +320,7 @@ pub struct Motor {
 
 impl Motor {
     pub fn cargar(modelo: &Path, parar: Arc<AtomicBool>) -> Result<Self> {
-        // Sin esto whisper.cpp escribe su avance en la consola (y en `tablero mcp` la salida es solo para JSON).
+        // Sin esto whisper.cpp escribe su avance en la consola (y en `builddesk-consola mcp` la salida es solo para JSON).
         whisper_rs::install_logging_hooks();
         let mut p = whisper_rs::WhisperContextParameters::default();
         p.use_gpu(false);

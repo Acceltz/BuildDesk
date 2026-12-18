@@ -295,26 +295,10 @@ pub async fn cerrar_al_salir(e: &Estado) {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta as Datos_;
-    use nucleo::config::Config;
+
     use whatsapp::cifrado::cifrar;
 
     const CLAVE: &str = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0";
-
-    async fn datos(tmp: &Path) -> Datos {
-        let carpeta = Datos_::en(tmp).unwrap();
-        let config = Config::de_fabrica();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
-    }
 
     /// Una copia inventada: un chat con dos mensajes y una foto que no está en la carpeta.
     async fn celular(dir: &Path) -> PathBuf {
@@ -372,7 +356,7 @@ mod pruebas {
     #[tokio::test]
     async fn abrir_escoger_traer_y_cerrar() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp.path().join("datos")).await;
+        let d = Datos::de_prueba(tmp.path().join("datos"), |_| {}).await;
         let wa = celular(tmp.path()).await;
         let e = Estado::en(tmp.path().join("temporal"));
         let carpeta = wa.display().to_string();
@@ -438,7 +422,7 @@ mod pruebas {
     #[tokio::test]
     async fn al_cerrar_la_app_se_borra_la_base_descifrada_aunque_este_guardando() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp.path().join("datos")).await;
+        let d = Datos::de_prueba(tmp.path().join("datos"), |_| {}).await;
         let wa = celular(tmp.path()).await;
         let e = Estado::en(tmp.path().join("temporal"));
         abrir(
@@ -477,7 +461,7 @@ mod pruebas {
     #[tokio::test]
     async fn la_copia_se_abre_tambien_desde_el_cable() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp.path().join("datos")).await;
+        let d = Datos::de_prueba(tmp.path().join("datos"), |_| {}).await;
         let wa = celular(tmp.path()).await;
         let e = Estado::en(tmp.path().join("temporal"));
         let sin_cable = abrir(&e, &d, Fuente::Cable, CLAVE.into(), None)

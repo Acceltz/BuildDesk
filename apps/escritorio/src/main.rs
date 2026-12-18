@@ -241,7 +241,7 @@ fn lanzar(app: &AppHandle, e: &Estado, escritor: tablero::sesion::Escritor, dato
 }
 
 /// Versión 3.4: un aviso de Windows por cada borrador nuevo del Vigilante (si es urgente, lo dice); al tocarlo, se
-/// abre ese chat. Solo hay avisos si el usuario los prendió en Configuración → Claude.
+/// abre ese chat. Solo hay avisos si el usuario los prendió en Sistema › Claude.
 fn avisar_borradores(app: &AppHandle) {
     for a in tablero::asistente::vigilante::tomar_avisos() {
         let titulo = if a.urgente {
@@ -313,8 +313,6 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             inicio,
-            hoy,
-            correos,
             correo,
             agregar_cuenta,
             agregar_microsoft,
@@ -384,7 +382,6 @@ fn main() {
             poner_nota_claude,
             revisar_alertas,
             claude_programa,
-            carpeta_claude,
             buscar_claude,
             salud,
             regla_claude,
@@ -482,7 +479,6 @@ fn main() {
             comandos_claude::claude_otra,
             comandos_claude::claude_etiqueta,
             comandos_claude::claude_de_chat,
-            comandos_claude::claude_anterior,
             comandos_claude::claude_pendientes,
             comandos_claude::claude_terminal,
             comandos_claude::claude_terminal_borrador,
@@ -666,19 +662,6 @@ async fn inicio(e: Pedido<'_>) -> R<datos::Inicio> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-async fn hoy(e: Pedido<'_>) -> R<datos::Hoy> {
-    datos::hoy(e.datos()?).await
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn correos(
-    e: Pedido<'_>,
-    filtro: datos::FiltroCorreo,
-) -> R<Vec<correo::consultas::FilaCorreo>> {
-    datos::correos(e.datos()?, filtro).await
-}
-
-#[tauri::command(rename_all = "snake_case")]
 async fn correo(e: Pedido<'_>, id: String) -> R<datos::CorreoAbierto> {
     datos::correo(e.datos()?, &id).await
 }
@@ -808,11 +791,6 @@ async fn revisar_alertas(e: Pedido<'_>, chat_id: String) -> R<()> {
 #[tauri::command(rename_all = "snake_case")]
 async fn claude_programa(e: Pedido<'_>) -> R<String> {
     datos::claude_programa(e.datos()?)
-}
-
-#[tauri::command(rename_all = "snake_case")]
-async fn carpeta_claude(e: Pedido<'_>, carpeta: String) -> R<String> {
-    datos::carpeta_claude(e.datos()?, &carpeta)
 }
 
 /// «Buscar Claude Code…»: el usuario escoge el archivo y se prueba con `--version` antes de guardarlo (la pantalla

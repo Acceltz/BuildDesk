@@ -9,7 +9,7 @@
 
 use std::sync::LazyLock;
 
-use chrono::{FixedOffset, NaiveDate};
+use chrono::NaiveDate;
 use nucleo::contratos::Contrato;
 use nucleo::dias_habiles::Calendario;
 use regex::Regex;
@@ -17,11 +17,9 @@ use regex::Regex;
 use crate::CarpetaCorreo;
 use crate::lectura::Leido;
 
-/// Colombia no cambia la hora en el año: UTC−5.
-/// Hora de Colombia (UTC−5 todo el año, sin horario de verano).
-pub fn colombia() -> FixedOffset {
-    FixedOffset::west_opt(5 * 3600).expect("zona")
-}
+/// Hora de Colombia (UTC−5 todo el año): la del núcleo.
+pub use nucleo::dias_habiles::hora_colombia as colombia;
+
 /// Cuánto del texto se mira para palabras y plazos (lo demás suele ser la conversación citada).
 const TEXTO_A_MIRAR: usize = 3000;
 

@@ -7,10 +7,15 @@
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
-use chrono::{Datelike, Days, NaiveDate, Weekday};
+use chrono::{Datelike, Days, FixedOffset, NaiveDate, Weekday};
 use sqlx::SqlitePool;
 
 use crate::{Error, Resultado};
+
+/// Hora de Colombia (UTC−5 todo el año, sin horario de verano).
+pub fn hora_colombia() -> FixedOffset {
+    FixedOffset::west_opt(5 * 3600).expect("UTC-5")
+}
 
 /// Domingo de Pascua (algoritmo gregoriano anónimo, «Meeus/Jones/Butcher»).
 pub fn pascua(anio: i32) -> NaiveDate {
@@ -115,6 +120,14 @@ pub async fn guardar_festivos(
     Ok(())
 }
 
+/// Más allá de esto (unos diez años) [`Calendario::habiles`] no cuenta: no es un plazo de verdad.
+pub const DIAS_MAXIMOS: i64 = 3660;
+
+/// El día de un `vence` guardado (los 10 primeros caracteres, AAAA-MM-DD): igual en Hoy, Correo y el resumen.
+pub fn dia_de(vence: &str) -> Option<NaiveDate> {
+    vence.get(..10)?.parse().ok()
+}
+
 /// Calendario de días hábiles. Solo cuenta en años con festivos cargados: fuera de ellos da error
 /// en vez de un plazo equivocado.
 #[derive(Debug, Clone)]
@@ -135,6 +148,17 @@ impl Calendario {
             festivos,
             anios: anios.collect(),
         }
+    }
+
+    /// Con los festivos de la base; si no se puede leer, vacío ([`Calendario::habiles`] cuenta entonces con la ley).
+    /// Para lo que se muestra (Hoy, Correo, las listas, el resumen), que nunca falla por el calendario.
+    pub async fn para_mostrar(pool: &SqlitePool, organizacion_id: &str) -> Self {
+        Self::desde_base(pool, organizacion_id)
+            .await
+            .unwrap_or_else(|_| Self {
+                festivos: BTreeSet::new(),
+                anios: BTreeSet::new(),
+            })
     }
 
     /// Con los festivos guardados en la base para la organización.
@@ -177,6 +201,23 @@ impl Calendario {
             }
         }
         Ok(dia)
+    }
+
+    /// Versión 0.4.1: los días hábiles que se muestran, una sola cuenta para Hoy, Correo, las listas y el resumen.
+    /// Con los festivos de este calendario y, si le falta algún año (una carpeta nueva, un plazo a dos años, o el
+    /// año que viene antes de que el servicio lo cargue), con los que dice la ley. `None` si las fechas están a más
+    /// de [`DIAS_MAXIMOS`]: no es un plazo de verdad.
+    pub fn habiles(&self, desde: NaiveDate, hasta: NaiveDate) -> Option<i64> {
+        if (hasta - desde).num_days().abs() > DIAS_MAXIMOS {
+            return None;
+        }
+        self.habiles_entre(desde, hasta).ok().or_else(|| {
+            let (a, b) = (
+                desde.year().min(hasta.year()),
+                desde.year().max(hasta.year()),
+            );
+            Self::colombia(a..=b).habiles_entre(desde, hasta).ok()
+        })
     }
 
     /// Días hábiles desde `desde` (sin contarlo) hasta `hasta` (contándolo). Negativo si `hasta`
@@ -367,6 +408,28 @@ mod pruebas {
             cal.habiles_entre(d("2026-12-24"), d("2026-12-28")).unwrap(),
             1
         );
+    }
+
+    /// Versión 0.4.1: lo que se muestra cuenta también fuera de los años cargados (con los festivos de la ley), igual
+    /// con un calendario vacío; a más de diez años no da número.
+    #[test]
+    fn lo_que_se_muestra_cuenta_con_la_ley_si_falta_el_anio() {
+        let corto = Calendario::colombia(2026..=2026);
+        let vacio = Calendario {
+            festivos: BTreeSet::new(),
+            anios: BTreeSet::new(),
+        };
+        let largo = Calendario::colombia(2026..=2028);
+        let (hoy, en_dos) = (d("2026-12-14"), d("2028-12-14"));
+        let esperado = largo.habiles_entre(hoy, en_dos).unwrap();
+        assert!(corto.habiles_entre(hoy, en_dos).is_err());
+        assert_eq!(corto.habiles(hoy, en_dos), Some(esperado));
+        assert_eq!(vacio.habiles(hoy, en_dos), Some(esperado));
+        assert_eq!(corto.habiles(hoy, d("2026-12-17")), Some(3));
+        assert_eq!(corto.habiles(hoy, d("9999-01-01")), None);
+        assert_eq!(dia_de("2026-12-15T10:00:00Z"), Some(d("2026-12-15")));
+        assert_eq!(dia_de("2026-12-15"), Some(d("2026-12-15")));
+        assert_eq!(dia_de("mañana"), None);
     }
 
     #[test]

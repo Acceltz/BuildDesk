@@ -127,7 +127,7 @@ async fn conectar_con(cfg: &ImapConfig, espera: Duration) -> Resultado<Sesion> {
     }
 }
 
-/// Prueba la conexión y la clave (para `tablero correo agregar`).
+/// Prueba la conexión y la clave (para `builddesk-consola correo agregar`).
 pub async fn probar(cfg: &ImapConfig) -> Resultado<()> {
     let mut s = conectar(cfg).await?;
     a_tiempo(

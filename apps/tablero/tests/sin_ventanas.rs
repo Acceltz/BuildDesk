@@ -3,7 +3,7 @@
 //! `asistente/programa.rs`. Esta prueba lee el código de `apps/*/src` y `crates/*/src` y falla si un
 //! `Command::new` no lo tiene cerca.
 //!
-//! Una sola excepción (paso 4.5i): «Abrir en terminal» abre a propósito una terminal de Windows, y solo cuando el
+//! Una sola excepción (paso 4.5j): «Abrir en terminal» abre a propósito una terminal de Windows, y solo cuando el
 //! usuario toca ese botón. Vale únicamente para el `Command::new` de `apps/tablero/src/asistente/terminal.rs` que
 //! lleva la marca en su mismo renglón; la marca en cualquier otro lugar no sirve, y una segunda también falla.
 

@@ -1,10 +1,9 @@
-//! `tablero whatsapp …`. Marcar y revisar escriben (servicio cerrado); listar solo lee.
+//! `builddesk-consola whatsapp …`. Marcar y revisar escriben (servicio cerrado); listar solo lee.
 
-use anyhow::{Context, Result, bail};
-use nucleo::contratos;
+use anyhow::{Result, bail};
 use whatsapp::chats;
 
-use super::{fecha_local, preguntar};
+use super::{contrato_id, fecha_local, preguntar};
 use tablero::servicio::whatsapp::una_revision;
 use tablero::sesion::{escritor, lector};
 
@@ -44,15 +43,7 @@ pub async fn marcar(chat: &str, trabajo: bool, contrato: Option<&str>) -> Result
     let fila = chats::buscar(&s.pool, s.org(), chat).await?;
     let nombre = fila.nombre.clone().unwrap_or_else(|| fila.canal_id.clone());
     if trabajo {
-        let contrato_id = match contrato {
-            Some(c) => Some(
-                contratos::por_codigo(&s.pool, s.org(), c)
-                    .await?
-                    .with_context(|| format!("no existe el contrato {c}"))?
-                    .id,
-            ),
-            None => None,
-        };
+        let contrato_id = contrato_id(&s, contrato).await?;
         chats::marcar_trabajo(&s.pool, s.org(), &fila, contrato_id.as_deref()).await?;
         println!(
             "«{nombre}» es de trabajo{}. Con la próxima revisión se bajan sus fotos y archivos.",
@@ -108,7 +99,7 @@ pub async fn mensajes(chat: &str, limite: i64) -> Result<()> {
     Ok(())
 }
 
-/// `tablero whatsapp borrar-todo`: dice qué se borra, pide escribir BORRAR (salvo con `--si`) y borra todo WhatsApp
+/// `builddesk-consola whatsapp borrar-todo`: dice qué se borra, pide escribir BORRAR (salvo con `--si`) y borra todo WhatsApp
 /// por `tablero::borrar::todo_whatsapp`, la misma función del botón «Borrar» del último número.
 pub async fn borrar_todo(si: bool) -> Result<()> {
     use tablero::borrar::{CONFIRMAR_TODO, Que, cuanto, todo_whatsapp};

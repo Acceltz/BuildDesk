@@ -22,7 +22,7 @@ impl Drop for Servicio {
     }
 }
 
-/// Arranca `tablero servicio` y espera a que diga «Servicio listo».
+/// Arranca `builddesk-consola servicio` y espera a que diga «Servicio listo».
 fn arrancar_servicio(datos: &Path) -> Servicio {
     let mut hijo = tablero(datos)
         .arg("servicio")

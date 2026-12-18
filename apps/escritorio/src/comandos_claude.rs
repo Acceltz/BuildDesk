@@ -1,4 +1,4 @@
-//! Comandos de la sección «Claude» (paso 4.5i). Lo que hacen está en `datos::claude`, con sus pruebas.
+//! Comandos de la sección «Claude» (paso 4.5j). Lo que hacen está en `datos::claude`, con sus pruebas.
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -85,11 +85,6 @@ pub async fn claude_de_chat(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn claude_anterior(e: Pedido<'_>, id: String) -> R<Vec<MensajeClaude>> {
-    datos::claude::leer_anterior(e.datos()?, &id).await
-}
-
-#[tauri::command(rename_all = "snake_case")]
 pub async fn claude_pendientes(e: Pedido<'_>) -> R<Vec<Pendiente>> {
     datos::claude::pendientes(e.datos()?).await
 }
@@ -100,7 +95,7 @@ pub async fn claude_terminal(e: Pedido<'_>, ambito: String) -> R<()> {
     datos::claude::abrir_terminal(e.datos()?, &ambito).await
 }
 
-/// Versión 3.4: el Vigilante de Claude (la barra de abajo, la sección Claude y Configuración → Claude).
+/// Versión 3.4: el Vigilante de Claude (la barra de abajo, la sección Claude y Sistema › Claude).
 #[tauri::command(rename_all = "snake_case")]
 pub async fn vigilante_barra(e: Pedido<'_>) -> R<tablero::asistente::vigilante::Barra> {
     datos::claude::barra_vigilante(e.datos()?).await

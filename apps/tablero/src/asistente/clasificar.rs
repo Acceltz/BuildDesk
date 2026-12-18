@@ -2,7 +2,7 @@
 //! «que claude pueda proponer cómo clasificar los correos en el apartado "por clasificar"».
 //!
 //! Como las reglas: `claude -p` sin herramientas ni configuración y con respuesta de forma fija, con el modelo de
-//! «reglas» (Configuración → Claude). Recibe los correos de trabajo que preguntan de qué contrato son (como dato no
+//! «reglas» (Sistema › Claude). Recibe los correos de trabajo que preguntan de qué contrato son (como dato no
 //! confiable), los contratos y las etiquetas; lo que contesta queda como propuestas (`contrato` o `etiqueta`) de
 //! cada correo, que el usuario acepta o descarta. Nada cambia solo. Se cuenta en las consultas del día.
 
@@ -107,9 +107,9 @@ pub async fn pedido(pool: &SqlitePool, org: &str) -> Result<Option<(String, Vec<
 /// Las etiquetas que se pueden proponer: todas menos Personal (y sus subetiquetas), como se ven («Madre › Sub»).
 async fn nombres_de_etiquetas(pool: &SqlitePool, org: &str) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT e.nombre FROM etiquetas e WHERE e.organizacion_id = ? AND LOWER(e.nombre) <> 'personal'
-           AND NOT EXISTS (SELECT 1 FROM etiquetas m WHERE m.id = e.madre_id AND LOWER(m.nombre) = 'personal')
+        "SELECT e.nombre FROM etiquetas e WHERE e.organizacion_id = ? AND NOT {}
          ORDER BY {}",
+        nucleo::etiquetas::ES_PERSONAL_SQL,
         nucleo::etiquetas::RUTA_SQL
     )))
     .bind(org)
@@ -226,14 +226,7 @@ mod pruebas {
     use super::*;
 
     async fn base() -> (::pruebas::Temporal, SqlitePool, Config) {
-        let tmp = ::pruebas::carpeta();
-        let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
-        let mut config = Config::de_fabrica();
-        config.claude.leer = true;
-        let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
-        nucleo::base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
+        let (tmp, _, pool, config) = crate::prueba::base(|c| c.claude.leer = true).await;
         for q in [
             "INSERT INTO contratos (id, organizacion_id, codigo, nombre, lado, creado)
              VALUES ('k1', ?1, 'C001', 'Vía de prueba', 'obra', 'x')",
@@ -251,11 +244,7 @@ mod pruebas {
             "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES
                  ('cot', ?1, 'Cotizaciones', 'x'), ('per', ?1, 'Personal', 'x')",
         ] {
-            sqlx::query(q)
-                .bind(&config.organizacion.id)
-                .execute(&pool)
-                .await
-                .unwrap();
+            crate::prueba::sql(&pool, &config.organizacion.id, q).await;
         }
         (tmp, pool, config)
     }

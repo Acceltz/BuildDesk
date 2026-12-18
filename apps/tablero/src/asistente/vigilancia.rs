@@ -148,7 +148,7 @@ async fn anotar(pool: &SqlitePool, org: &str, jid: &str, mensajes: Vec<DeOtro>) 
         .bind(&remitente)
         .bind(&fecha)
         .bind(motivo)
-        .bind(Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true))
+        .bind(nucleo::base::ahora())
         .execute(pool)
         .await?;
     }
@@ -247,7 +247,7 @@ pub async fn revisar_alertas(pool: &SqlitePool, org: &str, chat_id: &str) -> Res
         "UPDATE claude_alertas SET revisada = ? WHERE organizacion_id = ? AND revisada IS NULL
            AND chat_jid = (SELECT canal_id FROM wa_chats WHERE organizacion_id = ? AND id = ?)",
     )
-    .bind(Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true))
+    .bind(nucleo::base::ahora())
     .bind(org)
     .bind(org)
     .bind(chat_id)

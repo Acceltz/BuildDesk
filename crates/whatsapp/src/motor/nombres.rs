@@ -414,7 +414,7 @@ async fn repasar_si_falta(b: &Buzon, cuenta: &str, cliente: &Client) {
         .await
     {
         Ok(r) if r.all_synced() => {
-            let ahora = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let ahora = nucleo::base::ahora();
             if let Err(e) = sqlx::query(
                 "UPDATE wa_cuentas SET contactos_repasados = ? WHERE organizacion_id = ? AND id = ?",
             )

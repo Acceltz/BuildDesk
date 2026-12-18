@@ -1,4 +1,4 @@
-//! Agregar una cuenta: lo mismo desde la consola (`tablero correo agregar`) y desde la app.
+//! Agregar una cuenta: lo mismo desde la consola (`builddesk-consola correo agregar`) y desde la app.
 //! Primero se prueba la conexión; solo si sirve se guarda la clave cifrada y la cuenta.
 
 use nucleo::carpeta::Carpeta;

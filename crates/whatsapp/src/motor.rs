@@ -1,12 +1,13 @@
 //! El motor propio de WhatsApp (paso 4.2): el Tablero se vincula con un QR como un dispositivo más del
-//! celular y recibe los mensajes él mismo, sin el conector. Usa la biblioteca `whatsapp-rust` (MIT, no oficial).
+//! celular y recibe los mensajes él mismo (el conector de antes ya no existe). Usa la biblioteca `whatsapp-rust`
+//! (MIT, no oficial).
 //!
 //! Lo que llega (en vivo, o el historial que manda el celular al vincular) se anota en el buzón
 //! (`wa_motor_chats` y `wa_motor_mensajes`). [`Buzon`] es un [`Canal`] que lee ese buzón: `sincronizar` no
 //! cambia. Solo envía lo que pasa por [`enviar`] (paso 4.3d, y solo con el envío prendido): la presencia es manual
 //! (el Tablero nunca sale «en línea», así el celular sigue avisando los mensajes), no marca leído ni reacciona. Lo único que sale son las consultas de
 //! lectura (nombres de los grupos, la agenda y las fotos de perfil: versión 3.3) y los acuses de recibo que el protocolo
-//! exige, como con el conector.
+//! exige.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -289,7 +290,7 @@ async fn para_enviar(
 }
 
 /// Paso 4.3d: envía un texto a un chat por su número (paso 4.5a; en un grupo con varios números propios, por
-/// `desde`). Solo se llama si el usuario prendió el envío (Configuración → Envío): eso lo mira quien llama. Lo
+/// `desde`). Solo se llama si el usuario prendió el envío (Sistema › Envío): eso lo mira quien llama. Lo
 /// enviado queda en el buzón como propio y la revisión siguiente lo pasa al chat. Devuelve el id del mensaje.
 pub async fn enviar(
     pool: &SqlitePool,
@@ -578,7 +579,7 @@ async fn autor_viejo(cliente: &Client, remitente: &str) -> Jid {
     }
 }
 
-/// Cómo va el motor de un número: lo que se muestra en Configuración.
+/// Cómo va el motor de un número: lo que se muestra en Sistema.
 #[derive(Default)]
 pub struct Tablilla {
     situacion: Mutex<Situacion>,
@@ -596,7 +597,7 @@ pub struct Tablilla {
     bajando_fotos: std::sync::atomic::AtomicBool,
 }
 
-/// Cómo está el motor, para mostrarlo en Configuración.
+/// Cómo está el motor, para mostrarlo en Sistema.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Situacion {
     /// apagado, arrancando, qr (esperando que lo lean con el celular), conectado, desconectado, desvinculado o
@@ -1643,7 +1644,7 @@ async fn guardar(
     if filas.is_empty() {
         return Ok(());
     }
-    let ahora = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let ahora = nucleo::base::ahora();
     let propio = numero_propio(pool, org, cuenta_id).await;
     let propios = ediciones::numeros_propios(pool, org).await?;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;

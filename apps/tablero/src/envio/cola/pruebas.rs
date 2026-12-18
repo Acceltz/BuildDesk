@@ -122,15 +122,11 @@ impl Prueba {
 /// Una lista inventada: una fila por cada camino (chat, número nuevo, correo, correo con el que ya se habló,
 /// llamar), una sin aprobar y una ya enviada. El envío prendido solo en esta copia de la configuración.
 async fn base() -> (::pruebas::Temporal, SqlitePool, Config, Prueba) {
-    let tmp = ::pruebas::carpeta();
-    let carpeta = Carpeta::en(tmp.path()).unwrap();
-    let mut config = Config::de_fabrica();
-    config.envio.prendido = true;
-    config.whatsapp.motor = true;
-    let pool = base::abrir(&carpeta.base()).await.unwrap();
-    base::asegurar_organizacion(&pool, &config.organizacion)
-        .await
-        .unwrap();
+    let (tmp, _, pool, config) = crate::prueba::base(|c| {
+        c.envio.prendido = true;
+        c.whatsapp.motor = true;
+    })
+    .await;
     let org = config.organizacion.id.clone();
     for sql in [
         "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
@@ -164,7 +160,7 @@ async fn base() -> (::pruebas::Temporal, SqlitePool, Config, Prueba) {
            ('g1', ?1, 'l2', 'De la otra lista', 'listo', 'whatsapp', 'Hola', NULL, '573000000008', '', '', NULL,
             '2026-01-01T00:00:08Z')",
     ] {
-        sqlx::query(sql).bind(&org).execute(&pool).await.unwrap();
+        crate::prueba::sql(&pool, &org, sql).await;
     }
     let p = Prueba {
         pool: pool.clone(),
@@ -1094,7 +1090,7 @@ async fn un_chat_que_ya_existe_sale_desde_su_numero() {
                 (?1, '573000000002@s.whatsapp.net', '573000000091')",
         "UPDATE listas SET sale_desde = '573000000092' WHERE id = 'l1'",
     ] {
-        sqlx::query(sql).bind(&org).execute(&pool).await.unwrap();
+        crate::prueba::sql(&pool, &org, sql).await;
     }
     assert_eq!(
         encolar_lista(&pool, &config, "l1").await.unwrap().puestas,

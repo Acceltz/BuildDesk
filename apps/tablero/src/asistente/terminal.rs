@@ -1,4 +1,4 @@
-//! Paso 4.5i: «Abrir en terminal». Abre la misma conversación de Claude Code (`claude --resume <sesión>`) en una
+//! Paso 4.5j: «Abrir en terminal». Abre la misma conversación de Claude Code (`claude --resume <sesión>`) en una
 //! terminal de Windows (Windows Terminal si está, si no PowerShell), en su carpeta (`datos\claude-fijas\<clave>`), con los mismos argumentos que
 //! el panel (permisos de `programa::permisos`, el conector del Tablero —el de la etiqueta, si es de una etiqueta— y
 //! sus instrucciones), salvo lo que solo sirve sin nadie mirando (`-p` y la salida en JSON).

@@ -1,4 +1,4 @@
-//! Consultas de solo lectura para los comandos (`tablero correo lista`, `tablero preguntas`) y la app.
+//! Consultas de solo lectura para los comandos (`builddesk-consola correo lista`, `builddesk-consola preguntas`) y la app.
 
 use sqlx::{FromRow, SqlitePool};
 
@@ -64,7 +64,7 @@ pub struct Filtro {
 /// como una etiqueta más (n.º 420) y la usa de filtro.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Hechos {
-    /// Todo menos los recibidos hechos (lo enviado sí): Hoy y `tablero correo lista`.
+    /// Todo menos los recibidos hechos (lo enviado sí): Hoy y `builddesk-consola correo lista`.
     #[default]
     Fuera,
     /// Todos, hechos o no (la lista de correo).
@@ -75,11 +75,37 @@ pub enum Hechos {
     PorHacer,
 }
 
+/// Versión 0.4.1: las condiciones que comparten la lista y los números de la bandeja (el correo es `c` y su plazo
+/// `p`), para que cada número cuente lo mismo que muestra su vista. «Todavía pregunta de qué contrato es».
+#[macro_export]
+macro_rules! sql_pregunta_abierta {
+    () => {
+        "EXISTS (SELECT 1 FROM preguntas q WHERE q.organizacion_id = c.organizacion_id
+                   AND q.objeto_tipo = 'correo' AND q.objeto_id = c.id AND q.estado = 'abierta')"
+    };
+}
+
+/// Un plazo abierto (por revisar o confirmado).
+#[macro_export]
+macro_rules! sql_plazo_vigente {
+    () => {
+        "(p.vence IS NOT NULL AND p.estado IN ('por_revisar', 'confirmado'))"
+    };
+}
+
+/// Lo recibido que falta por hacer («Por hacer»).
+#[macro_export]
+macro_rules! sql_por_hacer {
+    () => {
+        "(c.carpeta = 'recibidos' AND c.estado <> 'hecho')"
+    };
+}
+
 /// Las columnas de una `FilaCorreo` (el correo es `c`); van con `uniones_correo!`. Una sola copia para la lista y
 /// para abrir uno desde el resumen del día.
 macro_rules! fila_correo {
     () => {
-        "SELECT c.id, c.fecha, c.carpeta, cu.direccion AS cuenta, ct.codigo AS contrato, c.contrato_razon,
+        concat!("SELECT c.id, c.fecha, c.carpeta, cu.direccion AS cuenta, ct.codigo AS contrato, c.contrato_razon,
                 c.prioridad, c.prioridad_razon, c.origen, c.remitente, c.remitente_nombre, c.asunto,
                 SUBSTR(c.texto, 1, 200) AS inicio, p.vence,
                 (SELECT COUNT(*) FROM adjuntos a WHERE a.correo_id = c.id) AS adjuntos,
@@ -88,9 +114,9 @@ macro_rules! fila_correo {
                   FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id LEFT JOIN etiquetas m ON m.id = e.madre_id
                   WHERE x.organizacion_id = c.organizacion_id AND x.objeto_tipo = 'correo'
                     AND x.objeto_id = c.id) AS etiquetas,
-                (SELECT nombre FROM personas WHERE id = c.a_cargo) AS a_cargo, c.estado,
-                EXISTS (SELECT 1 FROM preguntas q WHERE q.organizacion_id = c.organizacion_id
-                          AND q.objeto_tipo = 'correo' AND q.objeto_id = c.id AND q.estado = 'abierta') AS pregunta"
+                (SELECT nombre FROM personas WHERE id = c.a_cargo) AS a_cargo, c.estado, ",
+        $crate::sql_pregunta_abierta!(),
+        " AS pregunta")
     };
 }
 
@@ -137,16 +163,22 @@ pub async fn correos(pool: &SqlitePool, org: &str, f: &Filtro) -> Resultado<Vec<
               AND (? IS NULL OR c.a_cargo = ?)
               AND (? IS NULL OR (c.carpeta = 'recibidos' AND c.origen = 'persona'
                    AND ((c.prioridad IN ('P1', 'P2') AND c.fecha >= ?)
-                        OR (p.vence <= ? AND p.estado IN ('por_revisar', 'confirmado')))))
+                        OR (p.vence <= ? AND ",
+        sql_plazo_vigente!(),
+        "))))
               AND (CASE ? WHEN 1 THEN 1
                           WHEN 2 THEN c.carpeta = 'recibidos' AND c.estado = 'hecho'
-                          WHEN 3 THEN c.carpeta = 'recibidos' AND c.estado <> 'hecho'
+                          WHEN 3 THEN ",
+        sql_por_hacer!(),
+        "
                           ELSE c.carpeta <> 'recibidos' OR c.estado <> 'hecho' END)
               AND (? IS NULL OR c.prioridad IS NULL OR INSTR(',' || ? || ',', ',' || c.prioridad || ',') > 0)
-              AND (CASE ? WHEN 'plazo' THEN p.vence IS NOT NULL AND p.estado IN ('por_revisar', 'confirmado')
-                          WHEN 'sin_contrato' THEN EXISTS (SELECT 1 FROM preguntas q
-                               WHERE q.organizacion_id = c.organizacion_id AND q.objeto_tipo = 'correo'
-                                 AND q.objeto_id = c.id AND q.estado = 'abierta')
+              AND (CASE ? WHEN 'plazo' THEN ",
+        sql_plazo_vigente!(),
+        "
+                          WHEN 'sin_contrato' THEN ",
+        sql_pregunta_abierta!(),
+        "
                           WHEN 'enviados' THEN c.carpeta <> 'recibidos'
                           ELSE 1 END)
          ORDER BY c.fecha DESC

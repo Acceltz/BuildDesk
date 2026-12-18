@@ -6,9 +6,10 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Result, bail};
-use chrono::{Datelike, Local, NaiveDate};
+use chrono::{Local, NaiveDate};
 use nucleo::base::SqlitePool;
 use nucleo::dias_habiles::Calendario;
+use nucleo::etiquetas::{ES_PERSONAL_SQL, es_personal};
 use serde_json::{Map, Value, json};
 use sqlx::FromRow;
 
@@ -23,12 +24,6 @@ pub const MAX_COSAS: usize = 20;
 /// Lo de la etiqueta Personal nunca entra a una lista (ni va a Claude).
 pub const PERSONAL_NO: &str =
     "Una lista no puede usar la etiqueta Personal: lo personal no pasa por Claude.";
-
-pub fn es_personal(nombre: &str) -> bool {
-    nombre
-        .trim()
-        .eq_ignore_ascii_case(nucleo::etiquetas::PERSONAL)
-}
 
 macro_rules! cols_fila {
     () => {
@@ -558,14 +553,14 @@ pub async fn respuestas_con(
     }
     let mut llegado = Vec::new();
     for c in chats {
-        let m: Vec<(String, String)> = sqlx::query_as(
+        let m: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT fecha, texto FROM wa_mensajes m WHERE m.organizacion_id = ?1 AND m.chat_id = ?2 AND m.mio = 0
                AND m.fecha >= ?3 AND m.texto <> ''
                AND NOT EXISTS (SELECT 1 FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
                                WHERE x.organizacion_id = ?1 AND x.objeto_tipo = 'wa_chat' AND x.objeto_id = ?2
-                                 AND LOWER(e.nombre) = 'personal')
-             ORDER BY fecha LIMIT 30",
-        )
+                                 AND {ES_PERSONAL_SQL})
+             ORDER BY fecha LIMIT 30"
+        )))
         .bind(org)
         .bind(&c)
         .bind(desde)
@@ -697,15 +692,6 @@ pub fn dia_local(iso: &str) -> Option<NaiveDate> {
         .map(|f| f.with_timezone(&Local).date_naive())
 }
 
-/// Los festivos guardados; si no alcanzan para estos años, los de la ley.
-pub async fn calendario(pool: &SqlitePool, org: &str) -> Calendario {
-    let anio = Local::now().year();
-    match Calendario::desde_base(pool, org).await {
-        Ok(c) if c.anios().contains(&anio) && c.anios().contains(&(anio - 1)) => c,
-        _ => Calendario::colombia(anio - 1..=anio + 1),
-    }
-}
-
 /// El recordatorio para quien no contestó (sin Claude: siempre el mismo, con su nombre y para qué era).
 pub fn recordatorio(nombre_lista: &str, para_que: &str, quien_escribe: &str, f: &Fila) -> String {
     let saludo = if f.contacto.trim().is_empty() {
@@ -735,7 +721,7 @@ pub fn toca_recordar(cal: &Calendario, f: &Fila, hoy: NaiveDate) -> bool {
         && f.enviado
             .as_deref()
             .and_then(dia_local)
-            .is_some_and(|dia| cal.habiles_entre(dia, hoy).unwrap_or(0) >= DIAS_RECORDATORIO)
+            .is_some_and(|dia| cal.habiles(dia, hoy).unwrap_or(0) >= DIAS_RECORDATORIO)
 }
 
 // ---------------------------------------------------------------- lo que hace el orquestador (versión 3.8)
@@ -1251,14 +1237,14 @@ pub async fn de_etiqueta(pool: &SqlitePool, org: &str, etiqueta_id: &str) -> Res
         let mut con = pool.acquire().await?;
         whatsapp::contactos::Remitentes::cargar(&mut con, org).await?
     };
-    let chats: Vec<(String, String, Option<String>, bool)> = sqlx::query_as(
+    let chats: Vec<(String, String, Option<String>, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT w.id, w.canal_id, w.nombre, w.es_grupo FROM wa_chats w
          JOIN etiquetados x ON x.objeto_tipo = 'wa_chat' AND x.objeto_id = w.id
          WHERE x.organizacion_id = ?1 AND x.etiqueta_id = ?2
            AND NOT EXISTS (SELECT 1 FROM etiquetados p JOIN etiquetas e ON e.id = p.etiqueta_id
                            WHERE p.organizacion_id = ?1 AND p.objeto_tipo = 'wa_chat' AND p.objeto_id = w.id
-                             AND LOWER(e.nombre) = 'personal')",
-    )
+                             AND {ES_PERSONAL_SQL})"
+    )))
     .bind(org)
     .bind(etiqueta_id)
     .fetch_all(pool)

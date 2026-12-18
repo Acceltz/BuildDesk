@@ -42,7 +42,7 @@ pub enum Que<'a> {
     /// Un número de WhatsApp (`wa_cuentas.id`). `sin_numero`: también los chats que no son de ningún número (con
     /// varios números; si es el último, se borra todo WhatsApp igual).
     Numero { id: &'a str, sin_numero: bool },
-    /// Todos los números y todo lo de WhatsApp (`tablero whatsapp borrar-todo`).
+    /// Todos los números y todo lo de WhatsApp (`builddesk-consola whatsapp borrar-todo`).
     TodoWhatsapp,
     /// Correos sueltos (`correos.id`).
     Correos(&'a [String]),
@@ -703,7 +703,7 @@ pub async fn hacer_con_claude(
     Ok(hecho)
 }
 
-/// `tablero whatsapp borrar-todo`: todos los números y todo lo de WhatsApp, con el respaldo de antes, por el mismo
+/// `builddesk-consola whatsapp borrar-todo`: todos los números y todo lo de WhatsApp, con el respaldo de antes, por el mismo
 /// camino que el botón «Borrar» de un número (el último número también borra todo). `[whatsapp] motor` no se toca:
 /// al abrir, WhatsApp queda vacío y pide «Agregar número». Va con la app cerrada (`escritor`).
 pub async fn todo_whatsapp(
@@ -878,10 +878,9 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
              SELECT id FROM wa_adjuntos WHERE mensaje_id IN (SELECT id FROM temp.b_mensajes))",
         "DELETE FROM wa_adjuntos WHERE mensaje_id IN (SELECT id FROM temp.b_mensajes)",
         "DELETE FROM wa_mensajes WHERE id IN (SELECT id FROM temp.b_mensajes)",
-        // Plazos que arrancó un correo o un mensaje borrado (y que ya nadie usa).
+        // Plazos que arrancó un correo borrado (y que ya nadie usa). Ningún mensaje de WhatsApp arranca un plazo.
         "DELETE FROM plazos WHERE organizacion_id = ?1
-           AND ((origen_tipo = 'correo' AND origen_id IN (SELECT id FROM temp.b_correos))
-             OR (origen_tipo = 'wa_mensaje' AND origen_id IN (SELECT id FROM temp.b_mensajes)))
+           AND origen_tipo = 'correo' AND origen_id IN (SELECT id FROM temp.b_correos)
            AND id NOT IN (SELECT plazo_id FROM correos WHERE plazo_id IS NOT NULL)",
         // 3. Los chats con todo lo suyo: lo de Claude, las reglas, los pedidos de historial y el buzón del motor (si
         // no, la revisión siguiente los traería otra vez).
@@ -1052,8 +1051,6 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
                 "DELETE FROM preguntas WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'",
                 "DELETE FROM etiquetados WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'",
                 "DELETE FROM etiquetas_quitadas WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'",
-                "DELETE FROM plazos WHERE organizacion_id = ?1 AND origen_tipo = 'wa_mensaje'
-                   AND id NOT IN (SELECT plazo_id FROM correos WHERE plazo_id IS NOT NULL)",
                 "DELETE FROM wa_propuestos WHERE organizacion_id = ?1",
                 "DELETE FROM wa_historial_pedidos WHERE organizacion_id = ?1",
                 "DELETE FROM wa_juntados WHERE organizacion_id = ?1",
@@ -1372,8 +1369,8 @@ fn archivos_en(raiz: &Path, dir: &str) -> Vec<String> {
 }
 
 /// Quita las carpetas que quedaron vacías (la de la cuenta, la del mes…) hasta las de arriba de todo (correo,
-/// adjuntos, whatsapp\medios…), que se quedan.
-fn quitar_vacias(raiz: &Path, archivo: &Path) {
+/// adjuntos, whatsapp\medios…), que se quedan. También la usa «Liberar espacio» de la app.
+pub fn quitar_vacias(raiz: &Path, archivo: &Path) {
     let fijas = [
         raiz.to_path_buf(),
         raiz.join("whatsapp"),

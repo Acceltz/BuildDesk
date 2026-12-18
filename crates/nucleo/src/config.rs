@@ -46,7 +46,7 @@ impl PartialEq for Archivo {
     }
 }
 
-/// Versión 3.7: qué mensajes y correos nuevos salen como aviso de Windows (Configuración → Avisos). Solo lo que
+/// Versión 3.7: qué mensajes y correos nuevos salen como aviso de Windows (Sistema › Avisos). Solo lo que
 /// llega en el momento, de otra persona; nunca el historial, lo importado ni la primera descarga.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -120,7 +120,7 @@ impl Default for Propuestos {
     }
 }
 
-/// Enviar WhatsApp y correo desde el Tablero (paso 4.3d). Apagado hasta que el usuario lo prenda en Configuración →
+/// Enviar WhatsApp y correo desde el Tablero (paso 4.3d). Apagado hasta que el usuario lo prenda en Sistema ›
 /// Envío; apagado, nada sale (ni lo que escriba el usuario ni las respuestas automáticas).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -216,18 +216,18 @@ impl Cola {
     }
 }
 
-/// Claude lee el Tablero por el conector MCP (`tablero mcp`, paso 4.3a). Apagado hasta que el usuario lo prenda en
-/// Configuración → Claude; aun prendido solo ve lo de trabajo y solo propone (08-decisiones, n.º 117-120).
+/// Claude lee el Tablero por el conector MCP (`builddesk-consola mcp`, paso 4.3a). Apagado hasta que el usuario lo prenda en
+/// Sistema › Claude; aun prendido solo ve lo de trabajo y solo propone (08-decisiones, n.º 117-120).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Claude {
     pub leer: bool,
     /// Dónde está Claude Code, si el usuario lo escogió con «Buscar Claude Code…» (paso 4.5d). Vacío: se busca solo.
     pub programa: String,
-    /// Carpetas donde Claude puede escribir, además de `datos\claude` (Configuración → Claude). Nunca las del
+    /// Carpetas donde Claude puede escribir, además de `datos\claude` (Sistema › Claude). Nunca las del
     /// Tablero (el código, el programa ni los datos).
     pub escribir: Vec<String>,
-    /// Versión 3.7: el modelo de cada uso (`[claude.modelos]`, Configuración → Claude).
+    /// Versión 3.7: el modelo de cada uso (`[claude.modelos]`, Sistema › Claude).
     pub modelos: Modelos,
 }
 
@@ -463,7 +463,7 @@ impl Config {
         }
     }
 
-    /// Versión 3.7: los modelos de cada uso como están AHORA en config.toml (Configuración → Claude los guarda sin
+    /// Versión 3.7: los modelos de cada uso como están AHORA en config.toml (Sistema › Claude los guarda sin
     /// reabrir BuildDesk), o los de memoria si esta configuración no salió de un archivo o el archivo no se puede leer.
     /// Se llama en cada llamada a Claude (leer el archivo cuesta poco al lado de Claude).
     pub fn modelos(&self) -> Modelos {
@@ -475,7 +475,7 @@ impl Config {
             .unwrap_or_else(|| self.claude.modelos.clone())
     }
 
-    /// Versión 3.8: el envío como está AHORA en config.toml (el interruptor y `[envio.cola]`, que Configuración →
+    /// Versión 3.8: el envío como está AHORA en config.toml (el interruptor y `[envio.cola]`, que Sistema ›
     /// Envío guarda sin reabrir BuildDesk), o el de memoria si no se puede leer. La cola lo lee en cada vuelta.
     pub fn envio_actual(&self) -> Envio {
         self.archivo

@@ -33,7 +33,7 @@ fn bien(o: Output) -> String {
     t
 }
 
-/// Arranca `tablero servicio`, espera «Servicio listo» y lo cierra.
+/// Arranca `builddesk-consola servicio`, espera «Servicio listo» y lo cierra.
 fn arrancar_y_cerrar_el_servicio(datos: &Path) {
     let mut hijo = Command::new(env!("CARGO_BIN_EXE_builddesk-consola"))
         .env("TABLERO_DATOS", datos)
@@ -245,7 +245,7 @@ async fn los_chats_se_marcan_de_trabajo_y_se_borran_por_la_consola() {
         ));
         assert_eq!(m, m2);
 
-        // Versión 3.1: `tablero whatsapp borrar-todo`. Sin escribir «BORRAR» no borra nada.
+        // Versión 3.1: `builddesk-consola whatsapp borrar-todo`. Sin escribir «BORRAR» no borra nada.
         let no = tablero(&datos, &["whatsapp", "borrar-todo"]);
         assert!(!no.status.success(), "{}", texto(&no));
         assert!(texto(&no).contains("no se borró nada"), "{}", texto(&no));

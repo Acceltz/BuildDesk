@@ -1,4 +1,4 @@
-//! Versión 3.8 (paso 4.7e): lo que pide la pantalla de la cola de envío de las listas (Configuración → Envío, «Envío
+//! Versión 3.8 (paso 4.7e): lo que pide la pantalla de la cola de envío de las listas (Sistema › Envío, «Envío
 //! poco a poco»). El trabajo lo hace `tablero::envio::cola`, en el servicio; aquí solo se mira y se dan las órdenes.
 
 use std::collections::BTreeMap;
@@ -7,11 +7,7 @@ use chrono::Local;
 use nucleo::config::{Cola, Config};
 use tablero::envio::cola::{self, EnCola, Encolado, Vista};
 
-use super::{Datos, R};
-
-fn texto(e: impl std::fmt::Display) -> String {
-    e.to_string()
-}
+use super::{Datos, R, texto};
 
 fn en_palabras(e: anyhow::Error) -> String {
     format!("{e:#}")
@@ -76,18 +72,13 @@ pub async fn volver(d: &Datos, id: &str) -> R<()> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
 
     /// Una carpeta de prueba con su config.toml (el envío apagado, como viene) y una lista inventada con dos filas
     /// aprobadas: una por un chat nuevo de WhatsApp y otra por correo.
     async fn datos(tmp: &::pruebas::Temporal) -> Datos {
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let config = Config::cargar_o_crear(&carpeta.config()).unwrap();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
+        let d = Datos::de_prueba(tmp.path(), |_| {})
             .await
-            .unwrap();
+            .con_config_guardada();
         for q in [
             "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
              VALUES ('cu1', ?1, 'obra@empresa.example', 'imap', 'correo-x', 'x')",
@@ -98,17 +89,9 @@ mod pruebas {
                ('f1', ?1, 'l1', 'Ferretería', 'listo', 'whatsapp', 'Hola', '573000000002', '', 'x1'),
                ('f2', ?1, 'l1', 'Agregados', 'listo', 'correo', 'Hola', NULL, 'compras@agregados.example', 'x2')",
         ] {
-            sqlx::query(q)
-                .bind(&config.organizacion.id)
-                .execute(&pool)
-                .await
-                .unwrap();
+            d.sql(q).await;
         }
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
+        d
     }
 
     async fn estado(d: &Datos, fila: &str) -> (String, String) {

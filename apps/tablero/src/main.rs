@@ -1,10 +1,11 @@
-//! `tablero`: un solo ejecutable.
+//! `builddesk-consola.exe`: un solo ejecutable.
 //!
-//! - `tablero servicio`: prepara la carpeta y la base, lee las cuentas de correo cada pocos minutos y
-//!   hace el respaldo diario. Es el único proceso que escribe en la base (en el paso 4 lo correrá la app).
-//! - `tablero estado`: cómo está la carpeta de datos, sin escribir nada.
-//! - `tablero contrato …`, `tablero correo …`, `tablero regla …`, `tablero preguntas`,
-//!   `tablero whatsapp …`, `tablero exportar …`: ver `--help`.
+//! - `builddesk-consola servicio`: prepara la carpeta y la base, lee las cuentas de correo cada pocos minutos y
+//!   hace el respaldo diario. Es el único proceso que escribe en la base (la app corre el mismo servicio mientras
+//!   está abierta).
+//! - `builddesk-consola estado`: cómo está la carpeta de datos, sin escribir nada.
+//! - `builddesk-consola contrato …`, `… correo …`, `… regla …`, `… preguntas`, `… whatsapp …`, `… exportar …`,
+//!   `… mcp` (el conector de Claude): ver `--help`.
 
 mod comandos;
 

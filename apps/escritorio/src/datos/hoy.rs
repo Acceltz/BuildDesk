@@ -4,15 +4,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{Datelike, NaiveDate};
-use nucleo::dias_habiles::Calendario;
+use chrono::NaiveDate;
+use nucleo::dias_habiles::{Calendario, dia_de};
 use serde::Serialize;
 use sqlx::SqlitePool;
 
-use super::{Datos, Hoy, R, texto};
-
-/// Más allá de esto (unos diez años) no se cuenta: no es un plazo de verdad.
-const DIAS_MAXIMOS: i64 = 3660;
+use super::{Datos, Hoy, R};
 
 #[derive(Serialize)]
 pub struct HoyTabla {
@@ -28,61 +25,31 @@ pub async fn hoy_tabla(d: &Datos) -> R<HoyTabla> {
     let fechas = hoy
         .correos
         .iter()
-        .filter_map(|c| c.vence.as_deref()?.get(..10)?.parse().ok())
+        .filter_map(|c| dia_de(c.vence.as_deref()?))
         .collect();
     let habiles =
         habiles_desde(&d.pool, d.org(), chrono::Local::now().date_naive(), fechas).await?;
     Ok(HoyTabla { hoy, habiles })
 }
 
-/// Días hábiles de `desde` a cada fecha, con los festivos guardados en la base; si a la base le falta el año (una
-/// carpeta nueva, o un plazo del año que viene antes de que el servicio lo cargue), con los que dice la ley.
+/// Días hábiles de `desde` a cada fecha (`Calendario::habiles`, la misma cuenta de Correo, las listas y el resumen:
+/// con los festivos de la base y, si le falta el año, con los que dice la ley). Una fecha absurda no sale.
 pub async fn habiles_desde(
     pool: &SqlitePool,
     org: &str,
     desde: NaiveDate,
     fechas: BTreeSet<NaiveDate>,
 ) -> R<BTreeMap<String, i64>> {
-    let base = Calendario::desde_base(pool, org).await.map_err(texto)?;
-    let mut lista = BTreeMap::new();
-    for f in fechas {
-        if (f - desde).num_days().abs() > DIAS_MAXIMOS {
-            continue;
-        }
-        let n = match base.habiles_entre(desde, f) {
-            Ok(n) => n,
-            Err(_) => {
-                let (a, b) = (desde.year().min(f.year()), desde.year().max(f.year()));
-                Calendario::colombia(a..=b)
-                    .habiles_entre(desde, f)
-                    .map_err(texto)?
-            }
-        };
-        lista.insert(f.to_string(), n);
-    }
-    Ok(lista)
+    let cal = Calendario::para_mostrar(pool, org).await;
+    Ok(fechas
+        .into_iter()
+        .filter_map(|f| Some((f.to_string(), cal.habiles(desde, f)?)))
+        .collect())
 }
 
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
-    use nucleo::config::Config;
-
-    async fn datos(tmp: &::pruebas::Temporal) -> Datos {
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let config = Config::de_fabrica();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
-    }
 
     fn dia(t: &str) -> NaiveDate {
         t.parse().unwrap()
@@ -93,7 +60,7 @@ mod pruebas {
     #[tokio::test]
     async fn cuenta_dias_habiles_sin_fines_de_semana_ni_festivos() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         let fechas: BTreeSet<NaiveDate> = [
             "2026-12-04",
             "2026-12-07",
@@ -142,7 +109,7 @@ mod pruebas {
     #[tokio::test]
     async fn la_tabla_de_hoy_trae_los_dias_habiles_de_cada_plazo() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
         let hoy = chrono::Local::now().date_naive();
         let vence = hoy.to_string();
         sqlx::query(
@@ -172,5 +139,61 @@ mod pruebas {
                 && json["a_cargo"].is_array()
                 && json["habiles"].is_object()
         );
+    }
+
+    /// Versión 0.4.1 (n.º 658, «Restan»): el mismo plazo da el mismo número en Hoy y en Correo, también a dos años
+    /// (sin esos festivos en la base) y con la hora pegada a la fecha.
+    #[tokio::test]
+    async fn hoy_y_correo_cuentan_igual_los_dias_habiles() {
+        let tmp = ::pruebas::carpeta();
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
+        let hoy = chrono::Local::now().date_naive();
+        nucleo::dias_habiles::guardar_festivos(
+            &d.pool,
+            d.org(),
+            chrono::Datelike::year(&hoy)..=chrono::Datelike::year(&hoy),
+        )
+        .await
+        .unwrap();
+        let cerca = (hoy + chrono::Days::new(9)).to_string();
+        let lejos = format!("{}T00:00:00", hoy + chrono::Days::new(730));
+        sqlx::query(
+            "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+                 VALUES ('cu1', ?1, 'obra@empresa.example', 'imap', 'correo-x', 'x');
+             INSERT INTO plazos (id, organizacion_id, origen_tipo, origen_id, descripcion, desde, dias, tipo_dias,
+                 vence, creado) VALUES ('pl1', ?1, 'correo', 'c1', 'Responder', 'x', 0, 'habiles', ?2, 'x'),
+                                       ('pl2', ?1, 'correo', 'c2', 'Responder', 'x', 0, 'habiles', ?3, 'x');
+             INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, asunto, fecha,
+                 ruta_eml, prioridad, origen, estado, plazo_id, creado)
+                 VALUES ('c1', ?1, 'cu1', 'c1', 'recibidos', 'a@x.example', 'Uno', ?4, 'x', 'P1', 'persona',
+                         'nuevo', 'pl1', 'x'),
+                        ('c2', ?1, 'cu1', 'c2', 'recibidos', 'b@x.example', 'Dos', ?4, 'x', 'P1', 'persona',
+                         'nuevo', 'pl2', 'x')",
+        )
+        .bind(d.org())
+        .bind(&cerca)
+        .bind(&lejos)
+        .bind(chrono::Utc::now().to_rfc3339())
+        .execute(&d.pool)
+        .await
+        .unwrap();
+        let t = hoy_tabla(&d).await.unwrap();
+        let b = super::super::bandeja::bandeja(
+            &d,
+            serde_json::from_value(serde_json::json!({})).unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(t.hoy.correos.len(), 2);
+        assert_eq!(b.correos.len(), 2);
+        for c in &b.correos {
+            let vence = c.fila.vence.as_deref().unwrap();
+            let en_hoy = t.habiles.get(&vence[..10]).copied();
+            assert!(en_hoy.is_some(), "{vence}: Hoy da número");
+            assert_eq!(c.habiles, en_hoy, "{vence}: Correo y Hoy dicen lo mismo");
+        }
+        // A dos años: unos 500 días hábiles (con los festivos de la ley para los años que no están en la base).
+        let a_dos = t.habiles[&lejos[..10]];
+        assert!((480..=530).contains(&a_dos), "{a_dos}");
     }
 }

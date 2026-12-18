@@ -356,12 +356,7 @@ fn miles(n: i64) -> String {
 }
 
 fn tamano(bytes: i64) -> String {
-    let mb = bytes as f64 / 1_048_576.0;
-    if mb >= 1.0 {
-        format!("{mb:.1} MB").replace('.', ",")
-    } else {
-        format!("{} KB", (bytes as f64 / 1024.0).ceil() as i64)
-    }
+    nucleo::disco::tamano(bytes.max(0) as u64)
 }
 
 /// «0 archivos», «3 archivos (1,2 MB)».
@@ -952,9 +947,9 @@ async fn tiene_etiqueta(d: &Datos, etiqueta: &str, tipo: &str, id: &str) -> R<bo
 #[derive(sqlx::FromRow)]
 struct Chat {
     canal_id: String,
-    marca: String,
+    /// trabajo, personal o sin_decidir (`chats::marca_de`).
+    tipo: String,
     contrato: Option<String>,
-    personal: bool,
     vigilado: bool,
     silenciado: bool,
     archivos: Option<String>,
@@ -962,42 +957,17 @@ struct Chat {
 }
 
 async fn chat(d: &Datos, id: &str) -> R<Chat> {
-    sqlx::query_as(
-        "SELECT w.canal_id, w.marca, k.codigo AS contrato,
-                EXISTS (SELECT 1 FROM etiquetados t JOIN etiquetas e ON e.id = t.etiqueta_id
-                        WHERE t.objeto_tipo = 'wa_chat' AND t.objeto_id = w.id AND LOWER(e.nombre) = 'personal')
-                    AS personal,
-                w.vigilado, w.silenciado, w.archivos, w.claude_lee
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT w.canal_id, {} AS tipo, k.codigo AS contrato, w.vigilado, w.silenciado, w.archivos, w.claude_lee
          FROM wa_chats w LEFT JOIN contratos k ON k.id = w.contrato_id WHERE w.organizacion_id = ? AND w.id = ?",
-    )
+        whatsapp::chats::marca_de("w")
+    )))
     .bind(d.org())
     .bind(id)
     .fetch_optional(&d.pool)
     .await
     .map_err(texto)?
     .ok_or_else(|| "uno de esos chats ya no está".into())
-}
-
-impl Chat {
-    fn tipo(&self) -> &'static str {
-        if self.marca == "trabajo" {
-            "trabajo"
-        } else if self.personal {
-            "personal"
-        } else {
-            "sin_decidir"
-        }
-    }
-}
-
-async fn personal(d: &Datos) -> R<Option<String>> {
-    sqlx::query_scalar(
-        "SELECT id FROM etiquetas WHERE organizacion_id = ? AND LOWER(nombre) = 'personal'",
-    )
-    .bind(d.org())
-    .fetch_optional(&d.pool)
-    .await
-    .map_err(texto)
 }
 
 /// El tipo de un chat, como desde su menú: trabajo, personal o (desde personal) sin decidir. Uno de trabajo pasa a
@@ -1008,10 +978,13 @@ async fn poner_tipo(d: &Datos, id: &str, tipo: &str, contrato: Option<&str>) -> 
         "trabajo" => super::marcar(d, &c.canal_id, "trabajo", contrato).await,
         "personal" => super::marcar(d, &c.canal_id, "personal", None).await,
         _ => {
-            if c.tipo() == "trabajo" {
+            if c.tipo == "trabajo" {
                 super::marcar(d, &c.canal_id, "personal", None).await?;
             }
-            if let Some(p) = personal(d).await? {
+            for p in whatsapp::chats::etiquetas_personales(&d.pool, d.org())
+                .await
+                .map_err(texto)?
+            {
                 super::etiquetar(d, &p, "wa_chat", id, false).await?;
             }
             Ok(())
@@ -1019,7 +992,7 @@ async fn poner_tipo(d: &Datos, id: &str, tipo: &str, contrato: Option<&str>) -> 
     }
 }
 
-/// Los avisos de un chat como desde su menú: «cada», «» (como en Configuración) o «silencio».
+/// Los avisos de un chat como desde su menú: «cada», «» («Como en Sistema») o «silencio».
 async fn poner_avisos(d: &Datos, id: &str, modo: &str) -> R<()> {
     super::vigilar_chat(d, id, modo == "cada").await?;
     super::avisos::silenciar(d, id, modo == "silencio").await
@@ -1200,7 +1173,7 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
                     }
                     "sin_decidir" => {
                         // Como en el menú del chat: a «Sin decidir» se vuelve desde Personal.
-                        if c.tipo() != "personal" {
+                        if c.tipo != "personal" {
                             saltados += 1;
                             continue;
                         }
@@ -1232,7 +1205,7 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
                     }
                 }
                 antes.push(json!({
-                    "id": id, "tipo": c.tipo(), "contrato": c.contrato, "avisos": modo_avisos,
+                    "id": id, "tipo": c.tipo, "contrato": c.contrato, "avisos": modo_avisos,
                     "archivos": c.archivos.unwrap_or_default(), "claude_lee": c.claude_lee,
                 }));
             }
@@ -1470,7 +1443,7 @@ async fn foto(d: &Datos, tipo: &str, x: &Value) -> R<Value> {
                 let id = cadena(&a, "id").unwrap_or_default();
                 let c = chat(d, id).await?;
                 v.push(match cambio {
-                    "trabajo" | "personal" | "sin_decidir" => json!([c.tipo(), c.contrato]),
+                    "trabajo" | "personal" | "sin_decidir" => json!([c.tipo, c.contrato]),
                     "avisos_cada_mensaje" | "avisos_como_configuracion" | "silenciar" => {
                         json!([c.vigilado, c.silenciado])
                     }
@@ -1674,19 +1647,15 @@ async fn volver(d: &Datos, tipo: &str, x: &Value) -> R<()> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
+
     use nucleo::config::Config;
 
     /// Una carpeta de prueba con su config.toml (el envío apagado, como viene), tres chats inventados (uno con un
     /// nombre con HTML, que la pantalla escapa) con mensajes y un correo.
     async fn datos(tmp: &::pruebas::Temporal) -> Datos {
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let config = Config::cargar_o_crear(&carpeta.config()).unwrap();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
+        let d = Datos::de_prueba(tmp.path(), |_| {})
             .await
-            .unwrap();
+            .con_config_guardada();
         for q in [
             "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado) VALUES
                ('f1', ?1, '573000000051@s.whatsapp.net', 'Ferretería Norte', 0, 'x'),
@@ -1703,17 +1672,9 @@ mod pruebas {
              VALUES ('c1', ?1, 'cu1', 'm1', 'recibidos', 'ventas@ferreteria.example', 'Cotización', '2026-12-10',
                  'Adjunto', 'x.eml', 'x')",
         ] {
-            sqlx::query(q)
-                .bind(&config.organizacion.id)
-                .execute(&pool)
-                .await
-                .unwrap();
+            d.sql(q).await;
         }
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
+        d
     }
 
     /// Lo que deja el conector del orquestador (`claude::acciones`): solo ids.
@@ -2245,7 +2206,7 @@ mod pruebas {
         assert!(silenciado);
         assert!(una(&d, &id).await.unwrap().deshacer.is_some());
 
-        // Un ajuste que el usuario cambió después en Configuración.
+        // Un ajuste que el usuario cambió después en Sistema.
         let id = pedida(
             &d,
             "ajuste",

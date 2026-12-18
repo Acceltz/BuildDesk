@@ -622,7 +622,7 @@ pub async fn clasificar_con_claude(d: &Datos) -> R<clasificar::Hecho> {
     .map_err(texto)
 }
 
-/// Configuración → Claude: el modelo de cada uso. Se guarda en config.toml sin reabrir BuildDesk: cada llamada a
+/// Sistema › Claude: el modelo de cada uso. Se guarda en config.toml sin reabrir BuildDesk: cada llamada a
 /// Claude lee los modelos de ahí (`Config::modelos`).
 pub fn guardar_modelos(d: &Datos, modelos: nucleo::config::Modelos) -> R<()> {
     nucleo::config::Config::guardar_modelos(&d.carpeta.config(), modelos).map_err(|e| e.to_string())
@@ -647,18 +647,14 @@ pub async fn aceptar_todas(d: &Datos) -> R<(usize, usize)> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
+
     use nucleo::config::Config;
 
     async fn datos(tmp: &::pruebas::Temporal) -> Datos {
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let mut config = Config::de_fabrica();
-        config.claude.leer = true;
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
+        let d = Datos::de_prueba(tmp.path(), |c| {
+            c.claude.leer = true;
+        })
+        .await;
         for q in [
             "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES
                  ('cot', ?1, 'Cotizaciones', 'x'), ('per', ?1, 'Personal', 'x')",
@@ -685,20 +681,12 @@ mod pruebas {
                  ('q2', ?1, 'contrato_de_correo', 'correo', 'b', '?', 'x'),
                  ('q3', ?1, 'contrato_de_correo', 'correo', 'c', '?', 'x')",
         ] {
-            sqlx::query(q)
-                .bind(&config.organizacion.id)
-                .execute(&pool)
-                .await
-                .unwrap();
+            d.sql(q).await;
         }
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
+        d
     }
 
-    /// Guardar un modelo en Configuración → Claude vale desde la próxima llamada a Claude, sin reabrir BuildDesk: el
+    /// Guardar un modelo en Sistema › Claude vale desde la próxima llamada a Claude, sin reabrir BuildDesk: el
     /// agente que se despliega después ya lleva el nuevo; uno desconocido no se guarda.
     #[tokio::test]
     async fn guardar_un_modelo_vale_sin_reabrir() {

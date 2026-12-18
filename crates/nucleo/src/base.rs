@@ -41,7 +41,7 @@ pub async fn abrir_sin_migrar(ruta: &Path) -> Resultado<SqlitePool> {
         .await?)
 }
 
-/// Abre la base existente sin poder escribir (lo que usan la app y `tablero estado`).
+/// Abre la base existente sin poder escribir (lo que usan la app y `builddesk-consola estado`).
 pub async fn abrir_solo_lectura(ruta: &Path) -> Resultado<SqlitePool> {
     let opciones = SqliteConnectOptions::new()
         .filename(ruta)

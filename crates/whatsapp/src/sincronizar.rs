@@ -111,7 +111,7 @@ fn de_iso(t: &str) -> Option<DateTime<Utc>> {
 /// Versión 3.7: cómo se hace una revisión.
 #[derive(Debug, Clone, Copy)]
 pub struct Opciones {
-    /// «Bajar archivos solos» (Configuración → WhatsApp, `[whatsapp] bajar_archivos`): los de los chats de trabajo
+    /// «Bajar archivos solos» (Sistema › Cuentas › WhatsApp, `[whatsapp] bajar_archivos`): los de los chats de trabajo
     /// se bajan solos. Cada chat puede decir otra cosa (`wa_chats.archivos`).
     pub bajar_solos: bool,
 }
@@ -236,8 +236,9 @@ pub async fn revisar_con<C: Canal>(
             None => DateTime::UNIX_EPOCH,
         };
         let mensajes = canal.mensajes(&canal_id, desde).await?;
-        // Desde lo más viejo que entregó el canal, no desde `desde`: el conector compara fechas como texto y
-        // puede entregar de antes (si el PC cambió de zona horaria), y eso ya guardado no se debe repetir.
+        // Desde lo más viejo que entregó el canal, no desde `desde`: un canal puede entregar de antes (el conector
+        // viejo comparaba fechas como texto y lo hacía si el PC cambiaba de zona horaria), y eso ya guardado no se
+        // debe repetir.
         let mas_viejo = mensajes.iter().map(|m| m.fecha).min().unwrap_or(desde);
         let mut guardados: HashSet<String> = sqlx::query_scalar(
             "SELECT canal_id FROM wa_mensajes WHERE organizacion_id = ? AND chat_id = ? AND fecha >= ?",
@@ -391,7 +392,7 @@ pub const SQL_COLA: &str = "SELECT a.id, w.canal_id, m.canal_id, a.ruta, a.huell
      ORDER BY m.fecha DESC LIMIT ?4";
 
 /// Baja los archivos pendientes: los de chats de trabajo que no se pudieron bajar (el teléfono sin señal,
-/// el conector desconectado…) o que no cupieron, y los que el usuario pidió. Hasta [`INTENTOS`] veces cada uno.
+/// el número desvinculado…) o que no cupieron, y los que el usuario pidió. Hasta [`INTENTOS`] veces cada uno.
 async fn reintentar<C: Canal>(
     d: &Destino<'_>,
     canal: &mut C,

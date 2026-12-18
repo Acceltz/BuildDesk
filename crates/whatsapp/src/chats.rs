@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use nucleo::base::{ahora, auditar};
-use nucleo::etiquetas::{self, PERSONAL};
+use nucleo::etiquetas::{self, ES_PERSONAL_SQL, PERSONAL};
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, SqlitePool};
 
@@ -66,6 +66,36 @@ pub async fn personales(pool: &SqlitePool, org: &str) -> Resultado<HashSet<Strin
     Ok(lista.into_iter().collect())
 }
 
+/// En SQL, la marca del chat `w`: `trabajo`, `personal` (tiene la etiqueta Personal) o `sin_decidir`. Una sola copia
+/// para la lista, los conteos y las acciones del orquestador (versión 0.4.1).
+pub fn marca_de(w: &str) -> String {
+    format!(
+        "CASE WHEN {w}.marca = 'trabajo' THEN 'trabajo'
+              WHEN EXISTS (SELECT 1 FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
+                            WHERE x.organizacion_id = {w}.organizacion_id AND x.objeto_tipo = 'wa_chat'
+                              AND x.objeto_id = {w}.id AND {ES_PERSONAL_SQL})
+              THEN 'personal' ELSE 'sin_decidir' END"
+    )
+}
+
+/// Cuántos chats hay de trabajo, personales y sin decidir (en ese orden), con una sola consulta.
+pub async fn cuantos_por_marca(pool: &SqlitePool, org: &str) -> Resultado<(usize, usize, usize)> {
+    let filas: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {} AS marca, COUNT(*) FROM wa_chats w WHERE w.organizacion_id = ? GROUP BY 1",
+        marca_de("w")
+    )))
+    .bind(org)
+    .fetch_all(pool)
+    .await?;
+    let de = |m: &str| {
+        filas
+            .iter()
+            .find(|(x, _)| x == m)
+            .map_or(0, |(_, n)| *n as usize)
+    };
+    Ok((de("trabajo"), de("personal"), de("sin_decidir")))
+}
+
 /// Chats guardados, del más reciente al más viejo. `marca`: trabajo, personal o sin_decidir; `etiqueta`: id.
 pub async fn lista(
     pool: &SqlitePool,
@@ -73,7 +103,7 @@ pub async fn lista(
     marca: Option<&str>,
     etiqueta: Option<&str>,
 ) -> Resultado<Vec<FilaChat>> {
-    Ok(sqlx::query_as(
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM (
              SELECT w.id, w.canal_id, w.nombre, w.es_grupo, c.codigo AS contrato, w.ultimo_mensaje, w.vigilado,
                     w.claude_lee, w.archivos, w.silenciado,
@@ -90,19 +120,15 @@ pub async fn lista(
                   FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id LEFT JOIN etiquetas m ON m.id = e.madre_id
                       WHERE x.organizacion_id = w.organizacion_id AND x.objeto_tipo = 'wa_chat'
                         AND x.objeto_id = w.id) AS etiquetas,
-                    CASE WHEN w.marca = 'trabajo' THEN 'trabajo'
-                         WHEN EXISTS (SELECT 1 FROM etiquetados x JOIN etiquetas e ON e.id = x.etiqueta_id
-                                       WHERE x.organizacion_id = w.organizacion_id AND x.objeto_tipo = 'wa_chat'
-                                         AND x.objeto_id = w.id AND LOWER(e.nombre) = LOWER(?))
-                         THEN 'personal' ELSE 'sin_decidir' END AS marca
+                    {} AS marca
              FROM wa_chats w LEFT JOIN contratos c ON c.id = w.contrato_id
              WHERE w.organizacion_id = ?
                AND (? IS NULL OR EXISTS (SELECT 1 FROM etiquetados_con_madre x WHERE x.organizacion_id = w.organizacion_id
                                            AND x.etiqueta_id = ? AND x.objeto_tipo = 'wa_chat' AND x.objeto_id = w.id))
          ) WHERE ? IS NULL OR marca = ?
          ORDER BY ultimo_mensaje IS NULL, ultimo_mensaje DESC",
-    )
-    .bind(PERSONAL)
+        marca_de("w")
+    )))
     .bind(org)
     .bind(etiqueta)
     .bind(etiqueta)
@@ -112,13 +138,14 @@ pub async fn lista(
     .await?)
 }
 
-async fn etiqueta_personal(pool: &SqlitePool, org: &str) -> Resultado<Option<String>> {
-    Ok(sqlx::query_scalar(
-        "SELECT id FROM etiquetas WHERE organizacion_id = ? AND LOWER(nombre) = LOWER(?)",
-    )
+/// La etiqueta Personal (y las subetiquetas que pudiera tener una base vieja): lo que se quita al dejar de ser
+/// personal.
+pub async fn etiquetas_personales(pool: &SqlitePool, org: &str) -> Resultado<Vec<String>> {
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT e.id FROM etiquetas e WHERE e.organizacion_id = ? AND {ES_PERSONAL_SQL}"
+    )))
     .bind(org)
-    .bind(PERSONAL)
-    .fetch_optional(pool)
+    .fetch_all(pool)
     .await?)
 }
 
@@ -178,7 +205,7 @@ pub async fn marcar_trabajo(
     .bind(&chat.id)
     .execute(pool)
     .await?;
-    if let Some(personal) = etiqueta_personal(pool, org).await? {
+    for personal in etiquetas_personales(pool, org).await? {
         etiquetas::quitar(pool, org, &personal, "wa_chat", &chat.id).await?;
     }
     auditar(pool, org, "usuario", "whatsapp_trabajo", Some(&chat.id)).await?;
@@ -477,6 +504,55 @@ mod pruebas {
             .join(" | ");
         assert!(plan.contains("wa_mensajes_por_chat"), "{plan}");
         assert!(!plan.contains("TEMP B-TREE FOR ORDER BY"), "{plan}");
+    }
+
+    /// Versión 0.4.1: los números de arriba (`cuantos_por_marca`, un solo GROUP BY) son los mismos que salen de
+    /// contar la lista, también con «Personal » con espacios o una subetiqueta de Personal de una base vieja.
+    #[tokio::test]
+    async fn los_conteos_por_marca_son_los_de_la_lista() {
+        let tmp = ::pruebas::carpeta();
+        let pool = nucleo::base::abrir(&tmp.path().join("tablero.db"))
+            .await
+            .unwrap();
+        let org = nucleo::config::Organizacion {
+            id: "o".into(),
+            nombre: "Prueba".into(),
+        };
+        nucleo::base::asegurar_organizacion(&pool, &org)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
+                 ('t1', 'o', 't1@s.whatsapp.net', 'T1', 0, 'trabajo', 'x'),
+                 ('t2', 'o', 't2@s.whatsapp.net', 'T2', 0, 'trabajo', 'x'),
+                 ('p1', 'o', 'p1@s.whatsapp.net', 'P1', 0, 'sin_decidir', 'x'),
+                 ('p2', 'o', 'p2@s.whatsapp.net', 'P2', 0, 'sin_decidir', 'x'),
+                 ('s1', 'o', 's1@s.whatsapp.net', 'S1', 0, 'sin_decidir', 'x'),
+                 ('s2', 'o', 's2@g.us', 'S2', 1, 'sin_decidir', 'x'),
+                 ('s3', 'o', 's3@s.whatsapp.net', 'S3', 0, 'sin_decidir', 'x');
+             INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id) VALUES
+                 ('per', 'o', 'Personal ', 'x', NULL), ('fam', 'o', 'Familia', 'x', 'per'),
+                 ('obra', 'o', 'Obra', 'x', NULL);
+             INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
+                 ('o', 'per', 'wa_chat', 't2', 'manual', 'x'), ('o', 'per', 'wa_chat', 'p1', 'manual', 'x'),
+                 ('o', 'fam', 'wa_chat', 'p2', 'manual', 'x'), ('o', 'obra', 'wa_chat', 's1', 'manual', 'x')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let lista = super::lista(&pool, "o", None, None).await.unwrap();
+        let contar = |m: &str| lista.iter().filter(|c| c.marca == m).count();
+        assert_eq!(
+            super::cuantos_por_marca(&pool, "o").await.unwrap(),
+            (contar("trabajo"), contar("personal"), contar("sin_decidir"))
+        );
+        assert_eq!(
+            super::cuantos_por_marca(&pool, "o").await.unwrap(),
+            (2, 2, 3)
+        );
+        let mut personales = super::etiquetas_personales(&pool, "o").await.unwrap();
+        personales.sort();
+        assert_eq!(personales, ["fam", "per"]);
     }
 
     /// Versión 3.1: los avisos de los chats vigilados empiezan por los chats (pocos), no por todos los mensajes.

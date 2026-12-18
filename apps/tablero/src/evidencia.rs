@@ -396,7 +396,10 @@ fn documento(
         };
         let foto = bytes.as_deref().and_then(pdf::foto);
         drop(bytes);
-        let tamano = f.tamano.map(tamano).unwrap_or_default();
+        let tamano = f
+            .tamano
+            .map(|n| format!(" ({})", nucleo::disco::tamano(n.max(0) as u64)))
+            .unwrap_or_default();
         match foto {
             Some(foto) => {
                 fotos += 1;
@@ -607,14 +610,6 @@ fn nombre_tipo(tipo: &str) -> &'static str {
     }
 }
 
-fn tamano(n: i64) -> String {
-    if n < 1024 * 1024 {
-        format!(" ({} KB)", (n / 1024).max(1))
-    } else {
-        format!(" ({:.1} MB)", n as f64 / 1024.0 / 1024.0).replace('.', ",")
-    }
-}
-
 const MESES: [&str; 12] = [
     "enero",
     "febrero",
@@ -671,7 +666,6 @@ mod pruebas {
         let f = hora("2026-12-15T02:30:00Z").unwrap();
         assert_eq!(fecha_hora(&f), "14/12/2026 a las 21:30");
         assert_eq!(dia_largo(f.date_naive()), "lunes 14 de diciembre de 2026");
-        assert_eq!(tamano(2_621_440), " (2,5 MB)");
     }
 
     /// Una foto inventada, grande (se debe reducir).

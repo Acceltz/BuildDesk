@@ -25,7 +25,7 @@ pub const RAFAGA: Duration = Duration::from_secs(20);
 /// Un mensaje que llega «en vivo» pero se escribió hace más de esto (el celular estuvo apagado, el PC dormido) no avisa.
 pub const VIEJO: chrono::TimeDelta = chrono::TimeDelta::minutes(30);
 
-/// Qué chats de WhatsApp avisan (Configuración → Avisos; `[avisos] whatsapp`).
+/// Qué chats de WhatsApp avisan (Sistema › Avisos; `[avisos] whatsapp`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NivelWhatsapp {
     Todos,
@@ -263,17 +263,25 @@ pub async fn whatsapp_llegados(
     Ok((llegados, faltan))
 }
 
-/// Las formas con que WhatsApp nombra a alguien (su número y su identificador interno, si se sabe la pareja).
-async fn jids_de_numero(d: &Datos, numero: &str) -> R<Vec<String>> {
+/// Las dos formas de un número para WhatsApp (vacío si no tiene dígitos).
+fn formas_de_numero(numero: &str) -> Vec<String> {
     let digitos: String = numero.chars().filter(char::is_ascii_digit).collect();
     if digitos.is_empty() {
-        return Ok(Vec::new());
+        return Vec::new();
     }
-    let formas = [
+    vec![
         format!("{digitos}@s.whatsapp.net"),
         format!("{digitos}@lid"),
-    ];
-    let mut todas: Vec<String> = formas.to_vec();
+    ]
+}
+
+/// Las formas con que WhatsApp nombra a alguien (su número y su identificador interno, si se sabe la pareja).
+async fn jids_de_numero(d: &Datos, numero: &str) -> R<Vec<String>> {
+    let formas = formas_de_numero(numero);
+    if formas.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut todas: Vec<String> = formas.clone();
     let otras: Vec<String> = sqlx::query_scalar(
         "SELECT alterno FROM wa_contactos WHERE organizacion_id = ?1 AND jid IN (?2, ?3) AND alterno IS NOT NULL
          UNION SELECT jid FROM wa_contactos WHERE organizacion_id = ?1 AND alterno IN (?2, ?3)",
@@ -389,18 +397,10 @@ pub async fn fotos_remitentes(d: &Datos, correos: &[String]) -> R<HashMap<String
     .fetch_all(&d.pool)
     .await
     .map_err(texto)?;
-    // Las dos formas de cada número, como en `jids_de_numero`.
-    let formas = |n: &str| -> Vec<String> {
-        let digitos: String = n.chars().filter(char::is_ascii_digit).collect();
-        if digitos.is_empty() {
-            return Vec::new();
-        }
-        vec![
-            format!("{digitos}@s.whatsapp.net"),
-            format!("{digitos}@lid"),
-        ]
-    };
-    let todas: Vec<String> = numeros.iter().flat_map(|(_, n)| formas(n)).collect();
+    let todas: Vec<String> = numeros
+        .iter()
+        .flat_map(|(_, n)| formas_de_numero(n))
+        .collect();
     let pares: Vec<(String, String)> = sqlx::query_as(
         "SELECT jid, alterno FROM wa_contactos WHERE organizacion_id = ?1 AND alterno IS NOT NULL
            AND (jid IN (SELECT value FROM json_each(?2)) OR alterno IN (SELECT value FROM json_each(?2)))",
@@ -412,7 +412,7 @@ pub async fn fotos_remitentes(d: &Datos, correos: &[String]) -> R<HashMap<String
     .map_err(texto)?;
     let mut candidatos: Vec<(String, Vec<String>)> = Vec::new();
     for (correo, n) in &numeros {
-        let f = formas(n);
+        let f = formas_de_numero(n);
         let mut jids = f.clone();
         for (jid, alterno) in &pares {
             let otro = if f.contains(jid) {
@@ -556,7 +556,7 @@ pub async fn silenciar(d: &Datos, chat_id: &str, si: bool) -> R<()> {
         .map_err(texto)
 }
 
-/// Configuración → Avisos: se guarda en config.toml sin reabrir BuildDesk (los avisos leen el archivo).
+/// Sistema › Avisos: se guarda en config.toml sin reabrir BuildDesk (los avisos leen el archivo).
 pub fn poner_niveles(d: &Datos, whatsapp: &str, correo: &str) -> R<()> {
     let ruta = d.carpeta.config();
     let mut c = nucleo::config::Config::cargar(&ruta).map_err(texto)?;
@@ -576,9 +576,6 @@ pub fn niveles(d: &Datos) -> (NivelWhatsapp, NivelCorreo) {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use nucleo::base;
-    use nucleo::carpeta::Carpeta;
-    use nucleo::config::Config;
 
     const T: DelChat = DelChat {
         trabajo: true,
@@ -690,34 +687,18 @@ mod pruebas {
         );
     }
 
-    async fn datos(tmp: &::pruebas::Temporal) -> Datos {
-        let carpeta = Carpeta::en(tmp.path()).unwrap();
-        let config = Config::cargar_o_crear(&carpeta.config()).unwrap();
-        let pool = base::abrir(&carpeta.base()).await.unwrap();
-        base::asegurar_organizacion(&pool, &config.organizacion)
-            .await
-            .unwrap();
-        Datos {
-            carpeta,
-            config,
-            pool,
-        }
-    }
-
-    async fn sql(d: &Datos, s: &'static str) {
-        sqlx::query(s).bind(d.org()).execute(&d.pool).await.unwrap();
-    }
-
     #[tokio::test]
     async fn lo_llegado_en_vivo_con_quien_y_su_foto() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(tmp.path(), |_| {})
+            .await
+            .con_config_guardada();
         let ahora = chrono::Utc::now();
         let iso = |m: i64| {
             (ahora - chrono::TimeDelta::minutes(m))
                 .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
         };
-        sql(&d, "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, vigilado, creado) VALUES
+        d.sql("INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, vigilado, creado) VALUES
                  ('g', ?1, '120000000001@g.us', 'Comité de obra', 1, 'trabajo', 0, 'x')").await;
         for (id, mio, fecha, texto) in [
             ("M1", 0, iso(1), "Se cayó el muro\nmás detalles"),
@@ -742,14 +723,12 @@ mod pruebas {
         let dir = fotos::carpeta_de(&d.carpeta, "n1");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("res.jpg"), b"\xFF\xD8foto").unwrap();
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO wa_contactos (organizacion_id, propio, jid, alterno, actualizado)
                  VALUES (?1, '57', '573000000001@s.whatsapp.net', '99887766@lid', 'x')",
         )
         .await;
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO wa_fotos (organizacion_id, cuenta_id, jid, archivo, revisada)
                  VALUES (?1, 'n1', '99887766@lid', 'res.jpg', 'x')",
         )
@@ -765,12 +744,14 @@ mod pruebas {
             .await
             .unwrap();
         assert!(nada.is_empty(), "no está vigilado");
-        sql(&d, "UPDATE wa_chats SET silenciado = 1 WHERE id = 'g'").await;
+        d.sql("UPDATE wa_chats SET silenciado = 1 WHERE id = 'g'")
+            .await;
         let (nada, _) = whatsapp_llegados(&d, &vivos, NivelWhatsapp::Todos)
             .await
             .unwrap();
         assert!(nada.is_empty(), "silenciado");
-        sql(&d, "UPDATE wa_chats SET silenciado = 0 WHERE id = 'g'").await;
+        d.sql("UPDATE wa_chats SET silenciado = 0 WHERE id = 'g'")
+            .await;
         let (llegados, faltan) = whatsapp_llegados(&d, &vivos, NivelWhatsapp::Trabajo)
             .await
             .unwrap();
@@ -792,8 +773,10 @@ mod pruebas {
     #[tokio::test]
     async fn correo_nuevo_avisa_pero_no_la_primera_lectura_ni_lo_de_antes() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
-        sql(&d, "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada, ultima_sincronizacion)
+        let d = Datos::de_prueba(tmp.path(), |_| {})
+            .await
+            .con_config_guardada();
+        d.sql("INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada, ultima_sincronizacion)
                  VALUES ('vieja', ?1, 'obra@contratista.example', 'imap', 'c', 'x', '2026-12-01T00:00:00Z'),
                         ('nueva', ?1, 'otra@contratista.example', 'imap', 'c', 'x', NULL)").await;
         let hoy = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
@@ -841,14 +824,13 @@ mod pruebas {
             foto_de_correo(&d, "ana@entidad.example").await.unwrap(),
             None
         );
-        sql(&d, "INSERT INTO personas (id, organizacion_id, nombre, creada) VALUES ('p', ?1, 'Ana', 'x')").await;
-        sql(&d, "INSERT INTO persona_contactos (organizacion_id, persona_id, tipo, valor, origen, creado) VALUES
+        d.sql("INSERT INTO personas (id, organizacion_id, nombre, creada) VALUES ('p', ?1, 'Ana', 'x')").await;
+        d.sql("INSERT INTO persona_contactos (organizacion_id, persona_id, tipo, valor, origen, creado) VALUES
                  (?1, 'p', 'correo', 'ana@entidad.example', 'manual', 'x'), (?1, 'p', 'wa', '573000000002', 'manual', 'x')").await;
         let dir = fotos::carpeta_de(&d.carpeta, "n1");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("ana.jpg"), b"\xFF\xD8").unwrap();
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO wa_fotos (organizacion_id, cuenta_id, jid, archivo, revisada)
                  VALUES (?1, 'n1', '573000000002@s.whatsapp.net', 'ana.jpg', 'x')",
         )
@@ -863,18 +845,16 @@ mod pruebas {
         assert_eq!(f.len(), 1);
         assert_eq!(f["ana@entidad.example"], "573000000002@s.whatsapp.net");
         // N.º 480: también por la otra forma del número (la que junta la agenda), igual que `foto_de_correo`.
-        sql(&d, "INSERT INTO personas (id, organizacion_id, nombre, creada) VALUES ('q', ?1, 'Beto', 'x')").await;
-        sql(&d, "INSERT INTO persona_contactos (organizacion_id, persona_id, tipo, valor, origen, creado) VALUES
+        d.sql("INSERT INTO personas (id, organizacion_id, nombre, creada) VALUES ('q', ?1, 'Beto', 'x')").await;
+        d.sql("INSERT INTO persona_contactos (organizacion_id, persona_id, tipo, valor, origen, creado) VALUES
                  (?1, 'q', 'correo', 'beto@obra.example', 'manual', 'x'), (?1, 'q', 'wa', '573000000003', 'manual', 'x')").await;
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO wa_contactos (organizacion_id, propio, jid, alterno, actualizado)
                  VALUES (?1, '57', '573000000003@s.whatsapp.net', '55443322@lid', 'x')",
         )
         .await;
         std::fs::write(dir.join("beto.jpg"), b"\xFF\xD8").unwrap();
-        sql(
-            &d,
+        d.sql(
             "INSERT INTO wa_fotos (organizacion_id, cuenta_id, jid, archivo, revisada)
                  VALUES (?1, 'n1', '55443322@lid', 'beto.jpg', 'x')",
         )
@@ -892,7 +872,9 @@ mod pruebas {
     #[tokio::test]
     async fn los_niveles_se_guardan_sin_reabrir() {
         let tmp = ::pruebas::carpeta();
-        let d = datos(&tmp).await;
+        let d = Datos::de_prueba(tmp.path(), |_| {})
+            .await
+            .con_config_guardada();
         // N.º 467: así viene, solo los de trabajo.
         assert_eq!(niveles(&d), (NivelWhatsapp::Trabajo, NivelCorreo::Personas));
         poner_niveles(&d, "vigilados", "urgentes").unwrap();
@@ -901,7 +883,7 @@ mod pruebas {
             (NivelWhatsapp::Vigilados, NivelCorreo::Urgentes)
         );
         assert!(poner_niveles(&d, "a veces", "urgentes").is_err());
-        sql(&d, "INSERT INTO wa_chats (id, organizacion_id, canal_id, es_grupo, creado) VALUES ('c', ?1, 'c@g.us', 1, 'x')").await;
+        d.sql("INSERT INTO wa_chats (id, organizacion_id, canal_id, es_grupo, creado) VALUES ('c', ?1, 'c@g.us', 1, 'x')").await;
         silenciar(&d, "c", true).await.unwrap();
         let chats = whatsapp::chats::lista(&d.pool, d.org(), None, None)
             .await
