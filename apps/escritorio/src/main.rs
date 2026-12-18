@@ -5,10 +5,14 @@
 // Sin ventana de consola detrás de la app (en la versión de pruebas sí, para ver el registro).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// 0.4.2 actualizar (paso 4.9): actualizarse solo desde GitHub.
+mod actualizar;
 mod avisar;
 #[cfg(windows)]
 mod avisos;
 mod comandos_acciones;
+// 0.4.2 actualizar
+mod comandos_actualizar;
 mod comandos_avisos;
 mod comandos_bandeja;
 mod comandos_borrar;
@@ -184,6 +188,10 @@ fn arrancar_con(
             comandos_listas::leer_lo_pedido(&para_listas).await;
         }
     });
+    // ---- 0.4.2 actualizar: a los 2 minutos y cada 6 horas, ¿hay una versión nueva en GitHub?
+    let para_actualizar = datos.clone();
+    tauri::async_runtime::spawn(actualizar::vigilar(app.clone(), para_actualizar));
+    // ---- fin 0.4.2 actualizar
     lanzar(app, e, escritor, &datos);
     Ok(datos)
 }
@@ -533,6 +541,12 @@ fn main() {
             comandos_listas::respuestas_lista,
             comandos_listas::cuadro_lista,
             comandos_listas::borrar_lista,
+            // ---- 0.4.2 actualizar
+            comandos_actualizar::actualizar_estado,
+            comandos_actualizar::actualizar_buscar,
+            comandos_actualizar::actualizar_modo,
+            comandos_actualizar::actualizar_ahora,
+            // ---- fin 0.4.2 actualizar
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo abrir la ventana de BuildDesk");
@@ -549,11 +563,7 @@ fn main() {
         {
             vida::anotar("Cerraron la ventana: se detiene el servicio con su respaldo final.");
             api.prevent_exit();
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                detener_servicio(&app.state::<Estado>()).await;
-                app.exit(0);
-            });
+            tauri::async_runtime::spawn(cerrar(app.clone()));
         } else if let RunEvent::Exit = evento {
             // El último momento: llega también cuando Windows cierra la sesión o se apaga (sin pasar por lo de
             // arriba). Si el servicio sigue, se espera su respaldo final aquí (punto 15).
@@ -606,6 +616,23 @@ fn salud(e: Pedido<'_>) -> Salud {
         caido: e.caido.lock().unwrap().clone(),
         anterior: e.anterior.lock().unwrap().take(),
     }
+}
+
+/// Cierra BuildDesk en orden: detiene el servicio (con su respaldo final) y sale. 0.4.2 actualizar: si hay una
+/// versión nueva lista (y toca ponerla), la pone después de detener el servicio; también lo usa «Actualizar».
+async fn cerrar(app: AppHandle) {
+    let e = app.state::<Estado>();
+    // ---- 0.4.2 actualizar: se decide con la base abierta (mira la cola de envío).
+    let poner = actualizar::antes_de_cerrar(e.datos().ok()).await;
+    // ---- fin 0.4.2 actualizar
+    detener_servicio(&e).await;
+    // ---- 0.4.2 actualizar
+    actualizar::al_cerrar(
+        poner,
+        e.cerrado_bien.load(std::sync::atomic::Ordering::SeqCst),
+    );
+    // ---- fin 0.4.2 actualizar
+    app.exit(0);
 }
 
 /// Detiene el servicio (con su respaldo) y espera a que suelte la base.

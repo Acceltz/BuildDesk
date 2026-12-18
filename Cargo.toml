@@ -80,6 +80,8 @@ tauri-build = "2.8.1"
 ammonia = "4"
 # Los ejecutables sin depender del vcruntime instalado.
 static_vcruntime = "3.0.0"
+# 0.4.2 actualizar (paso 4.9): la firma de las versiones que BuildDesk se baja de GitHub (Ed25519, solo verificar).
+ed25519-dalek = { version = "2.2", default-features = false, features = ["std", "fast"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

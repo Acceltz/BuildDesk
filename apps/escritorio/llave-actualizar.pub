@@ -1,0 +1,2 @@
+# La llave pública de las actualizaciones de BuildDesk (paso 4.9). La escribe tools/llave_actualizar.py al crear la
+# llave; la privada nunca va al repositorio. Sin llave aquí, BuildDesk no acepta ninguna versión nueva.

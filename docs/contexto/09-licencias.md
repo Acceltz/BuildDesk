@@ -155,3 +155,19 @@ Versión 3.7 (el correo con formato, 08-decisiones n.º 458-460), revisado el 20
 
 `ammonia` usa `html5ever` (MIT o Apache-2.0), que ya estaba en el `Cargo.lock`. `reqwest` (ya estaba) baja las
 imágenes de internet de un correo solo cuando el usuario las permite.
+
+Versión 0.4.2, actualizarse solo desde GitHub (paso 4.9; `docs/contexto/decisiones-v42-actualizar.md`), revisado el
+2026-12-18:
+
+| Librería | Versión | Licencia | Para qué |
+|---|---|---|---|
+| ed25519-dalek | 2.2.0 | BSD-3-Clause | revisar la firma Ed25519 de cada versión que BuildDesk se baja (solo verificar; la firma la hace `tools/llave_actualizar.py`) |
+| ed25519 | 2.2.3 | Apache-2.0 o MIT | el tipo de la firma que usa `ed25519-dalek` |
+| curve25519-dalek, curve25519-dalek-derive | 4.1.3 / 0.1.1 | BSD-3-Clause / MIT o Apache-2.0 | la curva de Ed25519 |
+| fiat-crypto | 0.2.9 | MIT, Apache-2.0 o BSD-1-Clause | la aritmética verificada que usa `curve25519-dalek` |
+| sha2 | 0.10.9 | MIT o Apache-2.0 | la versión de SHA-512 que pide `ed25519-dalek` (BuildDesk sigue usando la 0.11 para lo suyo) |
+
+Las licencias BSD solo piden conservar el aviso de copyright. `wiremock` (ya estaba) se usa también en las pruebas de
+las actualizaciones (un GitHub de mentira en 127.0.0.1). La firma en `tools/` es Ed25519 en Python puro (la
+implementación de referencia del RFC 8032, sección 6, con la licencia BSD simplificada que el IETF Trust da al
+código de los RFC: se conserva el aviso en el archivo), sin librerías de afuera.

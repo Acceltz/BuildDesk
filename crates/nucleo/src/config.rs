@@ -30,6 +30,11 @@ pub struct Config {
     /// Versión 3.7: los avisos de Windows de lo que llega.
     #[serde(default)]
     pub avisos: Avisos,
+    // ---- 0.4.2 actualizar (paso 4.9)
+    /// Cómo se pone una versión nueva de BuildDesk (`[actualizar]`).
+    #[serde(default)]
+    pub actualizar: Actualizar,
+    // ---- fin 0.4.2 actualizar
     /// Versión 3.7: el config.toml de donde se leyó (no se guarda en él). Con él, [`Config::modelos`] vuelve a leer
     /// los modelos en cada llamada a Claude: se cambian sin reabrir BuildDesk.
     #[serde(skip)]
@@ -67,6 +72,29 @@ impl Default for Avisos {
         }
     }
 }
+
+// ---- 0.4.2 actualizar (paso 4.9)
+/// Cómo se pone una versión nueva de BuildDesk (Sistema › General › Actualizaciones). Se guarda sin reabrir BuildDesk
+/// y se lee de config.toml cada vez ([`Config::actualizar_actual`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Actualizar {
+    /// «solo» (así viene): se baja, se revisa y se pone sola la próxima vez que se cierra BuildDesk. «avisar»: avisa
+    /// y el usuario toca «Actualizar».
+    pub modo: String,
+}
+
+impl Default for Actualizar {
+    fn default() -> Self {
+        Self {
+            modo: "solo".into(),
+        }
+    }
+}
+
+/// Los modos de `[actualizar]`.
+pub const MODOS_ACTUALIZAR: [&str; 2] = ["solo", "avisar"];
+// ---- fin 0.4.2 actualizar
 
 /// El visor de archivos (versión 2). Por defecto todo se ve dentro del Tablero (pedido del usuario: «por defecto se
 /// abren dentro de la app»).
@@ -459,6 +487,7 @@ impl Config {
             propuestos: Propuestos::default(),
             visor: Visor::default(),
             avisos: Avisos::default(),
+            actualizar: Actualizar::default(),
             archivo: Archivo::default(),
         }
     }
@@ -485,6 +514,25 @@ impl Config {
             .map(|c| c.envio)
             .unwrap_or_else(|| self.envio.clone())
     }
+
+    // ---- 0.4.2 actualizar (paso 4.9)
+    /// `[actualizar]` como está AHORA en config.toml (se cambia sin reabrir BuildDesk), o el de memoria.
+    pub fn actualizar_actual(&self) -> Actualizar {
+        self.archivo
+            .0
+            .as_deref()
+            .and_then(|ruta| Self::cargar(ruta).ok())
+            .map(|c| c.actualizar)
+            .unwrap_or_else(|| self.actualizar.clone())
+    }
+
+    /// Guarda solo `[actualizar] modo` en config.toml, sobre lo que hay en el archivo en ese momento.
+    pub fn guardar_actualizar(ruta: &Path, modo: &str) -> Resultado<()> {
+        let mut c = Self::cargar(ruta)?;
+        c.actualizar.modo = modo.to_string();
+        c.guardar(ruta)
+    }
+    // ---- fin 0.4.2 actualizar
 
     /// Versión 3.8: guarda solo `[envio.cola]` en config.toml, sin tocar lo demás (ni el interruptor).
     pub fn guardar_cola(ruta: &Path, cola: Cola) -> Resultado<()> {
@@ -579,6 +627,10 @@ impl Config {
         if !AVISOS_CORREO.contains(&config.avisos.correo.as_str()) {
             config.avisos.correo = Avisos::default().correo;
         }
+        // 0.4.2 actualizar: un modo raro (escrito a mano) vale como el de fábrica («solo»).
+        if !MODOS_ACTUALIZAR.contains(&config.actualizar.modo.as_str()) {
+            config.actualizar = Actualizar::default();
+        }
         // Versión 3.8: lo mismo con un horario de la cola mal escrito a mano: vale el de fábrica.
         if config.envio.cola.validar().is_err() {
             tracing::warn!("[envio.cola] mal escrito en config.toml: se usa el horario de fábrica");
@@ -632,6 +684,10 @@ impl Config {
             return Err(Error::Config(
                 "avisos.correo: personas, urgentes o ninguno".into(),
             ));
+        }
+        // 0.4.2 actualizar
+        if !MODOS_ACTUALIZAR.contains(&self.actualizar.modo.as_str()) {
+            return Err(Error::Config("actualizar.modo: solo o avisar".into()));
         }
         self.envio.cola.validar()
     }
@@ -736,6 +792,11 @@ pdf_con_windows = {pdf_con_windows}
 # y vigilados), "todos", "vigilados" o "ninguno". Correo: "personas", "urgentes" (solo P1) o "ninguno".
 whatsapp = {avisos_wa}
 correo = {avisos_correo}
+
+[actualizar]
+# Versiones nuevas de BuildDesk (de GitHub, firmadas). "solo" (así viene): se bajan, se revisan y se ponen solas la
+# próxima vez que cierre BuildDesk. "avisar": BuildDesk avisa y usted toca «Actualizar».
+modo = {actualizar_modo}
 "#,
             id = self.organizacion.id,
             nombre = toml::Value::String(self.organizacion.nombre.clone()),
@@ -773,6 +834,7 @@ correo = {avisos_correo}
             bajar_archivos = self.whatsapp.bajar_archivos,
             avisos_wa = toml::Value::String(self.avisos.whatsapp.clone()),
             avisos_correo = toml::Value::String(self.avisos.correo.clone()),
+            actualizar_modo = toml::Value::String(self.actualizar.modo.clone()),
         )
     }
 }
@@ -1124,5 +1186,37 @@ mod pruebas {
             (c.avisos.whatsapp.as_str(), c.avisos.correo.as_str()),
             ("trabajo", "personas")
         );
+    }
+
+    /// 0.4.2 actualizar: de fábrica «solo»; se guarda solo `[actualizar]` sin tocar lo demás, un config.toml viejo
+    /// (sin la parte) vale «solo», uno raro escrito a mano también, y uno desconocido no se guarda.
+    #[test]
+    fn el_modo_de_actualizar_viene_solo_y_se_guarda_sin_tocar_lo_demas() {
+        let tmp = ::pruebas::carpeta();
+        let ruta = tmp.path().join("config.toml");
+        let mut c = Config::de_fabrica();
+        assert_eq!(c.actualizar.modo, "solo");
+        c.envio.prendido = true;
+        c.guardar(&ruta).unwrap();
+        Config::guardar_actualizar(&ruta, "avisar").unwrap();
+        let leida = Config::cargar(&ruta).unwrap();
+        assert_eq!(leida.actualizar.modo, "avisar");
+        assert!(leida.envio.prendido, "lo demás se queda");
+        assert_eq!(c.actualizar.modo, "solo", "la de memoria no cambia");
+        assert_eq!(leida.actualizar_actual().modo, "avisar");
+        assert!(Config::guardar_actualizar(&ruta, "nunca").is_err());
+        let id = &c.organizacion.id;
+        fs::write(
+            &ruta,
+            format!("[organizacion]\nid = \"{id}\"\nnombre = \"P\"\n"),
+        )
+        .unwrap();
+        assert_eq!(Config::cargar(&ruta).unwrap().actualizar.modo, "solo");
+        fs::write(
+            &ruta,
+            format!("[organizacion]\nid = \"{id}\"\nnombre = \"P\"\n[actualizar]\nmodo = \"x\"\n"),
+        )
+        .unwrap();
+        assert_eq!(Config::cargar(&ruta).unwrap().actualizar.modo, "solo");
     }
 }
