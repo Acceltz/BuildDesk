@@ -293,6 +293,8 @@ pub async fn correo_lista(
             a_cargo: None,
             hechos: Default::default(),
             para_hoy: None,
+            prioridades: None,
+            vista: None,
             limite,
         },
     )

@@ -51,7 +51,7 @@ async function pintarCopia() {
       <div class="row"><button class="btn primary" id="c-exportar">Exportar todo (copia completa)…</button></div>
       <div id="c-exp" class="mt"></div>
       <h3 class="mt">Cargar una copia completa</h3>
-      <p class="small muted">Pone en este BuildDesk todo lo de una copia (.builddesk, o .tablero si la hizo antes del cambio de nombre). Lo de ahora no se borra: queda guardado aparte, en Configuración → Respaldos («Antes de cargar una copia»). ${esc(textoCopia.reabre)}</p>
+      <p class="small muted">Pone en este BuildDesk todo lo de una copia (.builddesk, o .tablero si la hizo antes del cambio de nombre). Lo de ahora no se borra: queda guardado aparte, en Sistema › Espacio y respaldos («Antes de cargar una copia»). ${esc(textoCopia.reabre)}</p>
       <div class="row"><button class="btn" id="c-escoger">Escoger la copia…</button></div>
       <div id="c-carga" class="mt"></div>
     </div>`;

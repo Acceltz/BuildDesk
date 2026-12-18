@@ -1,0 +1,78 @@
+/* Versión 0.4.0: Correo, Sistema y WhatsApp con el aspecto del prototipo del usuario (solo el diseño). Va después
+   de app.css; los colores son las variables de app.css, así que el modo oscuro sale solo. */
+
+/* ---------------------------------------------------------------- Correo › Bandeja */
+
+.mail.correo{grid-template-columns:236px 390px minmax(0,1fr)}
+.mail.correo .mlist{overflow:hidden}
+.mail.correo #lista{flex:1;overflow:auto;min-height:0}
+.c-buscar{width:100%;margin:2px 0 6px;padding:5px 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--card)}
+.c-grupo{display:block;width:calc(100% - 8px);text-align:left;border:0;background:none;padding:2px 4px;border-radius:6px;font-size:11px;font-weight:700;color:var(--muted);margin:8px 4px 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button.c-grupo:hover{background:var(--hover);color:var(--text)} button.c-grupo.on{color:var(--accent)}
+#c-cuentas .fopt[data-cuenta]:not([data-cuenta=""]){padding-left:16px}
+.mfilters label.fopt{cursor:pointer}
+.mfilters label.fopt input{margin:0 4px 0 0;vertical-align:-2px}
+.c-rotulo{display:block;font-size:11px;color:var(--faint);margin:10px 6px 3px}
+.mfilters .small{margin:10px 6px 0}
+
+/* Las vistas de arriba de la lista: subrayadas, con su número, y se desplazan de lado si no caben. */
+.split-tabs{display:flex;flex:none;overflow-x:auto;overflow-y:hidden;border-bottom:1px solid var(--line);background:var(--panel)}
+.split-tabs button{border:0;background:none;padding:9px 10px 7px;white-space:nowrap;color:var(--muted);border-bottom:2px solid transparent;font-size:12.5px;font-weight:500}
+.split-tabs button:hover{color:var(--text)}
+.split-tabs button.on{color:var(--text);border-bottom-color:var(--text);font-weight:700}
+.split-tabs .n{font-size:11px;margin-left:4px;color:var(--faint);font-weight:600}
+
+/* «Filtros»: solo cuando la columna de filtros no cabe (ventana angosta o barra de Claude abierta); la abre encima. */
+.split-tabs::-webkit-scrollbar{height:4px}
+.mail.correo{position:relative}
+.c-filtros-btn{display:none!important;align-items:center;gap:5px;color:var(--accent)!important;font-weight:600!important}
+@media (max-width:1250px){.c-filtros-btn{display:inline-flex!important}}
+@media (max-width:1800px){body.con-barra .c-filtros-btn{display:inline-flex!important}}
+.mail.correo.ver-filtros .mfilters{display:block!important;position:absolute;z-index:5;left:0;top:0;bottom:0;width:250px;box-shadow:var(--sombra-alta)}
+
+/* El nivel: ▲ P1, ● P2, ■ P3, ○ P4, en color y sin fondo. */
+.prio{font-weight:700;white-space:nowrap;font-size:11.5px}
+.prio.P1{color:var(--p1)} .prio.P2{color:var(--p2)} .prio.P3{color:var(--p3)} .prio.P4{color:var(--p4)} .prio.env{color:var(--faint);font-weight:600}
+
+.mail.correo .mitem{grid-template-columns:44px minmax(0,1fr) auto;gap:2px 8px;padding-left:15px}
+.mail.correo .mitem .lvl{display:block}
+.mail.correo .mitem .who{display:flex;align-items:center;gap:6px;min-width:0}
+.mail.correo .mitem .who .av{width:20px;height:20px;font-size:10px}
+.c-av{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--pildora);color:var(--text);font-size:9.5px;font-weight:700;flex:none}
+.mail.correo .mitem .sum{display:block;white-space:nowrap;text-overflow:ellipsis}
+.mail.correo .mitem .sum .side{font-size:9.5px;padding:0 6px;vertical-align:1px}
+.mail.correo .mitem .sum .st{font-size:10.5px;padding:0 7px;vertical-align:1px}
+.c-cod{color:var(--muted);font-weight:600}
+
+/* El correo abierto. */
+.reader .src{font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.4px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reader .ai{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 14px;margin:4px 0 12px}
+.reader .ai dl{display:grid;grid-template-columns:90px 1fr;gap:5px 10px;margin:8px 0 0}
+.reader .ai>.row{flex-wrap:wrap;gap:4px 8px}
+.reader .ai dt{color:var(--faint)} .reader .ai dd{margin:0}
+.lector-barra kbd{margin-left:6px}
+.btn.primary kbd{background:transparent;color:inherit;border-color:currentColor;opacity:.7}
+
+@media (max-width:1250px){.mail.correo{grid-template-columns:330px minmax(0,1fr)} .mail.correo .mfilters{display:none}}
+@media (max-width:1000px){.mail.correo{grid-template-columns:300px minmax(0,1fr)} .reader .ai dl{grid-template-columns:76px 1fr}}
+
+/* ---------------------------------------------------------------- Sistema */
+
+.sistema{max-width:1100px}
+.sistema #sis-partes{margin-bottom:2px}
+.sistema #conf>.card,.sistema #conf .grid>.card{max-width:none}
+.au-tabla{max-height:none}
+.au-tabla td{vertical-align:top}
+.dt-bar input{width:min(360px,100%);padding:6px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--card);margin-bottom:10px}
+
+/* ---------------------------------------------------------------- WhatsApp */
+
+/* Chats: la lista como en el prototipo (tarjeta, filtros en segmento, renglones con avatar). */
+#w-grilla .chatcab{background:var(--panel)}
+#w-grilla .seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden;background:var(--card);padding:0;gap:0}
+#w-grilla .seg button{border-radius:0;padding:5px 10px;box-shadow:none}
+#w-grilla .seg button+button{border-left:1px solid var(--line)}
+#w-grilla .seg button.on{background:var(--accent-soft);color:var(--on-accent-soft);box-shadow:none}
+#w-grilla .chat{padding:10px 14px 10px 12px}
+#w-grilla .chat .n{font-weight:600}
+#w-grilla .chat.sel .n{color:var(--text)}

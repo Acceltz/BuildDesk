@@ -158,7 +158,7 @@ const itemsSeleccion = (t) => [
 // Las etiquetas, con ✓ en las que ya tiene; tocar una la pone o la quita (como en la ficha del correo o del chat).
 function itemsEtiquetas(tipo, id, puestas, despues) {
   const ya = nombresEtiquetas(puestas);
-  if (!estado.etiquetas.length) return [{ t: "Todavía no hay etiquetas (se crean en Configuración)", des: true }];
+  if (!estado.etiquetas.length) return [{ t: "Todavía no hay etiquetas (se crean en Sistema › Etiquetas)", des: true }];
   // Versión 3.5: las subetiquetas con sangría bajo su madre; poner una no lo lleva a ella (n.º 399): solo lo avisa.
   return estado.etiquetas.map((e) => {
     const tiene = ya.includes(rutaEtiqueta(e));

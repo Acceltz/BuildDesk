@@ -51,7 +51,7 @@ async function pedirBorrar(tipo, id, despues) {
      <div id="b-cuanto">${lineasCuanto(c)}</div>
      ${casilla}
      ${nuevo}
-     <div class="nota mb">No se puede deshacer, salvo desde los respaldos: justo antes se guarda un respaldo de la base (Configuración → Respaldos, «Antes de borrar»), que se recupera con «Recuperar este». Los archivos borrados no van en el respaldo.</div>
+     <div class="nota mb">No se puede deshacer, salvo desde los respaldos: justo antes se guarda un respaldo de la base (Sistema › Espacio y respaldos, «Antes de borrar»), que se recupera con «Recuperar este». Los archivos borrados no van en el respaldo.</div>
      ${entera ? `<label for="b-nombre">Para confirmar, escriba <b>${esc(c.nombre)}</b></label><input id="b-nombre" autocomplete="off" style="width:100%">` : ""}
      <div class="row mt"><button class="btn primary" id="b-si" ${entera ? "disabled" : ""}>Sí, borrar</button><button class="btn" id="b-no">Cancelar</button></div>
      <div id="b-res" class="mt"></div>`

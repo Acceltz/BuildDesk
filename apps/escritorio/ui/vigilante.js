@@ -44,7 +44,7 @@ async function pintarVigilante() {
   // Versión 3.6 (hallazgo 14): «data-enlace», no «data-ir» (ese lo usa «Hoy» para ir a una sección).
   texto.dataset.enlace = enlace;
   texto.classList.toggle("enlace", !!enlace);
-  caja.title = enlace === "claude" ? `${dice}. Toque para prenderlo en las etiquetas que quiera (sección Claude).` : enlace === "conf" ? `${dice}. Se prende en Configuración → Claude.` : dice;
+  caja.title = enlace === "claude" ? `${dice}. Toque para prenderlo en las etiquetas que quiera (sección Claude).` : enlace === "conf" ? `${dice}. Se prende en Sistema › Claude.` : dice;
 }
 window.pintarVigilante = pintarVigilante;
 
@@ -62,7 +62,7 @@ $("vigi-sw").addEventListener("change", async (ev) => {
     fallo(e);
   }
   pintarVigilante();
-  if (estado.vista === "configuracion" && estado.conf === "claude" && $("cl-vigilante")) cardVigilante($("cl-vigilante"));
+  if (enSistema() && estado.conf === "claude" && $("cl-vigilante")) cardVigilante($("cl-vigilante"));
 });
 pintarVigilante();
 // Solo lee la base (no gasta consultas a Claude).
@@ -118,7 +118,7 @@ window.interruptoresEtiquetas = async (volver) => {
       `<div class="row small mt vg-casillas" style="gap:14px">
         ${casillasClaude(e, s, "data-vg-claude", "data-vg-vigilante")}
         ${botonDesktop(e)}
-        ${s.prendido ? "" : '<span class="faint">(Claude no puede leer: se prende en Configuración → Claude)</span>'}
+        ${s.prendido ? "" : '<span class="faint">(Claude no puede leer: se prende en Sistema › Claude)</span>'}
       </div>
       <div class="small mt faint">Carpetas de referencia (lo de esta empresa o proyecto; Claude mira ahí primero):</div>${carpetasEtiqueta({ ...e, madre_id: null }, s)}`
     );

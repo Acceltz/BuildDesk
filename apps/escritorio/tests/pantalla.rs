@@ -266,3 +266,94 @@ fn el_claude_de_la_esquina_escapa_y_no_llama_a_claude() {
         );
     }
 }
+
+/// Versión 0.4.0: Correo y Sistema van en sus archivos (correo.js, sistema.js) después de app.js. Sistema está en
+/// pestañas: cada parte de la Configuración de antes está en una sola pestaña y tiene quién la pinte, todo
+/// `estado.conf = "…"` y `data-ir-conf="…"` nombra una parte que existe, y nadie mira ya `estado.vista ===
+/// "configuracion"` (Sistema son varias vistas: se pregunta con `enSistema()`).
+#[test]
+fn sistema_en_pestanas_sin_perder_ninguna_parte() {
+    let html = ui("index.html");
+    let pos = |a: &str| {
+        html.find(a)
+            .unwrap_or_else(|| panic!("index.html no carga {a}"))
+    };
+    for archivo in [
+        "src=\"correo.js\"",
+        "src=\"sistema.js\"",
+        "src=\"whatsapp_vista.js\"",
+    ] {
+        assert!(
+            pos("src=\"app.js\"") < pos(archivo),
+            "{archivo} va después de app.js"
+        );
+    }
+    assert!(pos("href=\"app.css\"") < pos("href=\"correo.css\""));
+    let sis = ui("sistema.js");
+    let tramo = |desde: &str| {
+        let t = &sis[sis.find(desde).unwrap()..];
+        let fin = [t.find("\n};"), t.find("\n];")]
+            .into_iter()
+            .flatten()
+            .min()
+            .unwrap();
+        t[..fin].to_string()
+    };
+    let partes = tramo("const secciones = [");
+    let partes: Vec<&str> = partes
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("[\""))
+        .map(|l| &l[..l.find('"').unwrap()])
+        .collect();
+    assert_eq!(
+        partes.len(),
+        12,
+        "las 12 partes de la Configuración de antes"
+    );
+    let pestanas = tramo("const PESTANAS_SISTEMA = [");
+    let pintan = tramo("const partesSistema = {");
+    for p in &partes {
+        let veces = pestanas.matches(&format!("[\"{p}\", ")).count();
+        assert_eq!(
+            veces, 1,
+            "la parte «{p}» debe estar en una sola pestaña de Sistema"
+        );
+        assert!(
+            pintan.contains(&format!("  {p}: ")),
+            "nadie pinta la parte «{p}»"
+        );
+    }
+    for v in ["sis-auditoria", "sis-usuarios", "sis-costos"] {
+        assert!(
+            pestanas.contains(&format!("[\"{v}\", ")),
+            "falta la pestaña {v}"
+        );
+    }
+    assert!(sis.contains("for (const nombre of [\"configuracion\", \"sistema\", \"config\"]) Object.defineProperty(ALIAS_VISTA"));
+    assert!(
+        ui("correo.js").contains(
+            "agregarPestana(\"correo\", \"radicados\", \"Radicados\", verEnConstruccion)"
+        )
+    );
+    for e in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui")).unwrap() {
+        let ruta = e.unwrap().path();
+        if ruta.extension().is_none_or(|x| x != "js") {
+            continue;
+        }
+        let js = std::fs::read_to_string(&ruta).unwrap();
+        let nombre = ruta.file_name().unwrap().to_string_lossy().to_string();
+        for p in citados(&js, "estado.conf = \"")
+            .into_iter()
+            .chain(citados(&js, "data-ir-conf=\""))
+        {
+            assert!(
+                partes.contains(&p),
+                "{nombre}: «{p}» no es una parte de Sistema"
+            );
+        }
+        assert!(
+            nombre == "sistema.js" || !js.contains("estado.vista === \"configuracion\""),
+            "{nombre} mira estado.vista === \"configuracion\": use enSistema()"
+        );
+    }
+}

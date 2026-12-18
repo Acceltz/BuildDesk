@@ -127,12 +127,15 @@ El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de 
   `data-ir` lleva a una vista que no existe.
 - **Pestañas dentro de una vista** (en píldora): `pildoras(caja, opciones, actual, alCambiar)`.
 - **Filtro «Contrato»** de arriba: `contratoFiltro()` ("" = todos); al cambiar se dispara `contrato-cambio` en
-  `document` y se vuelve a pintar la vista si está en `vistasConContrato` (hoy: Hoy, Correo, Contratos).
+  `document` y se vuelve a pintar la vista si está en `vistasConContrato` (hoy: Hoy, Correo, Contratos y WhatsApp › Chats).
 - **El Claude de la esquina** (`mensajeEsquina`): arma su mensaje con lo que ya hay (permisos pendientes, Por revisar,
   «¿Salió?», resumen de Hoy) y nunca llama a Claude; se pone al día con `programarEsquina()` (los mismos momentos que
   los contadores). El texto de otras personas va con `textContent` o `esc()`.
 - **El menú no se desplaza** (pedido del usuario): solo `.nav-lista` (las secciones) se desplaza si la ventana es baja;
   el pie (estados y Sistema) y la esquina quedan siempre a la vista.
+- **Correo** (`ui/correo.js`, comando `bandeja`): vistas de arriba, niveles P1-P4 con casillas y cuentas por contrato;
+  su «Contrato» es el mismo filtro de arriba (`ponerContrato`). **Sistema** (`ui/sistema.js`) son pestañas que juntan
+  las partes de antes (`estado.conf`; `ir("configuracion")` abre la pestaña de esa parte) y Auditoría (comando `auditoria`).
 - Clases del prototipo en `app.css`: `.card`, `.btn` (`.primary`, `.naranja`, `.sm`, `.fantasma`), `.pill`/`.st`
   (`.bad`, `.warn`, `.ok`, `.none`), `.info`, `.nota`, `.subtabs`, `.pildoras`, `.dt-views`, `.dt-bar`, `.dtw`,
   `.chipf`, `.kline`, `.side.OBRA`/`.side.INT`, `.construccion`. «Reducir movimiento» de Windows apaga las animaciones.

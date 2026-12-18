@@ -228,7 +228,7 @@ function usarEnDesktop(s, id) {
   cajon(
     `Claude Desktop solo con «${e.ruta || e.nombre}»`,
     `<p class="small">Así Claude Desktop tiene un conector de BuildDesk que <b>solo ve lo que tiene la etiqueta «${esc(e.ruta || e.nombre)}»</b>${e.madre_id ? " (no ve lo de su etiqueta madre ni lo de sus hermanas)" : sub ? " y sus subetiquetas" : ""}. Nunca ve lo Personal y no puede enviar nada.</p>
-    ${s.prendido ? "" : '<div class="info mb">Ahora Claude no puede leer BuildDesk: mientras no lo prenda en Configuración → Claude, este conector no ve nada.</div>'}
+    ${s.prendido ? "" : '<div class="info mb">Ahora Claude no puede leer BuildDesk: mientras no lo prenda en Sistema › Claude, este conector no ve nada.</div>'}
     <ol class="small">
       <li>En Claude Desktop, abra <b>Configuración → Desarrollador → Editar configuración</b>. Se abre la carpeta con el archivo <b>claude_desktop_config.json</b>: ábralo con el Bloc de notas.</li>
       <li>Si el archivo está vacío o solo tiene <code>{}</code>, cambie todo por el bloque de abajo. Si ya tiene <b>«mcpServers»</b>, copie solo la parte de <b>«${esc(k.nombre)}»</b> y péguela dentro de «mcpServers», separada de las demás con una coma.</li>
@@ -309,7 +309,7 @@ async function verClaude() {
   const c = s.cuenta;
   subtitulo(`Hoy: ${c.hoy} consultas`);
   if (!s.prendido) {
-    $("vista").innerHTML = `<div class="card">${vacio("claude", "Claude todavía no puede leer", "Para conversar con Claude sobre lo de trabajo, préndalo en Configuración → Claude.")}<div class="row" style="justify-content:center;padding-bottom:20px"><button class="btn primary" id="cf-conf">Ir a Configuración</button></div></div>`;
+    $("vista").innerHTML = `<div class="card">${vacio("claude", "Claude todavía no puede leer", "Para conversar con Claude sobre lo de trabajo, préndalo en Sistema › Claude.")}<div class="row" style="justify-content:center;padding-bottom:20px"><button class="btn primary" id="cf-conf">Ir a Sistema</button></div></div>`;
     $("cf-conf").addEventListener("click", () => ((estado.conf = "claude"), ir("configuracion")));
     return;
   }
@@ -317,7 +317,7 @@ async function verClaude() {
   // Versión 3.5: las subetiquetas con sangría; su Claude va con el de la madre; cada una con sus carpetas.
   const etiquetas = s.etiquetas.length
     ? s.etiquetas.map((e) => `<div class="fopt small" style="${e.madre_id ? "padding-left:22px" : ""}"><span>${esc(enLista(e))}</span><span class="row" style="gap:10px">${casillasClaude(e, s, "data-etiqueta", "data-vigilante", true)}</span></div>${carpetasEtiqueta(e, s)}<div style="padding-left:${e.madre_id ? 30 : 8}px">${botonDesktop(e)}</div>`).join("")
-    : `<p class="small faint" style="padding:0 8px">Todavía no hay etiquetas. Se crean en Configuración → Etiquetas.</p>`;
+    : `<p class="small faint" style="padding:0 8px">Todavía no hay etiquetas. Se crean en Sistema › Etiquetas.</p>`;
   $("vista").innerHTML = `
     <div class="mail dos" style="min-height:0;flex:1">
       <div class="mlist" id="cf-lista">

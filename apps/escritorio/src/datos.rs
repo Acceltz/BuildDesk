@@ -27,7 +27,11 @@ pub mod acciones;
 /// Versión 3.7: los archivos de WhatsApp (bajar solos, qué ocupa cada chat, borrar), los avisos de Windows y el
 /// correo con formato.
 pub mod archivos;
+/// Versión 0.4.0: Sistema › Auditoría (solo leer).
+pub mod auditoria;
 pub mod avisos;
+/// Versión 0.4.0: Correo › Bandeja (vistas, niveles y números).
+pub mod bandeja;
 pub mod borrar;
 pub mod cable;
 /// Versión 3.3: la foto de perfil de cada chat y «Claude puede leer este chat».
@@ -347,6 +351,8 @@ pub async fn correos(d: &Datos, f: FiltroCorreo) -> R<Vec<FilaCorreo>> {
                 Some(false) => consultas::Hechos::PorHacer,
             },
             para_hoy: None,
+            prioridades: None,
+            vista: None,
             limite: f.limite.unwrap_or(300).clamp(1, 100_000),
         },
     )

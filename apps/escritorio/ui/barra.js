@@ -13,10 +13,10 @@ const barra = { abierta: localStorage.getItem(barraGuardada) !== "0" };
 estado.whatsapp.claude = barra.abierta; // el panel del chat (app.js) sigue a la barra
 
 // Las secciones donde la barra no se muestra.
-const sinBarra = () => estado.vista === "claude" || estado.vista === "configuracion";
+const sinBarra = () => estado.vista === "claude" || enSistema(); // sistema.js (0.4.0: Sistema en pestañas)
 
 function alternarBarra() {
-  if (estado.vista === "configuracion") return;
+  if (enSistema()) return;
   barra.abierta = !barra.abierta;
   localStorage.setItem(barraGuardada, barra.abierta ? "1" : "0");
   estado.whatsapp.claude = barra.abierta;
@@ -38,7 +38,7 @@ function pintarBarra() {
   const ver = barra.abierta && !sinBarra();
   document.body.classList.toggle("con-barra", ver);
   $("barra-boton")?.classList.toggle("tonal", barra.abierta);
-  if ($("barra-boton")) $("barra-boton").style.display = estado.vista === "configuracion" ? "none" : "";
+  if ($("barra-boton")) $("barra-boton").style.display = enSistema() ? "none" : "";
   $("w-claude-ver")?.classList.toggle("tonal", barra.abierta); // el botón «Claude» del chat abierto
   if (!ver) {
     caja.innerHTML = "";
@@ -59,7 +59,7 @@ async function pintarBarraOrquestador(caja) {
   if (barra.lee === undefined) barra.lee = await pedir("config").then((c) => c.claude.leer).catch(() => undefined);
   if (!barra.lee) {
     caja.innerHTML = `<div class="claude-panel" style="display:flex"><div class="cl-cab">${ico("claude")}<b>Claude</b><span class="grow"></span><button class="btn sm fantasma" id="bc-cerrar" title="Cerrar (Ctrl+J)">×</button></div>
-      <div class="cl-cuerpo">${vacio("claude", "Claude todavía no puede leer", "Para conversar con Claude sobre lo de trabajo, préndalo en Configuración → Claude.")}<div class="row" style="justify-content:center"><button class="btn primary" id="bc-conf">Ir a Configuración</button></div></div></div>`;
+      <div class="cl-cuerpo">${vacio("claude", "Claude todavía no puede leer", "Para conversar con Claude sobre lo de trabajo, préndalo en Sistema › Claude.")}<div class="row" style="justify-content:center"><button class="btn primary" id="bc-conf">Ir a Sistema</button></div></div></div>`;
     $("bc-cerrar").addEventListener("click", alternarBarra);
     $("bc-conf").addEventListener("click", () => ((estado.conf = "claude"), ir("configuracion")));
     return;
