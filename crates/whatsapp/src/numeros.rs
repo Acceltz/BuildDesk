@@ -27,18 +27,34 @@ pub fn telefono_de(jid: &str) -> Option<String> {
         None => jid,
     };
     let usuario = usuario.split_once(':').map_or(usuario, |(u, _)| u);
-    (!usuario.is_empty() && usuario.chars().all(|c| c.is_ascii_digit())).then(|| usuario.to_string())
+    (!usuario.is_empty() && usuario.chars().all(|c| c.is_ascii_digit()))
+        .then(|| usuario.to_string())
 }
 
 #[cfg(test)]
 #[test]
 fn el_telefono_sale_igual_de_cualquier_forma_del_chat() {
     let t = |j| telefono_de(j);
-    assert_eq!(t("573000000001@s.whatsapp.net").as_deref(), Some("573000000001"));
-    assert_eq!(t("573000000001@s.whatsapp.net/573000000009").as_deref(), Some("573000000001"));
-    assert_eq!(t("573000000001:12@s.whatsapp.net").as_deref(), Some("573000000001"));
+    assert_eq!(
+        t("573000000001@s.whatsapp.net").as_deref(),
+        Some("573000000001")
+    );
+    assert_eq!(
+        t("573000000001@s.whatsapp.net/573000000009").as_deref(),
+        Some("573000000001")
+    );
+    assert_eq!(
+        t("573000000001:12@s.whatsapp.net").as_deref(),
+        Some("573000000001")
+    );
     assert_eq!(t("573000000001").as_deref(), Some("573000000001"));
-    for no in ["100000000000001@lid", "120000000000000001@g.us", "importado:abc", "", "@s.whatsapp.net"] {
+    for no in [
+        "100000000000001@lid",
+        "120000000000000001@g.us",
+        "importado:abc",
+        "",
+        "@s.whatsapp.net",
+    ] {
         assert_eq!(t(no), None, "«{no}»");
     }
 }

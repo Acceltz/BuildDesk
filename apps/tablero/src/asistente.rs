@@ -29,9 +29,7 @@ pub mod terminal;
 mod vigilancia;
 pub mod vigilante;
 pub use nota::{Nota, nota, poner_nota};
-pub use programa::{
-    Programa, buscar as buscar_programa, desde_archivo, version,
-};
+pub use programa::{Programa, buscar as buscar_programa, desde_archivo, version};
 pub use vigilancia::{
     Alerta, alertas_chat, no_confiable, nombre_seguro, parece_orden_a_ia, revisar_alertas,
     sin_alertas,

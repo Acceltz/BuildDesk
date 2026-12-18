@@ -261,6 +261,121 @@ mod pruebas {
         assert_eq!(quedan, 0);
     }
 
+    /// 0.4.3 (0046): una base de la 0.4.2 (hasta la 0042) con datos inventados migra sin perder nada. Claude ya no ve
+    /// lo de « Personal » (con espacios) ni de sus subetiquetas, ni el Claude de esas etiquetas existe; lo pedido a
+    /// mano con «Bajar» pasa a su columna; la auditoría queda sin las dos columnas que nunca se usaron.
+    #[tokio::test]
+    async fn una_base_de_la_0042_migra_a_la_limpieza() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(42, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+             VALUES ('k', ?1, 'yo@propia.example', 'gmail', 'k', 'x')",
+            "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id) VALUES
+                 ('per', ?1, ' Personal ', 'x', NULL), ('fam', ?1, 'Familia', 'x', 'per'),
+                 ('obra', ?1, 'Obra', 'x', NULL)",
+            "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, asunto, texto,
+                                  ruta_eml, hilo, fecha, creado) VALUES
+                 ('c-per', ?1, 'k', 'm1', 'recibidos', 'tia@familia.example', 'Hola', 'x', 'x', 'h1', 'x', 'x'),
+                 ('c-hilo', ?1, 'k', 'm2', 'enviados', 'yo@propia.example', 'Re: Hola', 'x', 'x', 'h1', 'x', 'x'),
+                 ('c-fam', ?1, 'k', 'm3', 'recibidos', 'primo@familia.example', 'Fin', 'x', 'x', 'h2', 'x', 'x'),
+                 ('c-obra', ?1, 'k', 'm4', 'recibidos', 'ing@obra.example', 'Acta', 'x', 'x', 'h3', 'x', 'x')",
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, es_grupo, marca, creado) VALUES
+                 ('w-per', ?1, '573000000001@s.whatsapp.net', 0, 'trabajo', 'x'),
+                 ('w-fam', ?1, '573000000002@s.whatsapp.net', 0, 'trabajo', 'x'),
+                 ('w-obra', ?1, '120000000000000001@g.us', 1, 'trabajo', 'x')",
+            "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado) VALUES
+                 (?1, 'per', 'correo', 'c-per', 'manual', 'x'), (?1, 'fam', 'correo', 'c-fam', 'manual', 'x'),
+                 (?1, 'per', 'wa_chat', 'w-per', 'manual', 'x'), (?1, 'fam', 'wa_chat', 'w-fam', 'manual', 'x'),
+                 (?1, 'obra', 'wa_chat', 'w-obra', 'manual', 'x')",
+            "INSERT INTO claude_etiquetas (organizacion_id, etiqueta_id, prendida) VALUES
+                 (?1, 'per', 'x'), (?1, 'obra', 'x')",
+            "INSERT INTO claude_vigilante_etiquetas (organizacion_id, etiqueta_id, prendida) VALUES
+                 (?1, 'per', 'x'), (?1, 'obra', 'x')",
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+             VALUES ('m', ?1, 'w-obra', 'M', '573000000003', 0, '2026-01-03', '', 'image', 'x')",
+            "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, ruta, a_pedido, intentos, proximo)
+             VALUES ('a-mano', ?1, 'm', 'a.jpg', 'image', 'whatsapp/a.jpg', 0, 0, '2000-01-01T00:00:00Z'),
+                    ('a-solo', ?1, 'm', 'b.jpg', 'image', 'whatsapp/b.jpg', 1, 0, NULL)",
+            "INSERT INTO auditoria (id, organizacion_id, fecha, actor, accion, objeto_tipo, objeto_id, detalle)
+             VALUES ('au', ?1, '2026-01-01', 'usuario', 'prueba', 'correo', 'c-obra', 'de antes')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let ids = |sql: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, String>(sql)
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap()
+            }
+        };
+        assert_eq!(
+            ids("SELECT id FROM claude_correos ORDER BY id").await,
+            ["c-obra"]
+        );
+        assert_eq!(
+            ids("SELECT id FROM claude_chats ORDER BY id").await,
+            ["w-obra"]
+        );
+        assert_eq!(
+            ids("SELECT etiqueta_id FROM claude_etiquetas_activas").await,
+            ["obra"]
+        );
+        assert_eq!(
+            ids("SELECT etiqueta_id FROM claude_vigilante_activas").await,
+            ["obra"]
+        );
+        let a_mano: Vec<(String, bool, Option<String>)> =
+            sqlx::query_as("SELECT id, pedido_a_mano, proximo FROM wa_adjuntos ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            a_mano,
+            [
+                ("a-mano".into(), true, None),
+                ("a-solo".into(), false, None)
+            ]
+        );
+        let columnas = ids("SELECT name FROM pragma_table_info('auditoria') ORDER BY cid").await;
+        assert_eq!(
+            columnas,
+            [
+                "id",
+                "organizacion_id",
+                "fecha",
+                "actor",
+                "accion",
+                "detalle"
+            ]
+        );
+        assert_eq!(
+            ids("SELECT detalle FROM auditoria").await,
+            ["de antes"],
+            "lo anotado se queda"
+        );
+        // La auditoría sigue sin dejarse cambiar.
+        assert!(
+            sqlx::query("UPDATE auditoria SET detalle = 'x'")
+                .execute(&pool)
+                .await
+                .is_err()
+        );
+    }
+
     /// Versión 3 de punta a punta: una base como la de main (hasta la 0021, con chats, lo juntado, una conversación de
     /// Claude abierta y respuestas de reglas) migra hasta la última sin error y sin perder nada.
     #[tokio::test]
@@ -295,14 +410,15 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 42,
+            ultima, 46,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
              0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato, \
              0034 el agente de una lista, 0035 la cola de envío de las listas, \
              0036 lo que Claude leyó de los archivos, 0037 la cola ante un contacto nuevo y de quién es cada resumen, 0038 listas desde documentos y «Sale desde», 0039 la cola ante el WhatsApp mirado, \
              0040 las acciones que el orquestador le pide al usuario, 0041 la clave para abrir, \
-             0042 «reabrir sin pedir la clave» atado al BuildDesk que se reabre"
+             0042 «reabrir sin pedir la clave» atado al BuildDesk que se reabre, (0043-0045 de la 0.4.3), \
+             0046 la limpieza (Personal en las vistas, «Bajar» pedido a mano, columnas sin uso)"
         );
         // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
         let (archivos, silenciado): (Option<String>, bool) =

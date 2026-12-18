@@ -1074,6 +1074,9 @@ pub struct Vista {
     pub dudosos: Vec<Linea>,
     /// Lo último que salió, falló o se canceló.
     pub ultimos: Vec<Linea>,
+    /// La espera más larga que se puede poner entre dos mensajes, en minutos (`nucleo::config::ESPERA_MAXIMA`): la
+    /// pantalla la toma de aquí para no tenerla escrita dos veces (0.4.3).
+    pub espera_tope: u32,
 }
 
 const LINEA: &str = "SELECT c.id, c.lista_id, COALESCE(l.nombre, '') AS lista, c.nombre, c.canal, c.destino, c.estado,
@@ -1152,6 +1155,7 @@ pub async fn vista(
         ultimo,
         dudosos,
         ultimos,
+        espera_tope: nucleo::config::ESPERA_MAXIMA,
     })
 }
 

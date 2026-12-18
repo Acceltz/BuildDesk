@@ -204,7 +204,7 @@ pub async fn borrar_de_chat(d: &Datos, f: &Filtro) -> R<Libera> {
                 .map_err(texto)?;
         sqlx::query(
             "UPDATE wa_adjuntos SET huella = NULL, borrado = ?, a_pedido = 1, error = NULL, intentos = 0,
-                 proximo = NULL
+                 proximo = NULL, pedido_a_mano = 0
              WHERE id = ?",
         )
         .bind(&ahora)

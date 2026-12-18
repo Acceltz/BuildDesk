@@ -107,11 +107,9 @@ async function colaEstado(caja) {
 }
 
 // El horario: se escribe una vez (no se borra lo que el usuario está escribiendo cuando se pone al día lo de arriba).
-// La espera más larga entre dos mensajes, en minutos: la misma de Rust (nucleo::config::ESPERA_MAXIMA), que la vuelve
-// a revisar al guardar. Aquí solo para decirlo antes en palabras.
-const COLA_ESPERA_TOPE = 240;
-
-function colaHorario(caja, h) {
+// `tope`: la espera más larga entre dos mensajes, en minutos; viene de Rust (nucleo::config::ESPERA_MAXIMA, en
+// cola_vista), que la vuelve a revisar al guardar. Aquí solo para decirlo antes en palabras.
+function colaHorario(caja, h, tope) {
   const dias = [
     ["semana", "Lunes a viernes"],
     ["sabado", "Sábado"],
@@ -122,7 +120,7 @@ function colaHorario(caja, h) {
     <p class="small muted">La hora de este computador. Deje las dos horas vacías para que ese día no salga nada.</p>
     <div class="cola-horario">
       ${dias.map(([k, t]) => `<span>${t}</span><span class="small">de</span><input type="time" data-cola-desde="${k}" value="${esc(h[k][0] || "")}"><span class="small">a <input type="time" data-cola-hasta="${k}" value="${esc(h[k][1] || "")}"></span>`).join("")}
-      <span>Espera entre mensajes</span><span class="small">de</span><input type="number" min="1" max="${COLA_ESPERA_TOPE}" id="cola-min" value="${h.espera_minima}"><span class="small">a <input type="number" min="1" max="${COLA_ESPERA_TOPE}" id="cola-max" value="${h.espera_maxima}"> minutos, al azar</span>
+      <span>Espera entre mensajes</span><span class="small">de</span><input type="number" min="1" max="${tope}" id="cola-min" value="${h.espera_minima}"><span class="small">a <input type="number" min="1" max="${tope}" id="cola-max" value="${h.espera_maxima}"> minutos, al azar</span>
     </div>
     <p class="small muted">WhatsApp no dice cuántos mensajes son seguros: muchos chats nuevos seguidos, mensajes casi iguales o que alguien lo reporte pueden hacer que suspendan el número. El horario y la espera al azar ayudan a que se vea como una persona escribiendo. Si WhatsApp da una señal rara, la cola se frena sola.</p>
     <div class="row mt"><span class="grow"></span><button class="btn primary" id="cola-guardar">Guardar horario</button></div>`;
@@ -144,8 +142,8 @@ function colaHorario(caja, h) {
       const [a, b] = horario[k];
       if (horario[k].length && (!a || !b || a >= b)) return aviso(`${t}: ponga las dos horas, la primera antes que la segunda (o deje las dos vacías).`, true);
     }
-    if (!(horario.espera_minima >= 1 && horario.espera_minima <= horario.espera_maxima && horario.espera_maxima <= COLA_ESPERA_TOPE)) {
-      return aviso(`La espera va de 1 a ${COLA_ESPERA_TOPE} minutos, y el primer número no puede ser mayor que el segundo.`, true);
+    if (!(horario.espera_minima >= 1 && horario.espera_minima <= horario.espera_maxima && horario.espera_maxima <= tope)) {
+      return aviso(`La espera va de 1 a ${tope} minutos, y el primer número no puede ser mayor que el segundo.`, true);
     }
     boton.disabled = true;
     try {
@@ -168,7 +166,8 @@ window.colaEnvio = async function colaEnvio(caja) {
   const estado = caja.querySelector("#cola-estado");
   try {
     await colaEstado(estado);
-    colaHorario(caja.querySelector("#cola-horario"), (await pedir("cola_vista")).horario);
+    const v = await pedir("cola_vista");
+    colaHorario(caja.querySelector("#cola-horario"), v.horario, v.espera_tope);
   } catch (e) {
     estado.innerHTML = `<div class="error">No se pudo ver la cola de envío: ${esc(e)}</div>`;
     return;

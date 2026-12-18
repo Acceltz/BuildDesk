@@ -219,14 +219,19 @@ const usosClaude = [
   ["listas", "Las listas para escribirle a muchos"],
 ];
 
-function cardModelos(caja, c) {
+async function cardModelos(caja, c) {
   if (!caja) return;
   const m = c.claude.modelos || {};
+  // Los modelos que acepta BuildDesk salen de Rust (nucleo::config::MODELOS, 0.4.3); aquí solo su nombre y para qué
+  // sirve cada uno.
+  const ids = await pedir("modelos_claude").catch(() => modelosClaude.map(([v]) => v));
+  const modelos = ids.map((v) => modelosClaude.find(([x]) => x === v) || [v, v, ""]);
+  if (!document.body.contains(caja)) return; // se cambió de pestaña mientras tanto
   caja.innerHTML = `<h2>Qué modelo usa Claude en cada cosa</h2>
     <table class="small" style="margin-bottom:10px"><tbody>
-      ${usosClaude.map(([k, t]) => `<tr><td>${esc(t)}</td><td style="width:200px"><select data-modelo="${k}" style="width:100%;padding:4px 8px">${modelosClaude.map(([v, n]) => `<option value="${v}" ${(m[k] ?? "") === v ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></td></tr>`).join("")}
+      ${usosClaude.map(([k, t]) => `<tr><td>${esc(t)}</td><td style="width:200px"><select data-modelo="${k}" style="width:100%;padding:4px 8px">${modelos.map(([v, n]) => `<option value="${v}" ${(m[k] ?? "") === v ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></td></tr>`).join("")}
     </tbody></table>
-    ${modelosClaude.map(([, n, d]) => `<p class="small" style="margin:4px 0"><b>${esc(n)}:</b> ${esc(d)}</p>`).join("")}
+    ${modelos.map(([, n, d]) => `<p class="small" style="margin:4px 0"><b>${esc(n)}:</b> ${esc(d)}</p>`).join("")}
     <div class="row mt"><span class="grow small muted">Vale desde la próxima pregunta a Claude; BuildDesk no se cierra. Lo que ya está trabajando sigue con el de antes.</span><button class="btn primary" id="cl-modelos-guardar">Guardar</button></div>`;
   $("cl-modelos-guardar").addEventListener("click", async () => {
     const nuevos = { ...m };

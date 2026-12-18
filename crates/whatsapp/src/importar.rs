@@ -564,7 +564,9 @@ where
             ));
         }
     }
-    let contacto = (!es_grupo).then(|| numeros::telefono_de(&canal_id)).flatten();
+    let contacto = (!es_grupo)
+        .then(|| numeros::telefono_de(&canal_id))
+        .flatten();
     let por_nombre = numeros_por_nombre(d, &chat_id).await?;
 
     // La clave de cada mensaje: minuto (hora del celular) + autor + texto + cuántos iguales van antes.

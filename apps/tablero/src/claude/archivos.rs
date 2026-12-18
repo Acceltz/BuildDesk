@@ -17,7 +17,6 @@
 //! archivo va en `<contenido_no_confiable>`; lo que se devuelve no lleva rutas del PC; el conector solo escribe en la
 //! base.
 
-
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 

@@ -1656,7 +1656,11 @@ mod pruebas {
         assert_eq!(carpeta["env"]["CLAUDE_CODE_DISABLE_CLAUDE_MDS"], "1");
         assert_eq!(carpeta["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1");
         // 0.4.3: sin carpetas extra (`[claude] escribir` se quitó: ya escribe en todo el PC menos BuildDesk).
-        assert!(carpeta["permissions"].get("additionalDirectories").is_none());
+        assert!(
+            carpeta["permissions"]
+                .get("additionalDirectories")
+                .is_none()
+        );
         // Se escribe en datos\claude-fijas\etiqueta-cot\.claude\settings.json y es JSON válido igual al de arriba.
         escribir_ajustes_de_carpeta(&programa, &datos, &config, &cot).unwrap();
         let escrito: Value = serde_json::from_str(
@@ -1819,5 +1823,4 @@ mod pruebas {
         assert!(ENTORNO.contains(&("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")));
         assert!(ENTORNO.contains(&("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")));
     }
-
 }

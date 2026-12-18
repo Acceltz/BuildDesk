@@ -63,7 +63,9 @@ vendor/           whisper-rs-sys con su arreglo (09-licencias)
 docs/contexto/    00-LEEME-PRIMERO (estado e historia), 08-decisiones, 09-licencias, 10-microsoft-365
 
 crates/pruebas    solo para las pruebas: ::pruebas::carpeta()
-crates/nucleo     lo común: carpeta.rs (datos\ y datos\temporal), config.rs (config.toml), claves.rs (DPAPI), base.rs
+crates/nucleo     lo común: carpeta.rs (datos\ y datos\temporal; `dentro`, la única revisión de «¿esta ruta de la base
+                  queda dentro de datos?»), texto.rs (`plano`/`simple`: la única forma de quitar tildes, «Muñoz» =
+                  «Munoz»; `invisible`), config.rs (config.toml), claves.rs (DPAPI), base.rs
                   (tablero.db) y migraciones/, respaldo.rs, registro.rs, dias_habiles.rs (con festivos; `Calendario`
                   es la única cuenta de días hábiles), disco.rs (espacio libre; `tamano`), etiquetas.rs (y sus
                   reglas; `ES_PERSONAL_SQL`, «Personal» igual en toda consulta), busqueda.rs (FTS5), personas.rs
@@ -125,7 +127,8 @@ El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de 
 - **Ayudas comunes** (app.js, sistema.js; no repetirlas): `irAlChat(id, extra)` abre un chat sin filtros que lo
   escondan; `irSistema(parte)` abre una parte de Sistema; `guardarConfig(cambiar)` guarda config.toml sobre la config
   de ese momento (nunca una copia vieja: otros ajustes se guardan por su lado); `tamano(bytes)` («1,5 MB», la regla
-  de `nucleo::disco::tamano`); `diaLargo(fecha)` (un «AAAA-MM-DD» sin correrse un día); `esPersonal(nombre)`.
+  de `nucleo::disco::tamano`); `diaLargo(fecha)` (un «AAAA-MM-DD» sin correrse un día); `esPersonal(nombre)`; `sinAcentos(texto)` (marco.js: todo
+  buscador de la pantalla compara con ella, «José» = «Jose»).
 - **Un solo botón de Claude por pestaña** (n.º 706): si dos abren Claude para lo mismo, queda el más a la vista.
 - **Hoy y Contratos** (`ui/hoy.js`, `ui/contratos.js`, `ui/hoy.css`; van entre marco.js y app.js): Hoy es la tabla
   de pendientes (comando `hoy_tabla`, `src/datos/hoy.rs`), con Por revisar y Avisos a obra en píldoras; Contratos ›
@@ -214,8 +217,8 @@ La familia whatsapp-rust sale de git en un commit fijo (por qué y cuándo volve
 Para otro canal: escribir otro `impl Canal` (chats, mensajes desde una fecha, archivo de un mensaje). `chats.rs`,
 `sincronizar.rs`, la base y los comandos no cambian; `tests/sincronizar.rs` usa un canal en memoria.
 El conector viejo (whatsapp-mcp) ya no existe: lo que trajo a la base se queda (`wa_mensajes.origen`) y un
-`config.toml` viejo con `carpeta_conector` abre igual (la línea se ignora). Falta solo que el usuario quite «Claude
-PC» del celular. El motor: presencia manual; solo envía por `motor::enviar`, que se llama desde `tablero::envio`.
+`config.toml` viejo con `carpeta_conector` abre igual (la línea se ignora). El usuario quitó «Claude PC» del
+celular el 2026-12-18. El motor: presencia manual; solo envía por `motor::enviar`, que se llama desde `tablero::envio`.
 Sus sesiones (`datos\whatsapp\motor\*.db`) guardan llaves: nunca a pruebas ni al repositorio. Para probar la ventana
 con el motor, solo mirar el QR; nunca vincular un número real en una prueba.
 

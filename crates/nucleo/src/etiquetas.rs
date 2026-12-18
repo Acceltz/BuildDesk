@@ -347,6 +347,11 @@ pub async fn borrar_regla(pool: &SqlitePool, org: &str, id: &str) -> Resultado<(
     aplicar(pool, org).await.map(drop)
 }
 
+/// Los destinatarios de un correo (`c.para`, «a@x.example, Tía <b@y.example>») como «,a@x.example,tía,b@y.example,»:
+/// así una dirección o un dominio se buscan exactos, entre comas.
+const PARA_SQL: &str = "(',' || REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(LOWER(COALESCE(c.para, '')), ' ', ','), ';', ','),
+                         '<', ','), '>', ','), char(9), ',') || ',')";
+
 /// Aplica todas las reglas a todos los correos guardados. Lo que ya tenía la etiqueta no se repite y lo que el
 /// usuario le quitó a mano no la vuelve a recibir.
 /// Devuelve cuántas etiquetas nuevas puso.
@@ -354,9 +359,10 @@ pub async fn aplicar(pool: &SqlitePool, org: &str) -> Resultado<u64> {
     let ahora = ahora();
     let mut puestas = 0;
     // Remitente exacto o dominio (también subdominios), sin importar mayúsculas. En lo enviado se mira a quién iba:
-    // lo que el usuario le escribe a un contacto personal también es personal.
-    // shortcut: en enviados es «contiene» (familia.example también toca familia.example.co), basta para reglas a mano.
-    puestas += sqlx::query(
+    // lo que el usuario le escribe a un contacto personal también es personal. Versión 0.4.3: también ahí la
+    // dirección o el dominio exactos (antes «contiene»: familia.example tocaba familia.example.co y
+    // ana@x.example tocaba juana@x.example). `para` se mira como «,dir1,dir2,» (sin nombres ni <>).
+    puestas += sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT OR IGNORE INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
          SELECT r.organizacion_id, r.etiqueta_id, 'correo', c.id, 'regla', ?
          FROM etiqueta_reglas r JOIN correos c ON c.organizacion_id = r.organizacion_id
@@ -364,12 +370,13 @@ pub async fn aplicar(pool: &SqlitePool, org: &str) -> Resultado<u64> {
              (r.tipo = 'remitente' AND LOWER(c.remitente) = LOWER(r.valor))
           OR (r.tipo = 'dominio' AND (LOWER(c.remitente) LIKE '%@' || LOWER(r.valor)
                                    OR LOWER(c.remitente) LIKE '%.' || LOWER(r.valor)))
-          OR (c.carpeta = 'enviados' AND r.tipo = 'remitente' AND INSTR(LOWER(c.para), LOWER(r.valor)) > 0)
+          OR (c.carpeta = 'enviados' AND r.tipo = 'remitente' AND INSTR({PARA}, ',' || LOWER(r.valor) || ',') > 0)
           OR (c.carpeta = 'enviados' AND r.tipo = 'dominio'
-              AND (INSTR(LOWER(c.para), '@' || LOWER(r.valor)) > 0 OR INSTR(LOWER(c.para), '.' || LOWER(r.valor)) > 0)))
+              AND (INSTR({PARA}, '@' || LOWER(r.valor) || ',') > 0 OR INSTR({PARA}, '.' || LOWER(r.valor) || ',') > 0)))
            AND NOT EXISTS (SELECT 1 FROM etiquetas_quitadas q WHERE q.etiqueta_id = r.etiqueta_id
                              AND q.objeto_tipo = 'correo' AND q.objeto_id = c.id)",
-    )
+        PARA = PARA_SQL
+    )))
     .bind(&ahora)
     .bind(org)
     .execute(pool)
@@ -685,6 +692,9 @@ mod pruebas {
         for (id, para) in [
             ("e1", "Tía <tia@familia.example>"),
             ("e2", "ing@obra.example"),
+            // 0.4.3: el dominio y la dirección exactos, no «contiene».
+            ("e3", "ventas@familia.example.co, juana@obra.example"),
+            ("e4", "x@otra.example; ana@obra.example"),
         ] {
             sqlx::query("INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, para, ruta_eml, fecha, creado) VALUES (?, ?, 'k', ?, 'enviados', 'yo@empresa.example', ?, 'x', '2026-12-02T00:00:00Z', '2026-12-02')")
                 .bind(id).bind(ORG).bind(id).bind(para)
@@ -695,6 +705,11 @@ mod pruebas {
             .await
             .unwrap();
         assert_eq!(con(&pool, "Personal").await, ["c3", "e1"]);
+        let ana = crear(&pool, ORG, "Ana").await.unwrap();
+        agregar_regla(&pool, ORG, &ana, "remitente", "ana@obra.example")
+            .await
+            .unwrap();
+        assert_eq!(con(&pool, "Ana").await, ["e4"]);
     }
 
     #[tokio::test]

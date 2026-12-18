@@ -13,7 +13,11 @@ const LLAVE_SESION: &str = "llave-de-sesion-inventada-777";
 async fn llena(raiz: &Path) -> Carpeta {
     let carpeta = Carpeta::en(raiz).unwrap();
     let mut config = Config::de_fabrica();
-    config.respaldo.copia_externa = raiz.join("no-esta-en-este-pc").join("usb").display().to_string();
+    config.respaldo.copia_externa = raiz
+        .join("no-esta-en-este-pc")
+        .join("usb")
+        .display()
+        .to_string();
     config.guardar(&carpeta.config()).unwrap();
     let s = crate::sesion::abrir(carpeta.clone(), "prueba")
         .await
