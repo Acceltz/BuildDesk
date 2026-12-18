@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use chrono::Local;
 use nucleo::config::{Cola, Config};
-use tablero::envio::cola::{self, EnCola, Vista};
+use tablero::envio::cola::{self, EnCola, Encolado, Vista};
 
 use super::{Datos, R};
 
@@ -24,8 +24,9 @@ pub async fn vista(d: &Datos) -> R<Vista> {
         .map_err(en_palabras)
 }
 
-/// «Enviar poco a poco» de una lista: pone en la cola sus mensajes aprobados. Devuelve cuántos quedaron.
-pub async fn encolar_lista(d: &Datos, lista_id: &str) -> R<usize> {
+/// «Enviar poco a poco» de una lista: pone en la cola sus mensajes aprobados. Devuelve cuántos quedaron y los que no
+/// entraron con el porqué (n.º 533).
+pub async fn encolar_lista(d: &Datos, lista_id: &str) -> R<Encolado> {
     cola::encolar_lista(&d.pool, &d.config, lista_id)
         .await
         .map_err(en_palabras)
@@ -123,8 +124,8 @@ mod pruebas {
     async fn encolar_ver_pausar_seguir_y_cancelar() {
         let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
-        assert_eq!(encolar_lista(&d, "l1").await.unwrap(), 2);
-        assert_eq!(encolar_lista(&d, "l1").await.unwrap(), 0);
+        assert_eq!(encolar_lista(&d, "l1").await.unwrap().puestas, 2);
+        assert_eq!(encolar_lista(&d, "l1").await.unwrap().puestas, 0);
         assert!(encolar_lista(&d, "otra").await.is_err());
         let v = vista(&d).await.unwrap();
         assert!(!v.prendido, "el envío viene apagado");
@@ -220,17 +221,30 @@ mod pruebas {
         );
         let hoy = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
         let cal = nucleo::dias_habiles::Calendario::colombia(2026..=2026);
-        let n = tablero::listas::recordatorios(&d.pool, d.org(), "l1", &cal, hoy)
-            .await
-            .unwrap();
+        let n = tablero::listas::recordatorios(
+            &d.pool,
+            d.org(),
+            "l1",
+            &cal,
+            hoy,
+            &tablero::listas::ChatsPorNumero::leer(&d.pool, d.org())
+                .await
+                .unwrap(),
+        )
+        .await
+        .unwrap();
         assert_eq!(n, 1);
-        assert_eq!(encolar_lista(&d, "l1").await.unwrap(), 0, "falta aprobarlo");
+        assert_eq!(
+            encolar_lista(&d, "l1").await.unwrap().puestas,
+            0,
+            "falta aprobarlo"
+        );
         sqlx::query("UPDATE lista_filas SET estado = 'listo' WHERE id = 'f1'")
             .execute(&d.pool)
             .await
             .unwrap();
         assert_eq!(
-            encolar_lista(&d, "l1").await.unwrap(),
+            encolar_lista(&d, "l1").await.unwrap().puestas,
             1,
             "solo el recordatorio"
         );

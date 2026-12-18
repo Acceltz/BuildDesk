@@ -3593,3 +3593,98 @@ conector solo daba el nombre del archivo; los archivos están en `datos\`, que C
 532. *Versión 3.8.* **Dos `ui/cola.js`.** La de las preguntas a Claude en cola se llama `ui/preguntas.js`; `ui/cola.js`
     es la del envío poco a poco. Una revisión de los nombres de arriba de todos los `ui/*.js` no encontró otro choque
     (dos archivos con la misma función o constante se romperían al cargar la pantalla).
+
+533. *Versión 3.8, revisión.* **«WhatsApp nuevo» sale solo a un número que sirve, y la pantalla lo muestra.** Antes,
+    sin un WhatsApp revisado, la cola tomaba el primer teléfono: un fijo «601 234 5678» salía a +60 (Malasia), y lo
+    mismo con `whatsapp = ""` (se miró y no tiene). Ahora (`listas::numero_whatsapp`): el número que se revisó que
+    tiene WhatsApp; si no se revisó, a lo sumo un celular de Colombia (12 dígitos que empiezan por 573, la regla de
+    `revisar_whatsapp`); si se revisó y no tiene, ninguno. Sin número la fila no entra en la cola y el aviso de
+    «Enviar poco a poco» dice quién no entró y por qué (`Encolado.fuera`). El selector del camino no ofrece «WhatsApp
+    nuevo» sin un número válido (`camino_fila` lo niega también), y cada fila muestra el número o la dirección exacta a
+    la que sale su mensaje (`FilaVista.destino`, de `envio::cola::destinos`), o «Sin a dónde enviarlo».
+
+534. *Versión 3.8, revisión.* **Justo antes de mandar, el destino se compara con la fila de ahora.** La cola vuelve a
+    leer la fila y calcula su destino; si la fila ya no está lista, su mensaje cambió o el destino no es el que se
+    puso en la cola (por ejemplo, el chat que ya existía cambió de número), se cancela con «Se cambió el contacto;
+    vuelva a enviar.» y no sale. El paso a «enviando» es una sola orden (`UPDATE … WHERE … AND EXISTS (SELECT 1 FROM
+    lista_filas …)` con el estado, el texto y cada dato del contacto), así nada se cuela entre mirar y marcar.
+
+535. *Versión 3.8, revisión.* **Corregir el contacto saca de la cola lo que esperaba.** Migración 0037: un disparador
+    de la base (`lista_filas_cambia_el_contacto`) cancela lo «en_cola» de una fila cuando cambian sus teléfonos,
+    correos, WhatsApp, camino, chat o correo de antes, con el error «Se cambió el contacto; vuelva a enviar.». Está en
+    la base para que valga venga el cambio de la pantalla, del agente o de juntar filas. Lo que se está enviando o
+    quedó en duda no se cancela (eso lo decide el usuario con «¿Salió?»). `guardar_fila` ya no borra lo que se revisó
+    de WhatsApp si los teléfonos no cambiaron (antes, cambiar solo el nombre lo olvidaba).
+
+536. *Versión 3.8, revisión.* **«Aprobar» aprueba solo lo que el usuario vio, y la lista se pone al día sola.** La
+    pantalla manda `{fila: texto mostrado}` y cada fila se aprueba solo si sigue por revisar con ese mismo texto;
+    lo que cambió en el medio (el agente lo reescribió) no se aprueba y el aviso dice «N mensajes cambiaron mientras
+    los miraba: revíselos». «Aprobar» de un mensaje editado y sin guardar lo guarda primero y aprueba ese texto;
+    «Aprobar todos» deja por fuera los que tienen cambios sin guardar y lo dice. La lista abierta se pinta otra vez
+    cada 10 s (mensajes nuevos del agente, cómo va la cola) sin perder lo que se está escribiendo ni las casillas, el
+    cursor o hasta dónde se bajó; no se pinta mientras un botón trabaja ni mientras se confirma algo (cambia el n.º 530,
+    que decía que no se ponía al día sola).
+
+537. *Versión 3.8, revisión.* **Un mensaje en duda bloquea su fila.** Mientras lo de una fila está «enviando» o
+    «¿Salió?» (`envio::cola::en_duda`), no se puede escribir su mensaje (agente), editarlo, adaptarlo, aprobarlo,
+    sacarla de la lista ni marcarla «Ya lo envié»: el error dice «primero responda ¿Salió?». Así no sale dos veces
+    con otro texto. «Sí salió» deja la fila «Enviado» también si estaba por revisar (antes solo si estaba lista).
+
+538. *Versión 3.8, revisión.* **El agente de la lista solo escribe en filas por revisar.** `lista_mensaje` ya no
+    toca una fila aprobada, enviada o respondida (antes podía cambiar un mensaje aprobado o reescribir uno ya enviado).
+
+539. *Versión 3.8, revisión.* **Marcar la lista «Revisada» despierta a su agente** con un aviso de BuildDesk (como
+    `despertar_listas`), si estaba al día, con un fallo o esperando al usuario (`agentes::avisar_lista_revisada`):
+    mira la lista y escribe los mensajes, que quedan por aprobar.
+
+540. *Versión 3.8, revisión.* **La pasada de cada minuto por las listas se salta si no pasó nada.** `VigiaListas`
+    guarda en memoria una firma (lo último que llegó por WhatsApp y por correo, el día, y el estado de los agentes de
+    listas y de sus filas) y no vuelve a pasar mientras sea la misma. La firma se guarda solo después de una pasada
+    que no hizo nada: si despertó a alguien o quedan respuestas esperando sus 10 minutos, la próxima mira otra vez.
+
+541. *Versión 3.8, revisión.* **En esa pasada, el mapa número → chat se arma una vez** (`listas::ChatsPorNumero`) y
+    no una por fila; y una fila que ya respondió no despierta al agente aunque le llegue otro mensaje.
+
+542. *Versión 3.8, revisión.* **`lista_respuestas` sin filas salta lo ya anotado.** Trae las filas enviadas que no
+    tienen su respuesta anotada (no las «respondio»), hasta 30; si corta, la última entrada dice «Hay más: faltan N
+    fila(s). Pídalas con filas». Con `filas` trae esas, sean cuales sean.
+
+543. *Versión 3.8, revisión.* **«¿Salió?» también para el correo, y el WhatsApp no queda «No salió» si salió.** Si el
+    servidor SMTP no responde a tiempo, el error dice que el correo pudo haber salido y la cola lo deja «¿Salió?» en
+    vez de «No salió». En el motor de WhatsApp el número se averigua antes de mandar (`motor/salida.rs`): si eso
+    falla, no salió nada; ya no puede fallar después de que el mensaje salió.
+
+544. *Versión 3.8, revisión.* **La cuenta del correo es la de esa dirección exacta.** Para escoger por qué cuenta sale
+    un correo, se busca la última conversación con esa dirección exacta (sin mayúsculas ni nombre), no con un texto
+    que la contenga: «otro.juan@…» no cuenta para «juan@…».
+
+545. *Versión 3.8, revisión.* **`archivos_del_chat` con «desde»: de lo más nuevo a lo más viejo**, y si hay más de
+    100 lo dice («Hay más de 100…: pida un «desde» más reciente»). Sin «desde» (el último día), en orden.
+
+546. *Versión 3.8, revisión.* **«Enviar poco a poco» no pone dos veces.** `encolar_lista` lee la lista y sus filas
+    dentro de la misma transacción que las pone (`BEGIN IMMEDIATE`), y el botón se apaga mientras responde.
+
+547. *Versión 3.8, revisión.* **Un PDF que se infla no se abre.** Antes de dárselo a lopdf (que no deja poner tope a
+    lo que descomprime), `documentos::leer::cargar_pdf` descomprime cada parte comprimida contando sin guardar nada:
+    si todo pasa de 256 MB, no lo lee y lo dice. Después, si trae más de 300.000 objetos, tampoco. Vale para el
+    visor y para Claude.
+
+548. *Versión 3.8, revisión.* **Tope a lo que Claude pide bajar.** Cada conversación (cada etiqueta, el orquestador,
+    cada agente, el Vigilante) puede pedirle al servicio que baje hasta 5 archivos por tanda (10 minutos: el
+    conector no sabe dónde termina un turno de Claude, así que «por llamada» se cuenta así) y 20 por hora. Cada
+    pedido queda en la auditoría (`claude_pide_archivo`), que es de donde se cuenta. Pasado el tope, Claude recibe
+    «no pido más por ahora» y lo dice al usuario.
+
+549. *Versión 3.8, revisión.* **Un resumen viejo no se usa.** Migración 0037: `claude_archivos.resumen_huella`, la
+    huella del archivo cuando se escribió el resumen (los de antes toman la de ahora). Si el archivo cambia, el
+    resumen no se muestra y, al leerlo otra vez, se borra.
+
+550. *Versión 3.8, revisión.* **«Hay más» en un PDF escaneado cuenta páginas.** El aviso para seguir leyendo dice la
+    página que sigue a las páginas vistas, no al número de fotos (una página puede traer varias).
+
+551. *Versión 3.8, revisión.* **Los que despierta otra persona no guardan resúmenes.** El agente de una lista y el Opus
+    del Vigilante (su conector va con `TABLERO_VIGILANTE=1`) no tienen `anotar_archivo`: un proveedor podría hacerles
+    escribir un resumen engañoso que después el Claude del usuario usaría sin volver a leer. Anotan las
+    conversaciones del usuario, el orquestador y los agentes que él despliega. Cada resumen guarda quién lo escribió
+    (`claude_archivos.resumido_por`, migración 0037) y `archivos_del_chat`/`leer_archivo` lo muestran
+    (`resumen_de`); los de antes dicen «no se sabe».

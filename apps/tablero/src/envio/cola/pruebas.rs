@@ -240,9 +240,12 @@ fn la_espera_al_azar_queda_dentro_del_rango() {
 async fn encolar_una_lista_pone_cada_fila_lista_una_sola_vez() {
     let (_tmp, pool, config, _) = base().await;
     let org = config.organizacion.id.clone();
-    assert_eq!(encolar_lista(&pool, &config, "l1").await.unwrap(), 4);
     assert_eq!(
-        encolar_lista(&pool, &config, "l1").await.unwrap(),
+        encolar_lista(&pool, &config, "l1").await.unwrap().puestas,
+        4
+    );
+    assert_eq!(
+        encolar_lista(&pool, &config, "l1").await.unwrap().puestas,
         0,
         "sin repetir"
     );
@@ -294,7 +297,10 @@ async fn encolar_una_lista_pone_cada_fila_lista_una_sola_vez() {
         .execute(&pool)
         .await
         .unwrap();
-    assert_eq!(encolar_lista(&pool, &config, "l1").await.unwrap(), 2);
+    assert_eq!(
+        encolar_lista(&pool, &config, "l1").await.unwrap().puestas,
+        2
+    );
     assert_eq!(
         estado_de_filas(&pool, &org, "l1").await.unwrap()["f2"].estado,
         "en_cola"
@@ -594,7 +600,7 @@ async fn lo_que_quedo_a_medias_no_se_reenvia_solo() {
     assert!(matches!(v, Vuelta::Salio(_)));
     assert!(p.whatsapps().is_empty(), "salió el correo, no los dudosos");
     assert_eq!(
-        encolar_lista(&pool, &config, "l1").await.unwrap(),
+        encolar_lista(&pool, &config, "l1").await.unwrap().puestas,
         0,
         "un dudoso no se vuelve a encolar"
     );
@@ -711,4 +717,239 @@ async fn borrar_la_fila_o_la_lista_la_saca_de_la_cola() {
         .await
         .unwrap();
     assert_eq!(quedan(pool.clone()).await, 1);
+}
+
+/// N.º 533: el camino «whatsapp» sale solo al número que se miró que tiene WhatsApp o, sin mirar, a un celular de
+/// Colombia. Un fijo (que saldría a otro país) o una fila que se miró y no tiene, no entran, y se dice por qué. La
+/// pantalla ve el número exacto.
+#[tokio::test]
+async fn el_camino_whatsapp_solo_sale_a_un_numero_valido() {
+    let (_tmp, pool, config, _) = base().await;
+    let org = config.organizacion.id.clone();
+    sqlx::query(
+        "INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, estado, camino, mensaje, whatsapp, telefonos,
+                                  creada) VALUES
+           ('h1', ?1, 'l2', 'Fijo', 'listo', 'whatsapp', 'Hola', NULL, '6012345678', '2026-01-02'),
+           ('h2', ?1, 'l2', 'Miró y no tiene', 'listo', 'whatsapp', 'Hola', '', '573000000021', '2026-01-03'),
+           ('h3', ?1, 'l2', 'Celular sin mirar', 'listo', 'whatsapp', 'Hola', NULL, '6012345678, 573000000022',
+            '2026-01-04')",
+    )
+    .bind(&org)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(crate::listas::numero_whatsapp(None, "601 234 5678"), None);
+    assert_eq!(
+        crate::listas::numero_whatsapp(Some(""), "573000000021"),
+        None
+    );
+    assert_eq!(
+        crate::listas::numero_whatsapp(Some("+57 300 000 0002"), ""),
+        Some("573000000002".into())
+    );
+    let r = encolar_lista(&pool, &config, "l2").await.unwrap();
+    assert_eq!(r.puestas, 2, "g1 (miró y tiene) y h3 (celular)");
+    assert_eq!(
+        r.fuera,
+        [
+            (
+                "Fijo".to_string(),
+                "sin un número de WhatsApp válido".to_string()
+            ),
+            (
+                "Miró y no tiene".to_string(),
+                "sin un número de WhatsApp válido".to_string()
+            ),
+        ]
+    );
+    let destinos_en_cola: Vec<String> =
+        sqlx::query_scalar("SELECT destino FROM envio_cola WHERE lista_id = 'l2' ORDER BY destino")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        destinos_en_cola,
+        ["573000000008@s.whatsapp.net", "573000000022@s.whatsapp.net"]
+    );
+    assert!(destinos_en_cola.iter().all(|d| !d.starts_with("60")));
+    let vistos = destinos(&pool, &org, "l2").await.unwrap();
+    assert_eq!(vistos["h3"], "+573000000022");
+    assert_eq!(vistos["g1"], "+573000000008");
+    assert!(!vistos.contains_key("h1") && !vistos.contains_key("h2"));
+    let vistos = destinos(&pool, &org, "l1").await.unwrap();
+    assert_eq!(vistos["f1"], "+573000000001", "el chat que ya existe");
+    assert_eq!(vistos["f3"], "compras@agregados.example");
+    assert!(!vistos.contains_key("f5"), "a «llamar» no sale nada");
+}
+
+/// N.º 534 y 535: si cambia el contacto de una fila, lo suyo que esperaba en la cola se cancela («vuelva a enviar»);
+/// y si el destino cambió sin tocar la fila (el chat que ya existía cambió de número), justo antes de mandar se
+/// compara y tampoco sale.
+#[tokio::test]
+async fn si_cambia_el_contacto_no_sale_al_de_antes() {
+    let (_tmp, pool, config, p) = base().await;
+    encolar_lista(&pool, &config, "l1").await.unwrap();
+    sqlx::query("UPDATE lista_filas SET whatsapp = '573000000099' WHERE id = 'f2'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (estado_f2, error): (String, Option<String>) =
+        sqlx::query_as("SELECT estado, error FROM envio_cola WHERE fila_id = 'f2'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(estado_f2, "cancelado");
+    assert!(error.unwrap().contains("Se cambió el contacto"));
+    sqlx::query("UPDATE wa_chats SET canal_id = '573000000077@s.whatsapp.net' WHERE id = 'c1'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let v = una_vuelta(&pool, &config, &p, a("2026-12-18T10:00:00"))
+        .await
+        .unwrap();
+    assert!(matches!(v, Vuelta::Cancelado(_)), "{v:?}");
+    let (estado_f1, error): (String, Option<String>) =
+        sqlx::query_as("SELECT estado, error FROM envio_cola WHERE fila_id = 'f1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(estado_f1, "cancelado");
+    assert!(error.unwrap().contains("Se cambió el contacto"));
+    assert!(p.whatsapps().is_empty(), "nada salió al número de antes");
+    // Vuelto a enviar, sale al de ahora.
+    cancelar_lo_que_falta(&pool, &config.organizacion.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        encolar_lista(&pool, &config, "l1").await.unwrap().puestas,
+        4
+    );
+    let v = una_vuelta(&pool, &config, &p, a("2026-12-18T10:00:01"))
+        .await
+        .unwrap();
+    assert!(matches!(v, Vuelta::Salio(_)), "{v:?}");
+    assert_eq!(p.whatsapps()[0].0, "573000000077@s.whatsapp.net");
+}
+
+/// N.º 537: mientras un mensaje está «¿Salió?», su fila no se cambia, no se reescribe ni se vuelve a enviar; si el
+/// usuario dice que salió, la fila queda enviada aunque estuviera por revisar.
+#[tokio::test]
+async fn con_un_mensaje_en_duda_la_fila_no_se_toca() {
+    let (_tmp, pool, config, _) = base().await;
+    let org = config.organizacion.id.clone();
+    encolar_lista(&pool, &config, "l1").await.unwrap();
+    sqlx::query("UPDATE envio_cola SET estado = 'dudoso', intentado = '2026-12-18T14:00:00Z' WHERE fila_id = 'f2'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(en_duda(&pool, "f2").await.unwrap());
+    assert!(!en_duda(&pool, "f3").await.unwrap());
+    sqlx::query("UPDATE listas SET revisada = 'x' WHERE id = 'l1'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    // El agente de la lista no lo reescribe (aunque la fila estuviera por revisar).
+    sqlx::query("UPDATE lista_filas SET estado = 'por_revisar' WHERE id = 'f2'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let e = crate::listas::escribir_mensaje(&pool, &org, "l1", "f2", "Otro texto")
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("¿Salió?"), "{e}");
+    assert_eq!(
+        encolar_lista(&pool, &config, "l1").await.unwrap().puestas,
+        0,
+        "ni vuelve a la cola"
+    );
+    // «Sí salió»: la fila queda enviada aunque estuviera por revisar.
+    let id: String = sqlx::query_scalar("SELECT id FROM envio_cola WHERE fila_id = 'f2'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    marcar_enviado(&pool, &org, &id).await.unwrap();
+    assert_eq!(
+        estado(&pool, "f2").await,
+        ("enviado".into(), Some("2026-12-18T14:00:00Z".into()))
+    );
+    // N.º 538: el agente tampoco reescribe uno que el usuario ya aprobó.
+    let e = crate::listas::escribir_mensaje(&pool, &org, "l1", "f3", "Otro texto")
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("aprobada"), "{e}");
+}
+
+/// N.º 544: el correo sale por la cuenta de la última conversación con esa dirección EXACTA: un correo más nuevo con
+/// «otro.ventas@…» (que contiene «ventas@…») no cuenta.
+#[tokio::test]
+async fn la_cuenta_del_correo_es_la_de_esa_direccion_exacta() {
+    let (_tmp, pool, config, _) = base().await;
+    sqlx::query(
+        "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, para, asunto, fecha,
+                              ruta_eml, creado)
+         VALUES ('m2', ?1, 'cu1', 'id2', 'recibidos', 'Otro <otro.ventas@concretos.example>', 'obra@empresa.example',
+                 'Hola', '2026-06-01T00:00:00Z', 'x', 'x')",
+    )
+    .bind(&config.organizacion.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    encolar_lista(&pool, &config, "l1").await.unwrap();
+    let cuenta: Option<String> =
+        sqlx::query_scalar("SELECT cuenta_id FROM envio_cola WHERE fila_id = 'f4'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(cuenta.as_deref(), Some("cu2"));
+    assert_eq!(
+        direcciones("Ana <ANA@x.example>; b@y.example, sin arroba").collect::<Vec<_>>(),
+        ["ana@x.example", "b@y.example"]
+    );
+}
+
+/// N.º 543: un correo al que el servidor no contestó a tiempo queda «¿Salió?» (pudo haber salido), no «No salió».
+#[tokio::test]
+async fn un_correo_sin_respuesta_del_servidor_queda_en_duda() {
+    let (_tmp, pool, config, p) = base().await;
+    sqlx::query("UPDATE lista_filas SET estado = 'por_revisar' WHERE id IN ('f1', 'f2')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    encolar_lista(&pool, &config, "l1").await.unwrap();
+    struct SinRespuesta<'a>(&'a Prueba);
+    impl Canales for SinRespuesta<'_> {
+        async fn aviso_whatsapp(&self, j: &str) -> Option<String> {
+            self.0.aviso_whatsapp(j).await
+        }
+        async fn whatsapp(&self, c: &Config, j: &str, t: &str) -> Result<()> {
+            self.0.whatsapp(c, j, t).await
+        }
+        async fn correo(&self, _: &Config, _: &str, _: &Borrador) -> Result<()> {
+            bail!(
+                "el servidor de salida smtp.x.example no respondió a tiempo: el correo pudo haber salido (timed out)"
+            )
+        }
+    }
+    let v = una_vuelta(&pool, &config, &SinRespuesta(&p), a("2026-12-18T10:00:00"))
+        .await
+        .unwrap();
+    assert!(matches!(v, Vuelta::NoSalio(_)), "{v:?}");
+    assert_eq!(en_cola(&pool, "f3").await.0, "dudoso");
+    assert!(en_duda(&pool, "f3").await.unwrap());
+}
+
+/// N.º 546: dos «Enviar poco a poco» a la vez no ponen nada dos veces (lee y pone en la misma transacción).
+#[tokio::test]
+async fn dos_toques_seguidos_no_ponen_dos_veces() {
+    let (_tmp, pool, config, _) = base().await;
+    let (a1, a2) = tokio::join!(
+        encolar_lista(&pool, &config, "l1"),
+        encolar_lista(&pool, &config, "l1")
+    );
+    assert_eq!(a1.unwrap().puestas + a2.unwrap().puestas, 4);
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM envio_cola")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 4);
 }

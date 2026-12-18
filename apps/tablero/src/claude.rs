@@ -260,6 +260,49 @@ pub struct Contexto {
     /// Versión 3.8: es el conector del agente de una lista (`TABLERO_LISTA`): solo ve las filas de esa lista y los chats
     /// y correos de esas filas, y tiene las herramientas de la lista (y no las de proponer).
     pub lista: Option<String>,
+    /// Versión 3.8 (n.º 551): es el conector del Opus del Vigilante (`TABLERO_VIGILANTE=1`, con su etiqueta). Como el
+    /// agente de una lista, lo despierta otra persona: lee archivos pero no guarda resúmenes (`anotar_archivo`), que
+    /// después usaría el Claude del usuario sin volver a leer.
+    pub vigilante: bool,
+}
+
+impl Contexto {
+    /// N.º 551: puede guardar resúmenes de archivos (las conversaciones del usuario, el orquestador y sus agentes; no
+    /// lo que despiertan otras personas).
+    pub fn puede_anotar(&self) -> bool {
+        self.lista.is_none() && !self.vigilante
+    }
+
+    /// Quién es este conector, en palabras (para decir quién escribió un resumen).
+    pub fn quien(&self) -> String {
+        if self.orquestador {
+            "el Claude principal".into()
+        } else if self.etiqueta.is_some() {
+            "el Claude de una etiqueta (o un agente suyo)".into()
+        } else if self.lista.is_some() {
+            "el agente de una lista".into()
+        } else if self.desde_chat.is_some() {
+            "el Claude del panel de un chat".into()
+        } else {
+            "un Claude del usuario o un agente del Claude principal".into()
+        }
+    }
+
+    /// Una clave por conversación (para contar lo que pide).
+    pub fn clave(&self) -> String {
+        match (
+            &self.lista,
+            &self.etiqueta,
+            self.orquestador,
+            self.vigilante,
+        ) {
+            (Some(l), ..) => format!("lista:{l}"),
+            (None, Some(e), _, true) => format!("vigilante:{e}"),
+            (None, Some(e), _, false) => format!("etiqueta:{e}"),
+            (None, None, true, _) => "orquestador".into(),
+            _ => format!("otro:{}", self.desde_chat.as_deref().unwrap_or_default()),
+        }
+    }
 }
 
 /// Versión 3.8: las herramientas de siempre que tiene el agente de una lista (además de las suyas). Sin proponer ni
@@ -344,8 +387,13 @@ pub async fn responder(ctx: &Contexto, pedido: &Value) -> Option<Value> {
                     DE_SIEMPRE_EN_LISTA.contains(&h["name"].as_str().unwrap_or_default())
                 });
             }
-            // Versión 3.8: los archivos de los chats, en todos (el agente de una lista lee así las cotizaciones).
-            todas.extend(archivos::herramientas());
+            // Versión 3.8: los archivos de los chats, en todos (el agente de una lista lee así las cotizaciones); n.º 551:
+            // sin anotar_archivo en los que despierta otra persona.
+            todas.extend(
+                archivos::herramientas()
+                    .into_iter()
+                    .filter(|h| ctx.puede_anotar() || h["name"] != "anotar_archivo"),
+            );
             if ctx.lista.is_some() {
                 todas.extend(de_la_lista());
             } else if ctx.orquestador {

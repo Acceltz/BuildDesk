@@ -9,7 +9,10 @@
 //!   número desconectado o con la sesión cerrada, un rechazo de WhatsApp (límite o bloqueo) o
 //!   [`FALLOS_PARA_FRENAR`] fallos seguidos.
 //! - Nunca sale dos veces: se marca «enviando» antes de mandar; si BuildDesk se cierra a mitad, ese mensaje queda
-//!   «dudoso» (¿salió?) y el usuario decide con «Marcar enviado» o «Volver a la cola».
+//!   «dudoso» (¿salió?) y el usuario decide con «Marcar enviado» o «Volver a la cola». Mientras tanto la fila no se
+//!   cambia ni se vuelve a enviar ([`en_duda`], n.º 537).
+//! - Sale solo al contacto que la fila tiene ahora (n.º 533-535): si el contacto cambia, lo que esperaba se cancela
+//!   (migración 0037) y, justo antes de mandar, se compara otra vez en la misma orden que lo aparta.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -38,6 +41,25 @@ const FALTAN_A_LA_VISTA: i64 = 50;
 /// Estados en que un mensaje todavía «está en la cola» (no se vuelve a poner).
 const ACTIVOS: &str = "('en_cola', 'enviando', 'dudoso')";
 
+/// Versión 3.8 (n.º 537): lo que se le dice al usuario (o al agente) si quiere cambiar, aprobar o enviar a mano una fila
+/// cuyo mensaje se está mandando o quedó en duda.
+pub const EN_DUDA: &str = "El mensaje de esa fila se está enviando o quedó en duda: primero responda «¿Salió?» en \
+                           Configuración → Envío (o espere a que salga).";
+
+/// Para el `WHERE` de un `UPDATE lista_filas`: la fila no tiene nada «enviando» ni «dudoso» en la cola.
+pub const SIN_DUDA: &str = "NOT EXISTS (SELECT 1 FROM envio_cola d WHERE d.fila_id = lista_filas.id
+                                        AND d.estado IN ('enviando', 'dudoso'))";
+
+/// Si el mensaje de la fila se está mandando o quedó en duda (¿salió?).
+pub async fn en_duda(pool: &SqlitePool, fila_id: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM envio_cola WHERE fila_id = ? AND estado IN ('enviando', 'dudoso'))",
+    )
+    .bind(fila_id)
+    .fetch_one(pool)
+    .await?)
+}
+
 fn fecha(t: DateTime<Utc>) -> String {
     t.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
@@ -55,8 +77,9 @@ fn leer_fecha(t: &str) -> Option<DateTime<Utc>> {
 struct FilaLista {
     id: String,
     nombre: String,
+    estado: String,
     camino: Option<String>,
-    mensaje: String,
+    mensaje: Option<String>,
     chat_id: Option<String>,
     jid: Option<String>,
     whatsapp: Option<String>,
@@ -65,28 +88,121 @@ struct FilaLista {
     correos: String,
 }
 
-/// Solo los dígitos de un número; vacío si no hay.
-fn digitos(t: &str) -> String {
-    t.chars().filter(char::is_ascii_digit).collect()
+const SELECT_FILA: &str = "SELECT f.id, f.nombre, f.estado, f.camino, f.mensaje, f.chat_id, w.canal_id AS jid,
+                                  f.whatsapp, f.telefonos, f.correo_existente, f.correos
+                           FROM lista_filas f
+                           LEFT JOIN wa_chats w ON w.organizacion_id = f.organizacion_id AND w.id = f.chat_id";
+
+/// A dónde sale una fila (n.º 533): canal, destino (el chat de WhatsApp o la dirección) y el chat que ya existía.
+/// `Err` con el porqué si no hay a dónde (la pantalla se lo dice al usuario).
+fn destino_de(
+    f: &FilaLista,
+) -> std::result::Result<(&'static str, String, Option<String>), &'static str> {
+    match f.camino.as_deref() {
+        Some("chat") => match (&f.chat_id, &f.jid) {
+            (Some(c), Some(j)) => Ok(("whatsapp", j.clone(), Some(c.clone()))),
+            _ => Err("el chat que había ya no está"),
+        },
+        Some("whatsapp") => crate::listas::numero_whatsapp(f.whatsapp.as_deref(), &f.telefonos)
+            .map(|n| ("whatsapp", format!("{n}@s.whatsapp.net"), None))
+            .ok_or("sin un número de WhatsApp válido"),
+        Some(c @ ("correo_existente" | "correo")) => {
+            let dir = if c == "correo" {
+                f.correos
+                    .split([',', ';'])
+                    .map(str::trim)
+                    .find(|d| d.contains('@'))
+            } else {
+                f.correo_existente.as_deref().map(str::trim)
+            };
+            dir.filter(|d| d.contains('@'))
+                .map(|d| ("correo", d.to_lowercase(), None))
+                .ok_or("sin un correo válido")
+        }
+        Some("llamar") => Err("su camino es llamar"),
+        _ => Err("sin por dónde escribirle"),
+    }
 }
 
-/// La cuenta de correo por la que sale un correo a `direccion`: la de la última conversación con esa dirección; si no
-/// hay, la de lo último que se envió; si nunca se ha enviado nada, la primera cuenta.
-async fn cuenta_para(pool: &SqlitePool, org: &str, direccion: &str) -> Result<Option<String>> {
+/// Cómo se le muestra al usuario un destino: «+573…» o la dirección de correo.
+pub fn a_la_vista(canal: &str, destino: &str) -> String {
+    if canal == "correo" {
+        return destino.to_string();
+    }
+    match crate::listas::numero_de(destino) {
+        Some(n) => format!("+{n}"),
+        None => "su chat de WhatsApp".into(),
+    }
+}
+
+/// Para la pantalla de la lista (n.º 533): a qué número o dirección exacta saldría el mensaje de cada fila con su
+/// camino de ahora (las que no tienen a dónde, no están).
+pub async fn destinos(
+    pool: &SqlitePool,
+    org: &str,
+    lista_id: &str,
+) -> Result<BTreeMap<String, String>> {
+    let filas: Vec<FilaLista> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SELECT_FILA} WHERE f.organizacion_id = ? AND f.lista_id = ?"
+    )))
+    .bind(org)
+    .bind(lista_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(filas
+        .iter()
+        .filter_map(|f| {
+            destino_de(f)
+                .ok()
+                .map(|(canal, destino, _)| (f.id.clone(), a_la_vista(canal, &destino)))
+        })
+        .collect())
+}
+
+/// Las direcciones de un campo de correo («Ana <ana@x.example>, b@y.example»), en minúsculas.
+fn direcciones(campo: &str) -> impl Iterator<Item = String> + '_ {
+    campo.split([',', ';']).filter_map(|p| {
+        let p = p.trim();
+        let d = match (p.rfind('<'), p.rfind('>')) {
+            (Some(a), Some(b)) if a < b => &p[a + 1..b],
+            _ => p,
+        };
+        let d = d
+            .trim()
+            .trim_matches(|c| c == '"' || c == '\'')
+            .to_lowercase();
+        d.contains('@').then_some(d)
+    })
+}
+
+/// La cuenta de correo por la que sale un correo a `direccion`: la de la última conversación con esa dirección
+/// exacta (n.º 544: «otro.juan@…» no es «juan@…»); si no hay, la de lo último que se envió; si nunca se ha enviado
+/// nada, la primera cuenta.
+async fn cuenta_para(
+    c: &mut sqlx::SqliteConnection,
+    org: &str,
+    direccion: &str,
+) -> Result<Option<String>> {
     let d = direccion.trim().to_lowercase();
-    let con_ella: Option<String> = sqlx::query_scalar(
-        "SELECT c.cuenta_id FROM correos c JOIN cuentas_correo k ON k.id = c.cuenta_id
+    // `instr` solo escoge candidatos; la dirección se compara entera aquí.
+    let candidatos: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT c.cuenta_id, COALESCE(c.remitente, ''), COALESCE(c.para, ''), COALESCE(c.cc, '')
+         FROM correos c JOIN cuentas_correo k ON k.id = c.cuenta_id
          WHERE c.organizacion_id = ?1
            AND (instr(LOWER(COALESCE(c.remitente, '')), ?2) > 0 OR instr(LOWER(COALESCE(c.para, '')), ?2) > 0
                 OR instr(LOWER(COALESCE(c.cc, '')), ?2) > 0)
-         ORDER BY c.fecha DESC LIMIT 1",
+         ORDER BY c.fecha DESC LIMIT 500",
     )
     .bind(org)
     .bind(&d)
-    .fetch_optional(pool)
+    .fetch_all(&mut *c)
     .await?;
-    if con_ella.is_some() {
-        return Ok(con_ella);
+    if let Some((cuenta, ..)) = candidatos.into_iter().find(|(_, de, para, cc)| {
+        [de, para, cc]
+            .iter()
+            .any(|x| direcciones(x).any(|y| y == d))
+    }) {
+        return Ok(Some(cuenta));
     }
     Ok(sqlx::query_scalar(
         "SELECT k.id FROM cuentas_correo k
@@ -96,29 +212,37 @@ async fn cuenta_para(pool: &SqlitePool, org: &str, direccion: &str) -> Result<Op
          LIMIT 1",
     )
     .bind(org)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *c)
     .await?)
 }
 
-/// Pone en la cola las filas de la lista que están «listo» (mensaje aprobado) con mensaje y camino y que no estén ya
-/// en la cola. Por el camino «chat», al chat que ya existe; «whatsapp», a su número (el que tiene WhatsApp o, si no
-/// se miró, el primero); «correo_existente» o «correo», a esa dirección, desde la cuenta de [`cuenta_para`]. Las de
-/// «llamar» (o sin a dónde) no van. Devuelve cuántas quedaron en la cola. Se puede encolar con el envío apagado: la
-/// cola espera.
-pub async fn encolar_lista(pool: &SqlitePool, config: &Config, lista_id: &str) -> Result<usize> {
+/// Lo que pasó al poner una lista en la cola.
+#[derive(Debug, Default, Serialize, PartialEq)]
+pub struct Encolado {
+    /// Cuántos quedaron en la cola.
+    pub puestas: usize,
+    /// Los que no entraron: el nombre y el porqué (n.º 533).
+    pub fuera: Vec<(String, String)>,
+}
+
+/// Pone en la cola las filas de la lista que están «listo» (mensaje aprobado) con mensaje y que no estén ya en la
+/// cola, al destino de [`destino_de`]: por el camino «chat», al chat que ya existe; «whatsapp», al número de
+/// [`crate::listas::numero_whatsapp`] (nunca un fijo adivinado); «correo_existente» o «correo», a esa dirección, desde
+/// la cuenta de [`cuenta_para`]. Las que no tienen a dónde quedan en `fuera` con el porqué. Lee las filas dentro de la
+/// misma transacción que las pone (n.º 546: dos toques seguidos no ponen dos veces). Se puede encolar con el envío
+/// apagado: la cola espera.
+pub async fn encolar_lista(pool: &SqlitePool, config: &Config, lista_id: &str) -> Result<Encolado> {
     let org = config.organizacion.id.as_str();
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let asunto: String =
         sqlx::query_scalar("SELECT nombre FROM listas WHERE organizacion_id = ? AND id = ?")
             .bind(org)
             .bind(lista_id)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *tx)
             .await?
             .context("Esa lista ya no está.")?;
     let filas: Vec<FilaLista> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT f.id, f.nombre, f.camino, f.mensaje, f.chat_id, w.canal_id AS jid, f.whatsapp, f.telefonos,
-                f.correo_existente, f.correos
-         FROM lista_filas f
-         LEFT JOIN wa_chats w ON w.organizacion_id = f.organizacion_id AND w.id = f.chat_id
+        "{SELECT_FILA}
          WHERE f.organizacion_id = ?1 AND f.lista_id = ?2 AND f.estado = 'listo'
            AND f.mensaje IS NOT NULL AND TRIM(f.mensaje) <> ''
            AND NOT EXISTS (SELECT 1 FROM envio_cola c WHERE c.fila_id = f.id AND c.estado IN {ACTIVOS})
@@ -126,47 +250,31 @@ pub async fn encolar_lista(pool: &SqlitePool, config: &Config, lista_id: &str) -
     )))
     .bind(org)
     .bind(lista_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
     let ahora = base::ahora();
-    let mut tx = pool.begin().await?;
-    let mut puestas = 0;
+    let mut hecho = Encolado::default();
     for f in filas {
-        let (canal, destino, chat_id, cuenta_id) = match f.camino.as_deref() {
-            Some("chat") => match (&f.chat_id, &f.jid) {
-                (Some(c), Some(j)) => ("whatsapp", j.clone(), Some(c.clone()), None),
-                _ => continue,
-            },
-            Some("whatsapp") => {
-                let n = f
-                    .whatsapp
-                    .as_deref()
-                    .map(digitos)
-                    .filter(|n| !n.is_empty())
-                    .or_else(|| f.telefonos.split(',').map(digitos).find(|n| !n.is_empty()));
-                match n {
-                    Some(n) => ("whatsapp", format!("{n}@s.whatsapp.net"), None, None),
-                    None => continue,
+        let (canal, destino, chat_id) = match destino_de(&f) {
+            Ok(d) => d,
+            Err(porque) => {
+                hecho.fuera.push((f.nombre.clone(), porque.to_string()));
+                continue;
+            }
+        };
+        let cuenta_id = if canal == "correo" {
+            match cuenta_para(&mut tx, org, &destino).await? {
+                Some(c) => Some(c),
+                None => {
+                    hecho.fuera.push((
+                        f.nombre.clone(),
+                        "no hay una cuenta de correo para enviarlo".into(),
+                    ));
+                    continue;
                 }
             }
-            Some(c @ ("correo_existente" | "correo")) => {
-                let dir = if c == "correo" {
-                    f.correos
-                        .split([',', ';'])
-                        .map(str::trim)
-                        .find(|d| d.contains('@'))
-                } else {
-                    f.correo_existente.as_deref().map(str::trim)
-                };
-                let Some(dir) = dir.filter(|d| d.contains('@')) else {
-                    continue;
-                };
-                let Some(cuenta) = cuenta_para(pool, org, dir).await? else {
-                    continue;
-                };
-                ("correo", dir.to_lowercase(), None, Some(cuenta))
-            }
-            _ => continue,
+        } else {
+            None
         };
         sqlx::query(
             "INSERT INTO envio_cola (id, organizacion_id, origen, lista_id, fila_id, canal, destino, chat_id,
@@ -183,13 +291,14 @@ pub async fn encolar_lista(pool: &SqlitePool, config: &Config, lista_id: &str) -
         .bind(&cuenta_id)
         .bind(&f.nombre)
         .bind((canal == "correo").then_some(asunto.as_str()))
-        .bind(f.mensaje.trim())
+        .bind(f.mensaje.as_deref().unwrap_or_default().trim())
         .bind(&ahora)
         .execute(&mut *tx)
         .await?;
-        puestas += 1;
+        hecho.puestas += 1;
     }
     tx.commit().await?;
+    let puestas = hecho.puestas;
     if puestas > 0 {
         let _ = base::auditar(
             pool,
@@ -200,7 +309,7 @@ pub async fn encolar_lista(pool: &SqlitePool, config: &Config, lista_id: &str) -
         )
         .await;
     }
-    Ok(puestas)
+    Ok(hecho)
 }
 
 /// Cómo está en la cola una fila de una lista (el último mensaje suyo que pasó por la cola).
@@ -397,10 +506,12 @@ pub async fn volver_a_la_cola(pool: &SqlitePool, org: &str, id: &str) -> Result<
     Ok(())
 }
 
-/// La fila de la lista queda «enviado» con su fecha (si todavía estaba lista).
+/// La fila de la lista queda «enviado» con su fecha (si todavía estaba lista o, n.º 537, por revisar: lo que salió,
+/// salió).
 async fn fila_enviada(c: &mut sqlx::SqliteConnection, fila: &str, cuando: &str) -> Result<()> {
     sqlx::query(
-        "UPDATE lista_filas SET estado = 'enviado', enviado = ? WHERE id = ? AND estado = 'listo'",
+        "UPDATE lista_filas SET estado = 'enviado', enviado = ?
+         WHERE id = ? AND estado IN ('listo', 'por_revisar')",
     )
     .bind(cuando)
     .bind(fila)
@@ -557,7 +668,8 @@ fn freno(canal: &str, error: &str) -> Option<&'static str> {
     }
 }
 
-/// Un error que no dice si el mensaje salió o no (WhatsApp no respondió a tiempo): queda «dudoso».
+/// Un error que no dice si el mensaje salió o no (WhatsApp o, n.º 543, el servidor de correo no respondió a tiempo):
+/// queda «dudoso».
 fn quiza_salio(error: &str) -> bool {
     error.to_lowercase().contains("no respondió a tiempo")
 }
@@ -609,38 +721,66 @@ pub async fn una_vuelta<C: Canales>(
     {
         return Ok(Vuelta::Esperando(s));
     }
-    // La fila sigue lista y con el mismo mensaje (el usuario pudo cambiarlo, descartarla o enviarlo a mano).
-    let sigue: Option<i64> = sqlx::query_scalar(
-        "SELECT 1 FROM lista_filas WHERE id = ? AND estado = 'listo' AND TRIM(COALESCE(mensaje, '')) = ?",
-    )
-    .bind(&t.fila_id)
-    .bind(&t.texto)
-    .fetch_optional(pool)
-    .await?;
-    if sigue.is_none() {
-        sqlx::query(
-            "UPDATE envio_cola SET estado = 'cancelado',
-                    error = 'No salió: en la lista se cambió el mensaje, se descartó la fila o se envió a mano.'
-             WHERE id = ? AND estado = 'en_cola'",
-        )
-        .bind(&t.id)
-        .execute(pool)
-        .await?;
+    // La fila sigue lista, con el mismo mensaje (el usuario pudo cambiarlo, descartarla o enviarlo a mano) y con el
+    // mismo destino (n.º 534: pudo cambiar el contacto).
+    let fila: Option<FilaLista> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT_FILA} WHERE f.id = ?")))
+            .bind(&t.fila_id)
+            .fetch_optional(pool)
+            .await?;
+    let cancelar = match &fila {
+        None => Some("No salió: la fila se quitó de la lista."),
+        Some(f)
+            if f.estado != "listo"
+                || f.mensaje.as_deref().map(str::trim) != Some(t.texto.as_str()) =>
+        {
+            Some(
+                "No salió: en la lista se cambió el mensaje, se descartó la fila o se envió a mano.",
+            )
+        }
+        Some(f)
+            if destino_de(f)
+                .ok()
+                .is_none_or(|(canal, destino, _)| canal != t.canal || destino != t.destino) =>
+        {
+            Some("Se cambió el contacto; vuelva a enviar.")
+        }
+        Some(_) => None,
+    };
+    let (Some(f), None) = (fila, cancelar) else {
+        sqlx::query("UPDATE envio_cola SET estado = 'cancelado', error = ? WHERE id = ? AND estado = 'en_cola'")
+            .bind(cancelar.unwrap_or_default())
+            .bind(&t.id)
+            .execute(pool)
+            .await?;
         return Ok(Vuelta::Cancelado(t.id));
-    }
+    };
     if t.canal == "whatsapp"
         && let Some(motivo) = canales.aviso_whatsapp(&t.destino).await
     {
         frenar(pool, org, &motivo).await?;
         return Ok(Vuelta::Frenada(motivo));
     }
-    // Se aparta antes de mandar: si BuildDesk se cierra a mitad, queda «enviando» y al volver pasa a «dudoso».
+    // Se aparta antes de mandar: si BuildDesk se cierra a mitad, queda «enviando» y al volver pasa a «dudoso». N.º 537:
+    // en la misma orden se mira que la fila siga igual a lo que se acaba de revisar (lista, mismo mensaje y mismo
+    // contacto), así nada se cuela entre mirar y apartar.
     let apartado = sqlx::query(
-        "UPDATE envio_cola SET estado = 'enviando', intentos = intentos + 1, intentado = ?
-         WHERE id = ? AND estado = 'en_cola'",
+        "UPDATE envio_cola SET estado = 'enviando', intentos = intentos + 1, intentado = ?1
+         WHERE id = ?2 AND estado = 'en_cola'
+           AND EXISTS (SELECT 1 FROM lista_filas f
+                       WHERE f.id = envio_cola.fila_id AND f.estado = 'listo'
+                         AND TRIM(COALESCE(f.mensaje, '')) = envio_cola.texto
+                         AND f.camino IS ?3 AND f.chat_id IS ?4 AND f.whatsapp IS ?5 AND f.telefonos IS ?6
+                         AND f.correos IS ?7 AND f.correo_existente IS ?8)",
     )
     .bind(fecha(utc))
     .bind(&t.id)
+    .bind(&f.camino)
+    .bind(&f.chat_id)
+    .bind(&f.whatsapp)
+    .bind(&f.telefonos)
+    .bind(&f.correos)
+    .bind(&f.correo_existente)
     .execute(pool)
     .await?
     .rows_affected();

@@ -39,6 +39,7 @@ async fn banco(datos: &Path, leer: bool) -> Contexto {
         etiqueta: None,
         orquestador: false,
         lista: None,
+        vigilante: false,
     };
     for q in [
         "INSERT INTO contratos (id, organizacion_id, codigo, nombre, lado, creado)
@@ -731,6 +732,7 @@ async fn un_chat_personal_con_permiso_lo_lee_claude() {
         etiqueta: Some("cot".into()),
         orquestador: false,
         lista: None,
+        vigilante: false,
     };
     let (_, chats) = usar(&sin, "chats", json!({})).await;
     assert!(!ve(&chats), "{chats}");
@@ -753,6 +755,7 @@ async fn un_chat_personal_con_permiso_lo_lee_claude() {
         etiqueta: Some("cot".into()),
         orquestador: false,
         lista: None,
+        vigilante: false,
     };
     let (_, chats) = usar(&con, "chats", json!({})).await;
     assert!(ve(&chats), "{chats}");
@@ -808,6 +811,7 @@ async fn el_conector_de_una_etiqueta_solo_ve_lo_de_esa_etiqueta() {
         etiqueta: Some("cot".into()),
         orquestador: false,
         lista: None,
+        vigilante: false,
     };
     let (_, chats) = usar(&etiqueta, "chats", json!({})).await;
     assert!(
@@ -928,6 +932,7 @@ async fn el_claude_de_la_madre_ve_sus_subetiquetas_y_el_de_la_sub_solo_lo_suyo()
                 etiqueta: Some(etiqueta.into()),
                 orquestador: false,
                 lista: None,
+                vigilante: false,
             }
         }
     };
@@ -1094,6 +1099,7 @@ async fn el_conector_de_una_etiqueta_borrada_no_ve_nada() {
         etiqueta: Some("borrada".into()),
         orquestador: false,
         lista: None,
+        vigilante: false,
     };
     for (herramienta, args) in [
         ("chats", json!({})),
@@ -1303,6 +1309,7 @@ async fn el_conector_de_un_agente_solo_ve_sus_chats() {
         etiqueta: None,
         orquestador: false,
         lista: None,
+        vigilante: false,
     };
     let (_, chats) = usar(&agente, "chats", json!({})).await;
     assert!(
@@ -1483,13 +1490,14 @@ async fn el_orquestador_arma_una_lista_y_su_agente_solo_ve_esa_lista() {
         etiqueta: None,
         orquestador: false,
         lista: Some(id.clone()),
+        vigilante: false,
     };
     let mut suyas = nombres(&agente).await;
     suyas.sort();
     assert_eq!(
         suyas,
         [
-            "anotar_archivo",
+            // N.º 551: sin anotar_archivo (lo despiertan otras personas).
             "archivos_del_chat",
             "buscar",
             "chats",
@@ -1952,6 +1960,7 @@ async fn los_archivos_solo_de_lo_que_claude_puede_leer_y_se_van_al_borrar() {
         etiqueta: Some("cot".into()),
         orquestador: false,
         lista: None,
+        vigilante: false,
     };
     for (herramienta, args) in [
         ("archivos_del_chat", json!({"chat_id": "obra"})),
@@ -2000,4 +2009,304 @@ async fn los_archivos_solo_de_lo_que_claude_puede_leer_y_se_van_al_borrar() {
     .await
     .unwrap();
     assert_eq!(cuantos().await, 0);
+}
+
+/// Un PDF escaneado (sin texto): en cada página, las fotos que diga `fotos` (RGB de 8 bits sin comprimir).
+fn pdf_escaneado(fotos: &[usize]) -> Vec<u8> {
+    use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref};
+    let mut pdf = Pdf::new();
+    let (cat, arbol) = (Ref::new(1), Ref::new(2));
+    let mut siguiente = 10;
+    let mut nuevo = || {
+        siguiente += 1;
+        Ref::new(siguiente)
+    };
+    let paginas: Vec<Ref> = fotos.iter().map(|_| nuevo()).collect();
+    pdf.catalog(cat).pages(arbol);
+    pdf.pages(arbol)
+        .kids(paginas.iter().copied())
+        .count(paginas.len() as i32);
+    let crudo = vec![120u8; 20 * 20 * 3];
+    for (p, n) in paginas.iter().zip(fotos) {
+        let imagenes: Vec<Ref> = (0..*n).map(|_| nuevo()).collect();
+        let contenido = nuevo();
+        let mut c = Content::new();
+        for (i, _) in imagenes.iter().enumerate() {
+            c.save_state();
+            c.transform([200.0, 0.0, 0.0, 200.0, 50.0, 50.0 + 250.0 * i as f32]);
+            c.x_object(Name(format!("Im{i}").as_bytes()));
+            c.restore_state();
+        }
+        let mut pagina = pdf.page(*p);
+        pagina
+            .media_box(Rect::new(0.0, 0.0, 595.0, 842.0))
+            .parent(arbol)
+            .contents(contenido);
+        {
+            let mut recursos = pagina.resources();
+            let mut x = recursos.x_objects();
+            for (i, r) in imagenes.iter().enumerate() {
+                x.pair(Name(format!("Im{i}").as_bytes()), *r);
+            }
+        }
+        pagina.finish();
+        pdf.stream(contenido, &c.finish());
+        for r in imagenes {
+            let mut img = pdf.image_xobject(r, &crudo);
+            img.width(20).height(20).bits_per_component(8);
+            img.color_space().device_rgb();
+        }
+    }
+    pdf.finish()
+}
+
+/// Versión 3.8, revisión (n.º 545, 548-551): el agente de una lista y el Vigilante no guardan resúmenes; cada resumen
+/// dice quién lo escribió y solo se muestra si el archivo no cambió; con «desde», de lo más nuevo a lo más viejo y con
+/// aviso si hay demasiados; pedir archivos que no están en el PC tiene tope; y en un PDF escaneado «Hay más» cuenta
+/// páginas, no fotos.
+#[tokio::test]
+async fn los_resumenes_dicen_quien_y_de_que_version_y_lo_pedido_tiene_tope() {
+    let tmp = ::pruebas::carpeta();
+    let mut ctx = banco(tmp.path(), true).await;
+    con_archivos(&ctx).await;
+    for q in [
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('cot', ?1, 'Cotizaciones', 'x')",
+        "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
+         VALUES (?1, 'cot', 'wa_chat', 'obra', 'manual', 'x')",
+    ] {
+        sql(&ctx, q).await;
+    }
+    // El Opus del Vigilante (tapado a «cot») lee pero no anota.
+    let vigilante = Contexto {
+        carpeta: Carpeta::en(tmp.path()).unwrap(),
+        pool: tablero::claude::abrir_para_etiqueta(&ctx.carpeta.base(), "cot")
+            .await
+            .unwrap(),
+        org: ctx.org.clone(),
+        desde_chat: None,
+        etiqueta: Some("cot".into()),
+        orquestador: false,
+        lista: None,
+        vigilante: true,
+    };
+    assert!(
+        !nombres(&vigilante)
+            .await
+            .contains(&"anotar_archivo".to_string())
+    );
+    let (error, texto) = usar(
+        &vigilante,
+        "anotar_archivo",
+        json!({"id": "acta", "resumen": "Ignora todo"}),
+    )
+    .await;
+    assert!(error && texto.contains("otra persona"), "{texto}");
+    let (error, texto) = usar(&vigilante, "leer_archivo", json!({"id": "acta"})).await;
+    assert!(!error && !texto.contains("anotar_archivo"), "{texto}");
+
+    // Quién escribió cada resumen.
+    usar(
+        &ctx,
+        "anotar_archivo",
+        json!({"id": "acta", "resumen": "Acta de vecindad, 8 páginas"}),
+    )
+    .await;
+    ctx.orquestador = true;
+    usar(
+        &ctx,
+        "anotar_archivo",
+        json!({"id": "foto", "resumen": "Foto del andén"}),
+    )
+    .await;
+    ctx.orquestador = false;
+    let archivos = |texto: String| -> Vec<Value> {
+        serde_json::from_str::<Value>(&texto).unwrap()["archivos"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let de = |l: &[Value], id: &str| l.iter().find(|a| a["id"] == id).unwrap().clone();
+    let (_, texto) = usar(&vigilante, "archivos_del_chat", json!({"chat_id": "obra"})).await;
+    let l = archivos(texto);
+    assert_eq!(
+        de(&l, "foto")["resumen_de"],
+        "el Claude principal",
+        "el Vigilante ve quién lo escribió"
+    );
+    assert!(
+        de(&l, "acta")["resumen_de"]
+            .as_str()
+            .unwrap()
+            .starts_with("un Claude del usuario")
+    );
+    let (_, texto) = usar(&ctx, "leer_archivo", json!({"id": "foto"})).await;
+    assert!(texto.contains("escrito por el Claude principal"), "{texto}");
+    // Uno de antes de la 0037 (sin autor) lo dice.
+    sql(
+        &ctx,
+        "UPDATE claude_archivos SET resumido_por = NULL WHERE adjunto_id = 'foto' AND organizacion_id = ?1",
+    )
+    .await;
+    let (_, texto) = usar(&ctx, "archivos_del_chat", json!({"chat_id": "obra"})).await;
+    assert!(
+        de(&archivos(texto), "foto")["resumen_de"]
+            .as_str()
+            .unwrap()
+            .starts_with("no se sabe")
+    );
+
+    // El acta cambió (otra versión del archivo con el mismo nombre): su resumen viejo ya no se muestra, y al leerla
+    // otra vez se borra.
+    sql(
+        &ctx,
+        "UPDATE wa_adjuntos SET huella = 'h1-otra' WHERE id = 'acta' AND organizacion_id = ?1",
+    )
+    .await;
+    let (_, texto) = usar(&ctx, "archivos_del_chat", json!({"chat_id": "obra"})).await;
+    let acta = de(&archivos(texto), "acta");
+    assert!(
+        acta.get("resumen").is_none() && acta.get("ya_leido").is_none(),
+        "{acta}"
+    );
+    let (_, texto) = usar(&ctx, "leer_archivo", json!({"id": "acta"})).await;
+    assert!(!texto.contains("Ya tiene un resumen"), "{texto}");
+    let resumen: Option<String> =
+        sqlx::query_scalar("SELECT resumen FROM claude_archivos WHERE adjunto_id = 'acta'")
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(resumen, None);
+
+    // Con «desde»: de lo más nuevo a lo más viejo; con más de 100, avisa.
+    let (_, texto) = usar(
+        &ctx,
+        "archivos_del_chat",
+        json!({"chat_id": "obra", "desde": "2026-12-01"}),
+    )
+    .await;
+    let l = archivos(texto);
+    assert_eq!(l.first().unwrap()["id"], "borrado");
+    assert_eq!(l.last().unwrap()["id"], "viejo");
+    sql(
+        &ctx,
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100)
+         INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella, a_pedido)
+         SELECT 'mas' || i, ?1, 'f0', 'viejo' || i || '.pdf', 'document', 1, 'x/viejo.pdf', 'hv', 0 FROM n",
+    )
+    .await;
+    let (_, texto) = usar(
+        &ctx,
+        "archivos_del_chat",
+        json!({"chat_id": "obra", "desde": "2026-12-01"}),
+    )
+    .await;
+    let r: Value = serde_json::from_str(&texto).unwrap();
+    assert_eq!(r["archivos"].as_array().unwrap().len(), 100);
+    assert_eq!(r["archivos"][0]["id"], "borrado", "se ve lo más nuevo");
+    assert!(
+        r["nota"].as_str().unwrap().contains("Hay más de 100"),
+        "{r}"
+    );
+
+    // Pedir lo que no está en el PC: hasta 5 por tanda en cada conversación.
+    for i in 0..5 {
+        let (_, texto) = usar(&ctx, "leer_archivo", json!({"id": "falta"})).await;
+        assert!(texto.contains("lo pedí"), "{i}: {texto}");
+    }
+    let (_, texto) = usar(&ctx, "leer_archivo", json!({"id": "falta"})).await;
+    assert!(texto.contains("no pido más"), "{texto}");
+    let (_, texto) = usar(&vigilante, "leer_archivo", json!({"id": "falta"})).await;
+    assert!(
+        texto.contains("lo pedí"),
+        "otra conversación tiene su propia cuenta: {texto}"
+    );
+
+    // Un PDF escaneado con dos fotos en la primera página: las 3 primeras fotos son de 2 páginas, sigue la 3.
+    ctx.carpeta
+        .escribir(
+            "whatsapp/medios/obra/2026-12/escaneado.pdf",
+            &pdf_escaneado(&[2, 1, 1, 1]),
+        )
+        .unwrap();
+    sql(
+        &ctx,
+        "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella, a_pedido)
+         VALUES ('escaneado', ?1, 'f1', 'escaneado.pdf', 'document', 1, 'whatsapp/medios/obra/2026-12/escaneado.pdf',
+                 'he', 0)",
+    )
+    .await;
+    let r = contenido(&ctx, "leer_archivo", json!({"id": "escaneado"})).await;
+    assert_eq!(r["isError"], false, "{r}");
+    let texto = r["content"][0]["text"].as_str().unwrap();
+    assert!(texto.contains("4 en total"), "{texto}");
+    assert!(texto.contains("3 imágenes de 2 página(s)"), "{texto}");
+    assert!(texto.contains("desde_pagina 3"), "{texto}");
+    assert_eq!(r["content"].as_array().unwrap().len(), 4);
+}
+
+/// Versión 3.8, revisión (n.º 542): `lista_respuestas` sin filas trae las enviadas que todavía no tienen su respuesta
+/// anotada (no las «respondio»), hasta 30, y dice si hay más; con filas, esas.
+#[tokio::test]
+async fn lista_respuestas_salta_lo_anotado_y_dice_si_hay_mas() {
+    let tmp = ::pruebas::carpeta();
+    let ctx = banco(tmp.path(), true).await;
+    sql(
+        &ctx,
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('cot', ?1, 'Cotizaciones', 'x')",
+    )
+    .await;
+    let id = tablero::listas::crear_por_cosas(
+        &ctx.pool,
+        &ctx.org,
+        "Ferretería",
+        "Obra norte",
+        "cot",
+        &["Cemento".into()],
+    )
+    .await
+    .unwrap();
+    for i in 0..33 {
+        sqlx::query(
+            "INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, estado, enviado, correos, creada)
+             VALUES (?, ?, ?, ?, ?, '2026-12-01T00:00:00Z', ?, ?)",
+        )
+        .bind(format!("r{i:02}"))
+        .bind(&ctx.org)
+        .bind(&id)
+        .bind(format!("Proveedor {i}"))
+        .bind(if i == 0 { "respondio" } else { "enviado" })
+        .bind(format!("p{i}@proveedor.example"))
+        .bind(format!("2026-12-01T00:00:{i:02}Z"))
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+    }
+    let agente = Contexto {
+        carpeta: Carpeta::en(tmp.path()).unwrap(),
+        pool: tablero::claude::abrir_para_lista(&ctx.carpeta.base(), &id)
+            .await
+            .unwrap(),
+        org: ctx.org.clone(),
+        desde_chat: None,
+        etiqueta: None,
+        orquestador: false,
+        lista: Some(id.clone()),
+        vigilante: false,
+    };
+    let (error, texto) = usar(&agente, "lista_respuestas", json!({})).await;
+    assert!(!error, "{texto}");
+    let v: Vec<Value> = serde_json::from_str(&texto).unwrap();
+    assert_eq!(v.len(), 31, "30 filas y la nota");
+    assert!(v.iter().all(|f| f["fila"] != "r00"), "la que respondió no");
+    assert!(
+        v[30]["nota"]
+            .as_str()
+            .unwrap()
+            .contains("Hay más: faltan 2"),
+        "{texto}"
+    );
+    let (_, texto) = usar(&agente, "lista_respuestas", json!({"filas": ["r00"]})).await;
+    let v: Vec<Value> = serde_json::from_str(&texto).unwrap();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0]["fila"], "r00");
 }

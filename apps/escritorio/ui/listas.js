@@ -18,6 +18,8 @@ const estadoCola = {
   fallo: ["MAL", "No salió", "No salió: en Configuración → Envío puede volver a ponerlo en la cola."],
 };
 const enLaCola = (v, f) => ["en_cola", "enviando", "dudoso"].includes(v.cola[f.id]?.estado);
+// N.º 537: mientras su mensaje sale o está en duda, la fila no se cambia ni se aprueba ni se marca enviada a mano.
+const enDuda = (v, f) => ["enviando", "dudoso"].includes(v.cola[f.id]?.estado);
 function pillFila(v, f) {
   const c = v.cola[f.id];
   if (c && f.estado === "listo" && estadoCola[c.estado]) {
@@ -83,18 +85,68 @@ async function formularioLista() {
   });
 }
 
-// Corre un comando con el botón apagado mientras trabaja; al final vuelve a pintar la lista.
+// Corre un comando con el botón apagado mientras trabaja; al final vuelve a pintar la lista. Mientras corre, la lista
+// no se pone al día sola.
+let listaOcupada = 0;
 async function pedirParaLista(boton, comando, datos, hecho) {
   if (boton) boton.disabled = true;
+  listaOcupada++;
   try {
     const r = await pedir(comando, datos);
     if (hecho) aviso(hecho(r));
   } catch (e) {
     fallo(e);
   } finally {
-    if (listaAbierta) await verLista(listaAbierta);
+    listaOcupada--;
+    // Los mensajes que el usuario estaba cambiando en otras filas no se pierden.
+    if (listaAbierta) await refrescarLista((boton && Object.values(boton.dataset)[0]) ?? "");
   }
 }
+
+// Versión 3.8 (n.º 536): la lista abierta se pone al día sola cada 10 s (los mensajes nuevos del agente, cómo va cada
+// fila en la cola) sin perder lo que el usuario está escribiendo o marcando: lo cambiado y sin guardar, dónde estaba el
+// cursor y hasta dónde había bajado se ponen otra vez después de pintar. Después de un botón (`deLaFila`: la fila
+// del botón) solo se guardan los mensajes que se estaban cambiando en las otras filas.
+const claveCampo = (el) => el.id || Object.entries(el.dataset).map(([k, v]) => `${k}=${v}`).join("&");
+async function refrescarLista(deLaFila) {
+  const vista = $("vista");
+  const despuesDeBoton = deLaFila !== undefined;
+  const cambiados = [...vista.querySelectorAll(despuesDeBoton ? "textarea[data-mensaje]" : "input, textarea")]
+    .filter((el) => !despuesDeBoton || el.dataset.mensaje !== deLaFila)
+    .filter((el) => (el.type === "checkbox" ? el.checked !== el.defaultChecked : el.value !== el.defaultValue))
+    .map((el) => ({ clave: claveCampo(el), valor: el.value, marcado: el.checked }));
+  const foco = vista.contains(document.activeElement) ? document.activeElement : null;
+  const enFoco = !despuesDeBoton && foco && { clave: claveCampo(foco), desde: foco.selectionStart, hasta: foco.selectionEnd };
+  const scrolls = [document.scrollingElement, vista, vista.parentElement].filter(Boolean).map((el) => [el, el.scrollTop]);
+  await verLista(listaAbierta);
+  const campo = (clave) => [...vista.querySelectorAll("input, textarea")].find((el) => claveCampo(el) === clave);
+  for (const c of cambiados) {
+    const el = campo(c.clave);
+    if (!el) continue;
+    if (el.type === "checkbox") el.checked = c.marcado;
+    else el.value = c.valor;
+  }
+  if (enFoco) {
+    const el = campo(enFoco.clave);
+    if (el) {
+      el.focus({ preventScroll: true });
+      try {
+        el.setSelectionRange(enFoco.desde, enFoco.hasta);
+      } catch {
+        // Los campos sin cursor (casillas) no tienen selección.
+      }
+    }
+  }
+  scrolls.forEach(([el, y]) => (el.scrollTop = y));
+}
+setInterval(() => {
+  if (estado.vista !== "listas" || !listaAbierta || listaOcupada || document.visibilityState !== "visible") return;
+  if (!$("vista").querySelector("#l-volver") || (typeof confirmando !== "undefined" && confirmando)) return;
+  listaOcupada++;
+  refrescarLista()
+    .catch(() => {})
+    .finally(() => listaOcupada--);
+}, 10000);
 
 async function verLista(id) {
   listaAbierta = id;
@@ -212,9 +264,15 @@ function tablaFilas(v) {
       <td class="small">${f.correos.map((c) => esc(c)).join("<br>")}</td>
       ${v.columnas.map((c) => `<td class="small">${esc(f.datos[c] || "")}</td>`).join("")}
       <td class="small faint" style="min-width:140px">${esc(f.origen)}</td>
-      ${v.revisada ? `<td>${yaHay(f)}</td><td><select data-camino="${esc(f.id)}">${["", "chat", "correo_existente", "correo", "whatsapp", "llamar"].map((c) => `<option value="${c}" ${(f.camino_propio ? f.camino : "") === c ? "selected" : ""}>${c ? esc(caminoNombre[c]) : `Automático: ${esc(caminoNombre[f.camino || "sin_camino"])}`}</option>`).join("")}</select></td><td>${pillFila(v, f)}</td>` : ""}
+      ${v.revisada ? `<td>${yaHay(f)}</td><td><select data-camino="${esc(f.id)}" ${enDuda(v, f) ? "disabled" : ""}>${["", "chat", "correo_existente", "correo", "whatsapp", "llamar"].filter((c) => c !== "whatsapp" || f.numero_whatsapp || (f.camino_propio && f.camino === "whatsapp")).map((c) => `<option value="${c}" ${(f.camino_propio ? f.camino : "") === c ? "selected" : ""}>${c ? esc(caminoNombre[c]) : `Automático: ${esc(caminoNombre[f.camino || "sin_camino"])}`}</option>`).join("")}</select>${destinoFila(f)}</td><td>${pillFila(v, f)}</td>` : ""}
       <td style="white-space:nowrap"><button class="btn sm" data-editar="${esc(f.id)}">Corregir</button> <button class="btn sm" data-quitar="${esc(f.id)}">Quitar</button></td></tr>`).join("")}
   </tbody></table>`;
+}
+
+// N.º 533: el número o la dirección exacta a la que sale su mensaje (o que no hay a dónde).
+function destinoFila(f) {
+  if (!f.camino || f.camino === "llamar") return "";
+  return f.destino ? `<div class="small muted" title="Su mensaje sale a esto">→ ${esc(f.destino)}</div>` : `<div class="small"><span class="pill MAL" title="Corrija el teléfono o el correo, o escoja otro camino">Sin a dónde enviarlo</span></div>`;
 }
 
 function eventosTabla(v) {
@@ -258,7 +316,7 @@ function seccionesRevisada(v) {
   return `
     <div class="card mb"><h2>3. Por dónde escribirle a cada uno</h2>
       <div class="row wrap mb">${Object.entries(v.por_camino).map(([c, n]) => `<span class="pill ${c === "sin_camino" ? "MAL" : "AZUL"}">${esc(caminoNombre[c] || c)}: ${n}</span>`).join(" ")}</div>
-      <p class="small muted">En este orden (cámbielo con las flechas); en la tabla puede escoger otro camino para alguien. «WhatsApp nuevo» solo si su número tiene WhatsApp (se mira sin escribirle, con un número suyo conectado; si no, queda sin revisar).</p>
+      <p class="small muted">En este orden (cámbielo con las flechas); en la tabla puede escoger otro camino para alguien. «WhatsApp nuevo» solo con un celular: lo propone si su número tiene WhatsApp (se mira sin escribirle, con un número suyo conectado; si no, queda sin revisar). Debajo de cada camino está el número o el correo exacto al que sale.</p>
       <ol id="l-orden">${v.caminos.map((c, n) => `<li class="row" style="margin:4px 0"><span class="grow">${esc(ordenNombre[c] || c)}</span><button class="btn sm" data-subir="${n}" ${n ? "" : "disabled"}>↑</button><button class="btn sm" data-bajar="${n}" ${n < v.caminos.length - 1 ? "" : "disabled"}>↓</button></li>`).join("")}</ol>
       <div class="row"><span class="grow"></span><button class="btn" id="l-buscar">Buscar otra vez en chats, correos y WhatsApp</button></div>
       ${llamar.length ? `<h3 class="mt">Para llamar</h3>${llamar.map((f) => `<div class="small">${esc(f.nombre)}: ${f.telefonos.map((t) => esc(t)).join(", ")}</div>`).join("")}` : ""}
@@ -270,9 +328,10 @@ function seccionesRevisada(v) {
       <textarea id="l-base" rows="5" style="width:100%">${esc(v.mensaje_base)}</textarea>
       <div class="row wrap mt"><button class="btn" id="l-guardar-base">Guardar</button><button class="btn" id="l-base-claude" ${v.trabajando ? "disabled" : ""}>Pedirle el mensaje base a Claude</button><span class="grow"></span><button class="btn primary" id="l-adaptar" ${v.trabajando ? "disabled" : ""}>Que Claude adapte cada mensaje</button></div>
       ${conMensaje.length ? `<div class="row mt"><span class="small muted grow">${envioApagado ? "El envío está apagado: lo que ponga en la cola espera hasta que se prenda. También puede copiar cada mensaje, enviarlo a mano y tocar «Ya lo envié»." : "«Enviar poco a poco» manda los aprobados de a uno, con pausas y en horario. También puede copiar cada mensaje y enviarlo a mano."}${enCola ? ` <a href="#" id="l-ver-cola">${enCola} en la cola: ver cómo va</a>` : ""}</span><button class="btn" id="l-aprobar-todos">Aprobar todos</button><button class="btn primary" id="l-poco-a-poco" data-faltan="${porEncolar}" ${porEncolar ? "" : "disabled"} title="${porEncolar ? `Pone en la cola ${porEncolar === 1 ? "el aprobado" : `los ${porEncolar} aprobados`}` : "No hay mensajes aprobados que falten por poner en la cola"}">${ico("enviar")}Enviar poco a poco</button></div>
-        ${conMensaje.map((f) => `<div class="card mt" style="padding:10px 12px"><div class="row"><b class="grow">${esc(f.nombre)}</b><span class="small muted">${esc(caminoNombre[f.camino || "sin_camino"])}${f.camino === "whatsapp" ? `: ${esc(f.whatsapp)}` : f.camino === "correo" ? `: ${esc(f.correos[0] || "")}` : f.camino === "correo_existente" ? `: ${esc(f.correo_existente)}` : ""}</span>${pillFila(v, f)}</div>
-          <textarea data-mensaje="${esc(f.id)}" rows="4" style="width:100%;margin-top:6px" ${["enviado", "respondio"].includes(f.estado) ? "disabled" : ""}>${esc(f.mensaje)}</textarea>
-          <div class="row wrap">${f.estado === "por_revisar" ? `<button class="btn sm" data-guardar-msj="${esc(f.id)}">Guardar cambio</button><button class="btn sm primary" data-aprobar="${esc(f.id)}">Aprobar</button>` : ""}
+        ${conMensaje.map((f) => `<div class="card mt" style="padding:10px 12px"><div class="row"><b class="grow">${esc(f.nombre)}</b><span class="small muted">${esc(caminoNombre[f.camino || "sin_camino"])}${f.destino ? `: <b>${esc(f.destino)}</b>` : ""}</span>${f.camino && f.camino !== "llamar" && !f.destino ? `<span class="pill MAL" title="Corrija el teléfono o el correo, o escoja otro camino">Sin a dónde enviarlo</span>` : ""}${pillFila(v, f)}</div>
+          <textarea data-mensaje="${esc(f.id)}" rows="4" style="width:100%;margin-top:6px" ${["enviado", "respondio"].includes(f.estado) || enDuda(v, f) ? "disabled" : ""}>${esc(f.mensaje)}</textarea>
+          ${enDuda(v, f) ? `<div class="small mt">Este mensaje se está enviando o quedó en duda: no se puede cambiar hasta responder «¿Salió?» en <a href="#" data-ver-cola>Configuración → Envío</a>.</div>` : ""}
+          <div class="row wrap">${f.estado === "por_revisar" && !enDuda(v, f) ? `<button class="btn sm" data-guardar-msj="${esc(f.id)}">Guardar cambio</button><button class="btn sm primary" data-aprobar="${esc(f.id)}">Aprobar</button>` : ""}
             <button class="btn sm" data-copiar="${esc(f.id)}">Copiar</button>
             ${f.estado === "listo" && !enLaCola(v, f) ? `<button class="btn sm" data-enviado="${esc(f.id)}">Ya lo envié</button>` : ""}
             ${f.enviado ? `<span class="small faint">Enviado ${esc(fechaCorta(f.enviado))}</span>` : ""}</div></div>`).join("")}` : ""}
@@ -318,9 +377,44 @@ function eventosRevisada(v) {
       fallo(err);
     }
   });
-  $("l-aprobar-todos")?.addEventListener("click", (e) => pedirParaLista(e.currentTarget, "aprobar_lista", { id, fila: null }, (n) => `${n} mensajes aprobados.`));
-  document.querySelectorAll("[data-guardar-msj]").forEach((b) => b.addEventListener("click", () => pedirParaLista(b, "editar_mensaje_lista", { fila: b.dataset.guardarMsj, texto: document.querySelector(`[data-mensaje="${b.dataset.guardarMsj}"]`).value }, () => "Guardado.")));
-  document.querySelectorAll("[data-aprobar]").forEach((b) => b.addEventListener("click", () => pedirParaLista(b, "aprobar_lista", { id, fila: b.dataset.aprobar }, () => "Aprobado.")));
+  // N.º 536: se aprueba lo que el usuario vio ({fila: texto mostrado}); lo que cambió mientras tanto no se aprueba. Un
+  // mensaje cambiado a mano y sin guardar no entra en «Aprobar todos»; con «Aprobar» se guarda y se aprueba ese texto.
+  const textoDe = (fila) => document.querySelector(`[data-mensaje="${fila}"]`);
+  const sinGuardar = (fila) => textoDe(fila) && textoDe(fila).value !== textoDe(fila).defaultValue;
+  const dichoAprobado = (r, extra = "") =>
+    `${r.aprobados === 0 ? "Ninguno aprobado" : r.aprobados === 1 ? "Un mensaje aprobado" : `${r.aprobados} mensajes aprobados`}.${r.cambiaron ? ` ${r.cambiaron === 1 ? "Un mensaje cambió" : `${r.cambiaron} mensajes cambiaron`} mientras los miraba: revíselos.` : ""}${extra}`;
+  $("l-aprobar-todos")?.addEventListener("click", (e) => {
+    const porAprobar = v.filas.filter((f) => f.estado === "por_revisar" && f.mensaje && !enDuda(v, f));
+    const listos = porAprobar.filter((f) => !sinGuardar(f.id));
+    const sinG = porAprobar.length - listos.length;
+    pedirParaLista(e.currentTarget, "aprobar_lista", { id, vistos: Object.fromEntries(listos.map((f) => [f.id, f.mensaje])) }, (r) =>
+      dichoAprobado(r, sinG ? ` ${sinG === 1 ? "Uno tiene" : `${sinG} tienen`} cambios sin guardar: guárdelos o apruébelos uno por uno.` : "")
+    );
+  });
+  document.querySelectorAll("[data-guardar-msj]").forEach((b) => b.addEventListener("click", () => pedirParaLista(b, "editar_mensaje_lista", { fila: b.dataset.guardarMsj, texto: textoDe(b.dataset.guardarMsj).value }, () => "Guardado.")));
+  document.querySelectorAll("[data-aprobar]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const fila = b.dataset.aprobar;
+      const f = v.filas.find((x) => x.id === fila);
+      let texto = f.mensaje;
+      if (sinGuardar(fila)) {
+        texto = textoDe(fila).value.trim();
+        try {
+          await pedir("editar_mensaje_lista", { fila, texto });
+        } catch (e) {
+          return fallo(e);
+        }
+      }
+      pedirParaLista(b, "aprobar_lista", { id, vistos: { [fila]: texto } }, (r) => (r.aprobados ? "Aprobado." : "Ese mensaje cambió mientras lo miraba: revíselo."));
+    })
+  );
+  document.querySelectorAll("[data-ver-cola]").forEach((a) =>
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      estado.conf = "envio";
+      ir("configuracion");
+    })
+  );
   document.querySelectorAll("[data-copiar]").forEach((b) =>
     b.addEventListener("click", () => {
       try {
@@ -333,15 +427,21 @@ function eventosRevisada(v) {
   );
   // Versión 3.8: los aprobados («listo» con mensaje y camino) los manda la cola de envío, de a uno; ella marca cada
   // fila «Enviado» al salir.
+  // N.º 546: el botón se apaga mientras responde (dos toques no ponen dos veces); los que no entran, con el porqué.
   $("l-poco-a-poco")?.addEventListener("click", async (e) => {
+    const boton = e.currentTarget;
+    boton.disabled = true;
+    listaOcupada++;
     try {
-      const faltaban = Number(e.currentTarget.dataset.faltan || 0);
-      const n = await pedir("cola_encolar_lista", { listaId: id });
-      const fuera = faltaban > n ? ` ${faltaban - n === 1 ? "Uno no entró" : `${faltaban - n} no entraron`} (sin número de WhatsApp o sin una cuenta de correo para enviarlo): cópielo y envíelo a mano.` : "";
+      const r = await pedir("cola_encolar_lista", { listaId: id });
+      const n = r.puestas;
+      const fuera = r.fuera.length ? ` No entraron: ${r.fuera.map(([nombre, porque]) => `${nombre} (${porque})`).join("; ")}. Corríjalos o cópielos y envíelos a mano.` : "";
       aviso((n ? `${n === 1 ? "Uno quedó" : `${n} quedaron`} en la cola: BuildDesk los envía de a uno, con pausas${estado.envio ? "" : ", cuando se prenda el envío"}. Cada uno queda «Enviado» al salir.` : "Ninguno entró en la cola.") + fuera);
-      verLista(id);
     } catch (err) {
       fallo(err);
+    } finally {
+      listaOcupada--;
+      verLista(id);
     }
   });
   $("l-ver-cola")?.addEventListener("click", (e) => {

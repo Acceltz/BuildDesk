@@ -140,8 +140,10 @@ fn id_de(mensaje: &str) -> Resultado<MessageId> {
 
 impl Salida for PorMotor<'_> {
     async fn texto(&self, chat: &str, texto: &str, desde: Option<&str>) -> Resultado<Salio> {
-        let id = enviar(self.pool, self.org, self.panel, chat, texto, desde).await?;
+        // Versión 3.8 (n.º 543): el número se averigua ANTES de mandar; si fallara después, un mensaje que sí salió
+        // quedaría como «No salió» y se podría mandar dos veces.
         let numero = numeros::para_enviar(self.pool, self.org, chat, desde).await?;
+        let id = enviar(self.pool, self.org, self.panel, chat, texto, desde).await?;
         Ok(Salio { id, numero })
     }
 

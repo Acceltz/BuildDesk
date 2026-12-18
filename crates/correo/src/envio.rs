@@ -132,10 +132,23 @@ pub fn smtp_de(cuenta: &Cuenta) -> Resultado<Smtp> {
     })
 }
 
+/// El error de un envío por SMTP en palabras. Versión 3.8 (n.º 543): si el servidor no contestó a tiempo, no se sabe
+/// si el correo salió: lo dice («no respondió a tiempo»), y la cola de envío lo deja «¿Salió?» en vez de «No salió».
+fn error_smtp(servidor: &str, e: &str, a_tiempo_no: bool) -> String {
+    if a_tiempo_no {
+        format!(
+            "el servidor de salida {servidor} no respondió a tiempo: el correo pudo haber salido (mire Enviados antes \
+             de volver a mandarlo) ({e})"
+        )
+    } else {
+        format!("el servidor de salida {servidor}: {e}")
+    }
+}
+
 /// Envía por SMTP: 465 con cifrado desde el saludo, 587 con STARTTLS. Sin cifrar solo hacia este PC (pruebas).
 pub async fn por_smtp(s: &Smtp, usuario: &str, clave: &str, correo: &Message) -> Resultado<()> {
     let malo = |e: lettre::transport::smtp::Error| {
-        Error::Conexion(format!("el servidor de salida {}: {e}", s.servidor))
+        Error::Conexion(error_smtp(&s.servidor, &e.to_string(), e.is_timeout()))
     };
     let transporte = if es_local(&s.servidor) {
         AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&s.servidor)
@@ -236,6 +249,18 @@ mod pruebas {
             ultima_sincronizacion: None,
             smtp: smtp.map(Into::into),
         }
+    }
+
+    /// N.º 543: sin respuesta del servidor no se sabe si salió: el error lo dice como lo reconoce la cola.
+    #[test]
+    fn sin_respuesta_del_servidor_no_se_sabe_si_salio() {
+        let e = error_smtp("smtp.x.example", "timed out", true);
+        assert!(
+            e.contains("no respondió a tiempo") && e.contains("pudo haber salido"),
+            "{e}"
+        );
+        let e = error_smtp("smtp.x.example", "clave mala", false);
+        assert!(!e.contains("no respondió a tiempo"), "{e}");
     }
 
     #[test]

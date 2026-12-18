@@ -39,6 +39,15 @@ async fn cuantos(d: &Datos, consulta: &'static str) -> i64 {
         .unwrap()
 }
 
+/// Lo que la pantalla le muestra al usuario por aprobar: `{fila: mensaje}`.
+fn vistos(l: &Lista) -> BTreeMap<String, String> {
+    l.filas
+        .iter()
+        .filter(|f| f.estado == "por_revisar")
+        .filter_map(|f| Some((f.id.clone(), f.mensaje.clone()?)))
+        .collect()
+}
+
 type Registro = Arc<Mutex<Vec<Pedido>>>;
 
 /// Claude de mentira: anota cada pedido y contesta lo que diga `responder`.
@@ -429,7 +438,7 @@ async fn cotizaciones_de_punta_a_punta() {
     .unwrap();
     let e = adaptar_mensajes(&d, &id, &leer).await.unwrap_err();
     assert!(e.contains("Revisada"), "{e}");
-    assert!(aprobar(&d, &id, None).await.is_err());
+    assert!(aprobar(&d, &id, &BTreeMap::new()).await.is_err());
     marcar_revisada(&d, &id, true, &panel).await.unwrap();
 
     // 4. Encuentra a los que ya tienen chat o correo (y quedan con la etiqueta); propone el camino.
@@ -560,7 +569,15 @@ async fn cotizaciones_de_punta_a_punta() {
         enviado_a_mano(&d, &ferre).await.is_err(),
         "primero se aprueba"
     );
-    assert_eq!(aprobar(&d, &id, None).await.unwrap(), 3);
+    assert_eq!(
+        aprobar(&d, &id, &vistos(&ver_lista(&d, &id).await.unwrap()))
+            .await
+            .unwrap(),
+        Aprobado {
+            aprobados: 3,
+            cambiaron: 0
+        }
+    );
     for f in l.filas.iter().filter(|f| f.mensaje.is_some()) {
         enviado_a_mano(&d, &f.id).await.unwrap();
     }
@@ -1278,4 +1295,172 @@ async fn borrar_una_lista_borra_su_agente() {
         assert_eq!(cuantos(&d, consulta).await, 0, "{consulta}");
     }
     assert!(!suya.exists(), "su carpeta de trabajo tampoco");
+}
+
+/// Versión 3.8, revisión (n.º 533-539): en una lista con agente, «Revisada» lo despierta; «WhatsApp nuevo» solo se
+/// escoge con un número válido y la pantalla ve el número exacto; «Aprobar» solo aprueba lo que el usuario vio (lo
+/// que cambió en el medio no); corregir el contacto cancela lo que esperaba en la cola; y con un mensaje en duda la
+/// fila no se cambia, no se aprueba ni se marca enviada a mano.
+#[tokio::test]
+async fn aprobar_lo_visto_y_no_tocar_lo_que_quiza_salio() {
+    let tmp = ::pruebas::carpeta();
+    let d = datos(&tmp).await;
+    let panel = whatsapp::motor::Panel::default();
+    sql(
+        &d,
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('cot', ?, 'Cotizaciones', 'x')",
+    )
+    .await;
+    let id = tablero::listas::crear_por_cosas(
+        &d.pool,
+        d.org(),
+        "Ferretería",
+        "Obra norte",
+        "cot",
+        &["Cemento × 10".into()],
+    )
+    .await
+    .unwrap();
+    tablero::listas::guardar_nuevas(
+        &d.pool,
+        d.org(),
+        &id,
+        tablero::listas::de_contactos(&[
+            json!({"nombre": "Fijo Ltda", "telefono": "601 234 5678"}),
+            json!({"nombre": "Celular SAS", "telefono": "300 000 0031"}),
+            json!({"nombre": "Aceros Demo", "correo": "ventas@aceros.example"}),
+        ])
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let a = tablero::asistente::agentes::desplegar_en_lista(&d.pool, &d.config, "Cotizar", &id)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE claude_agentes SET estado = 'espera_usuario' WHERE id = ?")
+        .bind(&a)
+        .execute(&d.pool)
+        .await
+        .unwrap();
+    marcar_revisada(&d, &id, true, &panel).await.unwrap();
+    let (estado_agente, aviso, pedido): (String, bool, String) =
+        sqlx::query_as("SELECT estado, aviso, pedido FROM claude_agentes WHERE id = ?")
+            .bind(&a)
+            .fetch_one(&d.pool)
+            .await
+            .unwrap();
+    assert_eq!((estado_agente.as_str(), aviso), ("en_fila", true));
+    assert!(pedido.contains("Revisada"), "{pedido}");
+
+    let l = ver_lista(&d, &id).await.unwrap();
+    let fila = |l: &Lista, n: &str| l.filas.iter().find(|f| f.nombre == n).unwrap().id.clone();
+    let (fijo, celular, aceros) = (
+        fila(&l, "Fijo Ltda"),
+        fila(&l, "Celular SAS"),
+        fila(&l, "Aceros Demo"),
+    );
+    let e = camino_fila(&d, &fijo, "whatsapp").await.unwrap_err();
+    assert!(e.contains("número de WhatsApp"), "{e}");
+    camino_fila(&d, &celular, "whatsapp").await.unwrap();
+    let l = ver_lista(&d, &id).await.unwrap();
+    let v = |l: &Lista, i: &str| l.filas.iter().find(|f| f.id == i).unwrap().destino.clone();
+    assert_eq!(v(&l, &celular).as_deref(), Some("+573000000031"));
+    assert_eq!(v(&l, &aceros).as_deref(), Some("ventas@aceros.example"));
+    assert_eq!(v(&l, &fijo), None, "a «llamar» no sale nada");
+    assert_eq!(
+        l.filas
+            .iter()
+            .find(|f| f.id == fijo)
+            .unwrap()
+            .numero_whatsapp,
+        None
+    );
+
+    // El usuario ve dos mensajes; el agente cambia uno mientras tanto: solo se aprueba el otro.
+    for (f, t) in [(&celular, "Hola, ¿nos cotiza?"), (&aceros, "Buen día")] {
+        tablero::listas::escribir_mensaje(&d.pool, d.org(), &id, f, t)
+            .await
+            .unwrap();
+    }
+    let visto = vistos(&ver_lista(&d, &id).await.unwrap());
+    tablero::listas::escribir_mensaje(&d.pool, d.org(), &id, &aceros, "Buen día, cambié")
+        .await
+        .unwrap();
+    assert_eq!(
+        aprobar(&d, &id, &visto).await.unwrap(),
+        Aprobado {
+            aprobados: 1,
+            cambiaron: 1
+        }
+    );
+    let l = ver_lista(&d, &id).await.unwrap();
+    let estado_de = |l: &Lista, i: &str| l.filas.iter().find(|f| f.id == i).unwrap().estado.clone();
+    assert_eq!(estado_de(&l, &celular), "listo");
+    assert_eq!(estado_de(&l, &aceros), "por_revisar");
+
+    // En la cola; corregir el teléfono la saca («vuelva a enviar»).
+    assert_eq!(
+        super::super::cola::encolar_lista(&d, &id)
+            .await
+            .unwrap()
+            .puestas,
+        1
+    );
+    let cambios = |tel: &str| Cambios {
+        nombre: "Celular SAS".into(),
+        telefonos: tel.into(),
+        ..Default::default()
+    };
+    guardar_fila(&d, &id, &celular, cambios("300 000 0031"))
+        .await
+        .unwrap();
+    let estado_cola = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT estado FROM envio_cola WHERE fila_id = ? ORDER BY creado DESC, rowid DESC LIMIT 1",
+        )
+        .bind(&celular)
+        .fetch_one(&d.pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(
+        estado_cola().await,
+        "en_cola",
+        "sin cambiar el teléfono, sigue"
+    );
+    guardar_fila(&d, &id, &celular, cambios("300 000 0032"))
+        .await
+        .unwrap();
+    assert_eq!(estado_cola().await, "cancelado");
+
+    // Con un mensaje en duda: nada se toca hasta responder «¿Salió?».
+    assert_eq!(
+        super::super::cola::encolar_lista(&d, &id)
+            .await
+            .unwrap()
+            .puestas,
+        1
+    );
+    sqlx::query("UPDATE envio_cola SET estado = 'dudoso' WHERE fila_id = ? AND estado = 'en_cola'")
+        .bind(&celular)
+        .execute(&d.pool)
+        .await
+        .unwrap();
+    for e in [
+        editar_mensaje(&d, &celular, "Otro").await.unwrap_err(),
+        enviado_a_mano(&d, &celular).await.unwrap_err(),
+        escoger_fila(&d, &celular, false).await.unwrap_err(),
+    ] {
+        assert!(e.contains("¿Salió?"), "{e}");
+    }
+    let leer = |_: Pedido| std::future::ready(anyhow::Ok(json!({"mensajes": []})));
+    poner_mensaje_base(&d, &id, "Ing.", "Buen día")
+        .await
+        .unwrap();
+    let e = adaptar_mensajes(&d, &id, &leer).await.unwrap_err();
+    assert!(e.contains("¿Salió?"), "{e}");
+    assert_eq!(
+        estado_de(&ver_lista(&d, &id).await.unwrap(), &celular),
+        "listo"
+    );
 }

@@ -8,7 +8,7 @@ use tablero::asistente::listas::{Pedido, pensar};
 
 use crate::Pedido as Estado;
 use crate::datos::listas::{
-    self as l, Agregados, Borrada, Cambios, Leido, Lista, ListaCorta, Modelo,
+    self as l, Agregados, Aprobado, Borrada, Cambios, Leido, Lista, ListaCorta, Modelo,
 };
 use crate::datos::{Datos, R};
 
@@ -164,9 +164,14 @@ pub async fn editar_mensaje_lista(e: Estado<'_>, fila: String, texto: String) ->
     l::editar_mensaje(e.datos()?, &fila, &texto).await
 }
 
+/// Versión 3.8 (n.º 536): `vistos` es `{fila: el texto que se le mostró al usuario}`.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn aprobar_lista(e: Estado<'_>, id: String, fila: Option<String>) -> R<u64> {
-    l::aprobar(e.datos()?, &id, fila.as_deref()).await
+pub async fn aprobar_lista(
+    e: Estado<'_>,
+    id: String,
+    vistos: std::collections::BTreeMap<String, String>,
+) -> R<Aprobado> {
+    l::aprobar(e.datos()?, &id, &vistos).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

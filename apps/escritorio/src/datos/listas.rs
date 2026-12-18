@@ -267,6 +267,10 @@ pub struct FilaVista {
     pub whatsapp: Option<String>,
     pub camino: Option<String>,
     pub camino_propio: bool,
+    /// Versión 3.8 (n.º 533): el número al que saldría por «WhatsApp nuevo» (sin él, ese camino no se ofrece).
+    pub numero_whatsapp: Option<String>,
+    /// Versión 3.8 (n.º 533): a qué número o dirección exacta sale su mensaje con el camino de ahora.
+    pub destino: Option<String>,
     pub mensaje: Option<String>,
     pub enviado: Option<String>,
     pub respuesta: Map<String, Value>,
@@ -427,6 +431,9 @@ pub async fn ver_lista(d: &Datos, id: &str) -> R<Lista> {
     .map_err(texto)?;
     let cal = calendario(d).await;
     let hoy = Local::now().date_naive();
+    let mut destinos = tablero::envio::cola::destinos(&d.pool, d.org(), id)
+        .await
+        .map_err(texto)?;
     let mut vistas = Vec::new();
     let mut por_camino = BTreeMap::new();
     for f in filas(d, id).await? {
@@ -462,6 +469,8 @@ pub async fn ver_lista(d: &Datos, id: &str) -> R<Lista> {
                 .unwrap_or_default(),
             recordatorio,
             chat_nombre,
+            numero_whatsapp: f.numero_whatsapp(),
+            destino: destinos.remove(&f.id),
             id: f.id,
             nombre: f.nombre,
             contacto: f.contacto,
@@ -1050,10 +1059,12 @@ pub async fn guardar_fila(d: &Datos, lista: &str, fila_id: &str, c: Cambios) -> 
         .map_err(texto)?;
         return Ok(id);
     }
+    // N.º 535: lo que se miró de WhatsApp se olvida solo si cambian los teléfonos (si cambia el contacto, lo que esperaba
+    // en la cola se cancela solo: migración 0037).
     let hecho = sqlx::query(
-        "UPDATE lista_filas SET nombre = ?, contacto = ?, telefonos = ?, correos = ?, datos = ?, dudoso = ?,
-             whatsapp = NULL
-         WHERE organizacion_id = ? AND lista_id = ? AND id = ?",
+        "UPDATE lista_filas SET nombre = ?1, contacto = ?2, telefonos = ?3, correos = ?4, datos = ?5, dudoso = ?6,
+             whatsapp = CASE WHEN telefonos IS ?3 THEN whatsapp END
+         WHERE organizacion_id = ?7 AND lista_id = ?8 AND id = ?9",
     )
     .bind(nombre)
     .bind(c.contacto.trim())
@@ -1126,6 +1137,7 @@ pub async fn juntar_filas(d: &Datos, lista: &str, ids: &[String]) -> R<String> {
 /// Escoger (o no) a quién escribirle: la que no se escoge queda «descartada».
 pub async fn escoger_fila(d: &Datos, fila_id: &str, escribirle: bool) -> R<()> {
     let (f, _) = fila(d, fila_id).await?;
+    sin_duda(d, fila_id).await?;
     let estado = match (escribirle, f.estado.as_str()) {
         (false, _) => "descartado",
         (true, "descartado") => "por_revisar",
@@ -1165,6 +1177,10 @@ pub async fn marcar_revisada(
         .map_err(texto)?;
     if si {
         buscar_existentes(d, lista, panel).await?;
+        // N.º 539: su agente (si tiene) se entera y escribe los mensajes.
+        tablero::asistente::agentes::avisar_lista_revisada(&d.pool, d.org(), &l.id)
+            .await
+            .map_err(texto)?;
     }
     Ok(())
 }
@@ -1451,7 +1467,14 @@ pub async fn camino_fila(d: &Datos, fila_id: &str, camino: &str) -> R<()> {
             return Err("No hay correos con esta persona.".into());
         }
         "correo" if f.correos().is_empty() => return Err("No tiene correo.".into()),
-        "whatsapp" | "llamar" if f.telefonos().is_empty() => {
+        // N.º 533: solo con un número que tenga (o pueda tener) WhatsApp; nunca un fijo.
+        "whatsapp" if f.numero_whatsapp().is_none() => {
+            return Err(
+                "No tiene un número de WhatsApp: hace falta un celular (o que se haya mirado que tiene WhatsApp)."
+                    .into(),
+            );
+        }
+        "llamar" if f.telefonos().is_empty() => {
             return Err("No tiene teléfono.".into());
         }
         c @ ("chat" | "correo_existente" | "correo" | "whatsapp" | "llamar") => (
@@ -1572,6 +1595,20 @@ where
         return Err("Escriba primero el mensaje base (o pídaselo a Claude).".into());
     }
     let _turno = Turno::tomar(&l.id)?;
+    // N.º 537: con un mensaje que quizá salió, primero «¿Salió?».
+    let en_duda: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM envio_cola WHERE lista_id = ? AND estado IN ('enviando', 'dudoso')",
+    )
+    .bind(&l.id)
+    .fetch_one(&d.pool)
+    .await
+    .map_err(texto)?;
+    if en_duda > 0 {
+        return Err(format!(
+            "{en_duda} mensaje(s) de esta lista se están enviando o quedaron en duda: primero responda «¿Salió?» en \
+             Configuración → Envío."
+        ));
+    }
     let por_escribir: Vec<Fila> = filas(d, &l.id)
         .await?
         .into_iter()
@@ -1633,10 +1670,11 @@ where
             if t.is_empty() || !tanda.iter().any(|f| f.id == id) {
                 continue;
             }
-            sqlx::query(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "UPDATE lista_filas SET mensaje = ?, estado = 'por_revisar'
-                 WHERE id = ? AND estado IN ('por_revisar', 'listo')",
-            )
+                 WHERE id = ? AND estado IN ('por_revisar', 'listo') AND {}",
+                tablero::envio::cola::SIN_DUDA
+            )))
             .bind(&t)
             .bind(id)
             .execute(&d.pool)
@@ -1654,6 +1692,7 @@ pub async fn editar_mensaje(d: &Datos, fila_id: &str, texto_nuevo: &str) -> R<()
     if !matches!(f.estado.as_str(), "por_revisar" | "listo") {
         return Err("Este mensaje ya se envió.".into());
     }
+    sin_duda(d, fila_id).await?;
     if sin_enlaces(texto_nuevo) != sin_espacios_de_mas(texto_nuevo) {
         return Err("El mensaje no puede llevar enlaces ni direcciones web: quítelos.".into());
     }
@@ -1666,20 +1705,53 @@ pub async fn editar_mensaje(d: &Datos, fila_id: &str, texto_nuevo: &str) -> R<()
     Ok(())
 }
 
-/// Aprueba el mensaje de una fila, o (sin fila) todos los que están por aprobar: quedan «listo para enviar».
-pub async fn aprobar(d: &Datos, lista: &str, fila_id: Option<&str>) -> R<u64> {
+/// Lo que pasó al aprobar.
+#[derive(Debug, Default, Serialize, PartialEq)]
+pub struct Aprobado {
+    pub aprobados: u64,
+    /// Los que cambiaron (el agente, Claude u otra ventana) mientras el usuario los miraba: no se aprobaron.
+    pub cambiaron: u64,
+}
+
+/// N.º 536: aprueba los mensajes que el usuario vio, `{fila: el texto que se le mostró}` (uno, o todos los que estaban
+/// por aprobar en la pantalla): quedan «listo para enviar» solo si el mensaje sigue siendo ese. Lo que cambió en el
+/// medio no se aprueba: la pantalla dice cuántos y los vuelve a mostrar.
+pub async fn aprobar(d: &Datos, lista: &str, vistos: &BTreeMap<String, String>) -> R<Aprobado> {
     let l = lista_fila(d, lista).await?;
     revisada(d, &l).await?;
-    let hecho = sqlx::query(
-        "UPDATE lista_filas SET estado = 'listo'
-         WHERE lista_id = ?1 AND estado = 'por_revisar' AND mensaje IS NOT NULL AND (?2 IS NULL OR id = ?2)",
-    )
-    .bind(&l.id)
-    .bind(fila_id)
-    .execute(&d.pool)
-    .await
-    .map_err(texto)?;
-    Ok(hecho.rows_affected())
+    let mut r = Aprobado::default();
+    let mut tx = d.pool.begin().await.map_err(texto)?;
+    for (fila_id, texto_visto) in vistos {
+        let hecho = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE lista_filas SET estado = 'listo'
+             WHERE lista_id = ? AND id = ? AND estado = 'por_revisar' AND mensaje = ? AND {}",
+            tablero::envio::cola::SIN_DUDA
+        )))
+        .bind(&l.id)
+        .bind(fila_id)
+        .bind(texto_visto)
+        .execute(&mut *tx)
+        .await
+        .map_err(texto)?;
+        if hecho.rows_affected() == 1 {
+            r.aprobados += 1;
+        } else {
+            r.cambiaron += 1;
+        }
+    }
+    tx.commit().await.map_err(texto)?;
+    Ok(r)
+}
+
+/// N.º 537: si el mensaje de la fila se está enviando o quedó en duda, no se toca hasta responder «¿Salió?».
+async fn sin_duda(d: &Datos, fila_id: &str) -> R<()> {
+    if tablero::envio::cola::en_duda(&d.pool, fila_id)
+        .await
+        .map_err(texto)?
+    {
+        return Err(tablero::envio::cola::EN_DUDA.into());
+    }
+    Ok(())
 }
 
 /// «Ya lo envié a mano»: desde ahora se esperan sus respuestas.
@@ -1688,12 +1760,21 @@ pub async fn enviado_a_mano(d: &Datos, fila_id: &str) -> R<()> {
     if f.estado != "listo" {
         return Err("Primero apruebe el mensaje.".into());
     }
+    sin_duda(d, fila_id).await?;
     sqlx::query("UPDATE lista_filas SET estado = 'enviado', enviado = ? WHERE id = ?")
         .bind(base::ahora())
         .bind(fila_id)
         .execute(&d.pool)
         .await
         .map_err(texto)?;
+    // Lo que esperaba en la cola ya no sale (se envió a mano).
+    sqlx::query(
+        "UPDATE envio_cola SET estado = 'cancelado', error = 'Se envió a mano.' WHERE fila_id = ? AND estado = 'en_cola'",
+    )
+    .bind(fila_id)
+    .execute(&d.pool)
+    .await
+    .map_err(texto)?;
     Ok(())
 }
 

@@ -878,6 +878,122 @@ pub async fn despertar_listas(
     ahora: chrono::DateTime<chrono::Utc>,
     hoy: chrono::NaiveDate,
 ) -> Result<usize> {
+    Ok(pasar_por_listas(pool, org, ahora, hoy).await?.despertados)
+}
+
+/// Lo que hizo una pasada por las listas.
+#[derive(Debug, Default, PartialEq)]
+pub struct Pasada {
+    pub despertados: usize,
+    /// Filas que recibieron su recordatorio.
+    pub recordados: usize,
+    /// Llegaron respuestas hace menos de [`JUNTAR_MINUTOS`]: la próxima pasada debe mirar otra vez.
+    pub esperando: bool,
+}
+
+/// Versión 3.8 (n.º 540): cómo estaba todo lo que puede despertar a un agente de una lista: lo último que llegó por
+/// WhatsApp y por correo (su `rowid` más alto), el día (los recordatorios) y cómo están los agentes de las listas y
+/// sus filas. Si no cambió, la pasada no tiene nada que hacer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Firma {
+    mensajes: i64,
+    correos: i64,
+    hoy: chrono::NaiveDate,
+    listas: u64,
+}
+
+pub async fn firma_listas(pool: &SqlitePool, org: &str, hoy: chrono::NaiveDate) -> Result<Firma> {
+    use std::hash::{Hash, Hasher};
+    let (mensajes, correos): (i64, i64) = sqlx::query_as(
+        "SELECT COALESCE((SELECT MAX(rowid) FROM wa_mensajes), 0), COALESCE((SELECT MAX(rowid) FROM correos), 0)",
+    )
+    .fetch_one(pool)
+    .await?;
+    let agentes: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT id, estado, archivado FROM claude_agentes
+         WHERE organizacion_id = ? AND lista_id IS NOT NULL ORDER BY id",
+    )
+    .bind(org)
+    .fetch_all(pool)
+    .await?;
+    let filas: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT id, estado, enviado FROM lista_filas
+         WHERE organizacion_id = ? AND lista_id IN (SELECT lista_id FROM claude_agentes WHERE lista_id IS NOT NULL)
+         ORDER BY id",
+    )
+    .bind(org)
+    .fetch_all(pool)
+    .await?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (agentes, filas).hash(&mut h);
+    Ok(Firma {
+        mensajes,
+        correos,
+        hoy,
+        listas: h.finish(),
+    })
+}
+
+/// Versión 3.8 (n.º 540): la pasada de cada minuto por las listas, que se salta si nada cambió desde la última que no
+/// hizo nada (la firma se guarda en memoria, en el bucle del servicio).
+#[derive(Debug, Default)]
+pub struct VigiaListas {
+    vista: Option<Firma>,
+}
+
+impl VigiaListas {
+    /// Devuelve `None` si se saltó la pasada.
+    pub async fn pasar(
+        &mut self,
+        pool: &SqlitePool,
+        org: &str,
+        ahora: chrono::DateTime<chrono::Utc>,
+        hoy: chrono::NaiveDate,
+    ) -> Result<Option<Pasada>> {
+        let firma = firma_listas(pool, org, hoy).await?;
+        if self.vista.as_ref() == Some(&firma) {
+            return Ok(None);
+        }
+        self.vista = None;
+        let p = pasar_por_listas(pool, org, ahora, hoy).await?;
+        // Si la pasada cambió algo (o queda algo esperando), la próxima mira otra vez.
+        if p == Pasada::default() {
+            self.vista = Some(firma);
+        }
+        Ok(Some(p))
+    }
+}
+
+/// Versión 3.8 (n.º 539): el usuario marcó la lista «Revisada»: su agente (al día, con un fallo o esperando al
+/// usuario) vuelve a la fila con un aviso para escribir los mensajes. Como [`despertar_listas`], el aviso lo deja
+/// BuildDesk (`aviso = 1`). Devuelve si lo despertó.
+pub async fn avisar_lista_revisada(pool: &SqlitePool, org: &str, lista_id: &str) -> Result<bool> {
+    let n = sqlx::query(
+        "UPDATE claude_agentes SET estado = 'en_fila', aviso = 1, terminado = NULL,
+                pedido = 'El usuario revisó la tabla de tu lista y la marcó «Revisada». Mírala con la herramienta \
+lista y escribe con lista_mensaje el mensaje de cada fila por revisar que tenga camino; quedan por aprobar. Termina con \
+un resumen corto.'
+         WHERE organizacion_id = ? AND lista_id = ? AND archivado IS NULL
+           AND estado IN ('terminado', 'fallo', 'espera_usuario')",
+    )
+    .bind(org)
+    .bind(lista_id)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if n > 0 {
+        info!("Agentes de Claude: el de una lista despertado porque el usuario la revisó");
+    }
+    Ok(n > 0)
+}
+
+/// Una pasada por las listas con agente (lo que describe [`despertar_listas`]).
+async fn pasar_por_listas(
+    pool: &SqlitePool,
+    org: &str,
+    ahora: chrono::DateTime<chrono::Utc>,
+    hoy: chrono::NaiveDate,
+) -> Result<Pasada> {
     let de_listas: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT id, lista_id, estado FROM claude_agentes
          WHERE organizacion_id = ? AND lista_id IS NOT NULL AND archivado IS NULL AND estado <> 'detenido'",
@@ -885,13 +1001,16 @@ pub async fn despertar_listas(
     .bind(org)
     .fetch_all(pool)
     .await?;
+    let mut pasada = Pasada::default();
     if de_listas.is_empty() {
-        return Ok(0);
+        return Ok(pasada);
     }
     let cal = crate::listas::calendario(pool, org).await;
-    let mut despertados = 0;
+    // N.º 541: los chats por número, una vez por pasada.
+    let chats = crate::listas::ChatsPorNumero::leer(pool, org).await?;
     for (id, lista, estado) in de_listas {
-        crate::listas::recordatorios(pool, org, &lista, &cal, hoy).await?;
+        pasada.recordados +=
+            crate::listas::recordatorios(pool, org, &lista, &cal, hoy, &chats).await?;
         if !matches!(estado.as_str(), "terminado" | "fallo") {
             continue;
         }
@@ -906,7 +1025,7 @@ pub async fn despertar_listas(
         if pendientes == 0 {
             continue;
         }
-        let nuevas = crate::listas::por_avisar(pool, org, &lista).await?;
+        let nuevas = crate::listas::por_avisar(pool, org, &lista, &chats).await?;
         let Some(primera) = nuevas.iter().map(|x| x.1.as_str()).min() else {
             continue;
         };
@@ -914,6 +1033,7 @@ pub async fn despertar_listas(
             ahora.signed_duration_since(p) < chrono::Duration::minutes(JUNTAR_MINUTOS)
         });
         if reciente {
+            pasada.esperando = true;
             continue;
         }
         let filas: Vec<&str> = nuevas.iter().map(|x| x.0.as_str()).collect();
@@ -945,14 +1065,17 @@ pub async fn despertar_listas(
                 .execute(&mut *tx)
                 .await?;
             }
-            despertados += 1;
+            pasada.despertados += 1;
         }
         tx.commit().await?;
     }
-    if despertados > 0 {
-        info!("Agentes de Claude: {despertados} de listas despertados por respuestas nuevas");
+    if pasada.despertados > 0 {
+        info!(
+            "Agentes de Claude: {} de listas despertados por respuestas nuevas",
+            pasada.despertados
+        );
     }
-    Ok(despertados)
+    Ok(pasada)
 }
 
 /// Corre mientras corre el servicio: la fila de los agentes (con `[claude] leer = false`, solo [`al_arrancar`]). `datos` es la carpeta
@@ -977,14 +1100,16 @@ pub async fn trabajar(pool: SqlitePool, config: Arc<Config>, datos: PathBuf, tab
     let mut pulso = tokio::time::interval(PULSO);
     pulso.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut listas_vistas: Option<std::time::Instant> = None;
+    let mut vigia = VigiaListas::default();
     loop {
         pulso.tick().await;
         // Versión 3.8: en la misma vuelta (no en otro bucle), cada minuto, las listas con agente.
         if listas_vistas.is_none_or(|v| v.elapsed() >= PULSO_LISTAS) {
             listas_vistas = Some(std::time::Instant::now());
             let hoy = chrono::Local::now().date_naive();
-            if let Err(e) =
-                despertar_listas(&pool, &config.organizacion.id, chrono::Utc::now(), hoy).await
+            if let Err(e) = vigia
+                .pasar(&pool, &config.organizacion.id, chrono::Utc::now(), hoy)
+                .await
             {
                 warn!("Agentes de Claude (listas): {e:#}");
             }
@@ -1059,7 +1184,7 @@ fn instrucciones_lista(a: &Agente, carpeta: &Path, carpetas: &[PathBuf]) -> Stri
          lista_respuesta lo que dice cada una (el precio y el plazo de cada cosa, si los dice; lo que no diga, \
          vacío; nunca inventes) y un resumen de una línea. Si la cotización llegó en un archivo (PDF, Word, Excel o \
          foto), míralo con archivos_del_chat; si ya tiene resumen, úsalo; si no, léelo con leer_archivo (solo las \
-         primeras páginas) y guarda enseguida un resumen corto con anotar_archivo.\n\
+         primeras páginas). Tú no guardas resúmenes de archivos (lo que leas va en lista_respuesta).\n\
          3. A quien no contesta en 3 días hábiles BuildDesk le deja solo un recordatorio por aprobar: no lo hagas tú.\n\
          Termina cada turno con un resumen corto de cómo va la lista (cuántos respondieron, el mejor precio de cada \
          cosa, qué falta), que el orquestador le cuenta al usuario. Si te falta algo que solo el usuario sabe o \
@@ -2032,5 +2157,72 @@ mod pruebas {
                 .unwrap(),
             1
         );
+    }
+
+    /// Versión 3.8, revisión (n.º 540 y 541): la pasada de cada minuto se salta si no llegó nada ni cambió nada desde
+    /// la última que no hizo nada; y una fila que ya respondió no despierta al agente otra vez.
+    #[tokio::test]
+    async fn la_pasada_se_salta_si_no_llego_nada() {
+        let (_tmp, pool, config) = base().await;
+        let org = config.organizacion.id.clone();
+        let (_lista, a) = lista_con_agente(&pool, &org, &config).await;
+        poner(
+            &pool,
+            "UPDATE claude_agentes SET estado = 'terminado' WHERE id = ?",
+            &a,
+        )
+        .await;
+        let mut vigia = VigiaListas::default();
+        let ahora = hora("2026-12-09T20:00:00Z");
+        assert_eq!(
+            vigia.pasar(&pool, &org, ahora, dia(9)).await.unwrap(),
+            Some(Pasada::default())
+        );
+        assert_eq!(vigia.pasar(&pool, &org, ahora, dia(9)).await.unwrap(), None);
+        poner(
+            &pool,
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+             VALUES ('r1', ?1, 'prov', 'R1', '573000000001', 0, '2026-12-09T14:00:00Z', 'Cemento a 32.000', 'texto', 'x')",
+            &org,
+        )
+        .await;
+        let p = vigia
+            .pasar(&pool, &org, ahora, dia(9))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(p.despertados, 1);
+        // Lo hizo trabajar: la próxima mira otra vez (y ya no hay nada), la siguiente se salta.
+        poner(
+            &pool,
+            "UPDATE claude_agentes SET estado = 'terminado' WHERE id = ?",
+            &a,
+        )
+        .await;
+        assert_eq!(
+            vigia.pasar(&pool, &org, ahora, dia(9)).await.unwrap(),
+            Some(Pasada::default())
+        );
+        assert_eq!(vigia.pasar(&pool, &org, ahora, dia(9)).await.unwrap(), None);
+        // La fila ya tiene su respuesta anotada: otro mensaje del mismo proveedor no despierta al agente.
+        poner(
+            &pool,
+            "UPDATE lista_filas SET estado = 'respondio' WHERE id = ?",
+            "f1",
+        )
+        .await;
+        poner(
+            &pool,
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+             VALUES ('r2', ?1, 'prov', 'R2', '573000000001', 0, '2026-12-09T15:00:00Z', 'Gracias', 'texto', 'x')",
+            &org,
+        )
+        .await;
+        let p = vigia
+            .pasar(&pool, &org, ahora, dia(9))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(p.despertados, 0);
     }
 }

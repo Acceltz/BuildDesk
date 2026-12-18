@@ -348,6 +348,13 @@ pub(crate) fn argumentos_borrador(
                 i.next();
                 a.extend([x, permisos.to_string()]);
             }
+            // N.º 551: su conector sabe que es el del Vigilante (lo despierta otra persona: no guarda resúmenes).
+            "--mcp-config" => {
+                let v = i.next().unwrap_or_default();
+                let mut mcp: Value = serde_json::from_str(&v).unwrap_or_default();
+                mcp["mcpServers"][crate::claude::CONECTOR]["env"]["TABLERO_VIGILANTE"] = "1".into();
+                a.extend([x, mcp.to_string()]);
+            }
             _ => a.push(x),
         }
     }
@@ -1350,6 +1357,10 @@ mod pruebas {
         assert_eq!(
             mcp["mcpServers"]["builddesk"]["env"]["TABLERO_ETIQUETA"],
             "a"
+        );
+        assert_eq!(
+            mcp["mcpServers"]["builddesk"]["env"]["TABLERO_VIGILANTE"], "1",
+            "n.º 551: el conector sabe que es el del Vigilante"
         );
         let ajustes: Value = serde_json::from_str(&valor(&a, "--settings")).unwrap();
         let deja: Vec<String> =

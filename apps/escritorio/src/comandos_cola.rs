@@ -4,16 +4,17 @@
 use crate::Pedido;
 use crate::datos::R;
 use crate::datos::cola;
-use tablero::envio::cola::{EnCola, Vista};
+use tablero::envio::cola::{EnCola, Encolado, Vista};
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn cola_vista(e: Pedido<'_>) -> R<Vista> {
     cola::vista(e.datos()?).await
 }
 
-/// Para las listas: pone en la cola los mensajes aprobados de una lista (`{ listaId }`); devuelve cuántos quedaron.
+/// Para las listas: pone en la cola los mensajes aprobados de una lista (`{ listaId }`); devuelve cuántos quedaron
+/// (`puestas`) y los que no entraron (`fuera`: nombre y porqué).
 #[tauri::command]
-pub async fn cola_encolar_lista(e: Pedido<'_>, lista_id: String) -> R<usize> {
+pub async fn cola_encolar_lista(e: Pedido<'_>, lista_id: String) -> R<Encolado> {
     cola::encolar_lista(e.datos()?, &lista_id).await
 }
 

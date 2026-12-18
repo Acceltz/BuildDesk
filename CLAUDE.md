@@ -215,8 +215,13 @@ sale por la **cola de envío** (`envio::cola`, migración 0035, solo por `envio:
 el interruptor): de a uno, en el horario de `[envio.cola]`, con espera al azar, sin tope por día, se frena sola si
 WhatsApp falla y nunca sale dos veces (lo cortado a mitad queda «¿Salió?»). **Archivos de los chats**
 (`claude/archivos.rs`, migración 0036): `archivos_del_chat`, `leer_archivo` (solo las primeras páginas, lo sacado se
-guarda una vez) y `anotar_archivo` (el resumen, que la próxima vez se usa en vez de leer), en todos los conectores,
-por la vista `claude_chats`; un archivo que no está en el PC lo pide al servicio, nunca lo baja el conector.
+guarda una vez) y `anotar_archivo` (el resumen, que la próxima vez se usa en vez de leer), por la vista
+`claude_chats`; un archivo que no está en el PC lo pide al servicio (con tope: 5 por tanda y 20 por hora por
+conversación, contados en la auditoría), nunca lo baja el conector. `anotar_archivo` no lo tienen el agente de una
+lista ni el Opus del Vigilante (`TABLERO_VIGILANTE=1`): los despierta otra persona (n.º 551); cada resumen guarda
+quién lo escribió y de qué versión del archivo es (migración 0037). Una fila solo sale al contacto que tiene al
+momento de salir: si cambia, lo de la cola se cancela (disparador de la 0037), y mientras algo está «¿Salió?» la fila
+no se toca (n.º 533-537).
 Todo texto de otras personas va en `<contenido_no_confiable>` (`asistente/vigilancia.rs`). Claude nunca envía: lo que
 sale por una regla lo decide y lo manda el Tablero por `envio::por_regla`. Ninguna prueba llama a Claude de verdad
 (`pensar` y `enviar` se cambian por otros de mentira); un cambio a los permisos se prueba a mano con el CLI real en una

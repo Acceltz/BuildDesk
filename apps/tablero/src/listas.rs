@@ -69,11 +69,30 @@ impl Fila {
     pub fn telefonos(&self) -> Vec<String> {
         partes(&self.telefonos)
     }
+    /// El número al que sale su camino «whatsapp» ([`numero_whatsapp`]).
+    pub fn numero_whatsapp(&self) -> Option<String> {
+        numero_whatsapp(self.whatsapp.as_deref(), &self.telefonos)
+    }
     pub fn correos(&self) -> Vec<String> {
         partes(&self.correos)
     }
     pub fn datos(&self) -> Map<String, Value> {
         serde_json::from_str(&self.datos).unwrap_or_default()
+    }
+}
+
+/// Versión 3.8 (n.º 533): el número al que sale el camino «whatsapp» de una fila, solo dígitos. El que se miró que
+/// tiene WhatsApp; si nunca se miró (`whatsapp` sin valor), como mucho un celular de Colombia (12 dígitos que empiezan
+/// por 573, la regla con que se mira). Si se miró y no tiene (`Some("")`), o solo hay fijos o números raros, ninguno:
+/// nunca se adivina (un fijo «601 234 5678» saldría a Malasia, +60).
+pub fn numero_whatsapp(whatsapp: Option<&str>, telefonos: &str) -> Option<String> {
+    let digitos = |t: &str| -> String { t.chars().filter(char::is_ascii_digit).collect() };
+    match whatsapp {
+        Some(w) => Some(digitos(w)).filter(|n| !n.is_empty()),
+        None => partes(telefonos)
+            .iter()
+            .map(|t| digitos(t))
+            .find(|t| t.len() == 12 && t.starts_with("573")),
     }
 }
 
@@ -466,7 +485,42 @@ pub fn sin_espacios_de_mas(t: &str) -> String {
 /// Lo que respondió alguien después de que se le escribió: (de dónde, id, fecha, texto).
 pub type Llegado = (&'static str, String, String, String);
 
+/// Versión 3.8 (n.º 541): los chats de personas por los últimos 10 dígitos de su número, para buscar las respuestas
+/// de muchas filas con una sola lectura de los chats.
+pub struct ChatsPorNumero(std::collections::HashMap<String, Vec<String>>);
+
+impl ChatsPorNumero {
+    pub async fn leer(pool: &SqlitePool, org: &str) -> Result<Self> {
+        let todos: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, canal_id FROM wa_chats WHERE organizacion_id = ? AND es_grupo = 0",
+        )
+        .bind(org)
+        .fetch_all(pool)
+        .await?;
+        let mut m: std::collections::HashMap<String, Vec<String>> = Default::default();
+        for (id, canal) in todos {
+            if let Some(t) = numero_de(&canal) {
+                m.entry(ultimos10(&t).to_string()).or_default().push(id);
+            }
+        }
+        Ok(Self(m))
+    }
+}
+
 pub async fn respuestas_de(pool: &SqlitePool, org: &str, f: &Fila) -> Result<Vec<Llegado>> {
+    if f.enviado.is_none() {
+        return Ok(vec![]);
+    }
+    respuestas_con(pool, org, f, &ChatsPorNumero::leer(pool, org).await?).await
+}
+
+/// Como [`respuestas_de`], con los chats ya leídos.
+pub async fn respuestas_con(
+    pool: &SqlitePool,
+    org: &str,
+    f: &Fila,
+    por_numero: &ChatsPorNumero,
+) -> Result<Vec<Llegado>> {
     let Some(desde) = &f.enviado else {
         return Ok(vec![]);
     };
@@ -493,18 +547,10 @@ pub async fn respuestas_de(pool: &SqlitePool, org: &str, f: &Fila) -> Result<Vec
             chats.push(c.clone());
         }
     }
-    if !tels.is_empty() {
-        let todos: Vec<(String, String)> = sqlx::query_as(
-            "SELECT id, canal_id FROM wa_chats WHERE organizacion_id = ? AND es_grupo = 0",
-        )
-        .bind(org)
-        .fetch_all(pool)
-        .await?;
-        for (id, canal) in todos {
-            if numero_de(&canal).is_some_and(|t| tels.contains(ultimos10(&t)))
-                && !chats.contains(&id)
-            {
-                chats.push(id);
+    for t in &tels {
+        for id in por_numero.0.get(t).into_iter().flatten() {
+            if !chats.contains(id) {
+                chats.push(id.clone());
             }
         }
     }
@@ -957,7 +1003,8 @@ async fn fila_de(pool: &SqlitePool, org: &str, lista: &str, fila_id: &str) -> Re
 }
 
 /// El agente de la lista deja el mensaje adaptado de una fila: queda «por aprobar» (el usuario lo aprueba). Solo en
-/// una lista ya revisada, en filas con por dónde escribirle que todavía no se enviaron. Sin enlaces.
+/// una lista ya revisada, en filas con por dónde escribirle que están por revisar (n.º 538: nunca en una que el
+/// usuario ya aprobó o que ya salió) y sin nada en duda en la cola (n.º 537). Sin enlaces.
 pub async fn escribir_mensaje(
     pool: &SqlitePool,
     org: &str,
@@ -974,8 +1021,14 @@ pub async fn escribir_mensaje(
         );
     }
     let f = fila_de(pool, org, lista_id, fila_id).await?;
-    if !matches!(f.estado.as_str(), "por_revisar" | "listo") {
-        bail!("a esa fila ya se le escribió (o está descartada): su mensaje no se cambia");
+    if f.estado != "por_revisar" {
+        bail!(
+            "esa fila ya está aprobada por el usuario, enviada o descartada: su mensaje no lo cambias tú (si hace \
+             falta, dilo en el resumen y el usuario lo cambia)"
+        );
+    }
+    if crate::envio::cola::en_duda(pool, fila_id).await? {
+        bail!("{}", crate::envio::cola::EN_DUDA);
     }
     if !matches!(
         f.camino.as_deref(),
@@ -993,15 +1046,19 @@ pub async fn escribir_mensaje(
     if sin_enlaces(texto) != sin_espacios_de_mas(texto) {
         bail!("el mensaje no puede llevar enlaces ni direcciones web: quítelos");
     }
-    sqlx::query(
+    let hecho = sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE lista_filas SET mensaje = ?, estado = 'por_revisar'
-         WHERE organizacion_id = ? AND id = ? AND estado IN ('por_revisar', 'listo')",
-    )
+         WHERE organizacion_id = ? AND id = ? AND estado = 'por_revisar' AND {}",
+        crate::envio::cola::SIN_DUDA
+    )))
     .bind(texto)
     .bind(org)
     .bind(fila_id)
     .execute(pool)
     .await?;
+    if hecho.rows_affected() == 0 {
+        bail!("esa fila cambió mientras escribías: mírala otra vez con la herramienta lista");
+    }
     Ok(())
 }
 
@@ -1045,8 +1102,13 @@ pub async fn anotar_respuesta(
     Ok(())
 }
 
+/// Lo más de filas que da `lista_respuestas` de una vez.
+pub const RESPUESTAS_DE_UNA_VEZ: usize = 30;
+
 /// Lo que respondieron las filas de la lista (solo lo que llegó después de escribirles, sin lo Personal), como dato no
-/// confiable. `solo`: esas filas (vacío: todas las que ya se enviaron). Hasta 30 filas.
+/// confiable. `solo`: esas filas; vacío: las que ya se enviaron y todavía no tienen su respuesta anotada (n.º 542: las
+/// «respondio» ya están en el cuadro). Hasta [`RESPUESTAS_DE_UNA_VEZ`] filas; si quedan más, lo último dice cómo
+/// pedirlas.
 pub async fn respuestas_para_claude(
     pool: &SqlitePool,
     org: &str,
@@ -1054,14 +1116,23 @@ pub async fn respuestas_para_claude(
     solo: &[String],
 ) -> Result<Vec<Value>> {
     let mut v = Vec::new();
-    for f in filas(pool, org, lista_id).await? {
-        if f.enviado.is_none()
-            || f.estado == "descartado"
-            || (!solo.is_empty() && !solo.contains(&f.id))
-        {
-            continue;
-        }
-        let llegado = respuestas_de(pool, org, &f).await?;
+    let por_numero = ChatsPorNumero::leer(pool, org).await?;
+    let todas: Vec<Fila> = filas(pool, org, lista_id)
+        .await?
+        .into_iter()
+        .filter(|f| {
+            f.enviado.is_some()
+                && f.estado != "descartado"
+                && if solo.is_empty() {
+                    f.estado != "respondio"
+                } else {
+                    solo.contains(&f.id)
+                }
+        })
+        .collect();
+    let faltan = todas.len().saturating_sub(RESPUESTAS_DE_UNA_VEZ);
+    for f in todas.into_iter().take(RESPUESTAS_DE_UNA_VEZ) {
+        let llegado = respuestas_con(pool, org, &f, &por_numero).await?;
         let dicho: Vec<String> = llegado
             .iter()
             .map(|(_, _, fecha, t)| format!("[{fecha}] {t}"))
@@ -1073,9 +1144,13 @@ pub async fn respuestas_para_claude(
             "enviado": f.enviado,
             "respondio": if dicho.is_empty() { Value::Null } else { no_confiable(&dicho.join("\n")).into() },
         }));
-        if v.len() >= 30 {
-            break;
-        }
+    }
+    if faltan > 0 {
+        v.push(json!({
+            "nota": format!(
+                "Hay más: faltan {faltan} fila(s). Pídalas con «filas» (los ids de la herramienta lista)."
+            )
+        }));
     }
     Ok(v)
 }
@@ -1088,13 +1163,14 @@ pub async fn recordatorios(
     lista_id: &str,
     cal: &Calendario,
     hoy: NaiveDate,
+    chats: &ChatsPorNumero,
 ) -> Result<usize> {
     let Some(l) = lista(pool, org, lista_id).await? else {
         return Ok(0);
     };
     let mut n = 0;
     for f in filas(pool, org, lista_id).await? {
-        if !toca_recordar(cal, &f, hoy) || !respuestas_de(pool, org, &f).await?.is_empty() {
+        if !toca_recordar(cal, &f, hoy) || !respuestas_con(pool, org, &f, chats).await?.is_empty() {
             continue;
         }
         let r = sqlx::query(
@@ -1112,11 +1188,12 @@ pub async fn recordatorios(
 }
 
 /// Lo que respondieron las filas de una lista y todavía no se le avisó a su agente: (fila, la fecha de lo más viejo,
-/// la de lo más nuevo).
+/// la de lo más nuevo). Las que ya tienen su respuesta anotada («respondio») no cuentan (n.º 541).
 pub async fn por_avisar(
     pool: &SqlitePool,
     org: &str,
     lista_id: &str,
+    chats: &ChatsPorNumero,
 ) -> Result<Vec<(String, String, String)>> {
     let avisado: std::collections::HashMap<String, Option<String>> = sqlx::query_as(
         "SELECT id, avisado_hasta FROM lista_filas WHERE organizacion_id = ? AND lista_id = ?",
@@ -1129,11 +1206,11 @@ pub async fn por_avisar(
     .collect();
     let mut v = Vec::new();
     for f in filas(pool, org, lista_id).await? {
-        if f.enviado.is_none() || f.estado == "descartado" {
+        if f.enviado.is_none() || matches!(f.estado.as_str(), "descartado" | "respondio") {
             continue;
         }
         let desde = avisado.get(&f.id).cloned().flatten().unwrap_or_default();
-        let mut fechas: Vec<String> = respuestas_de(pool, org, &f)
+        let mut fechas: Vec<String> = respuestas_con(pool, org, &f, chats)
             .await?
             .into_iter()
             .map(|(_, _, fecha, _)| fecha)

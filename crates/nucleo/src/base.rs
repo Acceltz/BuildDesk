@@ -295,12 +295,12 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 36,
+            ultima, 37,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
              0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato, \
              0034 el agente de una lista, 0035 la cola de envío de las listas, \
-             0036 lo que Claude leyó de los archivos"
+             0036 lo que Claude leyó de los archivos, 0037 la cola ante un contacto nuevo y de quién es cada resumen"
         );
         // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
         let (archivos, silenciado): (Option<String>, bool) =
@@ -584,6 +584,92 @@ mod pruebas {
             .await
             .unwrap();
         assert_eq!(quedan, ["b"]);
+    }
+
+    /// Versión 3.8 (n.º 535 y 549-551): la 0037 sobre una base hasta la 0036 con una lista en la cola y un resumen. Si
+    /// cambia el contacto o el camino de una fila, lo suyo que esperaba en la cola queda cancelado (lo que ya salió o
+    /// está en duda, no); cambiar otra cosa (el mensaje, el nombre) no lo toca. El resumen de antes queda con la huella
+    /// del archivo y sin autor.
+    #[tokio::test]
+    async fn la_0037_cancela_lo_de_la_cola_si_cambia_el_contacto() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(36, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO listas (id, organizacion_id, nombre, etiqueta_id, modelo, columnas, caminos, creada)
+             VALUES ('l', ?1, 'Cotizaciones', 'e', 'cotizacion', '[]', '[]', 'x')",
+            "INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, estado, camino, mensaje, telefonos, creada)
+             VALUES ('f1', ?1, 'l', 'Ferretería', 'listo', 'whatsapp', 'Hola', '573000000001', 'x'),
+                    ('f2', ?1, 'l', 'Concretos', 'listo', 'whatsapp', 'Hola', '573000000002', 'x')",
+            "INSERT INTO envio_cola (id, organizacion_id, lista_id, fila_id, canal, destino, texto, estado, creado)
+             VALUES ('a', ?1, 'l', 'f1', 'whatsapp', '573000000001@s.whatsapp.net', 'Hola', 'en_cola', 'x'),
+                    ('b', ?1, 'l', 'f1', 'whatsapp', '573000000001@s.whatsapp.net', 'Hola', 'dudoso', 'x'),
+                    ('c', ?1, 'l', 'f2', 'whatsapp', '573000000002@s.whatsapp.net', 'Hola', 'en_cola', 'x')",
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, es_grupo, marca, creado)
+             VALUES ('w', ?1, '573000000001@s.whatsapp.net', 0, 'trabajo', 'x')",
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+             VALUES ('m', ?1, 'w', 'M', '57', 1, '2026-12-17T15:00:00Z', '', 'document', 'x')",
+            "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, ruta, huella)
+             VALUES ('ad', ?1, 'm', 'acta.pdf', 'document', 'whatsapp/medios/x/acta.pdf', 'h1')",
+            "INSERT INTO claude_archivos (adjunto_id, organizacion_id, huella, paginas, extraido, resumen, resumido)
+             VALUES ('ad', ?1, 'h1', '{}', 'x', 'Acta', 'x')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let estados = || async {
+            sqlx::query_as::<_, (String, String)>("SELECT id, estado FROM envio_cola ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap()
+        };
+        let par = |a: &str, b: &str| (a.to_string(), b.to_string());
+        // Cambiar el mensaje o el nombre no toca la cola (eso lo mira la cola misma antes de mandar).
+        sqlx::query("UPDATE lista_filas SET nombre = 'Ferretería Sur', mensaje = 'Hola 2', camino = 'whatsapp'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            estados().await,
+            [par("a", "en_cola"), par("b", "dudoso"), par("c", "en_cola")]
+        );
+        sqlx::query("UPDATE lista_filas SET telefonos = '573000000009' WHERE id = 'f1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE lista_filas SET camino = 'correo' WHERE id = 'f2'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            estados().await,
+            [
+                par("a", "cancelado"),
+                par("b", "dudoso"),
+                par("c", "cancelado")
+            ]
+        );
+        let error: String = sqlx::query_scalar("SELECT error FROM envio_cola WHERE id = 'a'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(error.contains("Se cambió el contacto"), "{error}");
+        let (huella, por): (Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT resumen_huella, resumido_por FROM claude_archivos WHERE adjunto_id = 'ad'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((huella.as_deref(), por), (Some("h1"), None));
     }
 
     /// La 0015 sobre una base con propuestas: las conserva, acepta las de la nota de cada chat y deja una sola

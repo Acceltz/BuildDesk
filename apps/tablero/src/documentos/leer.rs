@@ -21,6 +21,10 @@ const MAX_IMAGENES: usize = 8;
 const LADO: u32 = 1568;
 pub const MAX_PDF: u64 = 60 * 1024 * 1024;
 pub const TIEMPO_PDF: Duration = Duration::from_secs(60);
+/// N.º 547: lo más que pueden ocupar, ya descomprimidas, todas las partes comprimidas de un PDF, y lo más de objetos.
+/// Un PDF de 60 MB armado a propósito podría descomprimirse en muchos GB y llenar la memoria: se mira antes de abrirlo.
+pub const MAX_DESCOMPRIMIDO: u64 = 256 * 1024 * 1024;
+const MAX_OBJETOS: usize = 300_000;
 
 #[derive(Debug)]
 pub enum Contenido {
@@ -153,13 +157,16 @@ pub async fn por_paginas(ruta: PathBuf) -> Result<Paginado, String> {
     }
 }
 
+/// Las fotos sacadas de un archivo y de cuántas páginas salieron (una página escaneada puede tener varias).
+#[derive(Debug, Default)]
+pub struct Fotos {
+    pub imagenes: Vec<Imagen>,
+    pub paginas: usize,
+}
+
 /// Las fotos de un archivo de fotos (`Paginado::imagenes`): la foto, o las de las páginas de un PDF escaneado desde
-/// la página `desde` (desde 0), hasta `cuantas`.
-pub async fn imagenes_de(
-    ruta: PathBuf,
-    desde: usize,
-    cuantas: usize,
-) -> Result<Vec<Imagen>, String> {
+/// la página `desde` (desde 0), hasta `cuantas` fotos, sin partir una página (salvo si la primera ya tiene más).
+pub async fn imagenes_de(ruta: PathBuf, desde: usize, cuantas: usize) -> Result<Fotos, String> {
     let nombre = ruta
         .file_name()
         .unwrap_or_default()
@@ -169,25 +176,34 @@ pub async fn imagenes_de(
     let tarea = tokio::task::spawn_blocking(move || {
         if es_pdf {
             let bytes = leer_pdf(&ruta)?;
-            let doc = lopdf::Document::load_mem(&bytes)
-                .map_err(|_| "El PDF está dañado o tiene clave.".to_string())?;
-            let mut imagenes = Vec::new();
+            let doc = cargar_pdf(&bytes)?;
+            let mut f = Fotos::default();
             for (_, id) in doc.get_pages().into_iter().skip(desde) {
-                for img in doc.get_page_images(id).unwrap_or_default() {
-                    if imagenes.len() >= cuantas {
-                        return Ok(imagenes);
-                    }
-                    if let Some(i) = imagen_pdf(&img) {
-                        imagenes.push(i);
-                    }
+                let de_la_pagina: Vec<Imagen> = doc
+                    .get_page_images(id)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(imagen_pdf)
+                    .take(cuantas)
+                    .collect();
+                if f.paginas > 0 && f.imagenes.len() + de_la_pagina.len() > cuantas {
+                    break;
+                }
+                f.imagenes.extend(de_la_pagina);
+                f.paginas += 1;
+                if f.imagenes.len() >= cuantas {
+                    break;
                 }
             }
-            Ok(imagenes)
+            Ok(f)
         } else {
             let bytes =
                 std::fs::read(&ruta).map_err(|_| "No se pudo abrir la foto.".to_string())?;
             reducir(&bytes)
-                .map(|i| vec![i])
+                .map(|i| Fotos {
+                    imagenes: vec![i],
+                    paginas: 1,
+                })
                 .ok_or_else(|| "La foto está dañada.".to_string())
         }
     });
@@ -196,6 +212,61 @@ pub async fn imagenes_de(
         Ok(Err(_)) => Err("El archivo está dañado.".into()),
         Err(_) => Err("El archivo tarda demasiado en leerse.".into()),
     }
+}
+
+/// N.º 547: abre un PDF solo si lo comprimido que trae no pasa de [`MAX_DESCOMPRIMIDO`] al descomprimirlo (se mira
+/// antes, sin abrirlo: `lopdf` descomprime partes al abrir y no deja poner tope) ni tiene más de [`MAX_OBJETOS`].
+pub fn cargar_pdf(bytes: &[u8]) -> Result<lopdf::Document, String> {
+    revisar_compresion(bytes, MAX_DESCOMPRIMIDO)?;
+    let doc = lopdf::Document::load_mem(bytes)
+        .map_err(|_| "El PDF está dañado o tiene clave.".to_string())?;
+    if doc.objects.len() > MAX_OBJETOS {
+        return Err("El PDF tiene demasiadas partes: BuildDesk no lo lee.".into());
+    }
+    Ok(doc)
+}
+
+/// Descomprime (sin guardar nada) cada parte comprimida del PDF («stream … endstream» con zlib) y suma lo que da;
+/// `Err` si pasa de `tope`. Lo que no es zlib (fotos JPEG, por ejemplo) no suma.
+pub fn revisar_compresion(bytes: &[u8], tope: u64) -> Result<(), String> {
+    use std::io::Read;
+    fn buscar(en: &[u8], que: &[u8]) -> Option<usize> {
+        en.windows(que.len()).position(|w| w == que)
+    }
+    let (mut total, mut i) = (0u64, 0usize);
+    let mut buf = vec![0u8; 64 * 1024];
+    while let Some(p) = buscar(&bytes[i..], b"stream") {
+        let ini = i + p;
+        i = ini + 6;
+        if ini >= 3 && &bytes[ini - 3..ini] == b"end" {
+            continue;
+        }
+        let mut d = i;
+        if bytes.get(d) == Some(&b'\r') {
+            d += 1;
+        }
+        if bytes.get(d) == Some(&b'\n') {
+            d += 1;
+        }
+        let fin = buscar(&bytes[d..], b"endstream").map_or(bytes.len(), |f| d + f);
+        let mut z = flate2::read::ZlibDecoder::new(&bytes[d..fin]);
+        loop {
+            match z.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    total += n as u64;
+                    if total > tope {
+                        return Err(format!(
+                            "El PDF se descomprime en algo enorme (más de {} MB): BuildDesk no lo lee.",
+                            tope / (1024 * 1024)
+                        ));
+                    }
+                }
+            }
+        }
+        i = fin.max(i);
+    }
+    Ok(())
 }
 
 /// Los bytes de un PDF, si no pasa de [`MAX_PDF`].
@@ -209,9 +280,7 @@ fn leer_pdf(ruta: &std::path::Path) -> Result<Vec<u8>, String> {
 
 /// Un PDF en páginas: el texto de cada una; si casi no tiene (escaneado), son fotos.
 pub fn pdf_paginado(bytes: &[u8]) -> Result<Paginado, String> {
-    let Ok(doc) = lopdf::Document::load_mem(bytes) else {
-        return Err("El PDF está dañado o tiene clave.".into());
-    };
+    let doc = cargar_pdf(bytes)?;
     if doc.is_encrypted() {
         return Err("El PDF tiene clave: ábralo y guárdelo sin clave.".into());
     }
@@ -475,8 +544,9 @@ fn pdf(ruta: &std::path::Path) -> Contenido {
 }
 
 pub fn pdf_de(bytes: &[u8]) -> Contenido {
-    let Ok(doc) = lopdf::Document::load_mem(bytes) else {
-        return Contenido::Nada("El PDF está dañado o tiene clave.".into());
+    let doc = match cargar_pdf(bytes) {
+        Ok(d) => d,
+        Err(e) => return Contenido::Nada(e),
     };
     if doc.is_encrypted() {
         return Contenido::Nada("El PDF tiene clave: ábralo y guárdelo sin clave.".into());

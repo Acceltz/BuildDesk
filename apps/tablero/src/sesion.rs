@@ -147,6 +147,8 @@ pub async fn para_claude() -> Result<crate::claude::Contexto> {
             && lista.is_none()
             && std::env::var("TABLERO_ORQUESTADOR").is_ok_and(|v| v.trim() == "1"),
         etiqueta: etiqueta.filter(|_| lista.is_none()),
+        // Versión 3.8 (n.º 551): el Opus del Vigilante (lo despierta otra persona) no guarda resúmenes de archivos.
+        vigilante: std::env::var("TABLERO_VIGILANTE").is_ok_and(|v| v.trim() == "1"),
         lista,
     })
 }

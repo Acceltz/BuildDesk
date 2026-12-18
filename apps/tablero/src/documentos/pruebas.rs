@@ -1082,3 +1082,20 @@ fn sin_tiempo_no_se_leen_mas_hojas() {
     let (hojas, recortado) = hojas_de(&libro, "a.xlsx");
     assert!(recortado && hojas.len() == 1);
 }
+
+/// Versión 3.8, revisión (n.º 547): un PDF chico que se descomprime en algo enorme no se abre (se cuenta lo
+/// descomprimido antes de dárselo a lopdf); uno normal, sí.
+#[test]
+fn un_pdf_que_se_infla_no_se_abre() {
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    z.write_all(&vec![0u8; 4 * 1024 * 1024]).unwrap();
+    let comprimido = z.finish().unwrap();
+    assert!(comprimido.len() < 64 * 1024);
+    let mut pdf = b"%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n".to_vec();
+    pdf.extend_from_slice(&comprimido);
+    pdf.extend_from_slice(b"\nendstream\nendobj\n");
+    let e = leer::revisar_compresion(&pdf, 1024 * 1024).unwrap_err();
+    assert!(e.contains("enorme"), "{e}");
+    assert!(leer::revisar_compresion(&pdf, 8 * 1024 * 1024).is_ok());
+    assert!(leer::revisar_compresion(b"%PDF-1.4 sin nada", 10).is_ok());
+}
