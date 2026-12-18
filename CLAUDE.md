@@ -85,7 +85,10 @@ apps/tablero      ejecutable de consola builddesk-consola.exe (servicio, estado,
                   carpetas.rs las carpetas de referencia de cada etiqueta; versión 3.7: agentes.rs los agentes del
                   orquestador y clasificar.rs «Que Claude proponga» en Por clasificar);
                   versión 3.1: copia.rs (la copia completa: exportar todo a un .builddesk y cargarlo; antes .tablero) y
-                  servicio/cuentas.rs (borrar una cuenta o un número con el servicio andando, sin reiniciar)
+                  servicio/cuentas.rs (borrar una cuenta o un número con el servicio andando, sin reiniciar);
+                  versión 3.8: listas.rs (lo de las listas que usan la pantalla y el conector), envio/cola.rs (el
+                  envío poco a poco de las listas, paso 4.7e), documentos.rs (el lector de documentos del visor,
+                  traído de la app) y claude/archivos.rs (Claude lee los archivos de los chats)
 apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras está abierta; ui/ es la pantalla
                   (HTML/CSS/JS sin npm); src/datos.rs lo que pide la pantalla (probado), con un archivo por tema en
                   src/datos/ (cable, celular, claude, listas, stickers, historial, conector_viejo…) y sus comandos en
@@ -101,6 +104,8 @@ apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras es
                   src/comandos_avisos.rs (archivos por chat, avisos de Windows, correo con formato); el grupo y la
                   etiqueta de cada aviso, para quitarlo al borrar, en apps/tablero/src/avisos.rs
                   versión 3.8: ui/preguntas.js (las preguntas a Claude en cola, en el panel, la sección Claude y la barra)
+                  y ui/cola.js con src/datos/cola.rs y src/comandos_cola.rs (Configuración → Envío, «Envío poco a
+                  poco»; la lista muestra cómo va cada fila con `cola_filas_lista`)
 ```
 
 ## La app (paso 4)
@@ -133,7 +138,9 @@ repositorio. Para probar la ventana con el motor, solo mirar el QR; nunca vincul
 `builddesk-consola.exe mcp` es el conector MCP (en Claude se llama «builddesk») (JSON-RPC por entrada y salida estándar; en la salida solo va JSON, nunca
 registros ni `println!`). Los correos y chats solo los lee por las vistas `claude_correos` y `claude_chats` (lo de
 trabajo) y solo escribe en `propuestas` y, el del orquestador (`desplegar_agente`, versión 3.7), en `claude_agentes`;
-todo apagado si `[claude] leer = false`. Una herramienta nueva debe pasar por esas vistas y su
+desde la 3.8 también en `listas`/`lista_filas` (el orquestador arma listas; el agente de una lista escribe sus mensajes
+y respuestas), en `claude_archivos` (lo que Claude leyó de un archivo y su resumen) y en la marca de «Bajar» de un
+archivo que no está en el PC; todo apagado si `[claude] leer = false`. Una herramienta nueva debe pasar por esas vistas y su
 prueba va en `apps/tablero/tests/claude.rs`.
 
 Paso 4.4 y 4.5d (`apps/tablero/src/asistente.rs`, `asistente/programa.rs`): las **reglas** y las **listas** (4.7d)
@@ -199,6 +206,17 @@ uno sin etiqueta que se queda sin chats queda «terminado» sin lo hablado ni su
 orquestador, los agentes, los borradores del Vigilante, las etiquetas y lo guardado (`ui/orquestador.js`); la barra
 lateral (`ui/barra.js`, Ctrl+J) es la conversación del orquestador en todas las secciones y el panel del chat en
 WhatsApp. Por clasificar va por correo con «Que Claude proponga» (`asistente/clasificar.rs`, `ui/clasificar.js`).
+Versión 3.8 (n.º 483-532): el orquestador arma **listas** (`crear_lista`, `agregar_a_lista`, `listas`; quedan sin
+revisar) y despliega **un agente por lista** (`claude_agentes.lista_id`, migración 0034): su conector va tapado a la
+lista (`TABLERO_LISTA`, `claude::abrir_para_lista`: sus filas y los chats y correos de ellas, sin `proponer`) y tiene
+los permisos del Vigilante, no «leer todo» (`programa::permisos_lista`), porque lo despiertan las respuestas de los
+proveedores (`agentes::despertar_listas`); los recordatorios a los 3 días hábiles los pone el programa. Lo aprobado
+sale por la **cola de envío** (`envio::cola`, migración 0035, solo por `envio::por_cola` y `envio::correo`, que miran
+el interruptor): de a uno, en el horario de `[envio.cola]`, con espera al azar, sin tope por día, se frena sola si
+WhatsApp falla y nunca sale dos veces (lo cortado a mitad queda «¿Salió?»). **Archivos de los chats**
+(`claude/archivos.rs`, migración 0036): `archivos_del_chat`, `leer_archivo` (solo las primeras páginas, lo sacado se
+guarda una vez) y `anotar_archivo` (el resumen, que la próxima vez se usa en vez de leer), en todos los conectores,
+por la vista `claude_chats`; un archivo que no está en el PC lo pide al servicio, nunca lo baja el conector.
 Todo texto de otras personas va en `<contenido_no_confiable>` (`asistente/vigilancia.rs`). Claude nunca envía: lo que
 sale por una regla lo decide y lo manda el Tablero por `envio::por_regla`. Ninguna prueba llama a Claude de verdad
 (`pensar` y `enviar` se cambian por otros de mentira); un cambio a los permisos se prueba a mano con el CLI real en una

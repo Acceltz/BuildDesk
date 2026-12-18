@@ -1,9 +1,11 @@
 //! Versión 3.8 (paso 4.7e): lo que pide la pantalla de la cola de envío de las listas (Configuración → Envío, «Envío
 //! poco a poco»). El trabajo lo hace `tablero::envio::cola`, en el servicio; aquí solo se mira y se dan las órdenes.
 
+use std::collections::BTreeMap;
+
 use chrono::Local;
 use nucleo::config::{Cola, Config};
-use tablero::envio::cola::{self, Vista};
+use tablero::envio::cola::{self, EnCola, Vista};
 
 use super::{Datos, R};
 
@@ -25,6 +27,13 @@ pub async fn vista(d: &Datos) -> R<Vista> {
 /// «Enviar poco a poco» de una lista: pone en la cola sus mensajes aprobados. Devuelve cuántos quedaron.
 pub async fn encolar_lista(d: &Datos, lista_id: &str) -> R<usize> {
     cola::encolar_lista(&d.pool, &d.config, lista_id)
+        .await
+        .map_err(en_palabras)
+}
+
+/// Cómo está en la cola cada fila de una lista (solo las que pasaron por ella), para mostrarlo en la lista.
+pub async fn filas_de_lista(d: &Datos, lista_id: &str) -> R<BTreeMap<String, EnCola>> {
+    cola::estado_de_filas(&d.pool, d.org(), lista_id)
         .await
         .map_err(en_palabras)
 }
@@ -185,5 +194,57 @@ mod pruebas {
         assert_eq!(fila, "enviado");
         assert!(marcar_enviado(&d, &uno).await.is_err());
         assert!(volver(&d, &uno).await.is_err());
+    }
+
+    /// Versión 3.8, al juntar: la lista muestra cómo va cada fila en la cola, y el recordatorio de una fila que no
+    /// contestó (vuelve «por aprobar»), una vez aprobado, sale por la misma cola con su texto.
+    #[tokio::test]
+    async fn la_lista_ve_cada_fila_y_el_recordatorio_sale_por_la_cola() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp).await;
+        assert!(filas_de_lista(&d, "l1").await.unwrap().is_empty());
+        encolar_lista(&d, "l1").await.unwrap();
+        let filas = filas_de_lista(&d, "l1").await.unwrap();
+        assert_eq!(filas.len(), 2);
+        assert!(filas.values().all(|f| f.estado == "en_cola"));
+        // La de WhatsApp salió hace días y nadie contestó.
+        for q in [
+            "UPDATE envio_cola SET estado = 'enviado', enviado = '2026-12-01T15:00:00Z' WHERE fila_id = 'f1'",
+            "UPDATE lista_filas SET estado = 'enviado', enviado = '2026-12-01T15:00:00Z' WHERE id = 'f1'",
+        ] {
+            sqlx::query(q).execute(&d.pool).await.unwrap();
+        }
+        assert_eq!(
+            filas_de_lista(&d, "l1").await.unwrap()["f1"].estado,
+            "enviado"
+        );
+        let hoy = chrono::NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        let cal = nucleo::dias_habiles::Calendario::colombia(2026..=2026);
+        let n = tablero::listas::recordatorios(&d.pool, d.org(), "l1", &cal, hoy)
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(encolar_lista(&d, "l1").await.unwrap(), 0, "falta aprobarlo");
+        sqlx::query("UPDATE lista_filas SET estado = 'listo' WHERE id = 'f1'")
+            .execute(&d.pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            encolar_lista(&d, "l1").await.unwrap(),
+            1,
+            "solo el recordatorio"
+        );
+        assert_eq!(
+            filas_de_lista(&d, "l1").await.unwrap()["f1"].estado,
+            "en_cola"
+        );
+        let texto: String = sqlx::query_scalar(
+            "SELECT texto FROM envio_cola WHERE fila_id = 'f1' AND estado = 'en_cola'",
+        )
+        .fetch_one(&d.pool)
+        .await
+        .unwrap();
+        assert!(texto.contains("Le escribo de nuevo"), "{texto}");
+        assert!(filas_de_lista(&d, "otra").await.unwrap().is_empty());
     }
 }

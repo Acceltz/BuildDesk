@@ -1682,15 +1682,6 @@ pub async fn aprobar(d: &Datos, lista: &str, fila_id: Option<&str>) -> R<u64> {
     Ok(hecho.rows_affected())
 }
 
-/// «Enviar»: las listas no envían todavía (eso es la cola del paso 4.7e, después de prender el envío). Con el envío
-/// apagado dice lo mismo que todo envío; prendido, que por ahora se copia a mano.
-pub fn enviar_fila(d: &Datos) -> R<()> {
-    tablero::envio::permitido(&d.config).map_err(|e| format!("{e:#}"))?;
-    Err("Las listas todavía no envían solas (llega con el envío escalonado): copie el mensaje y envíelo a mano, \
-         luego toque «Ya lo envié»."
-        .into())
-}
-
 /// «Ya lo envié a mano»: desde ahora se esperan sus respuestas.
 pub async fn enviado_a_mano(d: &Datos, fila_id: &str) -> R<()> {
     let (f, _) = fila(d, fila_id).await?;

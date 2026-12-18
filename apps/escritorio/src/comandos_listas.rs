@@ -170,11 +170,6 @@ pub async fn aprobar_lista(e: Estado<'_>, id: String, fila: Option<String>) -> R
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn enviar_fila_lista(e: Estado<'_>) -> R<()> {
-    l::enviar_fila(e.datos()?)
-}
-
-#[tauri::command(rename_all = "snake_case")]
 pub async fn enviado_lista(e: Estado<'_>, fila: String) -> R<()> {
     l::enviado_a_mano(e.datos()?, &fila).await
 }

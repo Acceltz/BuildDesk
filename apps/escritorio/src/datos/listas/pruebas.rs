@@ -556,8 +556,6 @@ async fn cotizaciones_de_punta_a_punta() {
     )
     .await
     .unwrap();
-    let e = enviar_fila(&d).unwrap_err();
-    assert!(e.contains("apagado"), "{e}");
     assert!(
         enviado_a_mano(&d, &ferre).await.is_err(),
         "primero se aprueba"

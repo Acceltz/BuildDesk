@@ -1,5 +1,5 @@
-//! Versión 3.8, paso 4.7e: el envío poco a poco de las listas (08-decisiones n.º 298; decisiones de la 3.8 en
-//! `docs/contexto/decisiones-v38-cola.md`).
+//! Versión 3.8, paso 4.7e: el envío poco a poco de las listas (08-decisiones n.º 298 y, de la 3.8, n.º 496-507 y
+//! 530-531).
 //!
 //! - [`encolar_lista`] pone en la cola (`envio_cola`, migración 0035) los mensajes que el usuario aprobó en una lista.
 //! - [`trabajar`] corre en el servicio: saca de a UNO, solo en el horario de `[envio.cola]` y con una espera al azar

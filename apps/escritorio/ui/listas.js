@@ -1,5 +1,5 @@
-// Listas para escribirle a muchos (paso 4.7d), SIN envío: documentos → tabla que arma Claude → revisión → camino →
-// mensajes aprobados (se copian a mano) → respuestas y cuadro. Lo hace la app (datos::listas); aquí solo se muestra.
+// Listas para escribirle a muchos (paso 4.7d): documentos → tabla que arma Claude → revisión → camino → mensajes
+// aprobados (desde la 3.8 salen con «Enviar poco a poco» por la cola de envío, o se copian a mano) → respuestas y cuadro. Lo hace la app (datos::listas); aquí solo se muestra.
 // Usa lo de app.js (pedir, esc, ico, vacio, cajon, aviso, fallo, copiarTexto, conConfirmacion, abrir, fechaCorta).
 "use strict";
 
@@ -9,13 +9,31 @@ const caminoNombre = { chat: "Chat que ya existe", correo_existente: "Correo que
 const ordenNombre = { existente: "El chat o correo que ya existe", correo: "El correo del documento", whatsapp: "Un chat nuevo de WhatsApp (si su número tiene)", llamar: "Llamar" };
 const estadoFila = { por_revisar: ["GRIS", "Por revisar"], listo: ["AZUL", "Listo para enviar"], enviado: ["P2", "Enviado"], respondio: ["OK", "Respondió"], descartado: ["GRIS", "Descartado"] };
 let listaAbierta = null;
+// Versión 3.8: cómo va cada fila en la cola de envío («Enviar poco a poco»); reemplaza «Listo para enviar» mientras
+// espera o sale, y explica qué hacer si quedó en duda o no salió.
+const estadoCola = {
+  en_cola: ["AZUL", "En cola", "Espera su turno en la cola de envío (Configuración → Envío)."],
+  enviando: ["P2", "Enviando", "Está saliendo ahora."],
+  dudoso: ["P2", "¿Salió?", "BuildDesk se cerró mientras salía: mire el chat o Enviados y dígalo en Configuración → Envío."],
+  fallo: ["MAL", "No salió", "No salió: en Configuración → Envío puede volver a ponerlo en la cola."],
+};
+const enLaCola = (v, f) => ["en_cola", "enviando", "dudoso"].includes(v.cola[f.id]?.estado);
+function pillFila(v, f) {
+  const c = v.cola[f.id];
+  if (c && f.estado === "listo" && estadoCola[c.estado]) {
+    const [color, texto, ayuda] = estadoCola[c.estado];
+    return `<span class="pill ${color}" title="${esc(c.estado === "fallo" && c.error ? c.error : ayuda)}">${texto}</span>`;
+  }
+  if (c?.estado === "enviado" && f.estado === "enviado") return `<span class="pill P2" title="Salió por la cola de envío">Enviado</span>`;
+  return `<span class="pill ${estadoFila[f.estado][0]}">${estadoFila[f.estado][1]}</span>`;
+}
 
 async function verListas() {
   if (listaAbierta) return verLista(listaAbierta);
   const ls = await pedir("listas");
   subtitulo("Cotizaciones o candidatos: Claude lee los documentos y arma la tabla; usted revisa y aprueba");
   $("vista").innerHTML = `
-    <div class="card mb"><div class="row"><p class="small muted grow" style="margin:0">Cree una lista, agréguele documentos (cotizaciones viejas, hojas de vida, un Excel) y Claude arma una tabla con una fila por persona o empresa. Nada sale solo: los mensajes se aprueban y, con el envío apagado, se copian a mano. Los datos de las personas quedan solo en este PC.</p>
+    <div class="card mb"><div class="row"><p class="small muted grow" style="margin:0">Cree una lista, agréguele documentos (cotizaciones viejas, hojas de vida, un Excel) y Claude arma una tabla con una fila por persona o empresa. Nada sale sin usted: los mensajes se aprueban y salen con «Enviar poco a poco» (de a uno, en horario) o se copian a mano. También puede pedirle una lista al Claude principal. Los datos de las personas quedan solo en este PC.</p>
       <button class="btn primary" id="l-nueva">Nueva lista</button></div></div>
     <div class="card sinpad">${ls.length ? `<table><thead><tr><th>Lista</th><th>Para qué</th><th>Filas</th><th>Estado</th><th>Creada</th></tr></thead><tbody>
       ${ls.map((l) => `<tr class="clic" data-lista="${esc(l.id)}" style="cursor:pointer"><td><b>${esc(l.nombre)}</b></td><td class="small">${esc(l.para_que)}</td><td>${l.filas}</td><td>${l.revisada ? `<span class="pill OK">Revisada</span>` : `<span class="pill P3">Por revisar</span>`}</td><td class="small">${esc(fechaCorta(l.creada))}</td></tr>`).join("")}
@@ -80,13 +98,14 @@ async function pedirParaLista(boton, comando, datos, hecho) {
 
 async function verLista(id) {
   listaAbierta = id;
-  let v;
+  let v, cola;
   try {
-    v = await pedir("ver_lista", { id });
+    [v, cola] = await Promise.all([pedir("ver_lista", { id }), pedir("cola_filas_lista", { listaId: id }).catch(() => ({}))]);
   } catch (e) {
     listaAbierta = null;
     throw e;
   }
+  v.cola = cola || {};
   subtitulo(v.para_que);
   const activas = v.filas.filter((f) => f.estado !== "descartado");
   const ocupado = v.trabajando ? "disabled" : "";
@@ -193,7 +212,7 @@ function tablaFilas(v) {
       <td class="small">${f.correos.map((c) => esc(c)).join("<br>")}</td>
       ${v.columnas.map((c) => `<td class="small">${esc(f.datos[c] || "")}</td>`).join("")}
       <td class="small faint" style="min-width:140px">${esc(f.origen)}</td>
-      ${v.revisada ? `<td>${yaHay(f)}</td><td><select data-camino="${esc(f.id)}">${["", "chat", "correo_existente", "correo", "whatsapp", "llamar"].map((c) => `<option value="${c}" ${(f.camino_propio ? f.camino : "") === c ? "selected" : ""}>${c ? esc(caminoNombre[c]) : `Automático: ${esc(caminoNombre[f.camino || "sin_camino"])}`}</option>`).join("")}</select></td><td><span class="pill ${estadoFila[f.estado][0]}">${estadoFila[f.estado][1]}</span></td>` : ""}
+      ${v.revisada ? `<td>${yaHay(f)}</td><td><select data-camino="${esc(f.id)}">${["", "chat", "correo_existente", "correo", "whatsapp", "llamar"].map((c) => `<option value="${c}" ${(f.camino_propio ? f.camino : "") === c ? "selected" : ""}>${c ? esc(caminoNombre[c]) : `Automático: ${esc(caminoNombre[f.camino || "sin_camino"])}`}</option>`).join("")}</select></td><td>${pillFila(v, f)}</td>` : ""}
       <td style="white-space:nowrap"><button class="btn sm" data-editar="${esc(f.id)}">Corregir</button> <button class="btn sm" data-quitar="${esc(f.id)}">Quitar</button></td></tr>`).join("")}
   </tbody></table>`;
 }
@@ -234,6 +253,8 @@ function seccionesRevisada(v) {
   const recordar = v.filas.filter((f) => f.recordatorio);
   const llamar = v.filas.filter((f) => f.camino === "llamar" && f.estado !== "descartado");
   const envioApagado = !estado.envio;
+  const porEncolar = v.filas.filter((f) => f.estado === "listo" && f.mensaje && ["chat", "whatsapp", "correo", "correo_existente"].includes(f.camino) && !enLaCola(v, f)).length;
+  const enCola = v.filas.filter((f) => enLaCola(v, f)).length;
   return `
     <div class="card mb"><h2>3. Por dónde escribirle a cada uno</h2>
       <div class="row wrap mb">${Object.entries(v.por_camino).map(([c, n]) => `<span class="pill ${c === "sin_camino" ? "MAL" : "AZUL"}">${esc(caminoNombre[c] || c)}: ${n}</span>`).join(" ")}</div>
@@ -248,12 +269,12 @@ function seccionesRevisada(v) {
       <label class="small mt">Mensaje base (Claude lo adapta a cada uno: su nombre, de dónde salió su contacto y lo de su fila). Sin enlaces.</label>
       <textarea id="l-base" rows="5" style="width:100%">${esc(v.mensaje_base)}</textarea>
       <div class="row wrap mt"><button class="btn" id="l-guardar-base">Guardar</button><button class="btn" id="l-base-claude" ${v.trabajando ? "disabled" : ""}>Pedirle el mensaje base a Claude</button><span class="grow"></span><button class="btn primary" id="l-adaptar" ${v.trabajando ? "disabled" : ""}>Que Claude adapte cada mensaje</button></div>
-      ${conMensaje.length ? `<div class="row mt"><span class="small muted grow">${envioApagado ? "El envío está apagado: copie cada mensaje, envíelo a mano y toque «Ya lo envié»." : "«Enviar poco a poco» manda los aprobados de a uno, con pausas. También puede copiar cada mensaje y enviarlo a mano."}</span><button class="btn" id="l-aprobar-todos">Aprobar todos</button><button class="btn primary" id="l-poco-a-poco" ${envioApagado || !v.filas.some((f) => f.estado === "listo" && f.mensaje) ? "disabled" : ""}>${ico("enviar")}Enviar poco a poco</button></div>
-        ${conMensaje.map((f) => `<div class="card mt" style="padding:10px 12px"><div class="row"><b class="grow">${esc(f.nombre)}</b><span class="small muted">${esc(caminoNombre[f.camino || "sin_camino"])}${f.camino === "whatsapp" ? `: ${esc(f.whatsapp)}` : f.camino === "correo" ? `: ${esc(f.correos[0] || "")}` : f.camino === "correo_existente" ? `: ${esc(f.correo_existente)}` : ""}</span><span class="pill ${estadoFila[f.estado][0]}">${estadoFila[f.estado][1]}</span></div>
+      ${conMensaje.length ? `<div class="row mt"><span class="small muted grow">${envioApagado ? "El envío está apagado: lo que ponga en la cola espera hasta que se prenda. También puede copiar cada mensaje, enviarlo a mano y tocar «Ya lo envié»." : "«Enviar poco a poco» manda los aprobados de a uno, con pausas y en horario. También puede copiar cada mensaje y enviarlo a mano."}${enCola ? ` <a href="#" id="l-ver-cola">${enCola} en la cola: ver cómo va</a>` : ""}</span><button class="btn" id="l-aprobar-todos">Aprobar todos</button><button class="btn primary" id="l-poco-a-poco" data-faltan="${porEncolar}" ${porEncolar ? "" : "disabled"} title="${porEncolar ? `Pone en la cola ${porEncolar === 1 ? "el aprobado" : `los ${porEncolar} aprobados`}` : "No hay mensajes aprobados que falten por poner en la cola"}">${ico("enviar")}Enviar poco a poco</button></div>
+        ${conMensaje.map((f) => `<div class="card mt" style="padding:10px 12px"><div class="row"><b class="grow">${esc(f.nombre)}</b><span class="small muted">${esc(caminoNombre[f.camino || "sin_camino"])}${f.camino === "whatsapp" ? `: ${esc(f.whatsapp)}` : f.camino === "correo" ? `: ${esc(f.correos[0] || "")}` : f.camino === "correo_existente" ? `: ${esc(f.correo_existente)}` : ""}</span>${pillFila(v, f)}</div>
           <textarea data-mensaje="${esc(f.id)}" rows="4" style="width:100%;margin-top:6px" ${["enviado", "respondio"].includes(f.estado) ? "disabled" : ""}>${esc(f.mensaje)}</textarea>
           <div class="row wrap">${f.estado === "por_revisar" ? `<button class="btn sm" data-guardar-msj="${esc(f.id)}">Guardar cambio</button><button class="btn sm primary" data-aprobar="${esc(f.id)}">Aprobar</button>` : ""}
             <button class="btn sm" data-copiar="${esc(f.id)}">Copiar</button>
-            ${f.estado === "listo" ? `<button class="btn sm" data-enviar>${ico("enviar")}Enviar</button><button class="btn sm" data-enviado="${esc(f.id)}">Ya lo envié</button>` : ""}
+            ${f.estado === "listo" && !enLaCola(v, f) ? `<button class="btn sm" data-enviado="${esc(f.id)}">Ya lo envié</button>` : ""}
             ${f.enviado ? `<span class="small faint">Enviado ${esc(fechaCorta(f.enviado))}</span>` : ""}</div></div>`).join("")}` : ""}
     </div>
 
@@ -312,17 +333,22 @@ function eventosRevisada(v) {
   );
   // Versión 3.8: los aprobados («listo» con mensaje y camino) los manda la cola de envío, de a uno; ella marca cada
   // fila «Enviado» al salir.
-  $("l-poco-a-poco")?.addEventListener("click", async () => {
+  $("l-poco-a-poco")?.addEventListener("click", async (e) => {
     try {
-      await pedir("cola_encolar_lista", { listaId: id });
-      aviso("En cola: BuildDesk los envía de a uno, con pausas. Cada uno queda «Enviado» al salir.");
+      const faltaban = Number(e.currentTarget.dataset.faltan || 0);
+      const n = await pedir("cola_encolar_lista", { listaId: id });
+      const fuera = faltaban > n ? ` ${faltaban - n === 1 ? "Uno no entró" : `${faltaban - n} no entraron`} (sin número de WhatsApp o sin una cuenta de correo para enviarlo): cópielo y envíelo a mano.` : "";
+      aviso((n ? `${n === 1 ? "Uno quedó" : `${n} quedaron`} en la cola: BuildDesk los envía de a uno, con pausas${estado.envio ? "" : ", cuando se prenda el envío"}. Cada uno queda «Enviado» al salir.` : "Ninguno entró en la cola.") + fuera);
       verLista(id);
     } catch (err) {
-      const msj = String(err?.message ?? err);
-      fallo(/not found|no encontr|unknown|desconoc/i.test(msj) ? "Esta versión de BuildDesk todavía no envía listas poco a poco: copie cada mensaje y envíelo a mano." : err);
+      fallo(err);
     }
   });
-  document.querySelectorAll("[data-enviar]").forEach((b) => b.addEventListener("click", () => pedir("enviar_fila_lista").catch(fallo)));
+  $("l-ver-cola")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    estado.conf = "envio";
+    ir("configuracion");
+  });
   document.querySelectorAll("[data-enviado]").forEach((b) => b.addEventListener("click", () => pedirParaLista(b, "enviado_lista", { fila: b.dataset.enviado }, () => "Anotado: ahora se esperan sus respuestas.")));
   $("l-respuestas").addEventListener("click", (e) => {
     aviso("Claude está leyendo las respuestas…");

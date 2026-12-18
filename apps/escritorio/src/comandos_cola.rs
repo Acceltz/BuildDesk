@@ -4,7 +4,7 @@
 use crate::Pedido;
 use crate::datos::R;
 use crate::datos::cola;
-use tablero::envio::cola::Vista;
+use tablero::envio::cola::{EnCola, Vista};
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn cola_vista(e: Pedido<'_>) -> R<Vista> {
@@ -15,6 +15,15 @@ pub async fn cola_vista(e: Pedido<'_>) -> R<Vista> {
 #[tauri::command]
 pub async fn cola_encolar_lista(e: Pedido<'_>, lista_id: String) -> R<usize> {
     cola::encolar_lista(e.datos()?, &lista_id).await
+}
+
+/// Para las listas: cómo está en la cola cada fila de una lista (`{ listaId }`): «En cola», «Enviando», «¿Salió?»…
+#[tauri::command]
+pub async fn cola_filas_lista(
+    e: Pedido<'_>,
+    lista_id: String,
+) -> R<std::collections::BTreeMap<String, EnCola>> {
+    cola::filas_de_lista(e.datos()?, &lista_id).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

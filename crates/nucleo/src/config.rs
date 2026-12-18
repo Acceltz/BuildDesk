@@ -132,7 +132,7 @@ pub struct Envio {
 
 /// Versión 3.8 (paso 4.7e): cuándo sale lo de la cola de las listas y cuánto espera entre un mensaje y otro. Cada día
 /// es `["08:00", "17:00"]` (desde y hasta, hora de este PC) o `[]` (ese día no sale nada). Sin tope de chats por día:
-/// lo pidió así el usuario (ver decisiones de la 3.8).
+/// lo pidió así el usuario (08-decisiones n.º 499).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Cola {
