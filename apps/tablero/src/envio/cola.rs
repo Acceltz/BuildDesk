@@ -755,7 +755,9 @@ fn freno(canal: &str, error: &str) -> Option<&'static str> {
         Some("El envío está apagado.")
     } else if canal != "whatsapp" {
         None
-    } else if e.contains("sin el motor propio") {
+    } else if e.contains("motor propio") {
+        // N.º 662: los dos textos de verdad, «Sin el motor propio de WhatsApp no sale nada» (envio::por_cola) y
+        // «… debe ir por el motor propio de BuildDesk» (los demás caminos).
         Some("WhatsApp está apagado en BuildDesk (Sistema › Cuentas › WhatsApp).")
     } else if e.contains("rechazó")
         || e.contains("límite")

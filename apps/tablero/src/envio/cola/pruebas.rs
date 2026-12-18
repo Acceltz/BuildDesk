@@ -433,6 +433,22 @@ async fn con_el_envio_apagado_o_fuera_de_horario_no_sale_nada() {
         freno("whatsapp", &e.to_string()),
         Some("El envío está apagado.")
     );
+    // N.º 662: sin el motor propio de WhatsApp la cola también se frena (con cualquiera de sus dos textos).
+    let mut sin_motor = config.clone();
+    sin_motor.envio.prendido = true;
+    sin_motor.whatsapp.motor = false;
+    let e = super::super::por_cola(&pool, &sin_motor, &p.salida, CHAT, "x", None)
+        .await
+        .unwrap_err();
+    let motor = Some("WhatsApp está apagado en BuildDesk (Sistema › Cuentas › WhatsApp).");
+    assert_eq!(freno("whatsapp", &e.to_string()), motor, "{e}");
+    assert_eq!(
+        freno(
+            "whatsapp",
+            "Para enviar, WhatsApp debe ir por el motor propio de BuildDesk (Sistema › Cuentas › WhatsApp)."
+        ),
+        motor
+    );
     // Un correo que el servidor rechaza no es una señal de WhatsApp: cuenta como fallo, no frena.
     assert_eq!(freno("correo", "El servidor rechazó la clave"), None);
     assert!(p.whatsapps().is_empty() && p.correos.lock().unwrap().is_empty());

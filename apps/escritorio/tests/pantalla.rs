@@ -428,3 +428,87 @@ fn sistema_en_pestanas_sin_perder_ninguna_parte() {
         );
     }
 }
+
+/// El cuerpo de la función `nombre` de un archivo de la pantalla (hasta su `}` sin sangría).
+fn cuerpo<'a>(js: &'a str, nombre: &str) -> &'a str {
+    let i = js.find(nombre).unwrap_or_else(|| panic!("falta {nombre}"));
+    &js[i..i + js[i..].find("\n}\n").unwrap()]
+}
+
+/// 0.4.0, la revisión antes de cerrar (n.º 654-662): lo que se arregló no vuelve a dañarse.
+#[test]
+fn lo_arreglado_en_la_revision_de_la_040_sigue_arreglado() {
+    let app = ui("app.js");
+    let marco = ui("marco.js");
+    // N.º 654: las flechas, J/K y Enter llegan a las filas de la tabla de Hoy, y la escogida se ve.
+    assert!(app.contains("#h-tabla tr[data-n]"));
+    assert!(ui("hoy.css").contains(".hoy-tabla tr.sel td"));
+    assert!(ui("hoy.js").contains("data-clave=\"${esc(r.clave)}\""));
+    // N.º 655: el chat pedido (de un aviso, Buscar, Hoy…) sale aunque sea de otro contrato que el escogido.
+    assert!(app.contains("c.contrato === contratoFiltro() || c.id === w.sel"));
+    // N.º 656: «Sistema › …», nunca «Sistema → …» (lo de Windows sí lleva flecha: Configuración → Sistema → …).
+    let raiz = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut pendientes = vec![
+        raiz.join("ui"),
+        raiz.join("src"),
+        raiz.join("../tablero/src"),
+    ];
+    let mut flechas = Vec::new();
+    while let Some(dir) = pendientes.pop() {
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let ruta = e.unwrap().path();
+            if ruta.is_dir() {
+                pendientes.push(ruta);
+            } else if ruta
+                .extension()
+                .is_some_and(|x| x == "js" || x == "rs" || x == "html")
+            {
+                let texto = std::fs::read_to_string(&ruta).unwrap();
+                for l in texto
+                    .lines()
+                    .filter(|l| l.contains("Sistema →") && !l.contains("Windows"))
+                {
+                    flechas.push(format!("{}: {}", ruta.display(), l.trim()));
+                }
+            }
+        }
+    }
+    assert!(flechas.is_empty(), "dice «Sistema →»: {flechas:#?}");
+    // N.º 657: la esquina se pone al día a lo sumo cada 30 segundos (salvo `ya`) y de Por revisar trae solo uno.
+    let programar = cuerpo(&marco, "function programarEsquina(");
+    assert!(programar.contains("ESQUINA_CADA") && programar.contains("esquina.ultima"));
+    assert!(marco.contains("const ESQUINA_CADA = 30000;"));
+    assert!(
+        cuerpo(&marco, "async function pintarEsquina(").contains("esquina.ultima = Date.now()")
+    );
+    let mensaje = cuerpo(&marco, "async function mensajeEsquina(");
+    assert!(mensaje.contains("pedir(\"clasificar_por_correo\", { limite: 1 })"));
+    assert!(mensaje.contains("estado.hoyDatos"));
+    // N.º 658: un solo texto para lo que falta de un plazo (Hoy, Correo y la ficha) y una sola pastilla del lado.
+    for (archivo, viejo) in [
+        ("hoy.js", "function restanHabiles"),
+        ("correo.js", "function plazoHabiles"),
+        ("contratos.js", "const pastillaLado"),
+    ] {
+        assert!(
+            !ui(archivo).contains(viejo),
+            "{archivo} todavía tiene {viejo}"
+        );
+    }
+    for archivo in ["hoy.js", "correo.js", "contratos.js"] {
+        assert!(
+            ui(archivo).contains("restanPlazo("),
+            "{archivo} no usa restanPlazo"
+        );
+    }
+    // N.º 659 y 660: en la paleta, Buscar va primero salvo con el comienzo de un nombre que funciona; lo que está en
+    // construcción (también una pestaña suelta) va marcado y después de Buscar.
+    assert!(cuerpo(&marco, "function destinos(").contains("vistas[v] === verEnConstruccion"));
+    let paleta = cuerpo(&marco, "function pintarPaleta(");
+    assert!(paleta.contains("vaPrimero") && paleta.contains("grupo: \"En construcción\""));
+    // N.º 661: salga bien o mal lo de un botón de la esquina, la esquina se pone al día (y sus botones vuelven).
+    assert!(
+        cuerpo(&marco, "function pintarBotonesEsquina(")
+            .contains(".finally(() => programarEsquina(true))")
+    );
+}

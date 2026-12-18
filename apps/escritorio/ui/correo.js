@@ -35,15 +35,6 @@ agregarPestana("correo", "radicados", "Radicados", verEnConstruccion); // marco.
 const nivelCorreo = (l) => `<span class="prio ${esc(l)}">${{ P1: "▲", P2: "●", P3: "■", P4: "○" }[l] || ""} ${esc(l)}</span>`;
 
 
-// Los días hábiles que le quedan a un plazo (datos::bandeja). Sin calendario, los días de siempre.
-function plazoHabiles(x) {
-  if (!x.vence) return "";
-  const n = x.habiles;
-  if (n == null) return `<span class="st ${diasHasta(x.vence) <= 0 ? "bad" : "warn"}" title="Plazo">${esc(textoPlazo(diasHasta(x.vence)))}</span>`;
-  const [tono, texto] = n < 0 ? ["bad", `vencido (${-n} d háb.)`] : n === 0 ? ["bad", "vence hoy"] : n <= 3 ? ["bad", `${n} d hábiles`] : n <= 10 ? ["warn", `${n} d hábiles`] : ["ok", `${n} d hábiles`];
-  return `<span class="st ${tono}" title="Plazo: ${esc(new Date(x.vence + "T00:00:00").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" }))} (días hábiles)">${texto}</span>`;
-}
-
 // ------------------------------------------------------------------ la bandeja
 
 async function verCorreo() {
@@ -188,7 +179,7 @@ function itemCorreo(x) {
   const iniciales = (n) => String(n || "").split(/\s+/).filter(Boolean).slice(0, 2).map((p) => [...p][0].toUpperCase()).join("");
   const pastillas = [
     x.contrato ? `${ladoContrato(x.contrato)} <b class="c-cod">${esc(x.contrato)}</b>` : x.pregunta ? `<span class="pill GRIS" title="Falta decir de qué contrato es">¿contrato?</span>` : "",
-    plazoHabiles(x),
+    x.vence ? restanPlazo(x.habiles, x.vence) : "", // marco.js: el mismo texto que Hoy (n.º 658)
     esHecho(x) ? chipHecho() : "",
     chips(x.etiquetas),
   ].filter(Boolean).join(" ");
@@ -251,7 +242,7 @@ async function abrirCorreo(x, op = {}) {
         <dl>
           <dt>Nivel</dt><dd>${x.prioridad ? `${nivelCorreo(x.prioridad)}${razon(x.prioridad_razon)}` : `<span class="faint">Enviado: no lleva nivel</span>`}</dd>
           <dt>Contrato</dt><dd>${x.contrato ? `<b>${esc(x.contrato)}</b>${k ? ` ${esc(k.nombre)}` : ""}${razon(x.contrato_razon)}` : `<span class="faint">${x.pregunta ? "Falta decir de qué contrato es" : "Ninguno"}</span>`}</dd>
-          ${x.vence ? `<dt>Plazo</dt><dd>${plazoHabiles(x)} <span class="faint">· ${esc(new Date(x.vence + "T00:00:00").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" }))}. Calculado en días hábiles: revíselo.</span></dd>` : ""}
+          ${x.vence ? `<dt>Plazo</dt><dd>${restanPlazo(x.habiles, x.vence)} <span class="faint">· ${esc(new Date(x.vence + "T00:00:00").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" }))}. Calculado en días hábiles: revíselo.</span></dd>` : ""}
         </dl>
       </div>
       <div class="campos">

@@ -95,7 +95,12 @@ function construirMarco() {
   // Las pestañas internas llevan el mismo número que su sección (por revisar, propuestas): se copia al cambiar.
   const espejo = new MutationObserver((cambios) => {
     copiarContadores();
-    if (cambios.some((c) => c.target.id === "b-preguntas" || c.target.parentElement?.id === "b-preguntas")) programarEsquina();
+    // N.º 657: solo si el número cambió (cada vuelta de los contadores lo vuelve a escribir igual).
+    const preguntas = $("b-preguntas").textContent;
+    if (preguntas !== esquina.preguntas) {
+      esquina.preguntas = preguntas;
+      programarEsquina(true);
+    }
   });
   for (const s of SECCIONES) if (s.contador) espejo.observe($(s.contador), { childList: true, characterData: true, subtree: true });
 
@@ -363,17 +368,20 @@ function cerrarPaleta() {
 }
 const paletaAbierta = () => !!$("pal")?.classList.contains("on");
 
-// Todo lo que se puede abrir: cada sección y cada pestaña, y cada parte de Sistema (la configuración).
+// Todo lo que se puede abrir: cada sección y cada pestaña, y cada parte de Sistema (la configuración). `nombres`: los
+// de la sección y la pestaña (para saber si lo escrito es el comienzo de uno). `pronto`: está en construcción, sea la
+// sección entera o una pestaña suelta (agregarPestana con verEnConstruccion, n.º 660).
 function destinos() {
   const lista = [];
   for (const s of SECCIONES) {
-    const pronto = s.construccion ? " (en construcción)" : "";
-    if (s.pestanas.length === 1) lista.push({ texto: s.nombre + pronto, vista: s.pestanas[0][0] });
-    else s.pestanas.forEach(([v, n], k) => lista.push({ texto: `${s.nombre} › ${n}${pronto}`, vista: v, clave: k ? "" : s.nombre }));
+    const enObra = (v) => !!s.construccion || vistas[v] === verEnConstruccion;
+    const marca = (v) => (enObra(v) ? " (en construcción)" : "");
+    if (s.pestanas.length === 1) lista.push({ texto: s.nombre + marca(s.pestanas[0][0]), vista: s.pestanas[0][0], nombres: [s.nombre], pronto: enObra(s.pestanas[0][0]) });
+    else s.pestanas.forEach(([v, n], k) => lista.push({ texto: `${s.nombre} › ${n}${marca(v)}`, vista: v, clave: k ? "" : s.nombre, nombres: k ? [n] : [s.nombre, n], pronto: enObra(v) }));
   }
   // Las partes de Sistema (sistema.js) que no tienen ya una pestaña con el mismo nombre.
-  for (const [k, n] of secciones) if (!lista.some((d) => d.texto === `Sistema › ${n}`)) lista.push({ texto: `Sistema › ${n}`, vista: "configuracion", conf: k });
-  lista.push({ texto: "Buscar en todo", vista: "buscar" });
+  for (const [k, n] of secciones) if (!lista.some((d) => d.texto === `Sistema › ${n}`)) lista.push({ texto: `Sistema › ${n}`, vista: "configuracion", conf: k, nombres: [n] });
+  lista.push({ texto: "Buscar en todo", vista: "buscar", nombres: ["Buscar"] });
   return lista;
 }
 
@@ -395,23 +403,31 @@ function pintarPaleta() {
         if (d) items.push({ grupo: "Recientes", texto: d.texto, hacer: ir_(d) });
       }
     } else {
-      destinos()
-        .filter((d) => sinAcentos(d.texto).includes(q) || sinAcentos(d.clave).includes(q))
-        .slice(0, 7)
-        .forEach((d) => items.push({ grupo: "Ir a", texto: d.texto, hacer: ir_(d) }));
+      // N.º 659: Enter busca, salvo que lo escrito sea el comienzo del nombre de una sección o pestaña que funciona
+      // («hoy», «corr»…); «acta», «obra» o «póliza» buscan. Lo que está en construcción siempre va después de Buscar.
+      const hallados = destinos().filter((d) => sinAcentos(d.texto).includes(q) || sinAcentos(d.clave).includes(q));
+      const sirven = hallados.filter((d) => !d.pronto).slice(0, 7);
+      const pronto = hallados.filter((d) => d.pronto).slice(0, 4);
+      const vaPrimero = sirven.some((d) => d.nombres.some((n) => sinAcentos(n).startsWith(q)));
+      const irA = () => sirven.forEach((d) => items.push({ grupo: "Ir a", texto: d.texto, hacer: ir_(d) }));
+      const buscar = () =>
+        items.push({
+          grupo: "Buscar",
+          texto: `Buscar «${texto}» en todos los correos y chats`,
+          hacer: () => {
+            estado.buscar = { texto, quien: "", limite: 200 };
+            cerrarCajon();
+            ir("buscar");
+          },
+        });
+      if (vaPrimero) irA();
+      buscar();
+      if (!vaPrimero) irA();
       estado.contratos
         .filter((c) => sinAcentos(`${c.codigo} ${c.nombre}`).includes(q))
         .slice(0, 4)
         .forEach((c) => items.push({ grupo: "Contratos", texto: `Ver solo ${c.codigo} · ${c.nombre}`, hacer: () => (cerrarPaleta(), ponerContrato(c.codigo)) }));
-      items.push({
-        grupo: "Buscar",
-        texto: `Buscar «${texto}» en todos los correos y chats`,
-        hacer: () => {
-          estado.buscar = { texto, quien: "", limite: 200 };
-          cerrarCajon();
-          ir("buscar");
-        },
-      });
+      pronto.forEach((d) => items.push({ grupo: "En construcción", texto: d.texto, hacer: ir_(d) }));
     }
     accionesPaleta()
       .filter((a) => !q || sinAcentos(a.texto).includes(q))
@@ -451,7 +467,7 @@ async function preguntarDesdePaleta(texto) {
   const pantalla = { seccion: estado.vista, titulo: tituloActual(), correo_id: estado.vista === "correo" ? estado.correo.sel || null : null };
   await seguirEnClaude();
   const f = fija();
-  if (!f.seccion?.prendido) return aviso("Claude todavía no puede leer: préndalo en Sistema → Claude.", true);
+  if (!f.seccion?.prendido) return aviso("Claude todavía no puede leer: préndalo en Sistema › Claude.", true);
   const charla = (f.charlas.principal ||= { mensajes: [], pensando: false });
   aLaCola(charla, texto, (t, ultima) => preguntarFijaUna("principal", charla, t, ultima, pantalla)); // claude.js
   repintarFija();
@@ -462,17 +478,29 @@ async function preguntarDesdePaleta(texto) {
 // El mensaje sale de datos de BuildDesk y nunca llama a Claude. Lo primero que haya, en este orden: tarjetas de acción
 // que esperan su «Sí», correos de «Por revisar» (¿de qué contrato es?), mensajes «¿Salió?» de la cola de envío, y si
 // no hay nada, lo de hoy. Se pone al día con lo mismo que los contadores (pintarEstado en app.js), sin reloj propio.
-const esquina = { texto: "", botones: [], reloj: null, escribiendo: false, corriendo: false, otra: false, espera: null };
+const esquina = { texto: "", botones: [], reloj: null, escribiendo: false, corriendo: false, otra: false, espera: null, cuando: 0, ultima: 0, preguntas: null };
 const sinMovimiento = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function programarEsquina() {
+// N.º 657: los contadores llaman esto en cada vuelta (cada 2 o 3 segundos con un grupo activo) y en cada sección. La
+// esquina se pone al día a lo sumo una vez cada 30 segundos; `ya`: enseguida (un clic en la esquina, algo contestado,
+// el número de Por revisar cambió). Si ya hay una puesta al día más pronto, se deja esa.
+const ESQUINA_CADA = 30000;
+function programarEsquina(ya) {
+  const ahora = Date.now();
+  const cuando = ahora + (ya ? 300 : Math.max(300, esquina.ultima + ESQUINA_CADA - ahora));
+  if (esquina.espera && esquina.cuando <= cuando) return;
   clearTimeout(esquina.espera);
-  esquina.espera = setTimeout(pintarEsquina, 300);
+  esquina.cuando = cuando;
+  esquina.espera = setTimeout(() => {
+    esquina.espera = null;
+    pintarEsquina();
+  }, cuando - ahora);
 }
 
 async function pintarEsquina() {
   if (esquina.corriendo) return void (esquina.otra = true);
   esquina.corriendo = true;
+  esquina.ultima = Date.now();
   try {
     do {
       esquina.otra = false;
@@ -492,10 +520,11 @@ async function pintarEsquina() {
 
 async function mensajeEsquina() {
   const acciones = await pedir("acciones_pendientes").catch(() => []);
-  const sinClasificar = estado.inicio?.preguntas ? await pedir("clasificar_por_correo").catch(() => []) : [];
+  // N.º 657: de Por revisar basta el primero; el número es el de la sección (lo trae `inicio`).
+  const sinClasificar = estado.inicio?.preguntas ? await pedir("clasificar_por_correo", { limite: 1 }).catch(() => []) : [];
   const cola = await pedir("cola_vista").catch(() => null);
   const dudosos = cola?.dudosos || [];
-  const cuenta = acciones.length + sinClasificar.length + dudosos.length;
+  const cuenta = acciones.length + (estado.inicio?.preguntas || 0) + dudosos.length;
   if (acciones.length) {
     const n = acciones.length;
     return {
@@ -514,7 +543,7 @@ async function mensajeEsquina() {
         await pedir("clasificar_contrato", { id: c.id, codigo, aprender: false }); // lo mismo que Por revisar
         aviso(codigo ? `Listo: ese correo quedó en ${codigo}.` : "Listo: ese correo queda sin contrato.");
       } catch (e) {
-        return fallo(e);
+        return fallo(e); // n.º 661: los botones vuelven igual (pintarBotonesEsquina pone la esquina al día)
       }
       if (estado.vista === "preguntas") verPreguntas();
       alDia();
@@ -533,7 +562,7 @@ async function mensajeEsquina() {
     const l = dudosos[0];
     const responder = (comando, listo) => async () => {
       try {
-        await pedir(comando, { id: l.id }); // lo mismo que Sistema → Envío
+        await pedir(comando, { id: l.id }); // lo mismo que Sistema › Envío
         aviso(listo);
       } catch (e) {
         fallo(e);
@@ -550,11 +579,11 @@ async function mensajeEsquina() {
     };
   }
   // Lo mismo que cuenta Hoy en «Todo» (hoy.js, filasHoy), de todos los contratos: urgente es lo vencido, lo de hoy o P1.
-  const [h, propuestas, deClaude] = await Promise.all([
-    pedir("hoy_tabla").catch(() => null),
-    pedir("propuestas").catch(() => []),
-    pedir("claude_pendientes").catch(() => []),
-  ]);
+  // N.º 657: si Hoy los trajo hace menos de 30 segundos (por ejemplo, el usuario está en Hoy), se usan esos.
+  const d = estado.hoyDatos && Date.now() - estado.hoyDatos.cuando < ESQUINA_CADA ? estado.hoyDatos : null;
+  const [h, propuestas, deClaude] = d
+    ? [d.h, d.propuestas, d.deClaude]
+    : await Promise.all([pedir("hoy_tabla").catch(() => null), pedir("propuestas").catch(() => []), pedir("claude_pendientes").catch(() => [])]);
   if (!h) return { cuenta, texto: "" };
   const filas = filasHoy(h, propuestas, deClaude);
   const n = filas.length;
@@ -612,14 +641,33 @@ function pintarBotonesEsquina() {
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       caja.querySelectorAll("button").forEach((x) => (x.disabled = true));
-      Promise.resolve(esquina.botones[b.dataset.esq]?.hacer()).catch(fallo);
+      // N.º 661: salga bien o mal, la esquina se pone al día enseguida (y sus botones vuelven a servir).
+      Promise.resolve()
+        .then(() => esquina.botones[b.dataset.esq]?.hacer())
+        .catch(fallo)
+        .finally(() => programarEsquina(true));
     })
   );
 }
 
-// La pastilla del lado de un contrato (Obra o Interventoría), si el contrato existe. La usan Hoy y Correo.
+// Lo que falta para un plazo, con el color del prototipo; el mismo texto en Hoy, Correo y la ficha del contrato
+// (n.º 658). `habiles`: los días hábiles que contó Rust (con festivos); `vence`: la fecha del plazo. Un plazo que cae
+// en sábado, domingo o festivo tiene 0 días hábiles sin ser «hoy». Sin días hábiles, los de calendario.
+function restanPlazo(habiles, vence) {
+  const dia = String(vence || "").slice(0, 10);
+  const dias = dia ? diasHasta(dia) : null;
+  const titulo = dia ? ` title="Plazo: ${esc(new Date(dia + "T00:00:00").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" }))}${habiles == null ? "" : " (días hábiles)"}"` : "";
+  const n = habiles;
+  if (n == null) return dia ? `<span class="st ${dias <= 0 ? "bad" : "warn"}"${titulo}>${esc(textoPlazo(dias))}</span>` : `<span class="faint">—</span>`;
+  if (n < 0) return `<span class="st bad"${titulo}>vencido (${-n} d háb.)</span>`;
+  if (n === 0) return `<span class="st bad"${titulo}>${dias > 0 ? "0 d hábiles" : "hoy"}</span>`;
+  return `<span class="st ${n <= 3 ? "bad" : n <= 10 ? "warn" : "ok"}"${titulo}>${n} ${n === 1 ? "d hábil" : "d hábiles"}</span>`;
+}
+
+// La pastilla del lado de un contrato (Obra o Interventoría). `ladoContrato`: por el código, si el contrato existe
+// (Hoy y Correo); `pastillaLado`: con el lado ya sabido (Contratos). Una sola pastilla para todos (n.º 658).
+const pastillaLado = (lado) => (lado === "obra" ? `<span class="side OBRA">Obra</span>` : `<span class="side INT">Interventoría</span>`);
 function ladoContrato(codigo) {
   const c = (estado.contratos || []).find((k) => k.codigo === codigo);
-  if (!c) return "";
-  return c.lado === "obra" ? `<span class="side OBRA">Obra</span>` : `<span class="side INT">Interventoría</span>`;
+  return c ? pastillaLado(c.lado) : "";
 }

@@ -4302,3 +4302,47 @@ hace, o sea así como funciona Claude normalmente».
 
 653. *Versión 4.0, al cerrar.* **La paleta no repite.** Las pestañas de Sistema y sus partes llevaban a veces el mismo
     nombre («Sistema › Claude», «Sistema › Envío»): una parte con el nombre de una pestaña ya no se repite.
+
+### Versión 4.0: revisión antes de cerrar
+
+654. *Versión 4.0, revisión.* **Las flechas, J/K y Enter vuelven a Hoy.** La tabla nueva tiene filas `<tr>` y el
+    teclado buscaba las de antes; ahora baja y sube por las filas de la tabla de Hoy, la escogida se ve como el
+    correo escogido (fondo y raya azul) y sigue escogida cuando la pantalla se pone al día sola. Enter la abre; si el
+    foco está en una fila o en un botón, abre eso y no dos cosas. La ayuda de atajos dice dónde sirve cada tecla.
+
+655. *Versión 4.0, revisión.* **El chat pedido se abre aunque arriba esté escogido otro contrato.** Al llegar a un
+    chat desde un aviso de Windows, Buscar, Personas, Listas o lo pendiente de Claude, el chat sale siempre en la
+    lista; si es de otro contrato (o de ninguno), una nota corta lo dice. Los demás chats siguen el filtro.
+
+656. *Versión 4.0, revisión.* **Sin «Sistema →».** Los dos textos que quedaban dicen «Sistema › Claude» y «Sistema ›
+    Cuentas». Una prueba revisa la pantalla y el Rust; solo la ruta de Windows (Configuración → Sistema → …) lleva
+    flecha.
+
+657. *Versión 4.0, revisión.* **El Claude de la esquina ya no recalcula Hoy a cada rato.** Los contadores lo llamaban
+    en cada vuelta (cada 2 o 3 segundos con un grupo activo) y en cualquier sección. Ahora se pone al día a lo sumo
+    una vez cada 30 segundos, y enseguida solo después de un clic en la esquina, de contestar una tarjeta o cuando
+    cambia el número de Por revisar o de tarjetas. Si Hoy trajo sus filas hace menos de 30 segundos (el usuario está
+    en Hoy), la esquina usa esas. De Por revisar trae solo el correo más nuevo (`clasificar_por_correo` con
+    `limite`); el número es el de la sección. La consulta por chat de `hoy_tabla` queda igual: cada chat se revisa
+    en Rust (quién pide respuesta y quién no), no se puede juntar en una sola consulta sin repetir esa lógica en SQL.
+
+658. *Versión 4.0, revisión.* **Un plazo dice lo mismo en Hoy, Correo y la ficha del contrato.** Una sola función
+    (`restanPlazo`, marco.js): «hoy», «0 d hábiles» si cae en sábado, domingo o festivo, «1 d hábil», «N d hábiles»
+    o «vencido (N d háb.)», con el mismo color; sin días hábiles, los de calendario. Correo decía «vence hoy» para un
+    plazo de sábado. La pastilla del lado (Obra o Interventoría) también es una sola.
+
+659. *Versión 4.0, revisión.* **Ctrl K + palabra + Enter busca.** Si lo escrito no es el comienzo del nombre de una
+    sección o pestaña que funciona, lo primero es «Buscar «…» en todos los correos y chats»: «acta», «obra» o
+    «póliza» buscan, «hoy» o «corr» llevan a la sección.
+
+660. *Versión 4.0, revisión.* **La paleta marca todo lo que está en construcción.** También las pestañas sueltas
+    (Radicados, Avisos a obra, Gerencia, las de Contratos que faltan), y van en su propio grupo después de Buscar.
+
+661. *Versión 4.0, revisión.* **Los botones de la esquina no se quedan apagados.** Al tocar uno se apagan mientras
+    se hace; salga bien o mal (por ejemplo, poner el contrato a un correo que ya no está), la esquina se pone al día
+    y los botones vuelven.
+
+662. *Versión 4.0, revisión.* **Sin el motor propio de WhatsApp, la cola de envío se frena.** El aviso decía «… debe
+    ir por el motor propio» en unos caminos y «Sin el motor propio…» en otro, y la cola solo reconocía el segundo;
+    ahora reconoce los dos y queda en pausa diciendo que WhatsApp está apagado en BuildDesk (prueba con el error de
+    verdad).

@@ -15,7 +15,6 @@ const CONTRATOS_PRONTO = [["contratos-consultas", "Consultas"], ["contratos-mate
 }
 
 const ESTADOS_CONTRATO = { activo: ["Activo", "ok"], terminado: ["Terminado", "none"], liquidado: ["Liquidado", "none"] };
-const pastillaLado = (lado) => (lado === "obra" ? `<span class="side OBRA">Obra</span>` : `<span class="side INT">Interventoría</span>`);
 const estadoContrato = (e) => {
   const [t, k] = ESTADOS_CONTRATO[e] || [e, "none"];
   return `<span class="st ${k}">${esc(t)}</span>`;
@@ -95,7 +94,7 @@ async function abrirFichaContrato(codigo) {
   const pendiente = [
     ...correos.map((x, n) => {
       const plazo = x.vence ? x.vence.slice(0, 10) : "";
-      return `<div class="plazo" data-correo="${n}">${x.prioridad ? `<span class="pill ${esc(x.prioridad)}">${esc(x.prioridad)}</span>` : ""}<span class="grow">${esc(x.asunto || "(sin asunto)")}<div class="small faint">${esc(x.remitente_nombre || x.remitente || "")}${plazo ? ` · ${esc(fechaTabla(plazo))}` : ""}</div></span>${plazo ? restanHabiles(hoy.habiles[plazo] ?? null, diasHasta(plazo)) : ""}</div>`;
+      return `<div class="plazo" data-correo="${n}">${x.prioridad ? `<span class="pill ${esc(x.prioridad)}">${esc(x.prioridad)}</span>` : ""}<span class="grow">${esc(x.asunto || "(sin asunto)")}<div class="small faint">${esc(x.remitente_nombre || x.remitente || "")}${plazo ? ` · ${esc(fechaTabla(plazo))}` : ""}</div></span>${plazo ? restanPlazo(hoy.habiles[plazo] ?? null, plazo) : ""}</div>`;
     }),
     ...chats.map((x, n) => `<div class="plazo" data-chat="${n}"><span style="color:var(--wa)">${ico("whatsapp")}</span><span class="grow">${esc(x.nombre || x.canal_id.split("@")[0])}<div class="small faint">${esc(x.texto || "")}</div></span><span class="small faint">${esc(hace(x.fecha))}</span></div>`),
   ].join("");
@@ -112,7 +111,7 @@ async function abrirFichaContrato(codigo) {
     <div class="grid g2 mb">
       <div class="card"><h2>Cuentas de correo</h2>
         ${lista.length ? lista.map((d) => `<div class="small" style="padding:3px 0">${esc(d)}</div>`).join("") : `<div class="small faint">Ninguna cuenta tiene este contrato por defecto.</div>`}
-        <p class="small faint" style="margin-bottom:0">Las cuentas se agregan en Sistema → Cuentas de correo.</p></div>
+        <p class="small faint" style="margin-bottom:0">Las cuentas se agregan en Sistema › Cuentas.</p></div>
       <div class="card"><h2>Reglas de contrato</h2>
         ${suyas.length ? suyas.map((r) => `<div class="row" style="padding:3px 0"><span class="grow small">${esc(tiposRegla.find(([t]) => t === r.tipo)?.[1] || r.tipo)}: <b>${esc(r.valor)}</b>${r.prioridad ? ` <span class="pill ${esc(r.prioridad)}">${esc(r.prioridad)}</span>` : ""}</span><button class="btn sm" data-quitar-regla="${esc(r.id)}">Quitar</button></div>`).join("") : `<div class="small faint">Ninguna regla lleva correos a este contrato.</div>`}
         <div class="row wrap mt" style="gap:6px"><select id="f-tipo">${tiposRegla.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select><input id="f-valor" placeholder="entidad.gov.co, ana@empresa.com…" style="flex:1;min-width:140px"><button class="btn sm primary" id="f-regla">Agregar regla</button></div>

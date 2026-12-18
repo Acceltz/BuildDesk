@@ -69,6 +69,8 @@ button.c-grupo:hover{background:var(--hover);color:var(--text)} button.c-grupo.o
 
 /* Chats: la lista como en el prototipo (tarjeta, filtros en segmento, renglones con avatar). */
 #w-grilla .chatcab{background:var(--panel)}
+/* N.º 655: el chat pedido (de un aviso, Buscar, Hoy…) es de otro contrato que el escogido arriba: sale igual, con esta nota. */
+#w-grilla .w-fuera{margin:8px 12px 0;padding:8px 10px}
 #w-grilla .seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:var(--r-sm);overflow:hidden;background:var(--card);padding:0;gap:0}
 #w-grilla .seg button{border-radius:0;padding:5px 10px;box-shadow:none}
 #w-grilla .seg button+button{border-left:1px solid var(--line)}

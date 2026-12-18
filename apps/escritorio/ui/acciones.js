@@ -39,7 +39,9 @@ async function pintarAcciones(caja, preguntar) {
   let lista;
   try {
     lista = await pedir("acciones_pendientes");
-    programarEsquina(); // marco.js: el Claude de la esquina dice si hay tarjetas esperando su «Sí»
+    // marco.js: el Claude de la esquina dice si hay tarjetas esperando su «Sí»; enseguida si cambió cuántas (n.º 657).
+    programarEsquina(lista.length !== esquina.tarjetas);
+    esquina.tarjetas = lista.length;
   } catch (e) {
     caja.innerHTML = `<div class="small error">${esc(e)}</div>`;
     return;
@@ -72,6 +74,7 @@ async function pintarAcciones(caja, preguntar) {
     }
     repintar();
     alDia();
+    programarEsquina(true); // n.º 657: la esquina deja de pedir el «Sí» enseguida
   };
   caja.querySelectorAll("[data-acc]").forEach((t) => {
     const id = t.dataset.acc;
@@ -95,6 +98,7 @@ async function pintarAcciones(caja, preguntar) {
       }
       repintar();
       alDia();
+      programarEsquina(true);
     };
     if (borra) conConfirmacion(todas, `Sí a todas, también borrar (${lista.filter((a) => a.borra).length}): no se puede deshacer`, hacer);
     else todas.addEventListener("click", hacer);

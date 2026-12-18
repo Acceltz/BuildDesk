@@ -137,8 +137,10 @@ El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de 
   obra son píldoras de Pendientes (su pestaña de arriba está escondida). Contratos › Registro sale de
   `registro_contratos` (`src/datos/registro.rs`) y cada fila abre la ficha en el panel de la derecha (`cajon`).
 - **El Claude de la esquina** (`mensajeEsquina`): arma su mensaje con lo que ya hay (permisos pendientes, Por revisar,
-  «¿Salió?», o lo de Hoy con las mismas filas de su tabla, `filasHoy`) y nunca llama a Claude; se pone al día con `programarEsquina()` (los mismos momentos que
-  los contadores). El texto de otras personas va con `textContent` o `esc()`.
+  «¿Salió?», o lo de Hoy con las mismas filas de su tabla, `filasHoy`) y nunca llama a Claude; `programarEsquina()` la
+  pone al día a lo sumo cada 30 s, y `programarEsquina(true)` enseguida (clic en la esquina, algo contestado; n.º
+  657). El texto de otras personas va con `textContent` o `esc()`.
+- **Un plazo se escribe con `restanPlazo(habiles, vence)`** (marco.js) en Hoy, Correo y la ficha del contrato (n.º 658).
 - **El menú no se desplaza** (pedido del usuario): solo `.nav-lista` (las secciones) se desplaza si la ventana es baja;
   el pie (estados y Sistema) y la esquina quedan siempre a la vista.
 - **Correo** (`ui/correo.js`, comando `bandeja`): vistas de arriba, niveles P1-P4 con casillas y cuentas por contrato;

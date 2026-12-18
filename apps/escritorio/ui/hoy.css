@@ -21,6 +21,10 @@
 .hoy-tabla tr.rP1 td:first-child { box-shadow: inset 3px 0 0 #E5484D }
 .hoy-tabla tr.rP2 td:first-child { box-shadow: inset 3px 0 0 #F79009 }
 .hoy-tabla tr.clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+/* La fila escogida con las flechas o J y K (app.js, n.º 654): como la del correo; no queda debajo de los títulos. */
+.hoy-tabla tr.sel td { background: var(--sel) }
+.hoy-tabla tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent) }
+.hoy-tabla tr[data-n] { scroll-margin-top: 38px }
 .hoy-tabla .h-fecha { white-space: nowrap }
 .hoy-tabla .h-que { min-width: 200px }
 .hoy-tabla .h-restan { white-space: nowrap }

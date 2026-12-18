@@ -307,7 +307,8 @@ document.addEventListener("keydown", (e) => {
   if (tecla === "r") return (enCajon ? $("cajon-cuerpo") : document).querySelector("#l-responder")?.click();
   if (enCajon) return;
   const directo = estado.vista === "correo" || estado.vista === "whatsapp";
-  const filas = [...document.querySelectorAll(estado.vista === "correo" ? ".mitem" : estado.vista === "whatsapp" ? ".chat" : ".fila,.hallazgo")].filter((f) => f.offsetParent);
+  // 0.4.0 (n.º 654): en Hoy, las filas de su tabla (hoy.js); en Buscar, los hallazgos.
+  const filas = [...document.querySelectorAll(estado.vista === "correo" ? ".mitem" : estado.vista === "whatsapp" ? ".chat" : "#h-tabla tr[data-n],.fila,.hallazgo")].filter((f) => f.offsetParent);
   const actual = filas.findIndex((f) => f.classList.contains("sel"));
   const mover = (paso) => {
     if (!filas.length) return;
@@ -323,7 +324,7 @@ document.addEventListener("keydown", (e) => {
   } else if (tecla === "arrowup" || tecla === "k") {
     e.preventDefault();
     mover(-1);
-  } else if (tecla === "enter" && actual >= 0 && !directo) filas[actual].click();
+  } else if (tecla === "enter" && actual >= 0 && !directo && !e.target.closest?.("button,a,tr[data-n]")) filas[actual].click(); // la fila con el foco abre sola
 });
 
 function verAtajos() {
@@ -334,8 +335,8 @@ function verAtajos() {
       ${t("Ctrl K", "Ir a, buscar en correos y chats, hacer algo o preguntarle a Claude (también /)")}
       ${SECCIONES_ATAJO.map((id, n) => t(`Ctrl ${n + 1}`, `Ir a ${SECCIONES.find((s) => s.id === id).nombre}`)).join("")}
       ${t("Ctrl ,", "Sistema (la configuración)")}
-      ${t("↓ ↑", "Bajar y subir en la lista (también J y K)")}
-      ${t("Enter", "Abrir lo escogido (en Hoy y Buscar)")}
+      ${t("↓ ↑", "Bajar y subir en la lista de Hoy, Correo, WhatsApp y Buscar (también J y K)")}
+      ${t("Enter", "Abrir lo escogido en Hoy y Buscar (en Correo y WhatsApp se abre al moverse)")}
       ${t("E", "Poner o quitar «Hecho» al correo abierto")}
       ${t("R", "Responder el correo abierto (con el envío prendido)")}
       ${t("Ctrl Enter", "Enviar el WhatsApp escrito")}
@@ -627,7 +628,8 @@ async function verWhatsapp() {
   if (w.claudeLee === undefined) w.claudeLee = (await pedir("config")).claude.leer;
   if (w.claude === undefined) w.claude = true;
   await cargarNumeros();
-  const lista = (w.marca === "propuestos" ? await pedir("chats_propuestos") : await pedir("chats", { marca: w.marca || null, etiqueta: w.etiqueta || null })).filter((c) => pasaNumero(c, w.numero) && (!contratoFiltro() || c.contrato === contratoFiltro())); // 0.4.0: el filtro «Contrato» de arriba
+  const lista = (w.marca === "propuestos" ? await pedir("chats_propuestos") : await pedir("chats", { marca: w.marca || null, etiqueta: w.etiqueta || null })).filter((c) => pasaNumero(c, w.numero) && (!contratoFiltro() || c.contrato === contratoFiltro() || c.id === w.sel)); // 0.4.0: el filtro «Contrato» de arriba; el chat pedido (de un aviso, Buscar, Hoy…) sale siempre (n.º 655)
+  const fuera = contratoFiltro() ? lista.find((c) => c.id === w.sel && c.contrato !== contratoFiltro()) : null;
   // Versión 3.5 (n.º 399): lo que se etiquetó o se marcó y ya no es de este filtro sigue en su sitio hasta cambiar de filtro.
   const faltan = [...(w.quedan || [])].filter((id) => !lista.some((c) => c.id === id));
   if (faltan.length) {
@@ -668,6 +670,7 @@ async function verWhatsapp() {
             <button class="btn sm" id="w-cable" title="Traer historial del celular (solo Android): años de mensajes y fotos de la copia cifrada de WhatsApp, por cable o desde la carpeta copiada al PC" aria-label="Traer historial del celular">${ico("cable")}</button>
           </div>
         </div>
+        ${fuera ? `<div class="info small w-fuera">El chat abierto ${fuera.contrato ? `es del contrato ${esc(fuera.contrato)}` : "no tiene contrato"}: se muestra aunque arriba está escogido ${esc(contratoFiltro())}.</div>` : ""}
         <div id="w-lista">${vistos.length ? vistos.map(itemChat).join("") : vacio("whatsapp", "No hay chats aquí")}</div>
       </div>
       <div id="w-panel">${vacio("whatsapp", "Escoja un chat", "Todos los chats se guardan; los de trabajo bajan solos sus fotos y archivos, los demás solo si usted los pide.")}</div>

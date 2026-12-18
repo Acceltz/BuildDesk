@@ -50,8 +50,8 @@ pub fn guardar_modelos(e: Pedido<'_>, modelos: nucleo::config::Modelos) -> R<()>
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn clasificar_por_correo(e: Pedido<'_>) -> R<Vec<PorCorreo>> {
-    o::por_correo(e.datos()?).await
+pub async fn clasificar_por_correo(e: Pedido<'_>, limite: Option<u32>) -> R<Vec<PorCorreo>> {
+    o::por_correo(e.datos()?, limite).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

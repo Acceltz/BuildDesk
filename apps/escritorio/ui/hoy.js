@@ -62,15 +62,6 @@ function fechaTabla(dia) {
   const [a, m, d] = dia.split("-").map(Number);
   return `${d} ${MESES_CORTOS[m - 1]}${a !== new Date().getFullYear() ? ` ${a}` : ""}`;
 }
-// Lo que falta para un plazo, en días hábiles, con el color del prototipo.
-// `dias`: días de calendario; un plazo que cae en fin de semana o festivo tiene 0 días hábiles sin ser «hoy».
-function restanHabiles(n, dias) {
-  if (n == null) return `<span class="faint">—</span>`;
-  if (n < 0) return `<span class="st bad">vencido (${-n} d háb.)</span>`;
-  if (n === 0) return `<span class="st bad">${dias > 0 ? "0 d hábiles" : "hoy"}</span>`;
-  const t = `${n} ${n === 1 ? "d hábil" : "d hábiles"}`;
-  return `<span class="st ${n <= 3 ? "bad" : n <= 10 ? "warn" : "ok"}">${t}</span>`;
-}
 
 const TIPOS_HOY = { correo: "Correo", wa: "WhatsApp", propuesta: "Propuesta de Claude", claude: "Claude principal" };
 // Los filtros de arriba de la tabla (como `views` del prototipo). Los de tipo solo salen si tienen algo.
@@ -100,6 +91,7 @@ function filasHoy(h, propuestas, deClaude) {
       dia: plazo || diaDeFecha(x.fecha),
       fecha: x.fecha,
       plazo: !!plazo,
+      vence: plazo || "",
       dias: plazo ? diasHasta(plazo) : null,
       habiles,
       prio: x.prioridad === "P1" || x.prioridad === "P2" ? x.prioridad : "",
@@ -217,6 +209,7 @@ async function verHoy() {
     pedir("propuestas").catch(() => []),
     pedir("claude_pendientes").catch(() => []),
   ]);
+  estado.hoyDatos = { h, propuestas, deClaude, cuando: Date.now() }; // n.º 657: la esquina (marco.js) los usa si son recientes
   estado.equipo = await pedir("equipo");
   await cargarNumeros();
   if (estado.vista !== "hoy") return; // el usuario ya se fue a otra sección
@@ -272,6 +265,7 @@ async function verHoy() {
     </div>`;
   if (estado.vista !== "hoy") return; // mientras se leía la base, el usuario se fue a otra sección
   const v = $("vista");
+  f.escogida = $("h-tabla")?.querySelector("tr.sel")?.dataset.clave; // n.º 654: al repintar (llegó algo) sigue escogida
   v.innerHTML = html;
   const tabla = { todas, conResp: h.a_cargo.length > 0 || todas.some((r) => r.resp) };
   pintarTablaHoy(tabla);
@@ -324,14 +318,15 @@ function pintarTablaHoy(tabla) {
   const vacia = `<tr><td colspan="${cols.length}"><div class="empty">${ico("hecho")}<b>Nada pendiente aquí</b>${
     quitado.length ? `<span>Pruebe quitar un filtro: ${esc(quitado.join(", "))}.</span>` : `<span>No hay correos que pidan algo, plazos cercanos, chats esperando ni propuestas de Claude.</span>`
   }</div></td></tr>`;
+  const escogida = $("h-tabla").querySelector("tr.sel")?.dataset.clave ?? f.escogida; // n.º 654: la fila escogida sigue escogida
   const fila = (r, n) => {
     const cls = (r.habiles != null && r.habiles <= 0) || r.prio === "P1" ? "rP1" : (r.habiles != null && r.habiles <= 3) || r.prio === "P2" ? "rP2" : "";
     const prio = r.urgente ? `<span class="pill P1">Urgente</span> ` : r.prio ? `<span class="pill ${r.prio}">${r.prio}</span> ` : "";
     const campana = r.vigilado ? `<span title="Avisa cada mensaje">${ico("campana")}</span> ` : "";
     const extras = `${r.grupo ? ` <span class="pill GRIS">Grupo</span>` : ""}${r.chat ? pillNumeros(r.chat) : ""}`;
-    return `<tr class="clic ${cls}" data-n="${n}" tabindex="0">
+    return `<tr class="clic ${cls}${r.clave === escogida ? " sel" : ""}" data-n="${n}" data-clave="${esc(r.clave)}" tabindex="0">
       <td class="h-fecha"><b>${esc(fechaTabla(r.dia))}</b></td>
-      <td class="h-restan">${r.plazo ? restanHabiles(r.habiles, r.dias) : `<span class="faint">—</span>`}</td>
+      <td class="h-restan">${r.plazo ? restanPlazo(r.habiles, r.vence) : `<span class="faint">—</span>`}</td>
       <td class="h-que">${prio}${campana}<span class="h-que-t">${esc(r.que)}</span>${extras}${r.sub ? `<div class="faint small h-sub">${esc(r.sub)}</div>` : ""}</td>
       <td class="h-contrato">${r.contrato ? `${esc(r.contrato)} ${ladoContrato(r.contrato)}` : `<span class="faint">—</span>`}</td>
       <td class="h-tipo">${esc(TIPOS_HOY[r.tipo])}</td>
