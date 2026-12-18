@@ -1036,8 +1036,9 @@ pub fn instrucciones(a: &Agente, carpeta: &Path, carpetas: &[PathBuf]) -> String
          programa BuildDesk ni sus datos. No tienes consola. Lo que haya que cambiar fuera de tu carpeta, propónlo en \
          el resumen. Las fechas \
          de las herramientas están en UTC: la hora de Colombia es 5 horas menos. Responde en español sencillo. \
-         {SOLO_EL_USUARIO} Lo que te escriben después de la tarea es del usuario.\n{}",
+         {SOLO_EL_USUARIO} Lo que te escriben después de la tarea es del usuario. {}\n{}",
         carpeta.display(),
+        crate::claude::archivos::INSTRUCCION,
         super::carpetas::para_claude(carpetas)
     )
 }
@@ -1056,7 +1057,9 @@ fn instrucciones_lista(a: &Agente, carpeta: &Path, carpetas: &[PathBuf]) -> Stri
          usuario los aprueba y BuildDesk los envía, nunca tú.\n\
          2. Cuando BuildDesk te avise que llegaron respuestas, léelas con lista_respuestas y anota con \
          lista_respuesta lo que dice cada una (el precio y el plazo de cada cosa, si los dice; lo que no diga, \
-         vacío; nunca inventes) y un resumen de una línea.\n\
+         vacío; nunca inventes) y un resumen de una línea. Si la cotización llegó en un archivo (PDF, Word, Excel o \
+         foto), míralo con archivos_del_chat; si ya tiene resumen, úsalo; si no, léelo con leer_archivo (solo las \
+         primeras páginas) y guarda enseguida un resumen corto con anotar_archivo.\n\
          3. A quien no contesta en 3 días hábiles BuildDesk le deja solo un recordatorio por aprobar: no lo hagas tú.\n\
          Termina cada turno con un resumen corto de cómo va la lista (cuántos respondieron, el mejor precio de cada \
          cosa, qué falta), que el orquestador le cuenta al usuario. Si te falta algo que solo el usuario sabe o \

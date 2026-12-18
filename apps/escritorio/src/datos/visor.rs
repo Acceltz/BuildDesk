@@ -110,19 +110,8 @@ fn decodificar(bytes: Vec<u8>, recortado: bool) -> String {
     }
 }
 
-/// Un byte de Windows-1252 (€, comillas, rayas en 0x80-0x9F; lo demás igual que Latín-1). Lo usan también los
-/// documentos viejos del visor de oficina (.doc, .ppt, .rtf).
-pub(crate) fn windows_1252(b: u8) -> char {
-    const ALTOS: [char; 32] = [
-        '€', '\u{FFFD}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{FFFD}', 'Ž',
-        '\u{FFFD}', '\u{FFFD}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ',
-        '\u{FFFD}', 'ž', 'Ÿ',
-    ];
-    match b {
-        0x80..=0x9F => ALTOS[(b - 0x80) as usize],
-        _ => b as char,
-    }
-}
+/// Un byte de Windows-1252: desde la versión 3.8 está con el visor de documentos, en la librería.
+pub(crate) use tablero::documentos::windows_1252;
 
 /// Configuración → Audios a texto: si Whisper está junto al programa y cuántos audios de trabajo van.
 #[derive(Debug, Serialize, PartialEq)]

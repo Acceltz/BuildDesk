@@ -16,6 +16,9 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::{asistente, propuestas};
 
+/// Versión 3.8: los archivos de los chats (`archivos_del_chat`, `leer_archivo`, `anotar_archivo`).
+pub mod archivos;
+
 /// Versión 3.2: el nombre del conector en Claude (`mcpServers.builddesk`; sus herramientas son
 /// `mcp__builddesk__…`) y el programa que lo corre, junto a la app.
 pub const CONECTOR: &str = "builddesk";
@@ -340,6 +343,10 @@ pub async fn responder(ctx: &Contexto, pedido: &Value) -> Option<Value> {
                 todas.retain(|h| {
                     DE_SIEMPRE_EN_LISTA.contains(&h["name"].as_str().unwrap_or_default())
                 });
+            }
+            // Versión 3.8: los archivos de los chats, en todos (el agente de una lista lee así las cotizaciones).
+            todas.extend(archivos::herramientas());
+            if ctx.lista.is_some() {
                 todas.extend(de_la_lista());
             } else if ctx.orquestador {
                 todas.extend(del_orquestador());
@@ -349,10 +356,15 @@ pub async fn responder(ctx: &Contexto, pedido: &Value) -> Option<Value> {
         "tools/call" => {
             let nombre = params["name"].as_str().unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            match llamar(ctx, nombre, &args).await {
-                Ok(texto) => {
-                    json!({"content": [{"type": "text", "text": texto}], "isError": false})
-                }
+            let hecho = if archivos::es_suya(nombre) {
+                archivos::llamar(ctx, nombre, &args).await
+            } else {
+                llamar(ctx, nombre, &args)
+                    .await
+                    .map(|texto| vec![json!({"type": "text", "text": texto})])
+            };
+            match hecho {
+                Ok(contenido) => json!({"content": contenido, "isError": false}),
                 Err(e) => {
                     json!({"content": [{"type": "text", "text": format!("{e:#}")}], "isError": true})
                 }
@@ -670,7 +682,9 @@ async fn filas<'q>(
         .collect())
 }
 
-async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
+/// Lo que se mira antes de cada herramienta: que el usuario deje leer a Claude, que ese conector tenga la herramienta
+/// `nombre` y que la etiqueta o la lista exista.
+async fn revisar(ctx: &Contexto, nombre: &str) -> Result<Config> {
     // Se mira en cada llamada: el usuario lo puede apagar con la app abierta.
     let config = Config::cargar(&ctx.carpeta.config())?;
     if !config.claude.leer {
@@ -681,7 +695,10 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
     let (pool, org) = (&ctx.pool, ctx.org.as_str());
     // Versión 3.8: cada conector solo tiene sus herramientas.
     if let Some(l) = &ctx.lista {
-        if !DE_SIEMPRE_EN_LISTA.contains(&nombre) && !DE_LA_LISTA.contains(&nombre) {
+        if !DE_SIEMPRE_EN_LISTA.contains(&nombre)
+            && !DE_LA_LISTA.contains(&nombre)
+            && !archivos::es_suya(nombre)
+        {
             bail!("no hay una herramienta «{nombre}» para el agente de una lista");
         }
         if crate::listas::lista(pool, org, l).await?.is_none() {
@@ -708,6 +725,12 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
             );
         }
     }
+    Ok(config)
+}
+
+async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
+    let config = revisar(ctx, nombre).await?;
+    let (pool, org) = (&ctx.pool, ctx.org.as_str());
     let lista = match nombre {
         "contratos" => {
             filas(

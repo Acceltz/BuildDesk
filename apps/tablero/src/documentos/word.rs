@@ -801,7 +801,7 @@ fn texto_doc(bytes: &[u8]) -> Result<String, String> {
         if fc & 0x4000_0000 != 0 {
             let ini = ((fc & !0x4000_0000) / 2) as usize;
             if let Some(b) = wd.get(ini..ini + cuantos) {
-                texto.extend(b.iter().map(|&b| crate::datos::visor::windows_1252(b)));
+                texto.extend(b.iter().map(|&b| super::windows_1252(b)));
             }
         } else if let Some(b) = wd.get(fc as usize..fc as usize + cuantos * 2) {
             let u: Vec<u16> = b

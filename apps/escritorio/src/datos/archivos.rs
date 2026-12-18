@@ -195,6 +195,12 @@ pub async fn borrar_de_chat(d: &Datos, f: &Filtro) -> R<Libera> {
         .execute(&mut *tx)
         .await
         .map_err(texto)?;
+        // Versión 3.8: lo que Claude sacó y resumió de ese archivo se va con él.
+        sqlx::query("DELETE FROM claude_archivos WHERE adjunto_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(texto)?;
         antes.push((id.clone(), huella));
     }
     tx.commit().await.map_err(texto)?;
@@ -381,9 +387,21 @@ mod pruebas {
             tipo: "fotos".into(),
             meses: 1,
         };
+        sql(
+            &d,
+            "INSERT INTO claude_archivos (adjunto_id, organizacion_id, resumen) VALUES
+                 ('a1', ?1, 'Foto vieja del andén'), ('a2', ?1, 'Foto del andén')",
+        )
+        .await;
         let antes = cuanto_libera(&d, &fotos).await.unwrap();
         assert_eq!((antes.archivos, antes.bytes, antes.mensajes), (1, 10, 1));
         assert_eq!(borrar_de_chat(&d, &fotos).await.unwrap(), antes);
+        // Versión 3.8: lo que Claude leyó y resumió del archivo borrado se va con él; lo del que se queda, no.
+        let resumidos: Vec<String> = sqlx::query_scalar("SELECT adjunto_id FROM claude_archivos")
+            .fetch_all(&d.pool)
+            .await
+            .unwrap();
+        assert_eq!(resumidos, ["a2"]);
         assert!(!raiz.join("whatsapp/medios/a/2026-01/foto.jpg").exists());
         assert!(
             raiz.join("whatsapp/medios/a/2026-01/comun.jpg").exists(),

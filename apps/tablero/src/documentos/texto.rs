@@ -20,10 +20,7 @@ pub fn plano(bytes: &[u8]) -> Documento {
         match std::str::from_utf8(b) {
             Ok(t) => t.trim_start_matches('\u{feff}').to_string(),
             Err(e) if e.error_len().is_none() => String::from_utf8_lossy(b).into_owned(),
-            Err(_) => b
-                .iter()
-                .map(|&b| crate::datos::visor::windows_1252(b))
-                .collect(),
+            Err(_) => b.iter().map(|&b| super::windows_1252(b)).collect(),
         }
     };
     Documento::Html {
@@ -224,7 +221,7 @@ fn texto_rtf(b: &[u8]) -> String {
                             } else if !salta
                                 && let Some(v) = hex.and_then(|h| u8::from_str_radix(h, 16).ok())
                             {
-                                s.push(crate::datos::visor::windows_1252(v));
+                                s.push(super::windows_1252(v));
                             }
                         }
                         b'~' if !salta => s.push('\u{a0}'),

@@ -91,7 +91,8 @@ pub struct Cuanto {
     pub archivos: i64,
     /// Lo que ocupan esos archivos.
     pub bytes: i64,
-    /// Conversaciones con Claude, notas «Cómo le hablo», alertas, reglas, propuestas y puntos del resumen del día.
+    /// Conversaciones con Claude, notas «Cómo le hablo», alertas, reglas, propuestas, puntos del resumen del día y
+    /// resúmenes de archivos (versión 3.8).
     pub claude: i64,
     /// Reglas de contrato aprendidas de remitentes que solo escribían a esta cuenta.
     pub reglas: i64,
@@ -488,7 +489,10 @@ async fn contar(c: &mut SqliteConnection, raiz: &Path, org: &str, m: Marcado) ->
               + (SELECT COUNT(*) FROM wa_reglas_claude WHERE organizacion_id = ?1
                    AND chat_jid IN (SELECT jid FROM temp.b_jids))
               + (SELECT COUNT(*) FROM propuestas WHERE organizacion_id = ?1 AND objeto_tipo = 'wa_chat'
-                   AND objeto_id IN (SELECT id FROM temp.b_chats))",
+                   AND objeto_id IN (SELECT id FROM temp.b_chats))
+              + (SELECT COUNT(*) FROM claude_archivos k JOIN wa_adjuntos a ON a.id = k.adjunto_id
+                   WHERE k.organizacion_id = ?1 AND k.resumen IS NOT NULL
+                     AND a.mensaje_id IN (SELECT id FROM temp.b_mensajes))",
         org,
     )
     .await?;
@@ -883,6 +887,9 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
         "DELETE FROM etiquetas_quitadas WHERE objeto_tipo = 'correo' AND objeto_id IN (SELECT id FROM temp.b_correos)",
         "DELETE FROM correos WHERE id IN (SELECT id FROM temp.b_correos)",
         "DELETE FROM wa_juntados WHERE mensaje_id IN (SELECT id FROM temp.b_mensajes)",
+        // Versión 3.8: lo que Claude sacó y resumió de esos archivos.
+        "DELETE FROM claude_archivos WHERE adjunto_id IN (
+             SELECT id FROM wa_adjuntos WHERE mensaje_id IN (SELECT id FROM temp.b_mensajes))",
         "DELETE FROM wa_adjuntos WHERE mensaje_id IN (SELECT id FROM temp.b_mensajes)",
         "DELETE FROM wa_mensajes WHERE id IN (SELECT id FROM temp.b_mensajes)",
         // Plazos que arrancó un correo o un mensaje borrado (y que ya nadie usa).
@@ -1035,6 +1042,7 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
                      WHERE organizacion_id = ?1 AND tipo = 'chat')",
                 "DELETE FROM claude_conversaciones WHERE organizacion_id = ?1 AND tipo = 'chat'",
                 "DELETE FROM claude_notas WHERE organizacion_id = ?1",
+                "DELETE FROM claude_archivos WHERE organizacion_id = ?1",
                 "UPDATE claude_mensajes SET chat_id = NULL WHERE organizacion_id = ?1",
                 "UPDATE propuestas SET pedido_en = NULL WHERE organizacion_id = ?1",
                 "DELETE FROM claude_revisados WHERE organizacion_id = ?1",

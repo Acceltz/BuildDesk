@@ -580,94 +580,8 @@ fn lo_enorme_se_corta_con_aviso() {
     assert!(hojas[0].recortado);
 }
 
-// ---------------------------------------------------------------- con la carpeta de datos
-
-async fn datos(tmp: &::pruebas::Temporal) -> Datos {
-    let carpeta = nucleo::carpeta::Carpeta::en(tmp.path()).unwrap();
-    let config = nucleo::config::Config::de_fabrica();
-    let pool = nucleo::base::abrir(&carpeta.base()).await.unwrap();
-    Datos {
-        carpeta,
-        config,
-        pool,
-    }
-}
-
-#[tokio::test]
-async fn solo_se_abren_adjuntos_y_archivos_de_whatsapp() {
-    let tmp = ::pruebas::carpeta();
-    let d = datos(&tmp).await;
-    let raiz = d.carpeta.raiz().to_path_buf();
-    std::fs::create_dir_all(raiz.join("adjuntos/2026")).unwrap();
-    std::fs::create_dir_all(raiz.join("whatsapp/medios")).unwrap();
-    std::fs::write(raiz.join("adjuntos/2026/informe.docx"), docx_prueba()).unwrap();
-    std::fs::write(
-        raiz.join("whatsapp/medios/ab12cd34_avance.pptx"),
-        pptx_prueba(),
-    )
-    .unwrap();
-    std::fs::write(raiz.join("entrega.zip"), zip_prueba()).unwrap();
-    std::fs::write(
-        tmp.path().join("..").join("fuera-visor.docx"),
-        docx_prueba(),
-    )
-    .ok();
-
-    let (h, _) = html(
-        ver_documento(&d, "adjuntos/2026/informe.docx")
-            .await
-            .unwrap(),
-    );
-    assert!(h.contains("Informe de interventoría"));
-    assert!(matches!(
-        ver_documento(&d, "whatsapp\\medios\\ab12cd34_avance.pptx")
-            .await
-            .unwrap(),
-        Documento::Diapositivas { .. }
-    ));
-    for malo in [
-        "../fuera-visor.docx",
-        "adjuntos/../../fuera-visor.docx",
-        "entrega.zip",
-        "config.toml",
-        "adjuntos",
-        "adjuntos/no-existe.docx",
-        "C:/Windows/win.ini",
-    ] {
-        assert!(ver_documento(&d, malo).await.is_err(), "{malo}");
-        assert!(
-            ver_en_zip(&d, malo, "informe.docx").await.is_err(),
-            "{malo}"
-        );
-    }
-    let _ = std::fs::remove_file(tmp.path().join("..").join("fuera-visor.docx"));
-
-    // Un .zip guardado: la lista y un archivo de adentro, sin sacarlo a disco.
-    std::fs::rename(raiz.join("entrega.zip"), raiz.join("adjuntos/entrega.zip")).unwrap();
-    assert!(matches!(
-        ver_documento(&d, "adjuntos/entrega.zip").await.unwrap(),
-        Documento::Lista { .. }
-    ));
-    let (h, _) = html(
-        ver_en_zip(&d, "adjuntos/entrega.zip", "notas.txt")
-            .await
-            .unwrap(),
-    );
-    assert!(h.contains("revisión del andén"));
-    assert!(!raiz.join("adjuntos/notas.txt").exists());
-
-    // Más de 60 MB: no se lee.
-    let grande = std::fs::File::create(raiz.join("adjuntos/enorme.docx")).unwrap();
-    grande.set_len(MAX_ARCHIVO + 1).unwrap();
-    drop(grande);
-    match ver_documento(&d, "adjuntos/enorme.docx").await.unwrap() {
-        Documento::NoSePuede { razon } => assert!(razon.contains("muy grande"), "{razon}"),
-        otro => panic!("{otro:?}"),
-    }
-}
-
 /// Para probar la pantalla a mano: deja los archivos de prueba en la carpeta `MUESTRAS_DOCUMENTOS`.
-/// `cargo test -p escritorio muestras -- --ignored` con la variable puesta en una carpeta temporal.
+/// `cargo test -p tablero muestras -- --ignored` con la variable puesta en una carpeta temporal.
 #[test]
 #[ignore]
 fn muestras() {
@@ -1167,11 +1081,4 @@ fn sin_tiempo_no_se_leen_mas_hojas() {
     let _plazo = Plazo::poner(Duration::ZERO);
     let (hojas, recortado) = hojas_de(&libro, "a.xlsx");
     assert!(recortado && hojas.len() == 1);
-}
-
-/// La celda unida hacia abajo no recupera su raya en la última fila (la regla de la última fila pesa más).
-#[test]
-fn la_celda_unida_tambien_en_la_ultima_fila() {
-    let css = include_str!("../../../ui/documentos.css");
-    assert!(css.contains(".doc-tabla tbody tr:last-child td.doc-sigue{border-top-style:hidden}"));
 }

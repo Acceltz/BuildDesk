@@ -295,11 +295,12 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 35,
+            ultima, 36,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
              0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato, \
-             0034 el agente de una lista, 0035 la cola de envío de las listas"
+             0034 el agente de una lista, 0035 la cola de envío de las listas, \
+             0036 lo que Claude leyó de los archivos"
         );
         // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
         let (archivos, silenciado): (Option<String>, bool) =
@@ -524,6 +525,65 @@ mod pruebas {
             .await
             .unwrap();
         assert_eq!(quedan, 0);
+    }
+
+    /// Versión 3.8: la 0036 sobre una base de la 0.3.7 (hasta la 0033) con un chat y sus archivos: no toca lo de antes,
+    /// guarda lo que Claude leyó y resumió de un archivo, y se va con el archivo (borrar su fila borra lo de Claude).
+    #[tokio::test]
+    async fn la_0036_guarda_lo_que_claude_leyo_y_se_va_con_el_archivo() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(33, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, es_grupo, marca, creado)
+             VALUES ('w', ?1, '573000000001@s.whatsapp.net', 0, 'trabajo', 'x')",
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo, creado)
+             VALUES ('m', ?1, 'w', 'M', '57', 1, '2026-12-17T15:00:00Z', '', 'document', 'x')",
+            "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, ruta, huella)
+             VALUES ('a', ?1, 'm', 'acta.pdf', 'document', 'whatsapp/medios/x/acta.pdf', 'h1'),
+                    ('b', ?1, 'm', 'foto.jpg', 'image', 'whatsapp/medios/x/foto.jpg', 'h2')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let adjuntos: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM wa_adjuntos")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(adjuntos, 2, "lo de antes sigue");
+        for sql in [
+            "INSERT INTO claude_archivos (adjunto_id, organizacion_id, huella, paginas, extraido, resumen, resumido)
+             VALUES ('a', ?1, 'h1', '{}', 'x', 'Acta de vecindad del tramo 2', 'x')",
+            "INSERT INTO claude_archivos (adjunto_id, organizacion_id, resumen, resumido)
+             VALUES ('b', ?1, 'Foto del andén', 'x')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        let otro = sqlx::query(
+            "INSERT INTO claude_archivos (adjunto_id, organizacion_id) VALUES ('no-existe', ?1)",
+        )
+        .bind(&o)
+        .execute(&pool)
+        .await;
+        assert!(otro.is_err(), "solo de archivos que existen");
+        sqlx::query("DELETE FROM wa_adjuntos WHERE id = 'a'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let quedan: Vec<String> = sqlx::query_scalar("SELECT adjunto_id FROM claude_archivos")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(quedan, ["b"]);
     }
 
     /// La 0015 sobre una base con propuestas: las conserva, acepta las de la nota de cada chat y deja una sola
