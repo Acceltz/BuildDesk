@@ -5221,3 +5221,597 @@ ventana o la resolución», y después: «que revise bien porque en esa ventana 
     programa viejo y poner el nuevo (milisegundos) puede dejar `programa\` sin `BuildDesk.exe`, y nadie lo arregla solo.
     Queda anotado en `00-LEEME-PRIMERO.md` («Si algo falla»): cambiar a mano el nombre de `BuildDesk.exe.viejo` (la
     versión de antes) o `BuildDesk.exe.nuevo` (la nueva) a `BuildDesk.exe`; lo mismo con `builddesk-consola.exe`.
+
+## 2026-12-18 · Versión 0.4.3: Claude conectado, cualquier cuenta de Windows, actualización más segura, instalador y limpieza
+
+Pedido del usuario: «no quiero ninguna 0.4.4, quiero que hagas todo eso en la 0.4.3». Cinco partes hechas en paralelo
+(claude-cuentas, cuentas-windows, actualizar-2, limpieza, instalador) y juntadas en la rama `v043`.
+
+### 0.4.3: El plan a futuro
+
+783. *Versión 0.4.3, pedido del usuario.* **Las versiones serán retrocompatibles, desde la versión que escoja el
+    usuario.** Pidió «agrega en el plan a futuro que las versiones serán retrocompatibles» y luego precisó «más adelante
+    empezaremos a implementar la retrocompatibilidad a partir de una versión que yo elija». Queda en el 00-LEEME › «Plan
+    a futuro» (la base solo crece, una versión anterior abre una base ya usada por una nueva, `config.toml`, el conector
+    y `latest.json` no quitan nada). Hasta esa versión no aplica: la 0.4.3 todavía quita columnas sin uso (n.º 872).
+
+### 0.4.3: Claude conectado, su nombre, «Reconectar» y el uso de tokens
+
+Pedidos del usuario (2026-12-18): «haz que BuildDesk también monitoree (o tenga un panel de) el uso de tokens»;
+«en la esquina inferior izquierda […] pon también el uso semanal de Claude ahí»; «que no se confunda por si decido
+abrir la misma aplicación desde otro usuario con otro Claude […] algún botón de reconectar»; «en configuración haz
+que le pueda cambiar el "nombre" al Claude conectado». Respuestas: contar todo Claude Code del PC; el panel en
+Sistema › Costos y plazos; mostrar tokens y lo que costarían en dólares.
+
+#### Qué Claude está conectado
+
+784. *Versión 0.4.3, Claude.* **De dónde sale la cuenta.** De `oauthAccount` en `.claude.json` de la cuenta de Windows
+    (o de `CLAUDE_CONFIG_DIR`): solo `accountUuid`, `emailAddress` y `organizationName` (`asistente/cuenta.rs`). Nunca
+    se lee `.credentials.json`, ni tokens, ni claves. El archivo se vuelve a leer solo si cambió su tamaño o su hora.
+    «Reconectar Claude» además corre `claude auth status` (sin ventana, no gasta) y solo mira `loggedIn`.
+
+785. *Versión 0.4.3, Claude.* **En la base (migración 0043).** `claude_cuentas`: una fila por cuenta de Claude vista (id
+    = el uuid, correo, organización, la cuenta de Windows donde se vio, cuándo, el nombre que puso el usuario y el
+    último límite semanal). `claude_cuenta_estado`: la cuenta activa y la «reconocida» (la que el usuario aceptó). El
+    correo se queda en la base del PC; en el repositorio y en las pruebas solo hay correos inventados `.example`.
+
+786. *Versión 0.4.3, Claude.* **Cuándo se mira.** Al abrir BuildDesk (el vigilante del uso, a los 20 s), cada 5 minutos,
+    al pedir la tarjeta y al empezar cada conversación de Claude: la del usuario y las etiquetas (`fijas::preguntar`),
+    cada turno de un agente (`agentes::turno`, también los de las listas) y cada borrador del Vigilante. Si falla, solo
+    se anota en el registro: nunca frena la conversación.
+
+#### Las sesiones atadas a su cuenta
+
+787. *Versión 0.4.3, Claude.* **Cada sesión guardada es de la cuenta que la creó.** El dueño es «cuenta de Claude |
+    cuenta de Windows» (la misma cuenta de Claude en otra cuenta de Windows tiene otra carpeta `.claude`, así que
+    tampoco puede seguir esa sesión). Cuando el dueño cambia, las sesiones de `claude_conversaciones`, `claude_agentes`
+    y `propuestas` se apartan en `claude_sesiones_apartadas` y quedan vacías: la próxima pregunta empieza una sesión
+    nueva con lo guardado en la base (el camino `con_historial` de siempre, que ya usaban el panel, las etiquetas y los
+    agentes). Así nunca se hace `--resume` de una sesión ajena. Cuando vuelve la cuenta dueña, sus sesiones vuelven (si
+    la fila no tiene otra sesión nueva). Se hace en un solo lugar (`cuenta::atar_sesiones`), sin tocar las consultas de
+    cada conversación.
+
+788. *Versión 0.4.3, Claude.* **El Vigilante** hace una sesión nueva por borrador, así que no sigue sesiones; su
+    `propuestas.sesion` (para «Abrir en terminal») también se aparta con las demás.
+
+#### El nombre y «Reconectar Claude»
+
+789. *Versión 0.4.3, Claude.* **La tarjeta «Claude conectado»**, arriba de Sistema › Claude: la cuenta de Windows, el
+    nombre con su campo, el correo pequeño debajo, si Claude Code está instalado y con sesión, y las otras cuentas
+    vistas (cada una con su nombre, que también se puede cambiar). Sin nombre propio se llama «Claude de <cuenta de
+    Windows>»; hasta 40 letras; vacío vuelve al de fábrica.
+
+790. *Versión 0.4.3, Claude.* **Dónde sale el nombre:** el título de la sección Claude, el `title` de la línea «Claude»
+    del pie, el selector del panel de uso y la tarjeta.
+
+791. *Versión 0.4.3, Claude.* **Franja al abrir** (como la de «Hay una versión nueva», sin ventana): si la cuenta de
+    Claude de ahora no es la reconocida, «Ahora está con otra cuenta de Claude (nombre; antes era …). ¿Reconectar?», con
+    «Reconectar Claude» y «Ahora no». La primera cuenta que se ve queda reconocida sola.
+
+792. *Versión 0.4.3, Claude.* **«Reconectar Claude»** revisa que Claude Code responda y tenga sesión; anota la cuenta,
+    ata las sesiones a ella (n.º 787), olvida las sesiones que no están en esta cuenta de Windows (`sesiones::en_el_pc`;
+    esas conversaciones siguen con lo guardado) y la deja reconocida. Luego lleva al bloque «Conectarlo en Claude (una
+    sola vez)» de Sistema › Claude y lo resalta, por si este Claude todavía no tiene el conector de BuildDesk.
+
+#### El uso de tokens
+
+793. *Versión 0.4.3, Claude.* **De dónde.** Los `.jsonl` de `.claude\projects\` de esta cuenta de Windows (con los de
+    los subagentes): todo Claude Code, el de la terminal y el de BuildDesk. Solo se guardan números (fecha, modelo,
+    tokens de entrada, salida, escritura de caché de 5 minutos y de 1 hora, lectura de caché), la sesión, el tipo y **el
+    nombre corto** de la carpeta (nunca la ruta ni el texto). Se pre-filtran las líneas con `"usage"` antes de leerlas
+    como JSON.
+
+794. *Versión 0.4.3, Claude.* **Cada mensaje una vez:** la clave es `message.id:requestId`; si el mismo mensaje sale en
+    varias líneas, se queda lo mayor de cada número. `<synthetic>` y los mensajes en cero no cuentan.
+
+795. *Versión 0.4.3, Claude.* **Solo lo nuevo, con topes.** De cada archivo se guarda hasta dónde se leyó
+    (`claude_uso_archivos`) y solo se leen líneas completas. Un archivo que no cambió no se abre; uno nuevo que no
+    cambió desde el corte (el primero del mes o hace 31 días, lo que sea antes) tampoco. Tope de 256 MB por pasada (lo
+    que falte, en la siguiente) y de 32 MB por línea. Lo de más de 100 días se borra. Una sola pasada a la vez.
+
+796. *Versión 0.4.3, Claude.* **Cuándo.** A los 20 s de abrir y cada 5 minutos (si nada cambió solo se mira el tamaño de
+    los archivos), y al abrir el panel si la última pasada fue hace más de 30 s. El pie no lee archivos: solo la base.
+
+797. *Versión 0.4.3, Claude.* **Lo de `claude -p` sin sesión** (reglas, listas, «Que Claude proponga», el resumen del
+    día y el filtro del Vigilante) no deja `.jsonl`: se toma el `modelUsage` de su resultado (`uso::anotar_resultado`) y
+    entra a la misma tabla en la pasada siguiente (o al pintar el pie).
+
+798. *Versión 0.4.3, Claude.* **Quién gastó.** Por la carpeta donde corrió Claude Code: `claude-fijas\principal` es el
+    orquestador, las demás de `claude-fijas` las etiquetas, `claude-agentes` los agentes, `claude-vigilante` el
+    Vigilante; lo demás es la terminal, con el nombre corto de su carpeta. Lo de n.º 797 lleva su tipo.
+
+799. *Versión 0.4.3, Claude.* **La cuenta de cada uso.** La del evento `session-owner` del archivo si lo tiene (pocos lo
+    traen); si no, la cuenta conectada al leerlo. Lo que ya estaba en el PC al instalar la 0.4.3 queda con la cuenta de
+    ese momento.
+
+800. *Versión 0.4.3, Claude.* **Lo que no se puede contar** se dice en el panel: Claude Desktop (el chat) y lo de la
+    otra cuenta de Windows (se ve cuando BuildDesk se abre allá).
+
+801. *Versión 0.4.3, Claude.* **«Equivaldría a US$ X»** sale de una tabla de precios con fecha en un solo lugar
+    (`asistente/precios.rs`, precios públicos del 2026-12-18, por millón de tokens, con la escritura de caché de 5
+    minutos y de 1 hora y el precio mayor de Haiku 5.5 con más de 100.000 tokens de entrada). Un modelo que no está:
+    «sin precio conocido». El panel dice que la suscripción no cobra esa cantidad.
+
+802. *Versión 0.4.3, Claude.* **El panel** (Sistema › Costos y plazos, antes «En construcción»): selector por cuenta
+    (con su nombre) y «Todas»; hoy, últimos 7 días y este mes; barras de los últimos 30 días hechas con CSS; «Quién
+    gastó» y «Por modelo» del periodo escogido; números en español (1.234.567; «3,2 M»). Si falta leer parte del
+    historial lo dice y se vuelve a pintar una vez a los 8 s, solo si se sigue mirando.
+
+#### El uso semanal en el pie
+
+803. *Versión 0.4.3, Claude.* **El porcentaje del plan sin credenciales.** Claude Code dice el límite semanal en el
+    evento `rate_limit_event` de `stream-json` (`unifiedWindows.seven_day.utilization` y `resetsAt`). Por eso todas las
+    llamadas de BuildDesk sin sesión pasan de `--output-format json` a `stream-json --verbose` (el resultado final es el
+    mismo evento `result`, probado a mano con el CLI real y Haiku: `structured_output` sigue igual) y `programa::correr`
+    mira cada evento. Se guarda el último con su hora en la cuenta de Claude de ahora; vale hasta que pase su renovación
+    (o un día si no la dijo). Nunca se leen credenciales ni se llama a una API.
+
+804. *Versión 0.4.3, Claude.* **Sin porcentaje** (todavía no corrió nada de BuildDesk en la semana), el pie muestra los
+    tokens de esta semana (lunes a hoy) de la cuenta de ahora.
+
+805. *Versión 0.4.3, Claude.* **Colores:** verde; con porcentaje, ámbar desde 75 % y rojo desde 90 %; rojo si Claude
+    avisó que se acabó el cupo (`errores::simple` con `SinCupo`, por 5 horas) o el límite dice «rejected». Un clic abre
+    el panel. Se pinta con los demás estados (cada minuto, no con la ventana minimizada).
+
+806. *Versión 0.4.3, Claude.* **La sección Claude** dice «Hoy: X tokens (≈ US$ Y)» de la cuenta de ahora (antes «Hoy: N
+    consultas», que sigue en el `title`) y lleva al panel.
+
+#### Pruebas
+
+807. *Versión 0.4.3, Claude.* `TABLERO_CLAUDE_CASA` (solo en la copia de pruebas, `debug_assertions`) apunta a una casa
+    inventada con su `.claude.json` y su `.claude\`. En la copia de pruebas, sin esa variable no hay carpeta de Claude
+    Code: ninguna prueba lee la de verdad.
+
+### 0.4.3: Cualquier cuenta de Windows y apagar los avisos
+
+Pedido del usuario (2026-12-18): «prefiero el candado que cualquier cuenta del pc puede abrir para no reconectar
+nada». Se le explicó el costo: cualquier cuenta de Windows de este PC puede sacar esas claves.
+
+808. *Versión 0.4.3, cuentas de Windows.* **Las claves se guardan con DPAPI de la máquina**
+    (`CRYPTPROTECT_LOCAL_MACHINE`, `nucleo::claves::cifrar`): correo, tokens de Microsoft, envío y la llave del cable
+    del celular pasan todas por `claves::guardar`, así que todas quedan para cualquier cuenta de Windows de este PC. Se
+    mantiene la entropía propia de antes (`TableroObras/claves/v1`): no es secreta, pero otro programa no las abre por
+    casualidad (una prueba lo comprueba). En otro PC no se abren, como antes.
+
+809. *Versión 0.4.3, cuentas de Windows.* **Una clave de máquina se reconoce por una marca al principio**
+    (`BuildDesk/maquina/1\n` y después el blob de DPAPI). Por qué: Windows no dice con qué alcance se cifró un blob;
+    leer sus banderas internas depende de un formato que Windows no publica. Un blob de DPAPI empieza con `01 00 00 00`,
+    así que no se confunde. El descifrado acepta las dos formas: con la marca, la de máquina; sin ella, la de usuario de
+    antes.
+
+810. *Versión 0.4.3, cuentas de Windows.* **Las de antes se pasan solas al abrir** (`claves::pasar_a_maquina`, llamada
+    en `sesion::abrir` con el candado tomado y antes de que arranque el servicio, así nadie escribe una clave a la vez):
+    cada `.bin` (y su `.anterior`) de usuario que esta cuenta abre se cifra otra vez, se escribe aparte (`.pasando`), se
+    fuerza al disco, se comprueba que se abre y da lo mismo, y solo entonces reemplaza al de antes con un cambio de
+    nombre. Si algo falla, el de antes queda entero; un `.pasando` que quedó de un corte se borra la vez siguiente.
+    Corre en la app y en la consola.
+
+811. *Versión 0.4.3, cuentas de Windows.* **Cada clave pasada queda en Sistema › Registro** (actor BuildDesk, acción
+    `clave_para_todas`, «Una clave guardada ahora sirve en todas las cuentas de Windows del PC»), con el nombre de la
+    clave y nunca su valor.
+
+812. *Versión 0.4.3, cuentas de Windows.* **La de la otra cuenta no se toca** (ni se borra): se pasa cuando se abra
+    BuildDesk en esa cuenta. Mientras tanto, en Sistema › Cuentas ese correo dice «Abra BuildDesk una vez en la cuenta
+    de Windows donde agregó este correo, para que sirva en todas», y el error de la clave dice lo mismo (con «Volver a
+    conectar» como otra salida).
+
+813. *Versión 0.4.3, cuentas de Windows.* **La copia completa `.builddesk` no cambia:** ya lleva las claves descifradas
+    en `claves.json` (decisión del usuario de la 3.1) y al cargarla se guardan otra vez con `claves::guardar`, que ahora
+    las deja de máquina. Así se sigue pudiendo llevar a otro PC. Si se protegiera la copia con DPAPI de máquina, ya no
+    se abriría en otro PC, que es para lo que existe.
+
+814. *Versión 0.4.3, cuentas de Windows.* **Quién tiene abierto BuildDesk va en `servicio.quien`**, no dentro de
+    `servicio.candado`: Windows no deja leer un archivo con candado (el candado de Rust toma el archivo entero), así que
+    otro proceso nunca podría leerlo. Lo escribe quien toma el candado, ya tomado (el último que lo escribió es quien lo
+    tiene): solo el nombre de usuario de Windows, la hora y el número de proceso, sin rutas. Mirar si el servicio corre
+    (`servicio_corriendo`) no lo escribe. No sale en la copia completa y ningún Claude de BuildDesk lo lee
+    (`programa.rs`).
+
+815. *Versión 0.4.3, cuentas de Windows.* **Abierto en la otra cuenta de Windows:** al abrir, si el candado lo tiene
+    otra cuenta, no se espera los 3 minutos de siempre: la pantalla de la clave dice «BuildDesk ya está abierto en la
+    cuenta de Windows "X". Ciérrelo allá y vuelva a intentar», con «Intentar de nuevo» (`otra_cuenta.rs`, comando
+    `reintentar_abrir`, que funciona sin la clave porque todavía no hay datos). No hay ventana de cmd. Nunca se abren
+    dos servicios sobre la misma base: el candado no cambia. La consola dice lo mismo si se usa desde la otra cuenta.
+
+816. *Versión 0.4.3, cuentas de Windows.* **Abierto en esta misma cuenta:** al empezar, si el candado lo tiene otro
+    BuildDesk de esta cuenta y tiene su ventana, se trae al frente (se restaura si estaba minimizada) y el nuevo se
+    cierra sin abrir ventana. Si no tiene ventana (la vez anterior se está cerrando, o es el servicio de consola), se
+    espera como antes. Si lo abrió una versión de antes (sin `servicio.quien`), también se espera como antes. Y si el
+    que tiene el candado es el BuildDesk que abrió a este (al reabrirse tras «Guardar y reabrir» o «Actualizar»), nunca
+    se trae su ventana: se espera a que termine de cerrarse (se mira el proceso padre con `CreateToolhelp32Snapshot`, de
+    Windows).
+
+817. *Versión 0.4.3, cuentas de Windows.* **Permisos de archivos:** BuildDesk no pone permisos propios a nada (no usa
+    `tempfile` fuera de las pruebas, ni `set_permissions`, ni descriptores de seguridad): todo lo de `datos\` (base,
+    adjuntos, respaldos, sesiones del motor de WhatsApp en `datos\whatsapp\motor`, `datos\temporal`) hereda los de la
+    carpeta. Se revisó la carpeta real solo leyendo los permisos: todos los archivos los heredan y todos tienen
+    «Usuarios autentificados: Modificar», ninguno es solo del dueño. No hizo falta cambiar nada.
+
+818. *Versión 0.4.3, cuentas de Windows.* **«¿Olvidó la clave? Confirmar con Windows»** (`clave/con_windows.rs`) usa la
+    cuenta de Windows abierta en ese momento: está bien, porque quien está frente al PC confirma con su propia cuenta;
+    la clave para abrir es la misma para las dos (está en la base).
+
+819. *Versión 0.4.3, cuentas de Windows.* **El acceso directo:** `instalar.cmd` no lo creaba (se había hecho a mano).
+    Ahora lo crea en el escritorio de todas las cuentas (`CommonDesktopDirectory`, `C:\Users\Public\Desktop`) si Windows
+    lo deja sin ser administrador; si no, en el escritorio de la cuenta que instala y dice que mire la ayuda «Usar
+    BuildDesk desde otra cuenta de Windows» (00-LEEME). Se hace con PowerShell de Windows (`WScript.Shell`), solo al
+    instalar.
+
+#### Apagar los avisos de Windows del todo (pedido del usuario: «si se pueden apagar las notificaciones del todo»)
+
+820. *Versión 0.4.3, cuentas de Windows.* **Un interruptor «Avisos de Windows», arriba de todo en Sistema › Avisos**
+    (`[avisos] prendidos`, así viene prendido). Apagado no sale **ningún** aviso de Windows: ni WhatsApp, ni correo, ni
+    borradores de Claude, ni «Probar un aviso». Lo de dentro de BuildDesk (números del menú, franjas) sigue igual. Lo
+    que ya había (los niveles de WhatsApp y correo, «Silenciar» de cada chat) se queda, en una tarjeta «Qué avisa»
+    debajo.
+
+821. *Versión 0.4.3, cuentas de Windows.* **Se revisa en un solo lugar:** `avisos::mostrar_con`, lo primero, lee
+    config.toml cada vez (se cambia sin reabrir BuildDesk). La prueba `ningun_aviso_sale_por_fuera` recorre todo el
+    código y falla si algo crea un aviso de Windows por otro camino (`CreateToastNotification`, `CreateToastNotifier`,
+    un complemento de avisos de Tauri) o si `mostrar_con` arma el aviso antes de mirar el interruptor. Quitar avisos
+    (`ToastNotificationManager::History`, al borrar un chat) sí puede ir aparte.
+
+822. *Versión 0.4.3, cuentas de Windows.* **«Silenciar por…»** junto al interruptor: 1 hora, hasta mañana a las 7:00
+    (las 7:00 que vienen: si es de madrugada, las de ese mismo día) o hasta que los vuelva a prender. Se guarda en
+    config.toml, como lo demás de avisos: `prendidos = false` y `silencio_hasta` con la hora del PC
+    («AAAA-MM-DDTHH:MM:SS»; vacío = hasta que los prenda). Pasada esa hora se vuelven a prender solos sin escribir nada
+    (`Avisos::apagados_a`). La pantalla dice «Se vuelven a prender a las 3:40 p. m.» (o «mañana a las 7:00 a. m.»). Una
+    hora que no se entiende (escrita a mano) cuenta como apagados hasta que los prenda.
+
+823. *Versión 0.4.3, cuentas de Windows.* **La campanita tachada en el pie del menú:** mientras están apagados, una
+    campanita tachada pequeña al lado derecho de «Sistema» (sin línea nueva, para no chocar con la línea «Claude» del
+    otro agente), con `title` que dice hasta cuándo; al tocarla abre Sistema › Avisos. Se pone al día con el pie del
+    menú (`pintarEstado`, cada minuto y con cada cambio), así que al pasar la hora de «Silenciar por…» se quita sola.
+    Con el menú angosto (menos de 1000 px) va en la esquina del botón, como los números.
+
+### 0.4.3: Volver atrás si la versión no abre y «qué cambió»
+
+Pedido del usuario (lo prometido en el paso 4.9): si la versión nueva no abre bien, BuildDesk vuelve solo a la
+anterior; y después de actualizarse, avisa qué cambió. Van en `apps/escritorio/src/actualizar/prueba.rs`, con
+retoques en `actualizar.rs`, `main.rs` (bloques «0.4.3 actualizar»), `ui/actualizar.js` y dos líneas de `ui/hoy.js`.
+
+824. *Versión 0.4.3, actualizar.* **La versión nueva queda «a prueba» hasta que demuestra que abre bien.** Se anota en
+    `datos\actualizar.json` (sin migración: es un archivo de `datos\`, escrito por un `.parte` y cambiándole el nombre
+    para que un corte de luz no lo deje a medias): la versión, la anterior, cuántas veces se empezó a abrir, desde
+    cuándo y los nombres exactos de los dos `.viejo`. Mientras está a prueba, los `.viejo` (los dos programas de la
+    anterior) **no se borran** (antes se borraban al abrir, n.º 740) ni se pide reiniciar Claude Desktop por ellos (n.º
+    774).
+
+825. *Versión 0.4.3, actualizar.* **«Abre bien»** es: la ventana cargó `index.html` o `clave.html` (se sabe con
+    `on_page_load` de Tauri, sin comando nuevo), el servicio arrancó (la carpeta se abrió) y pasaron 60 segundos sin que
+    se cayera. Si el usuario la cierra en orden antes del minuto, con la página cargada y el servicio detenido bien,
+    también vale: abrió. Recién ahí se quita la marca, se anota como «la última que abrió bien» y se borran los
+    `.viejo`.
+
+826. *Versión 0.4.3, actualizar.* **Se cuenta al empezar `main`**, antes de abrir la ventana: cada vez que empieza a
+    abrir una versión a prueba suma un intento. Como la marca se quita al quedar bien, encontrarla al abrir quiere decir
+    que la vez anterior no quedó bien (pánico, salió con error, la cerraron antes de quedar bien o se cayó la ventana).
+    **Dos intentos así seguidos y al tercero** vuelve a poner los programas de antes (con la misma forma de poner de
+    siempre, que deshace todo si algo falla a mitad, n.º 741), abre la anterior sin ventana de cmd y este sale. La
+    versión queda **descartada**: la revisión de GitHub no la vuelve a bajar ni a poner sola (dice «La versión X no
+    abrió bien en este PC: no se vuelve a poner sola; se espera una más nueva»), hasta que salga una más nueva. Si se
+    instala a mano y abre bien, deja de estar descartada.
+
+827. *Versión 0.4.3, actualizar.* **Un intento que no es culpa de la versión no cuenta:** si la carpeta de datos estaba
+    tomada por otro BuildDesk (el de la otra cuenta de Windows, `ServicioYaCorriendo` al esperar el candado), al cerrar
+    se descuenta. Así abrir tres veces mientras la otra cuenta lo tiene abierto no la hace volver atrás.
+
+828. *Versión 0.4.3, actualizar.* **El aviso**: la anterior muestra arriba, sin ventana de cmd, «La versión X no abrió
+    bien en este PC; volvimos a la Y. No se perdió nada.» con «Entendido» (en la misma franja de «Hay una versión nueva»
+    y «Reinicie Claude Desktop»).
+
+829. *Versión 0.4.3, actualizar.* **Si el programa nuevo no arranca ni hasta `main`** (le falta una DLL, Windows no lo
+    deja correr), nadie puede contar ese intento. Se descartó dejar un vigilante esperando la marca de «abrió bien»
+    durante 2 minutos: en el modo «solo» la versión se pone al cerrar y el usuario la abre horas o días después, así que
+    el vigilante tendría que vivir todo ese tiempo. En su lugar, **la versión anterior la prueba antes de soltar el
+    cambio**, en el mismo cierre: recién puestos, corre `BuildDesk.exe --probar-arranque` (responde «BuildDesk X» y sale
+    en seguida, antes de tocar datos o abrir ventana) y `builddesk-consola.exe --version`, los dos con
+    `CREATE_NO_WINDOW` y un minuto de espera como mucho. Un programa al que le falta una DLL falla justo ahí (Windows no
+    lo carga), igual que al abrirlo después. Si alguno no responde, en ese mismo cierre vuelven los de antes y la
+    versión queda descartada, con el mismo aviso. Toda versión desde la 0.4.3 tiene que entender `--probar-arranque`
+    (está en `prueba::PROBAR_ARRANQUE`).
+
+830. *Versión 0.4.3, actualizar.* **La base no se toca al volver.** Se revisó qué hace una versión vieja con una base
+    que tiene una migración que no conoce: `MIGRACIONES.run` de sqlx sin `ignore_missing` falla con `VersionMissing` y
+    la app no abre la carpeta; el conector (`builddesk-consola mcp`) además se niega a trabajar con una base más nueva
+    que él (`sesion.rs`). Por eso, antes de volver se mira si la versión nueva ya puso alguna migración (las que tienen
+    `installed_on` desde que empezó la prueba). **Si puso alguna, no se vuelve**: se avisa una sola vez con un cuadro de
+    Windows «La versión X de BuildDesk no abrió bien en este PC y no pudo volver sola a la anterior (la versión nueva ya
+    puso al día la base de datos). Hay que instalar a mano una versión que funcione. Sus datos no se tocaron.» y se
+    sigue intentando abrir. Lo mismo si ya no están los `.viejo` o no se pudo leer la base. No se prendió
+    `ignore_missing`: abrir una base más nueva con un programa viejo puede romper datos en silencio, y una migración que
+    falla no deja nada a medias (corre dentro de una transacción), así que el caso común (la nueva se cae antes o
+    durante su migración) sí vuelve.
+
+831. *Versión 0.4.3, actualizar.* **La 0.4.2 no sabe nada de esto** (no deja la marca, no prueba el arranque, no muestra
+    el aviso y volvería a poner sola la versión descartada). Para la 0.4.2 → 0.4.3: si al abrir la 0.4.3 encuentra los
+    `.viejo` y nunca había abierto bien en este PC, queda a prueba sola (con el `.viejo` más reciente de cada programa).
+    Si hay que volver a una anterior de antes de la 0.4.3, además se deja BuildDesk en «Avisar y yo toco Actualizar» (si
+    no, la 0.4.2 la volvería a poner sola al cerrar, una y otra vez) y el aviso sale en un cuadro de Windows, porque la
+    0.4.2 no lo sabe mostrar. Instalado a mano con `instalar.cmd` (sin `.viejo`) no queda a prueba: no hay a qué volver.
+
+832. *Versión 0.4.3, actualizar.* **«BuildDesk se actualizó a la X» en Hoy.** Al abrir una versión distinta de la última
+    cuya tarjeta se cerró, sale arriba en Hoy una tarjeta con el título, lo que trae y «Entendido». Sale **hasta que el
+    usuario toque «Entendido»** (una sola vez por versión): si cierra sin tocarlo, vuelve a salir la próxima vez, para
+    que no se le pase. Sale igual si se instaló a mano (la versión cambió). Recién instalado (sin base todavía) no sale:
+    no hay de qué versión venía.
+
+833. *Versión 0.4.3, actualizar.* **Las notas** son las mismas de `latest.json`: si la versión se puso sola, la anterior
+    guarda en la marca las notas firmadas que bajó; si se instaló a mano, salen de la fila de esa versión en la tabla
+    del 00-LEEME, que va dentro del programa (`include_str!`), con la misma regla de `tools/publicar.py` (sin negritas,
+    código ni números de decisión; la librería `regex`, que ya estaba en el proyecto). Sin fila: «Esta versión trae
+    arreglos y mejoras.». La prueba `la_version_de_este_programa_tiene_sus_notas_en_el_leeme` falla si falta la fila de
+    la versión del programa (como `publicar.py`, que sin ella no publica): al subir la versión, primero la fila.
+
+834. *Versión 0.4.3, actualizar.* **«Qué trajo la última versión»** (botón en Sistema › Cuentas › General ›
+    Actualizaciones) vuelve a sacar la tarjeta en Hoy y lleva allá.
+
+835. *Versión 0.4.3, actualizar.* **Comando nuevo** `actualizar_entendido` (dentro de `con_clave`): cierra la tarjeta de
+    Hoy (`cambios`) o el aviso de la vuelta atrás (`volvimos`).
+
+836. *Versión 0.4.3, actualizar.* **Para probar sin dos programas distintos** (solo en la copia de pruebas, debug, como
+    `TABLERO_ACTUALIZAR_BASE`): `TABLERO_VERSION_PRUEBA` cambia la versión que dice ser el programa (y el BuildDesk que
+    se reabre tras poner una versión, o al volver atrás, lleva la que corresponde), y `TABLERO_PRUEBA_CAERSE=<versión>`
+    hace que esa versión se caiga al abrir, después de contar el intento. La copia instalada (release) no las mira.
+
+### 0.4.3: El instalador para otras personas y el modelo de voz
+
+Pedidos del usuario (2026-12-18): «si, haz el instalador para otras personas, buildesk crea una carpeta propia en una
+subcarpeta en el directorio de usuarios», «incluyendo lo de descargar ese modelo de voz, tu lo descargas y lo ubicas
+donde debe» e «imagina que todos los usuarios son novatos». Sin migración.
+
+#### Dónde quedan los datos
+
+837. *Versión 0.4.3, instalador.* **Una sola regla, en `nucleo::carpeta::ruta_de_datos`** (la usan `Carpeta::ubicar`, la
+    app, la consola, el conector MCP y el desinstalador): `TABLERO_DATOS` manda sobre todo; si no, `datos\` junto al
+    programa cuando ya existe o hay un archivo `portatil` (o `portatil.txt`) al lado; si no,
+    `%USERPROFILE%\BuildDesk\datos`. Por qué: la instalación del dueño (`programa\datos`) y las copias viejas siguen
+    exactamente igual, y la copia instalada guarda los datos fuera de la carpeta del programa, que actualizar o
+    desinstalar sí tocan.
+
+838. *Versión 0.4.3, instalador.* **`%USERPROFILE%\BuildDesk`, no AppData:** lo pidió el usuario («una subcarpeta en el
+    directorio de usuarios»). Además no es una carpeta que OneDrive sincronice (OneDrive mueve Documentos y Escritorio,
+    no la raíz del perfil); si alguien la tuviera dentro de OneDrive, la app se niega como siempre.
+
+839. *Versión 0.4.3, instalador.* **La carpeta del usuario sale de `USERPROFILE`** (`carpeta::casa`): la tienen la app,
+    la consola y el conector que abre Claude Desktop, y las pruebas la pueden cambiar. Sin ella, `datos` al lado como
+    antes.
+
+840. *Versión 0.4.3, instalador.* **La primera vez la app crea la carpeta al arrancar** (`main.rs`, antes de
+    `usar_temporal_propia`): si no, el primer arranque de un usuario nuevo usaba la carpeta temporal de Windows.
+
+841. *Versión 0.4.3, instalador.* **`instalar.cmd` crea `programa\datos`** si falta: con la regla nueva, un
+    `instalar.cmd` en un PC nuevo habría llevado los datos a la carpeta del usuario; así su instalación sigue siendo
+    «datos junto al programa».
+
+842. *Versión 0.4.3, instalador.* **Lo demás ya funcionaba con los datos fuera del programa:** los permisos de Claude
+    (`programa.rs`) niegan las dos carpetas (`if !datos.starts_with(programa)`, con su prueba de antes), respaldos,
+    copia semanal, `datos\temporal`, «Abrir en terminal» y el conector (que pasa `TABLERO_DATOS` y, sin ella, encuentra
+    la misma carpeta por la regla). La actualización sola escribe junto al exe: `%LOCALAPPDATA%\Programs\BuildDesk` es
+    del usuario y se puede escribir.
+
+#### El instalador
+
+843. *Versión 0.4.3, instalador.* **Un instalador propio en Rust (`apps/instalar`, `BuildDesk-instalar.exe`), no el NSIS
+    de Tauri.** Por qué: el de Tauri necesita la herramienta `tauri-cli` y baja NSIS y sus complementos de internet al
+    compilar (regla: nada de programas de afuera), muestra páginas de «carpeta de destino» y «carpeta del menú Inicio»
+    (preguntas técnicas) y comprime todo, con lo que la revisión de rastros del PC no vería nada. El propio son unos 400
+    renglones, usa librerías que ya estaban (zip, windows) más `embed-resource` (que ya usaba tauri-build por dentro) y
+    muestra solo dos cuadros: «Instalar» y «Abrir BuildDesk».
+
+844. *Versión 0.4.3, instalador.* **El instalador es un programa pequeño con el zip de la versión pegado al final** (lo
+    arma `tools/publicar.py`): el mismo zip firmado que usa la actualización sola. Windows corre el .exe igual y el
+    instalador lee el zip desde el final. Sin zip (la copia que arma `cargo build`), dice «Este instalador está
+    incompleto».
+
+845. *Versión 0.4.3, instalador.* **Se instala por usuario, sin administrador**, en `%LOCALAPPDATA%\Programs\BuildDesk`
+    (la carpeta de programas del usuario que da Windows), con el manifiesto `asInvoker` (Windows nunca pide
+    administrador). Deja `BuildDesk.exe`, `builddesk-consola.exe` y `desinstalar.exe` (el mismo instalador sin el zip),
+    el acceso «BuildDesk» en el menú Inicio y en el escritorio, y la entrada en «Aplicaciones instaladas» de este
+    usuario (`HKCU\…\Uninstall\BuildDesk`).
+
+846. *Versión 0.4.3, instalador.* **La entrada de «Aplicaciones instaladas» no lleva la versión:** BuildDesk se
+    actualiza solo y dejaría de ser cierta.
+
+847. *Versión 0.4.3, instalador.* **Cada programa se escribe al lado (`.nuevo`) y luego reemplaza al de antes;** uno en
+    uso (el conector, si Claude Desktop lo tiene abierto) se aparta como `.viejo`, que BuildDesk ya borra al abrir. Si
+    BuildDesk está abierto, el instalador pide cerrarlo («Reintentar»).
+
+848. *Versión 0.4.3, instalador.* **Si ya hay un BuildDesk más nuevo** (se actualizó solo y alguien abre un instalador
+    viejo), no lo pisa: dice «Ya tiene BuildDesk, más nuevo que este» con «Abrir BuildDesk». Por qué: una versión vieja
+    no abre una base con migraciones más nuevas.
+
+849. *Versión 0.4.3, instalador.* **WebView2:** si falta (viene con Windows 10 y 11 al día), el instalador lo baja de
+    Microsoft (`go.microsoft.com`, por https), lo corre sin ventana y lo borra; se baja a la carpeta del programa, nunca
+    a la temporal de Windows. No se pudo probar de verdad (este PC ya lo tiene).
+
+850. *Versión 0.4.3, instalador.* **El desinstalador nunca borra los datos** y lo dice antes y después, con la carpeta:
+    «Sus datos (correos, chats, claves y respaldos) NO se borran: quedan en …». Quita solo lo que puso el instalador (y
+    los `.viejo` de las actualizaciones); lo que no se puede borrar porque está corriendo (él mismo) se mueve a
+    `datos\temporal`. La carpeta del programa se borra solo si queda vacía.
+
+851. *Versión 0.4.3, instalador.* **`/S` y `/D=<carpeta>`** como los instaladores de siempre (sin cuadros; otra
+    carpeta), para quien sabe y para las pruebas. En la copia de pruebas, `TABLERO_INSTALAR_PRUEBA` pone los accesos en
+    esa carpeta y usa otra entrada (`BuildDesk-prueba`), para no tocar el escritorio de este PC.
+
+852. *Versión 0.4.3, instalador.* **Sin certificado de firma de código:** Windows SmartScreen mostrará «Windows protegió
+    su PC». La página de la versión lo explica primero, en palabras sencillas («Más información» → «Ejecutar de todas
+    formas»). **Pendiente:** un certificado de firma de código lo quitaría (cuesta y hay que tramitarlo).
+
+#### El modelo de voz
+
+853. *Versión 0.4.3, instalador.* **El modelo se baja solo (`apps/escritorio/src/voz.rs`)**, un minuto después de abrir
+    BuildDesk, si no está ni en `whisper\` junto al programa (la del dueño, que lo sigue encontrando ahí) ni en
+    `datos\whisper`. Por detrás, sin ventana, sin frenar el arranque; si no hay internet o se corta, vuelve a intentar
+    cada media hora.
+
+854. *Versión 0.4.3, instalador.* **De una fuente fija:** el mismo archivo que copia `instalar.cmd`
+    (`ggml-large-v3-turbo-q5_0.bin`, de la página de whisper.cpp en Hugging Face, en una versión fija), solo por https
+    y, al redirigir, solo a `huggingface.co` y `*.hf.co`. Se acepta solo si mide exactamente 574 041 195 bytes y su
+    sha256 es el fijo en el programa (comprobado contra el modelo de este PC y la huella que publica la página, sin
+    bajarlo).
+
+855. *Versión 0.4.3, instalador.* **Va a `datos\whisper`, no junto al programa:** así actualizar o desinstalar no lo
+    borran (y no se baja otra vez).
+
+856. *Versión 0.4.3, instalador.* **Se baja a `datos\temporal\modelo-voz`** (nunca a la carpeta temporal de Windows) y
+    solo al estar revisado se pasa a `datos\whisper`. Si se corta, sigue donde quedó (pide desde ese byte); si el
+    servidor no deja seguir, empieza de nuevo. Un pedazo de más de un día lo borra la limpieza de `datos\temporal` y se
+    empieza de cero (no se cambió esa regla común).
+
+857. *Versión 0.4.3, instalador.* **Topes:** nada más grande que el tamaño esperado (se corta y se borra), otra huella
+    se descarta sin dejar nada, y antes de bajar se mira que queden libres el modelo más 1 GB.
+
+858. *Versión 0.4.3, instalador.* **Mientras no está, los audios esperan** (ya era así: el servicio mira cada minuto) y
+    se pasan a texto solos cuando llega. Sistema › Avisos › Visor y audios a texto dice «Bajando 45 %», «se detuvo (por
+    qué); se vuelve a intentar solo» o «Modelo de voz: listo».
+
+859. *Versión 0.4.3, instalador.* **La copia de pruebas (debug) no baja el modelo de verdad:** solo con
+    `TABLERO_WHISPER_FUENTE` («dirección|sha256|tamaño», un servidor de mentira). Así ninguna prueba ni copia de prueba
+    baja 574 MB.
+
+#### Primera vez, para novatos
+
+860. *Versión 0.4.3, instalador.* **«Bienvenido a BuildDesk» en Hoy (`ui/primeros.js`)**, en lugar de la línea «Para
+    empezar… Ir a Sistema»: dos pasos, «Conecte su WhatsApp» y «Agregue su correo», con su botón y una marca cuando
+    están hechos. Se va solo al tener los dos, o con «Ahora no» (queda guardado en la ventana).
+
+861. *Versión 0.4.3, instalador.* **«Conectar WhatsApp» hace todo lo que antes eran tres pasos:** prende el motor (con
+    «Sí, conectar», porque BuildDesk se reabre, y la advertencia de Meta a la vista), al volver agrega un número «Mi
+    WhatsApp» y abre Sistema › WhatsApp, donde sale el código para leer con el celular. «Agregar correo» abre el
+    formulario de siempre.
+
+862. *Versión 0.4.3, instalador.* **No se amontona con la clave:** la pregunta de la clave de la 0.4.2 sale antes, en su
+    propia pantalla; los primeros pasos aparecen después, en Hoy.
+
+#### Publicar
+
+863. *Versión 0.4.3, instalador.* **`tools/publicar.py` arma también el instalador** (compilado igual, sin rutas del
+    PC), lo revisa (el programa solo y ya armado, como los otros dos) y lo sube a la versión junto al zip y
+    `latest.json`. La firma y `latest.json` siguen siendo del zip: la actualización sola no cambia. La página de la
+    versión empieza con «Para instalar: baje BuildDesk-instalar.exe y ábralo», lo de SmartScreen y luego lo nuevo. La
+    nota del zip (LEAME.txt) dice dónde van ahora los datos y que el modelo se baja solo.
+
+### 0.4.3: La limpieza por dentro
+
+864. *Versión 0.4.3, limpieza.* **Una sola forma de quitar tildes** (2.2). Había siete (`busqueda::plano`,
+    `correo::clasificar::plano`, `propuestos::plano`, `listas::simple`, `vigilancia::sin_tildes`,
+    `esperando::normalizar`, el nombre del conector de una etiqueta) y dos no pasaban la «ñ» a «n»: en una lista «Muñoz»
+    y «Munoz» quedaban como dos filas. Ahora todas usan `nucleo::texto` (`sin_tilde`, `plano`, `simple`), que quita
+    también «â», «ã», «õ» y «ç». Los nombres viejos (`busqueda::plano`, `clasificar::plano`, `listas::simple`) quedan
+    como `pub use` de la misma función, para no romper a quien los llama. En la pantalla la única es `sinAcentos`
+    (marco.js): menu.js tenía otra, y los buscadores de WhatsApp › Chats y de los chats del celular comparaban solo en
+    minúsculas («José» no encontraba «Jose»). La base no guarda nombres ya pasados a otra forma (el buscador FTS5 ya usa
+    `remove_diacritics 2`, que pasa «ñ» a «n»): no hubo nada que poner al día en la migración. Con prueba
+    (`texto::pruebas`).
+    - Cambio pequeño que se ve: el nombre del conector de una etiqueta con «ã» u «õ» (antes «-») ahora lleva la
+      letra sin tilde. En español de Colombia no pasa.
+
+865. *Versión 0.4.3, limpieza.* **Un solo «¿esta ruta está dentro de datos?»** (2.3): `nucleo::carpeta::dentro(raiz,
+    ruta)`. Había cinco copias (borrar, archivos de Claude, exportar, documentos de una lista, borrar archivos de un
+    chat) y una más en línea (la copia en otro disco); dos dejaban pasar la ruta vacía, que es la carpeta de datos
+    entera. La nueva la rechaza (y también «   », «.», «..», letras de disco, rutas completas y de red). Recibe la
+    carpeta (`Carpeta::raiz()` o la copia de otro disco), no supone que los datos están junto al programa: sirve igual
+    con la carpeta en `%USERPROFILE%\BuildDesk\datos` del instalador. La de un `.zip` importado
+    (`importar::ruta_segura`) se queda: mira nombres dentro del zip, no la carpeta de datos. Con prueba.
+
+866. *Versión 0.4.3, limpieza.* **`ListaFila` era una copia de `tablero::listas::Lista`** (2.7): ahora hay una sola
+    `Lista` con todos los campos (también caminos, propuesta, creada, «Sale desde» y la lectura de documentos) y una
+    sola consulta (`tablero::listas::lista`); la pantalla la usa con su nombre de antes. El riesgo del informe (que el
+    conector lea mal la base) no aplica: la única consulta que llena `Lista` pide todas las columnas.
+
+867. *Versión 0.4.3, limpieza.* **`Entera::TodoWhatsapp` se quitó** (2.10): solo lo usaba una prueba. Borrar todo
+    WhatsApp lo hace la consola con la app cerrada (`Que::TodoWhatsapp` sigue). La prueba pide ahora un borrado de
+    cuenta con el servicio cerrado.
+
+868. *Versión 0.4.3, limpieza.* **Caracteres invisibles: una lista** (2.10), `nucleo::texto::invisible` (la de los
+    nombres de archivo, más las etiquetas U+E0000-E007F) y `nucleo::texto::de_direccion` (las marcas que voltean el
+    texto). Cada sitio toma lo suyo de ahí: los nombres de archivo y el PDF de un chat, la lista entera (el PDF además
+    quita lo que acompaña a un emoji); el lector de documentos y «Exportar chat», solo las marcas de dirección (más
+    U+FEFF en «Exportar chat»); la vigilancia de lo que parece una orden a una IA, la lista entera menos U+200C-200F
+    (WhatsApp las usa en emojis y números) y el guion suave U+AD (llega pegado de páginas y de Word: avisaría de más).
+    Con prueba.
+
+869. *Versión 0.4.3, limpieza.* **El teléfono de un chat: una regla** (2.10), `whatsapp::numeros::telefono_de`:
+    «573…@s.whatsapp.net» con o sin el número propio detrás o el aparato («:12»), o los dígitos solos; los grupos,
+    «@lid» y lo importado sin número no son teléfonos. La usan «Exportar chat» y las listas (que además le ponen el 57 a
+    un celular de 10 dígitos). `personas::normalizar` no cambia: limpia lo que se guarda en una ficha (también lo que el
+    usuario escribe a mano) y cambiarlo tocaría lo ya guardado. Con prueba.
+
+870. *Versión 0.4.3, limpieza.* **`[claude] escribir` se quitó** (2.10). No tenía pantalla desde la 0.3.7 (n.º 466) y no
+    daba nada: desde el n.º 403 el Claude del usuario ya escribe en todo el PC menos la carpeta de BuildDesk, así que
+    agregar carpetas con `--add-dir` no cambiaba nada, y los agentes y el Vigilante se las quitaban. Además el aviso de
+    la copia completa decía «Cámbielas en Sistema › Claude», donde no hay nada. Se quitaron el campo, su línea en
+    config.toml, el `--add-dir`, las `additionalDirectories` de Claude Desktop y ese aviso. Un config.toml viejo con la
+    línea abre igual y al guardarse ya no la tiene (con prueba). Nadie pierde permisos.
+
+871. *Versión 0.4.3, limpieza.* **«Borrar archivos» de un chat los quita también de la copia semanal** (2.10), como ya
+    pasaba al borrar un chat o una cuenta (n.º 404-436): `borrar::quitar_de_las_copias`, la misma para los dos caminos.
+    Lo que no se pudo quitar (disco desconectado) queda anotado y se quita en la próxima copia. Lo que sigue en otro
+    chat no se toca. Con prueba.
+
+872. *Versión 0.4.3, limpieza.* **Columnas sin uso** (2.11, migración 0044): se quitan `auditoria.objeto_tipo` y
+    `auditoria.objeto_id` (nadie las escribió ni las leyó nunca; buscado en código, pruebas, vistas, SQL en texto y
+    `tools/`). Se quedan, con su porqué:
+    - `wa_mensajes_por_fecha`: sí se usa (los avisos de los chats vigilados, con prueba del plan de SQLite).
+    - `contratos.estado`, `empresas` y los `empresa_id`: se leen (Registro, ficha del contrato, exportar).
+    - `wa_personales`: se deja por privacidad (lo dice el informe).
+    - Los `COALESCE(…busqueda…)` del buscador no son columnas: son el respaldo por si una fila del buscador no está en
+      `busqueda_filas`; cambiarlos toca el orden en que SQLite busca y no ahorra nada.
+
+873. *Versión 0.4.3, limpieza.* **«Personal» igual en las vistas de Claude** (n.º 678 y 704, migración 0044):
+    `claude_correos`, `claude_chats`, `claude_etiquetas_activas` y `claude_vigilante_activas` reconocen Personal como
+    `ES_PERSONAL_SQL`: sin mayúsculas ni espacios de los lados, y también sus subetiquetas. Antes una etiqueta «
+    Personal » (con espacio) dejaba ver a Claude lo personal. Lo demás de cada vista no cambia. Con prueba sobre una
+    base de la 0042 con datos inventados.
+
+874. *Versión 0.4.3, limpieza.* **La espera más larga de la cola y la lista de modelos salen de Rust** (n.º 672 y 704):
+    `cola_vista` trae `espera_tope` (`ESPERA_MAXIMA`) y el comando nuevo `modelos_claude` trae `MODELOS`. La pantalla ya
+    no tiene el 240 escrito; de cada modelo solo guarda el nombre y la explicación (textos de pantalla), y una prueba
+    falla si Rust tiene un modelo sin nombre en la pantalla.
+
+875. *Versión 0.4.3, limpieza.* **«Respondido en el hilo» distinto entre Correo y el resumen: está bien** (n.º 682 y
+    704, solo revisado). El resumen lo mira en `claude_correos` y Correo en `correos`. Para un correo que sale en el
+    resumen da lo mismo: `claude_correos` deja fuera el hilo entero si algún correo suyo es personal, así que si el
+    correo está, todo su hilo también. Y el hilo nunca queda vacío (sin «References» es el propio Message-ID). No se
+    cambia.
+
+876. *Versión 0.4.3, limpieza.* **Lo pedido a mano con «Bajar» tiene su columna** (deuda del 00-LEEME, migración 0044):
+    `wa_adjuntos.pedido_a_mano`. La deuda decía «en `wa_chats`», pero la marca es de cada archivo. Antes era una
+    fecha vieja en `proximo` que se perdía si el pedido fallaba; ahora no se pierde, y lo marcado así en una base
+    vieja pasa a la columna. «Borrar archivos» de un chat la apaga. `PEDIDO_A_MANO` se quitó.
+
+877. *Versión 0.4.3, limpieza.* **Reglas por dominio y por remitente en lo enviado: exactas** (deuda del 00-LEEME).
+    Antes buscaban con «contiene»: `familia.example` tocaba `familia.example.co` y una regla para `ana@obra.example`
+    etiquetaba lo enviado a `juana@obra.example`. Ahora los destinatarios se miran uno por uno (sin nombres ni «<>»),
+    igual que en lo recibido: la dirección exacta, o el dominio y sus subdominios. Con prueba.
+
+878. *Versión 0.4.3, limpieza.* **No se hizo, con su porqué:**
+    - **Guardar las menciones de los grupos al recibir el mensaje.** Hay que cambiar el motor de WhatsApp, el `Canal`
+      y la base, y los mensajes ya guardados no las tendrían: la búsqueda de «@número» en el texto tendría que
+      quedarse igual para ellos. El 00-LEEME lo deja para cuando se pierda una mención, y no se ha reportado.
+      Sigue en «Atajos conocidos».
+    - **`rowid`** en la evidencia y en la 0009: se deja para el paso a PostgreSQL, como se pidió.
+    - **Las 7 copias de `texto()` con `{e:#}`** (2.10): no estaban en el encargo de esta versión.
+
+879. *Versión 0.4.3, limpieza.* **Documentos al día:** el usuario quitó «Claude PC» del celular el 2026-12-18 (fila 4.5h
+    del 00-LEEME y párrafo de WhatsApp de CLAUDE.md); la fila 4.9 ya dice que la llave está creada, el repositorio es
+    público y la v0.4.2 está publicada; de «Atajos conocidos» salen las dos deudas que se arreglaron (n.º 876 y 877).
+    CLAUDE.md nombra `nucleo::texto`, `carpeta::dentro` y `sinAcentos`.
+
+### 0.4.3: Al cerrar la versión
+
+880. *Versión 0.4.3, al cerrar.* **La copia completa `.builddesk` no lleva el modelo de voz ni la marca de la
+    actualización.** Al juntar se vio que `datos\whisper` (el modelo que baja la app, 574 MB) y `datos\actualizar.json`
+    (la versión a prueba de este PC) entraban en la copia: el primero la hacía enorme sin necesidad (el otro PC baja el
+    suyo) y el segundo, puesto en otro PC, podía hacer creer que una versión está a prueba allá. Los dos van en
+    `copia::SE_QUEDAN` (se quedan donde están, ni salen ni se cambian al cargar). Prueba:
+    `exportar_y_cargar_en_otra_carpeta_deja_todo_igual_y_enlazado`.
+
+881. *Versión 0.4.3, al cerrar.* **La 0.4.3 no se instala con `instalar.cmd`: se publica y el BuildDesk 0.4.2 del
+    usuario se pone al día solo desde GitHub** (decisión del usuario). Revisado ese camino: la 0.4.2 baja el mismo zip
+    de siempre (con `BuildDesk.exe` y `builddesk-consola.exe` en la raíz; el instalador va aparte), lo pone al cerrar
+    y deja los `.viejo`; la 0.4.3 abre en `programa\` con `datos\` al lado (existe, así que `ruta_de_datos` la sigue
+    usando; nada pasa a `%USERPROFILE%`), queda a prueba sola (n.º 831) y en Hoy dice qué trajo (las notas de su
+    fila del 00-LEEME, sin los números de decisión). Al abrir pone la base al día (migraciones 0043 y 0044), así que si
+    no abriera bien no puede volver a la 0.4.2 sola: avisa «Hay que instalar a mano» (n.º 830).

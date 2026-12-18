@@ -1,8 +1,9 @@
 # BuildDesk (Rust)
 
 **BuildDesk** (antes «Tablero de obras»; nombre nuevo desde la 0.3.2, decisión 388) es la app de control de obras, en
-su etapa temporal y local: por ahora solo **correo** y **WhatsApp**, con todo guardado en `datos\` junto al programa
-(`programa\datos`, ver `instalar.cmd`). Antes de trabajar, leer `docs/contexto/00-LEEME-PRIMERO.md` (objetivo, carpeta
+su etapa temporal y local: por ahora solo **correo** y **WhatsApp**, con todo guardado en `datos\`: junto al programa
+(`programa\datos`, ver `instalar.cmd`) si ya existe o hay un archivo `portatil`, y si no en `%USERPROFILE%\BuildDesk\datos`
+(la copia del instalador; una sola regla, `nucleo::carpeta::ruta_de_datos`, que usa `Carpeta::ubicar`). Antes de trabajar, leer `docs/contexto/00-LEEME-PRIMERO.md` (objetivo, carpeta
 de datos, pasos, estado e historia por versiones) y `docs/contexto/08-decisiones.md`. El plan completo y las notas de
 este PC están fuera del repositorio (`CLAUDE.local.md`, que no se sube).
 
@@ -57,7 +58,8 @@ repositorio («Tablero»). En los documentos, «el Tablero» de antes es el mism
 ```
 Cargo.toml        el workspace: versiones de las librerías en un solo lugar y el [patch] de whatsapp-rust (09-licencias)
 instalar.cmd      compila y deja BuildDesk.exe y builddesk-consola.exe en programa\ (y el modelo de Whisper)
-tools/publicar.py publica una versión en GitHub, firmada y sin rutas del PC (solo cuando el usuario lo pide)
+tools/publicar.py publica una versión en GitHub, firmada y sin rutas del PC (solo cuando el usuario lo pide), con el
+                  zip de la actualización sola y BuildDesk-instalar.exe (el instalador con ese zip pegado al final)
 tools/llave_actualizar.py crea una vez la llave de las actualizaciones en local\llaves (nunca en el repositorio)
 vendor/           whisper-rs-sys con su arreglo (09-licencias)
 docs/contexto/    00-LEEME-PRIMERO (estado e historia), 08-decisiones, 09-licencias, 10-microsoft-365
@@ -65,7 +67,8 @@ docs/contexto/    00-LEEME-PRIMERO (estado e historia), 08-decisiones, 09-licenc
 crates/pruebas    solo para las pruebas: ::pruebas::carpeta()
 crates/nucleo     lo común: carpeta.rs (datos\ y datos\temporal; `dentro`, la única revisión de «¿esta ruta de la base
                   queda dentro de datos?»), texto.rs (`plano`/`simple`: la única forma de quitar tildes, «Muñoz» =
-                  «Munoz»; `invisible`), config.rs (config.toml), claves.rs (DPAPI), base.rs
+                  «Munoz»; `invisible`), config.rs (config.toml), claves.rs (DPAPI de la máquina: cualquier
+                  cuenta de Windows del PC las lee; las de antes se pasan solas al abrir), base.rs
                   (tablero.db) y migraciones/, respaldo.rs, registro.rs, dias_habiles.rs (con festivos; `Calendario`
                   es la única cuenta de días hábiles), disco.rs (espacio libre; `tamano`), etiquetas.rs (y sus
                   reglas; `ES_PERSONAL_SQL`, «Personal» igual en toda consulta), busqueda.rs (FTS5), personas.rs
@@ -87,14 +90,18 @@ apps/tablero      builddesk-consola.exe (main.rs, comandos.rs, comandos/) y la l
                   que el orquestador le pide al usuario); asistente.rs (las reglas) y asistente/: programa.rs (Claude
                   Code y sus permisos), fijas.rs (principal y etiquetas), sesiones.rs, terminal.rs, vigilante.rs,
                   vigilancia.rs (lo de otros), agentes.rs, listas.rs, clasificar.rs, carpetas.rs, consultas.rs,
-                  pendientes.rs (y pendientes/esperando.rs), resumen.rs, nota.rs, errores.rs
+                  pendientes.rs (y pendientes/esperando.rs), resumen.rs, nota.rs, errores.rs; cuenta.rs (qué cuenta
+                  de Claude está conectada, su nombre y «Reconectar»), uso.rs (los tokens, de los `.jsonl` de Claude
+                  Code de esta cuenta de Windows) y precios.rs (el «equivaldría a US$ X», con su fecha)
   lo demás        borrar.rs, copia.rs (la copia completa .builddesk), exportar.rs (CSV en datos\exportes),
                   evidencia.rs (PDF de un chat), documentos.rs y documentos/ (lector de Word, Excel, PowerPoint…),
                   listas.rs y listas/documentos.rs, avisos.rs (grupo y etiqueta de cada aviso), whisper.rs
   tests/          claude.rs, servicio.rs, correo.rs, whatsapp.rs, borrar.rs, sin_ventanas.rs
 apps/escritorio   BuildDesk.exe (Tauri 2): src/main.rs (la ventana; corre el servicio mientras está abierta), vida.rs,
-                  clave.rs (y clave/con_windows.rs), actualizar.rs, avisos.rs y avisar.rs (avisos de Windows),
-                  vincular.rs, elegir.rs, importar.rs; src/datos.rs y src/datos/<tema>.rs lo que pide la pantalla (con
+                  clave.rs (y clave/con_windows.rs), actualizar.rs y actualizar/prueba.rs (la versión a prueba y la
+                  vuelta atrás), avisos.rs (`mostrar_con`: todo aviso pasa por ahí, con el interruptor) y avisar.rs,
+                  otra_cuenta.rs (BuildDesk abierto en la otra cuenta de Windows), voz.rs (baja el modelo de voz a
+                  datos\whisper), vincular.rs, elegir.rs, importar.rs; src/datos.rs y src/datos/<tema>.rs lo que pide la pantalla (con
                   sus pruebas, armadas con `Datos::de_prueba`), src/comandos_<tema>.rs sus comandos
   ui/             la pantalla (HTML/CSS/JS sin npm). Antes de todo: clave.html, clave.js, guardia.js. Marco:
                   index.html, marco.js, app.js, sistema.js, botones.js, menu.js, vida.js. Secciones: hoy.js,
@@ -103,9 +110,12 @@ apps/escritorio   BuildDesk.exe (Tauri 2): src/main.rs (la ventana; corre el ser
                   vigilante.js, cada_chat.js. Archivos: visor.js, documentos.js, pdf.js, stickers.js, ediciones.js,
                   historial.js, importar.js, cable.js, celular.js.
                   Partes de Sistema: avisos.js, espacio.js, respaldos.js, copia.js, borrar.js, sesion.js, usuarios.js,
-                  actualizar.js, ayudante.js. Estilos: app.css, hoy.css, correo.css, visor.css, clave.css,
-                  ayudante.css, documentos.css (las clases doc-* las escribe Rust)
+                  actualizar.js, ayudante.js, cuenta_claude.js (Claude conectado) y uso_claude.js (Costos y plazos;
+                  el uso semanal del pie). Primera vez: primeros.js (la bienvenida en Hoy). Estilos: app.css, hoy.css, correo.css, visor.css, clave.css,
+                  ayudante.css, uso_claude.css, documentos.css (las clases doc-* las escribe Rust)
   tests/          pantalla.rs (vistas, orden de los archivos, partes de Sistema…) y nombre.rs
+apps/instalar     BuildDesk-instalar.exe: instala por usuario, sin administrador, en %LOCALAPPDATA%\Programs\BuildDesk
+                  (accesos, «Aplicaciones instaladas», WebView2 si falta); el desinstalador nunca borra los datos
 ```
 
 ## La pantalla
@@ -175,7 +185,9 @@ El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de 
 
 ## La app
 
-Instalar: `instalar.cmd` (compila y copia los dos ejecutables a `programa\`; la app debe estar cerrada).
+Instalar en este PC: `instalar.cmd` (compila y copia los dos ejecutables a `programa\`; la app debe estar cerrada).
+Desde la 0.4.3 el BuildDesk del usuario se pone al día solo desde GitHub (no con `instalar.cmd`); otras personas
+instalan con `BuildDesk-instalar.exe`.
 Compilar solo: `cargo build -p escritorio --release`. Para probarla sin tocar la carpeta real: poner `TABLERO_DATOS`
 en una carpeta de prueba con datos inventados y abrir `target\debug\BuildDesk.exe`; con
 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` se puede manejar la ventana por CDP
@@ -209,6 +221,12 @@ solo al tocar el botón; todo otro programa externo va con `CREATE_NO_WINDOW`.
   instalada solo pide a `https://github.com/` (n.º 780). **Ningún Claude de BuildDesk lee `local\llaves` ni un
   `*.llave`** (`programa.rs`, n.º 770). `cerrar` (main.rs) corre una sola vez (`CERRANDO_APP`): cerrar la ventana
   mientras tanto solo espera (n.º 771).
+- **La versión nueva queda a prueba** (`src/actualizar/prueba.rs`, 0.4.3, marca en `datos\actualizar.json`): si no
+  abre bien dos veces seguidas, al tercer intento vuelve sola a la anterior (salvo que ya haya puesto al día la base:
+  entonces avisa «Hay que instalar a mano»); los `.viejo` se borran solo cuando la nueva abrió bien. Antes de soltar el
+  cambio, la versión que se va prueba los programas nuevos con `BuildDesk.exe --probar-arranque` (sin ventana ni datos):
+  **toda versión desde la 0.4.3 tiene que entender ese argumento** y contestar en seguida. Al abrir una versión nueva,
+  Hoy dice qué cambió (las notas de su fila del 00-LEEME, sin los números de decisión).
 
 ## WhatsApp
 
@@ -216,6 +234,8 @@ WhatsApp llega por el motor propio (`motor.rs`, `[whatsapp] motor = true`), que 
 La familia whatsapp-rust sale de git en un commit fijo (por qué y cuándo volver a crates.io: `09-licencias.md`).
 Para otro canal: escribir otro `impl Canal` (chats, mensajes desde una fecha, archivo de un mensaje). `chats.rs`,
 `sincronizar.rs`, la base y los comandos no cambian; `tests/sincronizar.rs` usa un canal en memoria.
+El interruptor «Avisos de Windows» (`[avisos] prendidos` y `silencio_hasta`, Sistema › Avisos, 0.4.3) se mira en un
+solo lugar, `avisos::mostrar_con` de la app: ningún aviso sale por otro camino.
 El conector viejo (whatsapp-mcp) ya no existe: lo que trajo a la base se queda (`wa_mensajes.origen`) y un
 `config.toml` viejo con `carpeta_conector` abre igual (la línea se ignora). El usuario quitó «Claude PC» del
 celular el 2026-12-18. El motor: presencia manual; solo envía por `motor::enviar`, que se llama desde `tablero::envio`.
@@ -233,6 +253,12 @@ con el motor, solo mirar el QR; nunca vincular un número real en una prueba.
 - **Ninguna prueba llama a Claude de verdad** (`pensar` y `enviar` se cambian por otros de mentira; un Claude y una
   hora de mentira). Un cambio a los permisos se prueba a mano con el CLI real en una carpeta falsa.
 - Toda consulta de BuildDesk a Claude se cuenta solo para mostrar: **no hay tope diario** (`asistente::consultas::contar`).
+- **Qué Claude está conectado** (0.4.3, `asistente/cuenta.rs`, migración 0043): la cuenta sale del `oauthAccount` de
+  `.claude.json` de esta cuenta de Windows; cada sesión guardada es de la cuenta que la creó y con otra cuenta no se
+  sigue (empieza una nueva). El usuario le pone un nombre en Sistema › Claude; «Reconectar Claude» la vuelve a mirar.
+  **El uso de tokens** (`asistente/uso.rs`) se lee de los `.jsonl` de Claude Code, cada mensaje una vez y solo lo
+  nuevo; se muestra en Sistema › Costos y plazos y, el semanal, en el pie. Las pruebas usan `TABLERO_CLAUDE_CASA`
+  (solo en debug): ninguna lee la carpeta de Claude de verdad.
 - Claude Code corre sin memoria propia ni `CLAUDE.md`, y oculto (sin ventana) salvo en «Abrir en terminal».
 - El modelo de cada uso se escoge en Sistema › Claude (`[claude.modelos]`; de fábrica, Haiku y Opus en el Vigilante y
   el de Claude Code en lo demás); cada llamada lee config.toml (`Config::modelos`), sin reabrir BuildDesk.
@@ -338,6 +364,7 @@ otra conversación; al borrar un chat o un correo se van las acciones que los no
 
 ## Entorno
 
-Windows 10/11, Rust (edición 2024, con clippy y rustfmt), Visual Studio Build Tools con C++ y WebView2. Las claves
-cifradas con DPAPI solo las lee el mismo usuario de Windows que las guardó. Lo propio de cada PC (dónde está Rust,
+Windows 10/11, Rust (edición 2024, con clippy y rustfmt), Visual Studio Build Tools con C++ y WebView2. Desde la 0.4.3
+las claves van cifradas con DPAPI de la máquina: las lee cualquier cuenta de Windows de este PC (pedido del usuario),
+no otro PC. Dos cuentas abren el mismo BuildDesk y los mismos datos, uno a la vez (`otra_cuenta.rs`). Lo propio de cada PC (dónde está Rust,
 rutas, cuentas de Windows) va en `CLAUDE.local.md`, que no se sube al repositorio.

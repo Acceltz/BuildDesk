@@ -54,6 +54,8 @@ async fn llena(raiz: &Path) -> Carpeta {
         ("registro/tablero.2026-12-16.log", "registro"),
         ("temporal/visor/x.tmp.docx", "temporal de BuildDesk"),
         ("respaldos/2026-12-15/tablero.db", "respaldo"),
+        ("whisper/ggml-inventado.bin", "modelo de voz inventado"),
+        ("actualizar.json", "{}"),
         (
             "correo/obra_ejemplo.example/2026-12/c2.eml.nuevo",
             "a medias",
@@ -190,6 +192,8 @@ async fn exportar_y_cargar_en_otra_carpeta_deja_todo_igual_y_enlazado() {
         "registro",
         "respaldos",
         "exportes",
+        "whisper",
+        "actualizar.json",
         "claves/",
         "claude-terminal",
         "settings.json",

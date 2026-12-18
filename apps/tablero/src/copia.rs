@@ -64,6 +64,10 @@ const SE_QUEDAN: &[&str] = &[
     "servicio.candado",
     // 0.4.3: quién tiene abierto BuildDesk (la cuenta de Windows de este PC).
     nucleo::carpeta::QUIEN,
+    // 0.4.3 (cierre): el modelo de voz que bajó la app (574 MB; el otro PC baja el suyo) y la marca de la
+    // actualización a prueba de este PC (`actualizar.json` de BuildDesk.exe): en otro PC confundiría la vuelta atrás.
+    "whisper",
+    "actualizar.json",
     TEMPORAL,
     MARCA,
 ];
