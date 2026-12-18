@@ -104,7 +104,9 @@ function hace(iso) {
 const diasHasta = (dia) => Math.round((new Date(dia + "T00:00:00") - new Date(new Date().toDateString())) / 864e5);
 const textoPlazo = (n) => (n < 0 ? `venció hace ${-n} día${n === -1 ? "" : "s"}` : n === 0 ? "vence hoy" : n === 1 ? "vence mañana" : `vence en ${n} días`);
 const fechaLarga = (iso) => (iso ? new Date(iso).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" }) : "—");
-const dia = (iso) => new Date(iso).toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" });
+// La fecha larga: «jueves, 18 de diciembre» (con `anio`: «18 de diciembre de 2026»). Recibe una fecha con hora o un
+// día «AAAA-MM-DD»; a este se le pone el mediodía para que la zona horaria no lo corra al día anterior.
+const diaLargo = (f, anio) => (f ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(f) ? f + "T12:00:00" : f).toLocaleDateString("es-CO", anio ? { dateStyle: "long" } : { weekday: "long", day: "numeric", month: "long" }) : "—");
 
 const estado = {
   vista: "hoy",
@@ -118,9 +120,25 @@ const estado = {
   conf: "cuentas",
 };
 
+// Abre un chat en WhatsApp › Chats sin filtros que lo escondan (marca, etiqueta, búsqueda ni número; el contrato no
+// lo esconde, n.º 655). `extra`: `hasta` (la fecha del mensaje a mostrar) o `borrador` (el texto ya escrito).
+function irAlChat(id, extra) {
+  Object.assign(estado.whatsapp, { marca: "", etiqueta: "", buscar: "", numero: "", sel: id, hasta: null, ...extra });
+  return ir("whatsapp");
+}
+
 const opcionesContrato = (actual, vacio) =>
   `<option value="">${esc(vacio)}</option>` +
   estado.contratos.map((c) => `<option value="${esc(c.codigo)}" ${c.codigo === actual ? "selected" : ""}>${esc(c.codigo)} · ${esc(c.nombre)}</option>`).join("");
+
+// Guarda config.toml y reabre BuildDesk. `cambiar(c)` pone lo nuevo sobre la config de AHORA, leída justo antes:
+// otros ajustes se guardan por su lado sin reabrir (modelos, horario de la cola, avisos, «Bajar archivos solos») y
+// una copia vieja de la pantalla los desharía (0.4.1).
+async function guardarConfig(cambiar) {
+  const c = await pedir("config");
+  cambiar(c);
+  return pedir("guardar_config", { config: c });
+}
 
 async function cargarContratos() {
   [estado.contratos, estado.etiquetas] = await Promise.all([pedir("contratos"), pedir("etiquetas")]);
@@ -135,6 +153,9 @@ const opcionesEtiqueta = (actual, vacio, antes = "") =>
   antes +
   estado.etiquetas.map((e) => `<option value="${esc(e.id)}" ${e.id === actual ? "selected" : ""}>${esc(enLista(e))}</option>`).join("");
 const nombresEtiquetas = (texto) => (texto ? texto.split(", ") : []);
+// ¿Es la etiqueta «Personal»? Sin mirar mayúsculas ni espacios de más (como `es_personal` en Rust). Personal no tiene
+// subetiquetas.
+const esPersonal = (nombre) => String(nombre || "").trim().toLowerCase() === "personal";
 // Versión 3.5 (n.º 399): un chat al que el usuario le pone o quita una etiqueta (o lo marca) se queda a la vista, en
 // su sitio y abierto, aunque ya no sea del filtro, hasta que el usuario cambie de filtro.
 function quedarVisible(tipo, id) {
@@ -142,7 +163,7 @@ function quedarVisible(tipo, id) {
 }
 const chips = (texto) => nombresEtiquetas(texto).map((n) => `<span class="tag">${esc(n)}</span>`).join(" ");
 // Versión 3.6 (n.º 420): «Hecho» se ve y se pone o quita como una etiqueta más, pero por dentro sigue siendo la marca
-// de siempre del correo recibido (no es una etiqueta guardada: no se borra ni se renombra en Configuración).
+// de siempre del correo recibido (no es una etiqueta guardada: no se borra ni se renombra en Sistema).
 const esHecho = (x) => x.carpeta === "recibidos" && x.estado === "hecho";
 const chipHecho = (quitar) => `<span class="tag hecho" title="Hecho (solo en BuildDesk: en su correo no cambia nada)">✓ Hecho${quitar ? ` <button title="Quitar «Hecho»" data-quitar-hecho>×</button>` : ""}</span>`;
 async function marcarHecho(x, hecho) {
@@ -194,7 +215,7 @@ function editorEtiquetas(caja, tipo, id, texto, alCambiar, hecho) {
 
 // ------------------------------------------------------------------ navegación
 
-const vistas = { hoy: verHoy, correo: (...a) => verCorreo(...a), whatsapp: verWhatsapp, buscar: verBuscar, resumen: verResumen, contratos: verContratos, preguntas: verPreguntas, propuestas: verPropuestas, configuracion: (...a) => verConfiguracion(...a), claude: (...a) => verClaude(...a) }; // verClaude: claude.js; verCorreo: correo.js; verConfiguracion: sistema.js
+const vistas = { hoy: verHoy, correo: (...a) => verCorreo(...a), whatsapp: verWhatsapp, buscar: verBuscar, resumen: verResumen, contratos: verContratos, preguntas: verPreguntas, propuestas: verPropuestas, claude: (...a) => verClaude(...a) }; // verClaude: claude.js; verCorreo: correo.js; las de Sistema: sistema.js
 // Versión 0.4.0: el menú por secciones con sus pestañas internas, la barra de arriba (filtro «Contrato», paleta Ctrl K,
 // «Crear» y «Continuar en Claude») y el Claude de la esquina están en marco.js, y también `ir`.
 construirMarco();
@@ -245,9 +266,7 @@ async function pintarEstado() {
 const alDia = () => pintarEstado().catch(() => {});
 // Paso 4.5b: con un número desvinculado, la línea de WhatsApp lleva a arreglarlo.
 $("est-wa").addEventListener("click", () => {
-  if (!malos().length) return;
-  estado.conf = "whatsapp";
-  ir("configuracion");
+  if (malos().length) irSistema("whatsapp");
 });
 setInterval(alDia, 60000);
 
@@ -277,7 +296,7 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey && e.key === ",") {
     e.preventDefault();
     cerrarCajon();
-    ir("configuracion");
+    irSistema();
     return;
   }
   // Versión 3.7: Ctrl+J abre y cierra la barra lateral de Claude en cualquier sección (barra.js).
@@ -308,7 +327,7 @@ document.addEventListener("keydown", (e) => {
   if (enCajon) return;
   const directo = estado.vista === "correo" || estado.vista === "whatsapp";
   // 0.4.0 (n.º 654): en Hoy, las filas de su tabla (hoy.js); en Buscar, los hallazgos.
-  const filas = [...document.querySelectorAll(estado.vista === "correo" ? ".mitem" : estado.vista === "whatsapp" ? ".chat" : "#h-tabla tr[data-n],.fila,.hallazgo")].filter((f) => f.offsetParent);
+  const filas = [...document.querySelectorAll(estado.vista === "correo" ? ".mitem" : estado.vista === "whatsapp" ? ".chat" : "#h-tabla tr[data-n],.hallazgo")].filter((f) => f.offsetParent);
   const actual = filas.findIndex((f) => f.classList.contains("sel"));
   const mover = (paso) => {
     if (!filas.length) return;
@@ -359,8 +378,7 @@ const ocupado = () => {
 // Tocaron el aviso de Windows de un chat vigilado: se abre ese chat.
 tauri.event.listen("abrir-chat", ({ payload }) => {
   cerrarCajon();
-  Object.assign(estado.whatsapp, { marca: "", etiqueta: "", buscar: "", sel: payload, hasta: null });
-  ir("whatsapp");
+  irAlChat(payload);
 });
 // Versión 3.1: un solo repintado a la vez; los avisos que llegan mientras tanto (un grupo activo manda varios por
 // minuto) se juntan en uno, y entre uno y otro hay un respiro para que la pantalla no se trabe.
@@ -397,7 +415,7 @@ function abrirCorreoAparte(x, despues) {
   return abrirCorreo(x, { el: $("cajon-cuerpo"), despues: async () => (await despues?.()) });
 }
 
-// ------------------------------------------------------------------ cuentas de correo (en Configuración)
+// ------------------------------------------------------------------ cuentas de correo (en Sistema)
 
 async function confCuentas() {
   const i = await pedir("inicio");
@@ -447,7 +465,12 @@ async function cargarImagenes(el) {
   );
 }
 
-const tamano = (n) => (n == null ? "" : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+// Un tamaño con coma decimal, como se escribe en Colombia: «850 B», «12 KB», «1,5 MB», «2,3 GB». Sin dato, nada.
+const tamano = (n) => {
+  if (n == null) return "";
+  const [v, u] = n >= 1024 ** 3 ? [n / 1024 ** 3, "GB"] : n >= 1024 ** 2 ? [n / 1024 ** 2, "MB"] : n >= 1024 ? [Math.round(n / 1024), "KB"] : [n, "B"];
+  return `${u === "MB" || u === "GB" ? v.toFixed(1).replace(".", ",") : v} ${u}`;
+};
 
 async function abrir({ relativa, enlace }) {
   try {
@@ -616,10 +639,7 @@ async function verWhatsapp() {
   if (estado.vista !== "whatsapp") return; // versión 3.6: el usuario ya se fue a otra sección
   if (!i.whatsapp) {
     $("vista").innerHTML = `<div class="card">${vacio("whatsapp", "WhatsApp está apagado", "Para prenderlo, vincule su número en Sistema › Cuentas › WhatsApp.")}<div class="row" style="justify-content:center;padding-bottom:20px"><button class="btn primary" id="w-conf">Ir a Sistema</button></div></div>`;
-    $("w-conf").addEventListener("click", () => {
-      estado.conf = "whatsapp";
-      ir("configuracion");
-    });
+    $("w-conf").addEventListener("click", () => irSistema("whatsapp"));
     return;
   }
   const r = i.whatsapp;
@@ -632,8 +652,12 @@ async function verWhatsapp() {
   const fuera = contratoFiltro() ? lista.find((c) => c.id === w.sel && c.contrato !== contratoFiltro()) : null;
   // Versión 3.5 (n.º 399): lo que se etiquetó o se marcó y ya no es de este filtro sigue en su sitio hasta cambiar de filtro.
   const faltan = [...(w.quedan || [])].filter((id) => !lista.some((c) => c.id === id));
+  // 0.4.1: con el filtro «Contrato» o el de número, los números de arriba («Trabajo (n)»…) cuentan solo esos chats,
+  // como la lista; sin filtros son los de `inicio` (la misma lista entera, ya contada).
+  const conFiltro = !!contratoFiltro() || (!!w.numero && variosNumeros());
+  const todos = faltan.length || conFiltro ? await pedir("chats", { marca: null, etiqueta: null }) : [];
+  const cuantos = (m, total) => (conFiltro ? todos.filter((c) => c.marca === m && pasaNumero(c, w.numero) && (!contratoFiltro() || c.contrato === contratoFiltro())).length : total);
   if (faltan.length) {
-    const todos = await pedir("chats", { marca: null, etiqueta: null });
     for (const id of faltan) {
       const c = todos.find((x) => x.id === id);
       const antes = (w.lista || []).findIndex((x) => x.id === id);
@@ -646,17 +670,14 @@ async function verWhatsapp() {
   if (r.motor && !estado.numerosWa.length && !(r.trabajo + r.personales + r.sin_decidir)) {
     subtitulo("");
     $("vista").innerHTML = `<div class="card">${vacio("whatsapp", "No hay ningún número de WhatsApp", "Agregue su número con el nombre que usted escoja y vincúlelo con el código que aparece.")}<div class="row" style="justify-content:center;padding-bottom:20px"><button class="btn primary" id="w-agregar">Agregar número</button></div></div>`;
-    $("w-agregar").addEventListener("click", () => {
-      estado.conf = "whatsapp";
-      ir("configuracion");
-    });
+    $("w-agregar").addEventListener("click", () => irSistema("whatsapp"));
     return;
   }
   const b = w.buscar.toLowerCase();
   const vistos = lista.filter((c) => !b || (c.nombre || c.canal_id).toLowerCase().includes(b));
   subtitulo(`${lista.length} chat(s)${w.marca ? " " + { trabajo: "de trabajo", personal: "personales", sin_decidir: "sin decidir", propuestos: "propuestos como de trabajo" }[w.marca] : ""}`);
   const bajado = document.querySelector("#w-grilla .mlist")?.scrollTop || 0; // al llegar algo, la lista no salta arriba
-  const marcas = [["trabajo", `Trabajo (${r.trabajo})`], ["personal", `Personales (${r.personales})`], ["sin_decidir", `Sin decidir (${r.sin_decidir})`], ["propuestos", "Propuestos"], ["", "Todos"]];
+  const marcas = [["trabajo", `Trabajo (${cuantos("trabajo", r.trabajo)})`], ["personal", `Personales (${cuantos("personal", r.personales)})`], ["sin_decidir", `Sin decidir (${cuantos("sin_decidir", r.sin_decidir)})`], ["propuestos", "Propuestos"], ["", "Todos"]];
   $("vista").innerHTML = `
     <div class="mail dos" id="w-grilla">
       <div class="mlist">
@@ -864,7 +885,7 @@ async function pintarClaude(c) {
   if (!w.claudeLee) {
     p.innerHTML = cab + `<div class="cl-cuerpo">${vacio("propuestas", "Claude todavía no puede leer", "Para que Claude lea los chats de trabajo y le ayude, préndalo en Sistema › Claude.")}<div class="row" style="justify-content:center"><button class="btn primary" id="cl-conf">Ir a Sistema</button></div></div>`;
     enganchar();
-    $("cl-conf").addEventListener("click", () => ((estado.conf = "claude"), ir("configuracion")));
+    $("cl-conf").addEventListener("click", () => irSistema("claude"));
     return;
   }
   if (!lee) {
@@ -996,10 +1017,7 @@ async function pintarBorradores(c) {
       }
     });
     // Un borrador para otro chat: abre ese chat con el texto ya puesto para revisarlo (no se envía nada).
-    b.querySelector("[data-ir-chat]")?.addEventListener("click", () => {
-      Object.assign(estado.whatsapp, { marca: "", etiqueta: "", buscar: "", sel: p.objeto_id, hasta: null, borrador: p.valor });
-      verWhatsapp();
-    });
+    b.querySelector("[data-ir-chat]")?.addEventListener("click", () => irAlChat(p.objeto_id, { borrador: p.valor }));
     // Versión 3.3: «Enviar» manda el borrador al chat por el camino de siempre (con el interruptor del envío) y lo da
     // por aceptado. Pide un segundo clic; si no sale, el borrador se queda.
     const boton = b.querySelector("[data-enviar]");
@@ -1123,7 +1141,7 @@ async function pintarMensajes(mensajes, chat) {
   let antes = "";
   const partes = [];
   for (const m of mensajes) {
-    const d = dia(m.fecha);
+    const d = diaLargo(m.fecha);
     if (d !== antes) partes.push(`<div class="dia">${esc(d)}</div>`);
     antes = d;
     let medio = "";
@@ -1252,10 +1270,7 @@ async function verBuscar() {
 }
 
 async function abrirHallazgo(h) {
-  if (h.tipo === "wa") {
-    Object.assign(estado.whatsapp, { marca: "", etiqueta: "", buscar: "", sel: h.chat_id, hasta: h.fecha });
-    return ir("whatsapp");
-  }
+  if (h.tipo === "wa") return irAlChat(h.chat_id, { hasta: h.fecha });
   cajon(h.titulo || "(sin asunto)", `<div class="empty">Abriendo…</div>`);
   try {
     const d = await pedir("correo", { id: h.objeto_id });
@@ -1569,10 +1584,7 @@ async function verPropuestas() {
       if (p.objeto_tipo === "correo") {
         await verPropuestas();
         responderCorreo(p.objeto_id, p.valor);
-      } else {
-        Object.assign(estado.whatsapp, { marca: "", etiqueta: "", buscar: "", sel: p.objeto_id, hasta: null, borrador: p.valor });
-        ir("whatsapp");
-      }
+      } else irAlChat(p.objeto_id, { borrador: p.valor });
     });
     caja.querySelector("[data-ver]").addEventListener("click", () =>
       abrirHallazgo(p.objeto_tipo === "correo" ? { tipo: "correo", objeto_id: p.objeto_id, titulo: p.objeto } : { tipo: "wa", chat_id: p.objeto_id, fecha: null })
@@ -1624,9 +1636,8 @@ async function confClaude() {
   $("cl-copiar1").addEventListener("click", () => copiar(escritorio));
   $("cl-copiar2").addEventListener("click", () => copiar(code));
   const cambiar = async () => {
-    c.claude.leer = !c.claude.leer;
     try {
-      await pedir("guardar_config", { config: c });
+      await guardarConfig((x) => (x.claude.leer = !c.claude.leer));
     } catch (e) {
       fallo(e);
     }
@@ -1654,9 +1665,8 @@ async function confWhatsapp() {
   clearInterval(relojMotor);
   const c = await pedir("config");
   const cambiar = async (motor) => {
-    c.whatsapp.motor = motor;
     try {
-      await pedir("guardar_config", { config: c });
+      await guardarConfig((x) => (x.whatsapp.motor = motor));
     } catch (e) {
       fallo(e);
     }
@@ -1783,9 +1793,8 @@ async function confEnvio() {
     <div id="v-cola"></div>`;
   window.colaEnvio?.($("v-cola"));
   const cambiar = async (si) => {
-    c.envio.prendido = si;
     try {
-      await pedir("guardar_config", { config: c });
+      await guardarConfig((x) => (x.envio.prendido = si));
     } catch (e) {
       fallo(e);
     }
@@ -1840,10 +1849,10 @@ async function confEtiquetas() {
     ${estado.etiquetas.length ? estado.etiquetas
       .map((e) => {
         const suyas = reglas.filter((r) => r.etiqueta_id === e.id);
-        const personal = e.nombre.toLowerCase() === "personal";
+        const personal = esPersonal(e.nombre);
         const hijas = estado.etiquetas.filter((x) => x.madre_id === e.id);
         // Versión 3.5 (n.º 400): madres posibles: las de primer nivel (menos Personal y ella misma).
-        const madres = estado.etiquetas.filter((x) => !x.madre_id && x.id !== e.id && x.nombre.toLowerCase() !== "personal");
+        const madres = estado.etiquetas.filter((x) => !x.madre_id && x.id !== e.id && !esPersonal(x.nombre));
         const mover = personal || hijas.length ? "" : `<select data-mover="${esc(e.id)}" style="padding:4px 6px" title="Ponerla debajo de otra etiqueta, o dejarla sola"><option value="">${e.madre_id ? "Sin madre (etiqueta sola)" : "Poner debajo de…"}</option>${madres.map((m) => `<option value="${esc(m.id)}" ${m.id === e.madre_id ? "selected" : ""}>${e.madre_id ? "Debajo de " : ""}${esc(m.nombre)}</option>`).join("")}</select>`;
         const borrar = hijas.length
           ? `<span class="small faint" title="Primero borre sus subetiquetas o cámbielas de madre">Tiene ${hijas.length} subetiqueta${hijas.length === 1 ? "" : "s"}: no se borra</span>`
@@ -2072,20 +2081,22 @@ async function confGeneral() {
       return;
     }
     const n = (id) => Number($(id).value);
-    c.correo.meses_primera_descarga = n("g-meses");
-    c.correo.minutos_entre_revisiones = n("g-min");
-    c.correo.cuentas_a_la_vez = n("g-vez");
-    c.correo.palabras_p1 = deLineas($("g-p1").value);
-    c.correo.palabras_p2 = deLineas($("g-p2").value);
-    c.correo.microsoft.client_id = $("g-cid").value.trim();
-    c.correo.microsoft.inquilino = $("g-inq").value;
-    c.organizacion.nombre = $("g-org").value.trim();
-    c.respaldo.hora = n("g-hora");
-    c.respaldo.conservar = n("g-res");
-    c.registro.conservar = n("g-reg");
+    const poner = (x) => {
+      x.correo.meses_primera_descarga = n("g-meses");
+      x.correo.minutos_entre_revisiones = n("g-min");
+      x.correo.cuentas_a_la_vez = n("g-vez");
+      x.correo.palabras_p1 = deLineas($("g-p1").value);
+      x.correo.palabras_p2 = deLineas($("g-p2").value);
+      x.correo.microsoft.client_id = $("g-cid").value.trim();
+      x.correo.microsoft.inquilino = $("g-inq").value;
+      x.organizacion.nombre = $("g-org").value.trim();
+      x.respaldo.hora = n("g-hora");
+      x.respaldo.conservar = n("g-res");
+      x.registro.conservar = n("g-reg");
+    };
     $("g-guardar").disabled = true;
     try {
-      await pedir("guardar_config", { config: c });
+      await guardarConfig(poner);
     } catch (e) {
       fallo(e);
       $("g-guardar").disabled = false;

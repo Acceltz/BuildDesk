@@ -1,6 +1,6 @@
 // Panel de Claude de cada chat (paso 4.5d; desde el paso 4.5i conversa con el Claude de la etiqueta del chat o con
 // el principal) y la sección «Claude» (abajo): la conversación guardada, lo que va haciendo Claude, la nota «Cómo le
-// hablo y qué le puedo contar», las alertas de órdenes a la IA, y «Buscar Claude Code…» en Configuración. Va
+// hablo y qué le puedo contar», las alertas de órdenes a la IA, y «Buscar Claude Code…» en Sistema. Va
 // después de app.js (usa sus funciones).
 "use strict";
 
@@ -148,7 +148,7 @@ function avisoAlertas(conv, chat, alertas) {
   });
 }
 
-// Configuración → Claude: dónde está Claude Code y «Buscar Claude Code…» si no se encuentra.
+// Sistema › Claude: dónde está Claude Code y «Buscar Claude Code…» si no se encuentra.
 async function cardProgramaClaude(c) {
   let ruta = "";
   let error = "";
@@ -178,9 +178,8 @@ async function cardProgramaClaude(c) {
       const r = await pedir("buscar_claude");
       if (!r) return;
       const [archivo, version] = r;
-      c.claude.programa = archivo;
       aviso(`Claude Code ${version}: guardado. BuildDesk se reabre.`);
-      await pedir("guardar_config", { config: c });
+      await guardarConfig((x) => (x.claude.programa = archivo)); // app.js
     } catch (e) {
       fallo(e);
     }
@@ -310,7 +309,7 @@ async function verClaude() {
   subtitulo(`Hoy: ${c.hoy} consultas`);
   if (!s.prendido) {
     $("vista").innerHTML = `<div class="card">${vacio("claude", "Claude todavía no puede leer", "Para conversar con Claude sobre lo de trabajo, préndalo en Sistema › Claude.")}<div class="row" style="justify-content:center;padding-bottom:20px"><button class="btn primary" id="cf-conf">Ir a Sistema</button></div></div>`;
-    $("cf-conf").addEventListener("click", () => ((estado.conf = "claude"), ir("configuracion")));
+    $("cf-conf").addEventListener("click", () => irSistema("claude"));
     return;
   }
   // Versión 3.4: junto a «Claude para esta etiqueta», el Vigilante de esa etiqueta (lee lo nuevo y propone respuestas).
@@ -553,10 +552,7 @@ async function pintarPendientes(caja, volver) {
   caja.querySelectorAll("[data-pend]").forEach((b) =>
     b.addEventListener("click", async () => {
       const { pend, id } = b.dataset;
-      if (pend === "chat") {
-        Object.assign(estado.whatsapp, { marca: "", etiqueta: "", buscar: "", sel: id, hasta: null });
-        return ir("whatsapp");
-      }
+      if (pend === "chat") return irAlChat(id);
       if (pend === "etiqueta") {
         fija().sel = id;
         return ir("claude");

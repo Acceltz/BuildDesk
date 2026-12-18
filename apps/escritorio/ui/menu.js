@@ -205,7 +205,7 @@ function itemsChat(c) {
 }
 
 function itemsTipoChat(c) {
-  const personal = estado.etiquetas.find((e) => e.nombre.toLowerCase() === "personal");
+  const personal = estado.etiquetas.find((e) => esPersonal(e.nombre));
   const marca = (m) => (c.marca === m ? "✓" : "");
   return [
     {

@@ -5,7 +5,7 @@
 // el panel de Claude de ese chat de siempre (solo lo preguntado desde ese chat, «Para:», «Enviar» con confirmación
 // y «Abrir en terminal»: pintarClaude en app.js). En la sección Claude no se muestra: allí la conversación está al
 // centro. Versión 3.8 (el usuario: «solo quítalo de configuración, no es su pestaña para aparecer»): tampoco en
-// Configuración; allí el botón «Claude» de arriba se oculta y Ctrl+J no hace nada, y la barra sigue como estaba
+// Sistema; allí el botón «Claude» de arriba se oculta y Ctrl+J no hace nada, y la barra sigue como estaba
 // (abierta o cerrada) al volver a otra sección.
 
 const barraGuardada = "builddesk.barra-claude";
@@ -61,7 +61,7 @@ async function pintarBarraOrquestador(caja) {
     caja.innerHTML = `<div class="claude-panel" style="display:flex"><div class="cl-cab">${ico("claude")}<b>Claude</b><span class="grow"></span><button class="btn sm fantasma" id="bc-cerrar" title="Cerrar (Ctrl+J)">×</button></div>
       <div class="cl-cuerpo">${vacio("claude", "Claude todavía no puede leer", "Para conversar con Claude sobre lo de trabajo, préndalo en Sistema › Claude.")}<div class="row" style="justify-content:center"><button class="btn primary" id="bc-conf">Ir a Sistema</button></div></div></div>`;
     $("bc-cerrar").addEventListener("click", alternarBarra);
-    $("bc-conf").addEventListener("click", () => ((estado.conf = "claude"), ir("configuracion")));
+    $("bc-conf").addEventListener("click", () => irSistema("claude"));
     return;
   }
   const f = fija(); // claude.js: la misma conversación que la sección Claude

@@ -1,6 +1,6 @@
-// Versión 3.1, Configuración → Exportar: la copia completa para pasar BuildDesk a otro PC (o a otra cuenta de
-// Windows) y que quede igual y enlazado, y cargar una. Usa lo de app.js (pedir, esc, $, conConfirmacion, fallo) y de
-// espacio.js (tamanoGrande).
+// Versión 3.1, Sistema › Exportar: la copia completa para pasar BuildDesk a otro PC (o a otra cuenta de
+// Windows) y que quede igual y enlazado, y cargar una. Usa lo de app.js (pedir, esc, $, conConfirmacion, fallo,
+// tamano).
 "use strict";
 
 const textoCopia = {
@@ -31,7 +31,7 @@ function seguirCopia(caja) {
   const pintar = async () => {
     const a = await pedir("copia_avance").catch(() => null);
     if (!a || !caja.isConnected) return;
-    const parte = a.total ? `${tamanoGrande(a.hecho)} de ${tamanoGrande(a.total)}` : "";
+    const parte = a.total ? `${tamano(a.hecho)} de ${tamano(a.total)}` : "";
     caja.innerHTML = `<div class="small">${esc(a.fase || "Empezando…")} ${esc(parte)}</div>${a.total ? `<div class="barra mt" style="width:${Math.min(100, Math.round((100 * a.hecho) / Math.max(1, a.total)))}%"></div>` : ""}`;
   };
   pintar();
@@ -72,7 +72,7 @@ async function pintarCopia() {
       const r = await pedir("copia_exportar", { destino });
       parar();
       res.innerHTML = r.copia
-        ? `<div class="info">Copia completa lista en ${esc(r.copia.archivo)} (${tamanoGrande(r.copia.tamano)}: ${r.copia.correos} correos, ${r.copia.chats} chats, ${r.copia.archivos} archivos). <b>${esc(textoCopia.claves)}</b></div>`
+        ? `<div class="info">Copia completa lista en ${esc(r.copia.archivo)} (${tamano(r.copia.tamano)}: ${r.copia.correos} correos, ${r.copia.chats} chats, ${r.copia.archivos} archivos). <b>${esc(textoCopia.claves)}</b></div>`
         : `<div class="error">No se pudo hacer la copia: ${esc(r.error)}</div>`;
       if (r.servicio) servicioParado(res, r.servicio);
       b.disabled = false;
@@ -94,7 +94,7 @@ async function pintarCopia() {
       res.innerHTML = `<div class="error">${esc(e)}</div>`;
       return;
     }
-    const trae = `${v.correos} correos de ${v.cuentas_correo} cuenta(s), ${v.chats} chats con ${v.mensajes} mensajes, ${v.archivos} archivos (${tamanoGrande(v.bytes)}), ${v.claves} clave(s) y ${v.sesiones} número(s) de WhatsApp vinculados`;
+    const trae = `${v.correos} correos de ${v.cuentas_correo} cuenta(s), ${v.chats} chats con ${v.mensajes} mensajes, ${v.archivos} archivos (${tamano(v.bytes)}), ${v.claves} clave(s) y ${v.sesiones} número(s) de WhatsApp vinculados`;
     res.innerHTML = `
       <div class="card" style="background:transparent">
         <div><b>Copia del ${esc(v.hecha)}</b> <span class="small faint">(BuildDesk ${esc(v.programa)})</span></div>

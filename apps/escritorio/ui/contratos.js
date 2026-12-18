@@ -133,7 +133,7 @@ async function abrirFichaContrato(codigo) {
   caja.querySelectorAll("[data-chat]").forEach((el) =>
     el.addEventListener("click", () => {
       cerrarCajon();
-      abrirChatHoy(chats[el.dataset.chat].id); // hoy.js
+      irAlChat(chats[el.dataset.chat].id); // app.js
     })
   );
   caja.querySelectorAll("[data-quitar-regla]").forEach((b) =>

@@ -1,7 +1,7 @@
 // Versión 0.4.0: Sistema (la Configuración de antes) en pestañas, como en el prototipo del usuario (solo el diseño).
 // Cada pestaña es una vista del marco (marco.js, agregarPestana) y junta una o varias «partes» de las de siempre
 // (confCuentas, confWhatsapp…, que pintan en #conf); si son varias, van en píldoras arriba. `estado.conf` sigue siendo
-// la parte que se ve, así que todo enlace de antes (estado.conf = "envio"; ir("configuracion")) lleva a su pestaña.
+// la parte que se ve: irSistema("envio") lleva a la pestaña de esa parte.
 // Lo que el prototipo tiene y BuildDesk todavía no (usuarios y permisos, costos y plazos) dice «En construcción».
 // Auditoría muestra lo que BuildDesk ya anota (datos::auditoria). Va después de app.js y antes de los archivos de las
 // partes (respaldos.js, espacio.js…): solo declara; las partes se llaman cuando se abre la pestaña.
@@ -53,28 +53,27 @@ const partesSistema = {
   exportar: () => confExportar(),
 };
 
+// Abre la parte de Sistema que se pide (una clave de `secciones`) en su pestaña; sin parte, la última que se vio.
+function irSistema(parte) {
+  if (parte) estado.conf = parte;
+  return ir("configuracion");
+}
+
 // La pestaña de una parte (vacía o desconocida: la primera).
 const pestanaDeParte = (parte) => (PESTANAS_SISTEMA.find(([, , partes]) => partes?.some(([k]) => k === parte)) || PESTANAS_SISTEMA[0])[0];
 
 // ¿Se está mirando Sistema? (la barra de Claude no sale en Sistema, como antes en Configuración).
-const enSistema = () => estado.vista === "configuracion" || seccionDe(estado.vista)?.id === "sistema";
+const enSistema = () => seccionDe(estado.vista)?.id === "sistema";
 
 // Las pestañas en el marco, en lugar de la «Configuración» de antes. ir("configuracion"), ir("sistema") e
 // ir("config") van a la pestaña de la parte que dice estado.conf (marco.js mira ALIAS_VISTA al entrar a ir()).
 (() => {
-  const s = SECCIONES.find((x) => x.id === "sistema");
-  s.pestanas.length = 0;
   for (const [vista, nombre, partes] of PESTANAS_SISTEMA) {
     const fn = partes ? () => verPestanaSistema(vista) : vista === "sis-auditoria" ? verAuditoria : verEnConstruccion;
     agregarPestana("sistema", vista, nombre, fn);
   }
   for (const nombre of ["configuracion", "sistema", "config"]) Object.defineProperty(ALIAS_VISTA, nombre, { get: () => pestanaDeParte(estado.conf), enumerable: true, configurable: true });
 })();
-
-// Por si algo llama a la vista «configuracion» sin pasar por ir(): la pestaña de la parte.
-function verConfiguracion() {
-  return ir(pestanaDeParte(estado.conf));
-}
 
 // Una pestaña con sus partes: las píldoras (si son varias) y la parte que se ve, en #conf como siempre.
 async function verPestanaSistema(vista) {

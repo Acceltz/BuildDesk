@@ -1,4 +1,4 @@
-// Configuración → Respaldos (paso 4.4c): los respaldos guardados, «Recuperar este» y la copia a otro disco.
+// Sistema › Respaldos (paso 4.4c): los respaldos guardados, «Recuperar este» y la copia a otro disco.
 // Usa lo de app.js (pedir, esc, $, conConfirmacion, tamano, fallo, aviso).
 "use strict";
 
@@ -61,9 +61,9 @@ async function confRespaldos() {
     })
   );
   $("r-guardar").addEventListener("click", async () => {
-    c.respaldo.copia_externa = $("r-carpeta").value.trim();
+    const carpeta = $("r-carpeta").value.trim();
     try {
-      await pedir("guardar_config", { config: c });
+      await guardarConfig((x) => (x.respaldo.copia_externa = carpeta)); // app.js
     } catch (e) {
       fallo(e);
     }

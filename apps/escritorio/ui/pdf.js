@@ -71,6 +71,6 @@ function pdfListo(e, res) {
   else if (!abierto) cajon("PDF listo", html);
   else return aviso(`PDF listo: quedó en «${e.ruta}».`);
   // En el visor de BuildDesk (visor.js), que también ofrece «Abrir con Windows»; o con Windows, si así se escogió en
-  // Configuración.
+  // Sistema.
   $("pdf-abrir").addEventListener("click", () => verArchivo([e.ruta], 0));
 }

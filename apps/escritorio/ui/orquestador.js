@@ -198,7 +198,7 @@ async function pintarOtra(clave) {
   }
 }
 
-// ------------------------------------------------------------------ Configuración → Claude: el modelo de cada uso
+// ------------------------------------------------------------------ Sistema › Claude: el modelo de cada uso
 // Se guarda en config.toml ([claude.modelos]); «El de Claude Code» no pasa --model (el que tenga escogido Claude
 // Code). Los de fábrica son los de antes: el Vigilante lee con Haiku y escribe con Opus; lo demás, el de Claude Code.
 

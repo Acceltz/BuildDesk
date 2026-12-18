@@ -2,7 +2,7 @@
 // depuración USB y la copia cifrada, y el estado de la conexión (buscando / esperando que acepte / conectado).
 // Mientras el cajón está abierto pregunta cada segundo cómo va. Cerrar el cajón no desconecta.
 // Abrir la copia y escoger los chats (del cable o de una carpeta copiada a mano) es `escogerChatsCelular()` de celular.js.
-// Usa lo de app.js (pedir, esc, $, cajon, fallo, I, ico) y tamanoGrande de espacio.js.
+// Usa lo de app.js (pedir, esc, $, cajon, fallo, I, ico) y tamano.
 "use strict";
 
 // El icono del botón: un celular.
@@ -25,7 +25,7 @@ function pintarCable(e) {
   if (e.fase === "conectado" && e.copia) {
     const c = e.copia.cifrada;
     copia = c
-      ? `<div class="info mt">Está la copia cifrada de WhatsApp (${esc(tamanoGrande(c.tamano))}, del ${esc(fechaCable(c.fecha))}). Si quiere lo más reciente, haga una copia ahora en WhatsApp (paso 2) y toque «Revisar otra vez».</div>`
+      ? `<div class="info mt">Está la copia cifrada de WhatsApp (${esc(tamano(c.tamano))}, del ${esc(fechaCable(c.fecha))}). Si quiere lo más reciente, haga una copia ahora en WhatsApp (paso 2) y toque «Revisar otra vez».</div>`
       : `<div class="nota mt">${e.copia.otras ? "WhatsApp tiene copias en el celular, pero no la <b>cifrada de extremo a extremo</b>: BuildDesk no las puede abrir." : "No hay ninguna copia de WhatsApp en el celular."} Haga el paso 2 y toque «Revisar otra vez».</div>`;
     copia += `<div class="row mt"><button class="btn sm" id="cb-revisar">Revisar otra vez</button><span class="grow"></span>${
       c ? `<button class="btn primary" id="cb-seguir">Seguir: escoger los chats</button>` : ""
@@ -34,7 +34,7 @@ function pintarCable(e) {
   const a = e.avance;
   const avance =
     e.fase === "conectado" && a && a.hecho < a.total
-      ? `<div class="mt small">Trayendo ${esc(a.archivo.split("/").pop())}: ${esc(tamanoGrande(a.hecho))} de ${esc(tamanoGrande(a.total))}<div class="barra" style="width:${Math.round((100 * a.hecho) / Math.max(1, a.total))}%"></div></div>`
+      ? `<div class="mt small">Trayendo ${esc(a.archivo.split("/").pop())}: ${esc(tamano(a.hecho))} de ${esc(tamano(a.total))}<div class="barra" style="width:${Math.round((100 * a.hecho) / Math.max(1, a.total))}%"></div></div>`
       : "";
   const firma = JSON.stringify(e);
   if (caja.dataset.firma === firma) return true;
