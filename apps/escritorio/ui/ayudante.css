@@ -58,7 +58,7 @@
    después de entrar, cambiar de pestaña, «Otro consejo» o despertar (ayudante.js); después, quieto en el aire.
    Todas las piezas saltan juntas (steps(4) en cada mitad y esperas de 0,65 o 1,3 s, múltiplos de un salto).
    Medido por CDP con la ventana visible en una pantalla de 144 Hz: suave (sin steps) la tarjeta de video y la
-   pantalla gastaban 6,6-7,9 % de un núcleo; a saltos juntos, 4,3-6,5 % (decisiones-v42-ayudante, n.º 4). */
+   pantalla gastaban 6,6-7,9 % de un núcleo; a saltos juntos, 4,3-6,5 % (08-decisiones, n.º 752). */
 #ayudante.vivo.flota .ay-flota{animation:ay-flota 2.6s steps(4,end) infinite}
 #ayudante.vivo.flota .ay-sombra{animation:ay-sombra 2.6s steps(4,end) infinite}
 #ayudante.vivo.flota .ay-pata{animation:ay-pata 2.6s steps(4,end) infinite}

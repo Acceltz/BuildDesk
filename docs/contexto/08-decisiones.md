@@ -859,9 +859,9 @@ El usuario: «sigue con el paso 4, probaremos los whatsapp y los correos con la 
     servicio paró vivo y con su respaldo. Al reabrir espera hasta 180 s el candado sin trabar la ventana; la app
     guarda el candado toda su vida (un servicio caído no deja abrir un segundo escritor). Al cerrar sesión o apagar
     espera hasta 90 s el respaldo final. Claude corre en un trabajo de Windows que muere con la app. Servicio caído →
-    franja roja. Ventana al tamaño del monitor (mínimo 960×540); F5 y Ctrl+R no recargan; Esc no cierra un correo a
-    medio escribir. El cambio de cuenta de Windows de las 10:56 no se pudo reproducir: con el registro nuevo, la
-    próxima vez queda el porqué.
+    franja roja. Ventana al tamaño del monitor (mínimo 960×540; al día: 800×440, n.º 764); F5 y Ctrl+R no
+    recargan; Esc no cierra un correo a medio escribir. El cambio de cuenta de Windows de las 10:56 no se pudo
+    reproducir: con el registro nuevo, la próxima vez queda el porqué.
 160. **Versión 1, Claude con herramientas** (4.5d; corrige la n.º 154 en un punto): conversaciones por chat en la base
     (migración 0015) y `--resume`. Charla del panel: Read, Glob, Grep, WebSearch, WebFetch, Write, Edit y el
     conector; sin consola ni NotebookEdit; `dontAsk`; escribe SOLO en `datos\claude` y en las carpetas de
@@ -4724,4 +4724,409 @@ el usuario decidió (3.1-3.5 y 3.7 del informe). Sin migración.
     | WhatsApp + datos | 5,97 s · 9,9 % · 3495 | 0,30 s · 0,5 % · 29 |
 
     Probado además por CDP: con «datos nuevos» y nada distinto, la lista de chats no se repinta; con un nombre de chat
-    cambiado en la base, sí, y el chat abierto sigue abierto.
+    cambiado en la base, sí, y el chat abierto sigue abierto. (Al día: minimizada también cuenta como oculta, para
+    todo, con `ventanaOculta()`, n.º 756.)
+
+## 2026-12-18 · Versión 0.4.2: clave, actualización sola, ayudante de Sistema y márgenes
+
+### 0.4.2: Clave para abrir (paso 4.8)
+
+Lo decidido por el usuario (2026-12-18): la clave se pide **solo al abrir** (sin bloqueo por inactividad) y, si la
+olvida, **se recupera con Windows** (la clave protege la pantalla y no cifra los datos).
+
+712. *Versión 0.4.2, clave.* **La clave protege la pantalla, no cifra.** Los datos (`tablero.db`, archivos, respaldos)
+    quedan como estaban: si se olvida la clave no se pierde nada, porque se cambia confirmando con Windows. Quien tenga
+    acceso a la cuenta de Windows y a la carpeta `datos` puede leer la base con otro programa, como antes: la clave
+    cuida lo que se ve al abrir BuildDesk, que es lo que pidió el usuario.
+
+713. *Versión 0.4.2, clave.* **Dónde se guarda: en la base, tabla `clave_abrir` (migración 0041), no en `config.toml`.**
+    Una fila por organización con la huella, los intentos fallidos, si ya se preguntó y el «reabrir sin pedir». Por qué
+    la base: `config.toml` lo guarda la pantalla entera con «Guardar» (la huella pasaría por la pantalla y una copia
+    vieja la pisaría); la base ya tiene sus respaldos y su migración probada. Consecuencia: recuperar un respaldo o
+    cargar una copia completa trae la clave que tenía esa base (si no se acuerda de ella, se recupera con Windows).
+
+714. *Versión 0.4.2, clave.* **Solo la huella, nunca la clave:** argon2id con sal al azar y los valores de fábrica de la
+    librería `argon2` (RustCrypto), guardada en el formato PHC (`$argon2id$v=19$m=…,t=…,p=…$sal$huella`). Con los
+    parámetros dentro de la huella, si algún día se endurecen, las claves viejas se siguen verificando. La clave escrita
+    se borra de la memoria al terminar (`Zeroizing`). Al menos 4 letras o números (es para la pantalla; el usuario la
+    escoge).
+
+715. *Versión 0.4.2, clave.* **El bloqueo está en Rust, en un solo sitio.** Todos los comandos de la pantalla se
+    registran dentro de `con_clave(generate_handler![…])`, que antes de cada comando llama a `clave::revisar`: sin la
+    clave escrita responde «Bloqueado» y el comando ni se ejecuta. Solo `clave_estado`, `clave_abrir` y
+    `clave_con_windows` funcionan sin ella (`clave::SIN_CLAVE`). Un comando nuevo queda bloqueado solo, sin hacer nada.
+    La prueba `todo_comando_registrado_pasa_por_la_revision_de_la_clave` lee la lista de `main.rs` y falla si hay otra
+    lista, otro `invoke_handler`, o si alguno fuera de los tres funciona sin la clave.
+
+716. *Versión 0.4.2, clave.* **Las fotos y adjuntos tampoco sin la clave.** La pantalla ve las fotos de WhatsApp, los
+    adjuntos, los PDF de `exportes` y lo sacado de un .zip por el protocolo `asset:`; esas carpetas se le abren solo con
+    la clave escrita (`permitir_archivos`, antes en `arrancar_con`). Sin clave puesta se abren al abrir, como antes.
+
+717. *Versión 0.4.2, clave.* **Dos páginas: `clave.html` primero.** La ventana abre `clave.html` (con `app.css` y
+    `clave.css`): mientras abre la carpeta dice «Abriendo BuildDesk…» como antes; si hay clave, muestra solo «BuildDesk
+    · Escriba su clave» y el enlace «¿Olvidó la clave? Confirmar con Windows»; con la clave buena (o sin clave) pasa a
+    `index.html`. Así la pantalla de siempre ni arranca sin la clave (nada de pedidos que fallan ni contadores).
+    `index.html` lleva antes que todo `guardia.js`: si se abre sin la clave, vuelve a `clave.html`. El título de la
+    ventana sigue siendo «BuildDesk» (no cambia con nada).
+
+718. *Versión 0.4.2, clave.* **Intentos fallidos:** después de 5 seguidos hay que esperar 30 s; cada intento equivocado
+    más dobla la espera (60 s, 2 min…, hasta una hora). Durante la espera ni la clave buena entra, y los intentos van de
+    a uno (dos a la vez no se saltan la cuenta). La cuenta está en la base: cerrar y abrir BuildDesk no la borra.
+    Acertar o confirmar con Windows la deja en cero. Al llegar a 5 queda anotado en Sistema › Registro.
+
+719. *Versión 0.4.2, clave.* **El servicio sigue igual sin la clave.** El correo y WhatsApp arrancan al abrir aunque
+    falte la clave (no se pierde nada de lo que llega). Mientras falta, **todo aviso de Windows** (de WhatsApp, del
+    correo y de los borradores del Vigilante) sale solo como «BuildDesk · Llegó algo nuevo», sin foto, sin chat, sin
+    quién y sin texto. Se hace en `avisos::mostrar_con`, por donde pasan todos (`clave::aviso`).
+
+720. *Versión 0.4.2, clave.* **Recuperar con Windows.** «Confirmar con Windows» usa Windows Hello
+    (`UserConsentVerifier`, con la ventana de BuildDesk como dueña: PIN, huella o cara). Si Hello no está configurado,
+    el cuadro de Windows para la clave de la cuenta (`CredUIPromptForWindowsCredentialsW`, solo con la cuenta de ahora),
+    que se valida con `LogonUserW` y se revisa que sea **la misma cuenta de Windows** que tiene abierto BuildDesk (por
+    su SID). Si Windows confirma, entra y pide una clave nueva, con «Quitar la clave» como opción; los intentos vuelven
+    a cero y queda anotado. La confirmación vale 10 minutos y una sola vez.
+
+721. *Versión 0.4.2, clave.* **BuildDesk nunca guarda la clave de Windows.** Con Hello no la ve nunca. En el camino de
+    CredUI Windows se la entrega al programa para validarla: el búfer con la clave y el paquete que entregó Windows se
+    borran de la memoria enseguida (zeroize) y se libera; nunca se anota ni se guarda.
+
+722. *Versión 0.4.2, clave.* **La llamada a Windows va detrás de un trait** (`clave::ConWindows`): las pruebas usan uno
+    de mentira (que dice sí o no). El de verdad (`clave/con_windows.rs`) **no se puede probar solo: lo prueba el usuario
+    a mano.**
+
+723. *Versión 0.4.2, clave.* **Sistema › Usuarios y permisos** deja de ser «En construcción» para «Clave para abrir»:
+    poner la clave (dos veces), cambiarla (pide la de ahora, o «¿Olvidó la clave? Confirmar con Windows») y quitarla
+    (pide la de ahora o «Quitar confirmando con Windows»). Lo demás de la pestaña sigue «En construcción». Poner,
+    cambiar, quitar y confirmar con Windows quedan en Sistema › Registro.
+
+724. *Versión 0.4.2, clave.* **La primera vez sin clave**, al abrir la 0.4.2 sale una vez «Ponga una clave para abrir
+    BuildDesk», con «Ponerla ahora» y «Ahora no». Con «Ahora no» (o al ponerla) no vuelve a salir
+    (`clave_abrir.preguntada`).
+
+725. *Versión 0.4.2, clave.* **Al reabrirse sola no la pide otra vez.** «Guardar y reabrir» de Sistema y «Actualizar»
+    (modo «avisar») reinician BuildDesk: con la clave ya escrita dejan anotado `reabrir_hasta` (10 minutos, porque antes
+    de reabrir se hace el respaldo final) y al abrir no la pide, una sola vez (la marca se gasta al abrir). Si en el
+    modo «se actualiza solo» la versión nueva se pone al cerrar, no se reabre: la próxima vez que se abra, sí la pide.
+    Recuperar un respaldo o cargar una copia completa (cambian la base) sí la piden. Si el reabrir fallara, quien abra
+    BuildDesk en esos 10 minutos entra sin clave: es el precio de no pedirla dos veces seguidas.
+
+726. *Versión 0.4.2, clave.* **Juntado con «actualizar».** Sus 4 comandos (`actualizar_estado`, `actualizar_buscar`,
+    `actualizar_modo`, `actualizar_ahora`) van dentro de `con_clave`: ninguno funciona sin la clave. La búsqueda de
+    versión nueva corre igual con la pantalla de clave (no muestra nada); la franja «Hay una versión nueva» está en
+    `actualizar.js`, que solo carga `index.html`, o sea después de la clave. `cerrar()` no mira la clave: al cerrar con
+    BuildDesk bloqueado igual se hace el respaldo final y se pone la versión pendiente.
+
+727. *Versión 0.4.2, clave.* **La consola y el conector de Claude no piden clave.** `builddesk-consola.exe` (y su `mcp`,
+    el conector «builddesk») los usa Claude, no la pantalla: no tienen dónde escribirla, y si la pidieran Claude dejaría
+    de funcionar. Ya tienen sus propios límites (las vistas `claude_correos` y `claude_chats`, `[claude] leer`), y quien
+    los corre ya está en la cuenta de Windows del usuario, que es lo mismo que hace falta para recuperar la clave.
+
+728. *Versión 0.4.2, clave.* **Ventanas.** Ninguna ventana de cmd. Los cuadros de Windows Hello o de la clave de Windows
+    son ventanas del sistema que aparecen solo al tocar «Confirmar con Windows» (ventana pedida, marcada en el código);
+    no son programas externos, así que `sin_ventanas` no cambia.
+
+### 0.4.2: Pedidos del usuario juntados en esta rama (commits del coordinador)
+
+729. *Versión 0.4.2, pedido del usuario.* **El resumen del día corta los títulos largos.** Pedido del usuario: «el texto
+    se sale del recuadro». El título largo de un correo o chat se corta con «…» y no se sale del recuadro (`resumen.js`,
+    `app.css`; 45c0502).
+
+730. *Versión 0.4.2, pedido del usuario.* **«Sistema» del menú con letras anaranjadas.** Pedido del usuario: «al boton
+    de sistema ponle letras anaranjadas como el color de claude» (`app.css`; 44a3227).
+
+731. *Versión 0.4.2, pedido del usuario.* **En la sección Claude el botón de arriba dice «Continuar en terminal».**
+    Pedido del usuario: «en la pestaña de claude aparece arriba un boton de continar en claude, haz que diga continuar
+    en terminal». Abre la conversación en la terminal (`index.html` y `marco.js`: `ponerSeguir`, `seguirOTerminal`;
+    779a6c1).
+
+732. *Versión 0.4.2, pedido del usuario.* **La pestaña «Auditoría» de Sistema se llama «Registro».** Pedido del usuario:
+    «la pestaña de auditoria nombrala "Registro"». Por dentro sigue `sis-auditoria`, la tabla `auditoria` y el comando
+    `auditoria` (b634cdf). Los textos dicen «Sistema › Registro».
+
+### 0.4.2: Actualizarse solo desde GitHub (paso 4.9)
+
+Lo pidió el usuario (2026-12-18): «se actualiza solo pero hay un botón en configuración para avisar y yo tocar
+actualizar».
+
+733. *Versión 0.4.2, actualizar.* **De fábrica se actualiza solo; en Sistema › Cuentas › General (bloque
+    «Actualizaciones») se puede cambiar a «Avisar y yo toco Actualizar».** Se guarda en `config.toml` como `[actualizar]
+    modo = "solo" | "avisar"`. Un modo raro escrito a mano vale «solo». Por qué: es lo que pidió el usuario; quien no
+    sabe de programas recibe los arreglos sin hacer nada.
+
+734. *Versión 0.4.2, actualizar.* **El modo se guarda sin reabrir BuildDesk** (`Config::guardar_actualizar`, que lee
+    config.toml y cambia solo esa línea, como el horario del envío o los modelos de Claude). Por qué: `guardarConfig`
+    reabre BuildDesk y cambiar este ajuste no lo necesita; igual no pisa ningún otro ajuste porque lee el archivo antes
+    de guardar.
+
+735. *Versión 0.4.2, actualizar.* **Cuándo se revisa:** a los 2 minutos de abrir BuildDesk y luego cada 6 horas, más el
+    botón «Buscar ahora». Se pide `https://github.com/Acceltz/BuildDesk/releases/latest/download/latest.json` (la última
+    versión publicada). Sin internet, con el repositorio todavía privado (GitHub responde 404) o con cualquier otro
+    problema, falla callado: una línea en `registro\app.log`, el porqué en Sistema, y se intenta la vez siguiente. Por
+    qué: así no hace ruido al abrir y no gasta internet de más.
+
+736. *Versión 0.4.2, actualizar.* **Firma propia, sin certificado de pago:** cada versión lleva una firma Ed25519 sobre
+    «BuildDesk, la versión, el sha256 del zip y las notas». La llave **pública** va dentro del programa
+    (`apps/escritorio/llave-actualizar.pub`); la **privada** nunca va al repositorio: la crea una vez
+    `tools/llave_actualizar.py` en `local\llaves\` (la carpeta `local` está fuera de git). En el programa se revisa con
+    `ed25519-dalek` (Rust puro, BSD-3); al publicar se firma con Ed25519 en Python puro (la implementación de referencia
+    del RFC 8032), sin instalar nada. Por qué: un certificado de Windows cuesta cada año; la firma propia protege lo
+    mismo para la actualización (nadie que no tenga la llave puede hacer pasar un programa por BuildDesk, aunque tome el
+    repositorio o la descarga). Como la firma cubre también la versión y las notas, nadie puede servir un zip viejo como
+    si fuera nuevo ni cambiar lo que dicen las notas.
+
+737. *Versión 0.4.2, actualizar.* **Si se pierde la llave privada, las copias instaladas ya no aceptan actualizaciones**
+    hasta que se instale a mano (bajando el zip y cambiando los dos .exe) una versión que traiga la llave nueva. Por eso
+    el usuario debe guardar una copia aparte de `local\llaves\actualizar.llave` (por ejemplo en una USB guardada). El
+    script no reemplaza una llave que ya existe.
+
+738. *Versión 0.4.2, actualizar.* **Qué se acepta:** solo una versión mayor que la instalada (nunca igual ni menor), con
+    firma válida, con el zip por https (http solo hacia este mismo PC, para las pruebas), del sha256 firmado y con los
+    dos programas (`BuildDesk.exe` y `builddesk-consola.exe`) en su raíz. La firma se revisa antes de bajar nada; con
+    otro sha256 o un zip sin los dos programas se borra lo bajado y se anota el porqué. Hay topes (256 KB la
+    descripción, 600 MB el zip) para que nada de internet llene el disco.
+
+739. *Versión 0.4.2, actualizar.* **Dónde se baja:** en `datos\temporal\actualizar` (nunca en el temporal de Windows).
+    El zip se guarda hasta que la versión se pone (si BuildDesk se reabre antes, no se vuelve a bajar: se revisa otra
+    vez y se usa); los dos programas se sacan a `datos\temporal\actualizar\<versión>`. Lo de versiones anteriores se
+    borra. Como la limpieza de `datos\temporal` borra lo de más de un día, si pasa más de un día sin cerrar la versión
+    se baja otra vez.
+
+740. *Versión 0.4.2, actualizar.* **Cómo se pone (modo «solo»): al cerrar BuildDesk.** Primero se decide, con la base
+    abierta, si toca (hay una versión lista y la cola de envío no está ocupada); luego se detiene el servicio como
+    siempre, que deja su respaldo final de la base (`nucleo::respaldo`). Solo si el servicio se cerró bien **y** quedó
+    ese respaldo hecho al cerrar, se cambian los programas: los nuevos se copian al lado como `.nuevo`, los que están en
+    uso se cambian de nombre a `.viejo` (Windows deja cambiar el nombre de un .exe abierto, también
+    `builddesk-consola.exe` si lo tiene abierto Claude Desktop como conector) y los nuevos quedan en su sitio. Al abrir
+    la vez siguiente se borran los `.viejo` (si uno sigue abierto, se deja para la próxima; el siguiente se llama
+    `.2.viejo`). No se vuelve a abrir solo: el usuario lo cerró.
+
+741. *Versión 0.4.2, actualizar.* **Nunca un BuildDesk a medias:** si algo falla en cualquiera de los pasos, se deshace
+    lo hecho en orden inverso y quedan los programas de antes; se anota y se intenta al cerrar la vez siguiente. Los
+    datos (`datos\`: base, claves, WhatsApp vinculado, cuentas de correo) no se tocan nunca; el conector de Claude sigue
+    en el mismo sitio y con el mismo nombre.
+
+742. *Versión 0.4.2, actualizar.* **Modo «avisar»:** al encontrar una versión, arriba aparece «Hay una versión nueva
+    (X.Y.Z)» con «Qué trae» (las notas), «Actualizar» y «Ahora no» (la esconde hasta que llegue otra versión). En
+    Sistema › Cuentas › General (bloque «Actualizaciones») también está el botón. Al tocarlo, BuildDesk se cierra en
+    orden (como al salir), pone la versión y se vuelve a abrir solo, sin ventana de cmd (`CREATE_NO_WINDOW`). Si no se
+    pudo poner, se vuelve a abrir el de antes. En modo «avisar» nunca se pone sola al cerrar.
+
+743. *Versión 0.4.2, actualizar.* **No se interrumpe el envío:** si la cola de envío está mandando un mensaje o hay un
+    «¿Salió?» sin responder, la versión no se pone (al cerrar, se deja para la próxima vez y Sistema dice por qué). Con
+    «Actualizar», si se está enviando, se espera hasta 3 minutos a que salga; con un «¿Salió?» sin responder se le pide
+    responderlo primero.
+
+744. *Versión 0.4.2, actualizar.* **Las migraciones** de la versión nueva corren solas al abrirla, como siempre (con su
+    respaldo «antes-de-actualizar» de la base).
+
+745. *Versión 0.4.2, actualizar.* **Notas de la versión:** `tools/publicar.py` las toma de la columna «Qué» de la fila
+    de esa versión en la tabla del `00-LEEME-PRIMERO.md` (sin negritas, código ni números de decisión). Sin esa fila no
+    publica. Por qué: es el resumen en español sencillo que ya se escribe para cada versión.
+
+746. *Versión 0.4.2, actualizar.* **`tools/publicar.py`:** antes de compilar revisa que la llave privada sea la de la
+    pública que va en el programa (si no, las copias instaladas no aceptarían la versión) y que estén las notas; después
+    del zip lo firma, escribe `latest.json` (versión, notas, dirección del zip, sha256, firma), lo revisa con la misma
+    búsqueda de rastros del PC, y sube los dos a la versión de GitHub. `--prueba` hace todo sin subir; `--llave CARPETA`
+    usa otra llave (para probar; con `--prueba` una llave distinta solo avisa).
+
+747. *Versión 0.4.2, actualizar.* **Para probar sin la llave real:** solo en la copia de pruebas (debug),
+    `TABLERO_ACTUALIZAR_BASE` y `TABLERO_ACTUALIZAR_LLAVE` cambian la dirección y la llave; el programa instalado
+    (release) no las mira. Las pruebas de Rust usan un GitHub de mentira (wiremock en 127.0.0.1), llaves de prueba y
+    programas de mentira.
+
+748. *Versión 0.4.2, actualizar.* **Lo que debe hacer el usuario (una vez, antes de instalar la 0.4.2):** crear la llave
+    (`python -I tools\llave_actualizar.py` en la carpeta del repositorio), guardar en git la llave pública que queda en
+    `apps/escritorio/llave-actualizar.pub`, guardar una copia aparte de la privada, y hacer público el repositorio (con
+    el repositorio privado GitHub no deja bajar `latest.json` sin sesión). Una copia instalada sin llave dice en Sistema
+    «Esta copia de BuildDesk no tiene la llave de las actualizaciones» y no se actualiza sola.
+
+### 0.4.2: El ayudante de Sistema
+
+Pedido del usuario: vio espacio vacío a la derecha de Sistema y escogió la opción 1 de la propuesta: «la opcion 1, que
+sea este animado (crea las animaciones), que esté "idling" como si fuera paimon de genshin impact».
+
+749. *Versión 0.4.2, ayudante.* **Un Claude en pixel art flota a la derecha de Sistema, solo ahí.** Con la ventana de
+    1500 px o más de ancho, a la derecha de las pestañas de Sistema va una columna de 220 px con un globo (un consejo de
+    la pestaña y, si se puede, un dato de «Ahora:») y debajo la mascota. Con la ventana más angosta no está y las
+    tarjetas ocupan todo el ancho. Por qué 1500: a 1920 (o 1536 con la pantalla al 125 %) cabe sin achicar casi las
+    tarjetas; más angosto, les quitaría demasiado. Va en `ui/ayudante.js` y `ui/ayudante.css`; lo enganchan una línea en
+    `ir()` (marco.js) y una al cambiar de píldora (sistema.js). No es un botón de Claude: no abre ni llama a Claude (n.º
+    706 no aplica).
+
+750. *Versión 0.4.2, ayudante.* **El dibujo es propio**, hecho con rectángulos en SVG (`crispEdges`), 72 × 48 px, un
+    pixel del dibujo son 3 px: bloque naranja (`var(--claude)`), dos brazos cortos, cuatro patitas y dos ojos oscuros,
+    con tres caras: normal (dos rayitas verticales), contenta («> <») y ojos cerrados. La foto de referencia del usuario
+    no entra al repositorio. Cada pieza que se mueve (patitas, brazos, ojos, el cuerpo que flota y la sombra) es un SVG
+    aparte dentro de una caja HTML, para que la mueva la tarjeta de video sin recolocar la página.
+
+751. *Versión 0.4.2, ayudante.* **Cómo se mueve.** Flota 20 s y luego se queda quieto en el aire (lo escogió el usuario:
+    «Flota 20 s y luego quieto»). Flotar es subir y bajar 4 px en 2,6 s a saltos de pixel, con una sombra ovalada que se
+    achica cuando sube, las patitas meciéndose como colgando y los brazos apenas. Vuelve a flotar 20 s (desde cero) solo
+    al entrar a Sistema, al cambiar de pestaña o de píldora, con «Otro consejo», con un clic en él o al despertar; mover
+    el mouse encima de él o de Sistema no lo hace flotar. Quieto, la sombra queda fija y no hay ninguna animación sin
+    fin: solo parpadea cada 4 a 8 s (al azar), un cambio corto de cara. Al entrar a Sistema o cambiar de pestaña o de
+    píldora: cara contenta, un saltito y el globo que sube y se aclara. «Otro consejo» (o un clic en la mascota):
+    inclina la cabeza y cambia el consejo. Con el mouse encima de la columna, los ojos se corren un pixel hacia el
+    mouse. Si en 60 s no se mueve el mouse ni se toca el teclado dentro de BuildDesk, se duerme: quieto, ojos cerrados y
+    tres «z» pixeladas que no se animan; al mover el mouse despierta contento.
+
+752. *Versión 0.4.2, ayudante.* **Que no gaste (n.º 711).** Solo se anima con la clase `.vivo` (Sistema a la vista,
+    ventana ancha, ventana ni oculta ni minimizada según `ventanaOculta()`, n.º 756, y despierto), y lo que se mueve sin
+    fin además solo con `.flota`, los 20 s del n.º 751. Fuera de eso no hay animación, ni temporizador (parpadeo y sueño
+    se cancelan), ni oídos de mouse y teclado. Todo con `transform`, `opacity` y `visibility`; los saltos y el globo
+    usan dos nombres iguales (-a y -b) para empezar otra vez sin recolocar la página. «Reducir movimiento» de Windows
+    apaga todo movimiento: solo cambia la cara. `tests/pantalla.rs` revisa que lo que se anima sin fin esté bajo
+    `.vivo.flota` y que las animaciones solo muevan `transform` y `opacity`. Lo que se midió por CDP y obligó a cambiar
+    el primer intento:
+    - Una animación puesta en un `<svg>` Chromium no se la pasa a la tarjeta de video: la recalcula en cada cuadro (55
+      veces por segundo). Cada pieza que se mueve va dentro de un `<div>`.
+    - Cambiar `opacity` entre 0 y 1 recoloca la página; `visibility` no. Las caras (parpadeo, contento, dormido) se
+      cambian con `visibility`.
+    - **Al minimizar BuildDesk, WebView2 no pone `document.hidden`** y sigue dibujando unos 57 cuadros por segundo. Se
+      sabe por el evento `tauri://resize` con tamaño 0 × 0 (no es un comando nuevo); ver n.º 756.
+    - Toda animación que se ve, por pequeña que sea, hace trabajar a la tarjeta de video en cada refresco de la pantalla
+      (144 por segundo en este PC): suave costaba 6,6-7,9 % de un núcleo entre WebView2 y la tarjeta de video; «a saltos
+      de pixel» con todas las piezas saltando juntas (`steps(4)`, esperas múltiplos de un salto), 4,3-6,5 %; sin
+      animación, 0,4-1,2 %. Se dejó a saltos juntos (además se ve más pixel art). Con 25 o 7,7 cuadros por segundo
+      hechos a mano en JavaScript o con una variable animada salía igual o peor.
+    - Medido con la versión final, 60 s por caso (`Performance.getMetrics`; «WebView2» suma la pantalla y la tarjeta de
+      video): Sistema despierto 0,17-0,18 % de un núcleo en la pantalla, 0 recolocaciones, 126-137 recálculos de estilo,
+      WebView2 4,3-6,5 %; Sistema dormido 0,05 %, 0, 0, WebView2 0,1 %; Hoy 0,05 %, 0, 0 (igual que sin ayudante y que
+      la 0.4.1); minimizada 0,05 %, 0, 0. Se duerme a los 60 s sin mouse ni teclado dentro de BuildDesk, así que el
+      gasto de la tarjeta de video dura mientras alguien está usando Sistema.
+    - Con «flota 20 s y luego quieto» (n.º 751), medido igual: los 20 s flotando, WebView2 5,7 % (pantalla 0,13 %, 0
+      recolocaciones); **despierto y quieto en Sistema, WebView2 0,6 %** (pantalla 0,10 %, 0 recolocaciones, 20
+      recálculos en 60 s por el parpadeo; con el mouse moviéndose por Sistema no vuelve a flotar); dormido 0,03 %; Hoy
+      0,03 %; Sistema minimizada 0,11 %. Es decir, pasados los 20 s queda como sin animación.
+
+753. *Versión 0.4.2, ayudante.* **Los consejos están escritos en el programa**, de 3 a 5 por cada parte de Sistema (las
+    12 partes, Registro, Usuarios y permisos y Costos y plazos), en español sencillo, y cada uno se comprobó en el
+    código o en 08-decisiones; ninguno dice «continúe con el trabajo». Al entrar a una pestaña sale el siguiente de su
+    lista, para que no se repita siempre el mismo. Los de Usuarios y permisos y el de «Actualizaciones» (en Cuentas ›
+    General) salen de lo que decidió el usuario para la 0.4.2 y van marcados «al juntar: revisar», porque esas partes
+    las hacen otros agentes (revisados al cerrar, n.º 769). `tests/pantalla.rs` falla si una parte o pestaña de Sistema
+    queda sin sus 3 a 5 consejos.
+
+754. *Versión 0.4.2, ayudante.* **«Ahora:» solo con lo que la pantalla ya tiene**, sin ninguna llamada nueva a Rust:
+    `estado.inicio` (cuentas con error, propuestas por revisar, envío prendido o «¿Salió?», último respaldo),
+    `estado.numerosWa` (números por vincular o conectados), `estado.etiquetas` y `estado.contratos`. Las partes cuyo
+    dato no está a mano (General, Avisos, Audios, Espacio, Exportar, Registro, Usuarios, Costos) van sin «Ahora:». Todo
+    texto se pone con `textContent`.
+
+755. *Versión 0.4.2, ayudante.* **Nada se sale de la pantalla.** Revisado por CDP en Hoy y todas las pestañas de Sistema
+    a 1024×600, 1366×768, 1920×1080, 1536×864 (1920 al 125 %), 1280×720 (al 150 %), 1093×614 y 910×512 (1366 al 125 y al
+    150 %), 1499 y 1500 de ancho: la página y la vista no se desplazan de lado, ningún botón, campo o tarjeta pasa del
+    borde, el botón «Sistema» del menú se ve entero y es el que está en su centro (`elementFromPoint`), y el ayudante
+    solo sale desde 1500 de ancho sin tapar ninguna tarjeta. Lo que el usuario vio «por fuera» en la ventana de prueba
+    era el tamaño fingido de 1920×1000 dentro de una ventana más chica (la prueba, no la app); desde entonces la ventana
+    de prueba se abre fuera de la vista y se cierra al terminar.
+
+756. *Versión 0.4.2, ayudante.* **Minimizada cuenta como oculta, para todo (corrige la n.º 711).** La 0.4.1 dejó de
+    repintar con «datos nuevos», el Vigilante y Listas cuando la ventana está oculta mirando `document.visibilityState`,
+    pero al minimizar BuildDesk WebView2 lo deja en «visible» (medido): minimizada seguía repintando. Ahora hay un solo
+    lugar, `ventanaOculta()` en `ui/marco.js`: oculta (`document.hidden`) o minimizada (el evento `tauri://resize` de
+    Tauri con tamaño 0 × 0; no es un comando nuevo). Lo usan «datos nuevos» (app.js), el Vigilante, Listas y el
+    ayudante. Cuando cambia (minimizar, restaurar, ocultar, volver) se avisa con el evento «ventana-cambio» en
+    `document`: al volver, «datos nuevos» pinta una sola vez lo que se juntó, y el Vigilante y Listas se ponen al día en
+    su siguiente vuelta (2,5 s). `tests/pantalla.rs` falla si alguno de esos cuatro vuelve a mirar `visibilityState` o
+    `document.hidden` por su lado. Medido por CDP, Hoy con «datos nuevos» cada 2 s durante 60 s: visible, 15
+    recolocaciones en 30 s y WebView2 1,8 %; minimizada, 0 recolocaciones, 0 recálculos, pantalla 0,06 % y WebView2 0,4
+    %; al restaurar, lo juntado se pintó una vez (1 recolocación) y quedó vacío.
+
+### 0.4.2: Nada se sale de la pantalla (márgenes)
+
+Pedido del usuario (2026-12-18): «revisa que nada se salga de los márgenes de la pantalla al cambiar de tamaño la
+ventana o la resolución», y después: «que revise bien porque en esa ventana no veo el botón de sistema/configuración».
+
+757. *Versión 0.4.2, márgenes.* **Se mide con un programa, no a ojo.** Un detector (`local\prueba-v042-margenes\`, fuera
+    de git) se inyecta por CDP en cada vista y busca: barra horizontal en la página, elementos que se salen de la
+    ventana o de la caja que los recorta, texto que se sale de su caja, cajas (que no son tablas) con barra horizontal,
+    texto cortado con «…» sin el texto completo al pasar el ratón, y que Sistema, «En construcción», Contrato, el
+    buscador, «Crear» y «Continuar en Claude» se vean y no estén tapados (`elementFromPoint` en su centro). Recorre 17
+    tamaños: 1024×600, 1280×720, 1366×768, 1536×864, 1920×1080 y 2560×1440; 1366×768, 1280×720, 1920×1080 y 2560×1440 al
+    125 % y 150 %; la ventana maximizada (sin barra de tareas ni título) de 1366×768 (al 100, 125 y 150 %) y de
+    1920×1080; y la ventana más chica permitida (800×440). En cada uno, 72 escenarios: todas las secciones y pestañas,
+    las 12 partes de Sistema, un correo, un chat y una lista con textos larguísimos, la ficha de un contrato, la paleta,
+    «Crear», el clic derecho junto al borde derecho y al de abajo, la barra de Claude en 8 vistas, el visor, los avisos,
+    el globo de confirmar, el cajón de una cuenta y los atajos. Antes: 2991 casos en 15 tamaños; después: 0 en los 17.
+    Al cerrar la versión se corrió otra vez con todo junto (la clave, las actualizaciones y el ayudante de Sistema, que
+    sale desde 1500 px de ancho en 1536×864, 1920×1080, 2560×1440 y 1920×1080 y 2560×1440 al 125 % y 150 %): 0 en los
+    17. Las «z» del ayudante dormido sobresalen a propósito de su dibujo (dentro de su columna); el detector no cuenta
+    el contenido que sobresale de un adorno marcado `aria-hidden`, pero sí revisa que no se salga de la ventana ni quede
+    recortado. La pantalla de la clave (`clave.html`) se midió aparte en los 17 tamaños y en sus seis estados (la
+    pregunta de la primera vez, la clave nueva, las dos claves distintas, escribir la clave, una equivocada y la espera
+    tras cinco): 0.
+
+758. *Versión 0.4.2, márgenes.* **Lo más grave: lo de abajo quedaba cortado sin poder bajar.** La vista es una columna
+    flexible y una tarjeta con `overflow:hidden` se encogía al alto de la ventana: en Sistema › Registro, Contratos y
+    Buscar las últimas filas quedaban tapadas, sin barra para llegar a ellas (en 1024×600, 963 px de Registro). Ahora
+    nada de la vista se encoge (`.vista>:not(.mail){flex-shrink:0}`); solo el correo y los chats llenan el alto, como
+    antes.
+
+759. *Versión 0.4.2, márgenes.* **Una regla para toda la pantalla, no un arreglo por vista.** Las palabras largas sin
+    espacios (direcciones de correo, enlaces, asuntos, nombres) se parten en vez de salirse
+    (`body{overflow-wrap:break-word}`, y `anywhere` en los títulos y renglones del correo abierto, los plazos, Buscar y
+    los avisos); los hijos de flex y grid pueden achicarse (`min-width:0`, `minmax(0,1fr)`); un `select`, un botón, una
+    etiqueta o un adjunto no pasan del ancho de su caja; las filas de botones de la vista bajan a otra línea; una tabla
+    dentro de una tarjeta se desplaza de lado dentro de la tarjeta (`.card:has(>table)`), nunca la vista entera. El
+    diseño no cambia: solo que nada se salga.
+
+760. *Versión 0.4.2, márgenes.* **El texto completo de lo cortado con «…», en toda la pantalla, sin tocar cada vista.**
+    `marco.js` pone el `title` al pasar el ratón sobre un texto que de verdad está cortado (con «…» o a dos líneas) y no
+    tiene uno propio. Así sirve para la lista del correo, la paleta, el menú del clic derecho, el subtítulo, las listas
+    de Claude y lo que venga después. Solo dos marcas a mano: la etiqueta de una lista y el botón de cada persona del
+    equipo (que ahora corta su nombre con «…»).
+
+761. *Versión 0.4.2, márgenes.* **Las vistas del correo (Todo, De personas, Urgentes…) bajan a otra línea** en vez de
+    desplazarse de lado: con la ventana angosta «Con plazo», «Sin contrato» y las demás quedaban fuera, detrás de una
+    barra de 4 px.
+
+762. *Versión 0.4.2, márgenes.* **El correo abierto en una columna muy angosta** (ventana chica con la barra de Claude
+    abierta) pone los rótulos («Nivel», «Contrato», «Para»…) arriba del valor en vez de al lado (consulta de contenedor
+    de 340 px), y el remitente baja la fecha a otra línea. A partir de ese ancho se ve igual que antes.
+
+763. *Versión 0.4.2, márgenes.* **El menú de la izquierda.** Desde 1366×768 al 100 % (y 1920×1080) cabe entero sin
+    desplazarse, también con «En construcción» abierto, como pidió el usuario (n.º 710). En ventanas más bajas
+    (1024×600, o 1366×768 al 125 % y al 150 %) con «En construcción» abierto no caben las 13 secciones: ahí solo se
+    desplaza la lista de secciones; el título «En construcción» queda pegado arriba mientras se baja por el grupo
+    (`position:sticky`) y el pie con los estados y **Sistema no se mueve nunca**: el detector lo comprueba en los 17
+    tamaños con todas las vistas.
+
+764. *Versión 0.4.2, márgenes.* **La ventana más chica permitida baja de 960 × 540 a 800 × 440 puntos**
+    (`tauri.conf.json`). Con la pantalla de 1366 × 768 al 150 %, Windows deja 911 × 480 puntos libres: el mínimo de
+    antes obligaba a una ventana más grande que la pantalla, y lo de la derecha (los botones de arriba) y lo de abajo
+    (el pie con **Sistema**) quedaban fuera. Es lo que vio el usuario en una ventana de prueba («se ven botones por
+    fuera», «no veo el botón de sistema»). El detector mide también 911 × 449 (esa pantalla maximizada) y 800 × 440 (el
+    mínimo nuevo). Y en Rust (`vida::medida`, al cerrar la versión): en una pantalla más chica que el tamaño de siempre
+    la ventana se ponía del alto de todo el espacio libre sin contar la barra de título (unos 31 puntos), así que el pie
+    quedaba tapado por la barra de tareas hasta maximizar. Ahora resta la barra de título (32 puntos) y no baja del
+    mínimo nuevo (`vida::MINIMO`, el mismo de `tauri.conf.json`: `el_minimo_es_el_de_tauri_conf` falla si se separan);
+    `la_ventana_cabe_en_la_pantalla` prueba, entre otras, 1366×720 libres al 150 %: ventana y título caben en los 480
+    puntos.
+
+765. *Versión 0.4.2, márgenes.* **La barra de arriba en una ventana muy angosta con la barra de Claude abierta baja a
+    dos líneas** en vez de meterse debajo de la barra de Claude (el buscador se puede achicar hasta su lupa: `flex:1 1
+    44px`). Y en esa ventana la lista del correo y el correo abierto van mitad y mitad (menos de 900 px de ancho con la
+    barra).
+
+766. *Versión 0.4.2, márgenes.* **Lo que no se cambió a propósito:** la distribución de las columnas del correo con la
+    barra de Claude abierta en una ventana de 1024 px (queda angosta, pero nada se sale), y las tablas anchas (Hoy, una
+    lista con muchas columnas), que siguen desplazándose de lado dentro de su caja, como manda la regla.
+
+767. *Versión 0.4.2, márgenes.* **La prueba** `nada_se_sale_de_la_pantalla` (`apps/escritorio/tests/pantalla.rs`) cuida
+    que las reglas de fondo (lo de la vista no se encoge, palabras largas, el título del grupo a la vista, las vistas
+    del correo en varias líneas y el texto completo al pasar el ratón) no se pierdan.
+
+### 0.4.2: Al cerrar la versión
+
+768. *Versión 0.4.2, al cerrar.* **La prueba de la espera de la clave ya no depende de lo ocupado que esté el PC.**
+    `tras_cinco_intentos_hay_que_esperar_aunque_acierte` falló una vez con el PC cargado: medía los segundos que
+    faltaban con el reloj de verdad y la hora del intento se guarda en segundos enteros. Ahora `clave::estado` tiene una
+    variante a una hora dada (`estado_a`) y la prueba usa un reloj de mentira desde la hora guardada del intento: 30 s
+    justo después, 29 a los 1,5 s, 1 a los 29,999 s y 0 a los 30 s. Con el reloj de verdad solo revisa que todavía falte
+    algo (de 1 a 30 s).
+
+769. *Versión 0.4.2, al cerrar.* **Los consejos del ayudante que dependían de otros agentes, revisados al juntar:** el
+    de las actualizaciones es cierto (Sistema › Cuentas › General, de fábrica se actualiza solo); el de Usuarios y
+    permisos decía «BuildDesk pide la clave cada vez que se abre» y ahora dice «Con una clave puesta, BuildDesk la pide
+    cada vez que se abre» (sin clave no la pide, y al reabrirse solo tampoco).

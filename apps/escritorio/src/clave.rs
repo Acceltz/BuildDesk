@@ -1,4 +1,4 @@
-//! Versión 0.4.2 (paso 4.8): la clave para abrir BuildDesk (decisiones de `decisiones-v42-clave.md`).
+//! Versión 0.4.2 (paso 4.8): la clave para abrir BuildDesk (decisiones 712-732 de `08-decisiones.md`).
 //!
 //! - Se pide **solo al abrir** (no hay bloqueo por inactividad). Protege la pantalla: **no cifra los datos**.
 //! - Se guarda solo su **huella** (argon2id con sal, formato PHC) en la base (`clave_abrir`, migración 0041).
@@ -228,6 +228,11 @@ impl Estado {
 }
 
 pub async fn estado(d: &Datos, abierta: bool) -> R<Estado> {
+    estado_a(d, abierta, Utc::now()).await
+}
+
+/// [`estado`] a una hora dada (las pruebas la fijan para no depender de lo ocupado que esté el PC).
+async fn estado_a(d: &Datos, abierta: bool, ahora: DateTime<Utc>) -> R<Estado> {
     let f = leer(d).await?;
     let hay_clave = f.huella.is_some();
     Ok(Estado {
@@ -235,7 +240,7 @@ pub async fn estado(d: &Datos, abierta: bool) -> R<Estado> {
         error: None,
         hay_clave,
         abierta,
-        espera: segundos(falta(f.fallidos, f.ultimo_fallo.as_deref(), Utc::now())),
+        espera: segundos(falta(f.fallidos, f.ultimo_fallo.as_deref(), ahora)),
         preguntar: abierta && !hay_clave && !f.preguntada,
     })
 }
@@ -636,8 +641,31 @@ mod pruebas {
         // Durante la espera ni la buena entra (no se puede adivinar rápido).
         let e = probar(&d, "puente-2026").await.unwrap_err();
         assert!(e.starts_with("Demasiados intentos. Espere "), "{e}");
+        // Lo que falta, con un reloj de mentira (la hora del último intento y un poco después): no depende de lo
+        // ocupado que esté el PC mientras corre la prueba.
+        let fallo: String = sqlx::query_scalar("SELECT ultimo_fallo FROM clave_abrir")
+            .fetch_one(&d.pool)
+            .await
+            .unwrap();
+        let fallo = DateTime::parse_from_rfc3339(&fallo)
+            .unwrap()
+            .with_timezone(&Utc);
+        let espera_a = |s: i64| {
+            let d = &d;
+            async move {
+                estado_a(d, false, fallo + chrono::Duration::milliseconds(s))
+                    .await
+                    .unwrap()
+                    .espera
+            }
+        };
+        assert_eq!(espera_a(0).await, 30);
+        assert_eq!(espera_a(1_500).await, 29, "medio segundo cuenta como uno");
+        assert_eq!(espera_a(29_999).await, 1);
+        assert_eq!(espera_a(30_000).await, 0);
+        // Con el reloj de verdad, todavía falta algo (la espera es de 30 s; la prueba tarda mucho menos).
         let espera = estado(&d, false).await.unwrap().espera;
-        assert!((29..=30).contains(&espera), "{espera}");
+        assert!((1..=30).contains(&espera), "{espera}");
         // Pasada la espera (el último intento fue hace 31 s), entra y la cuenta vuelve a cero.
         sqlx::query("UPDATE clave_abrir SET ultimo_fallo = ?")
             .bind((Utc::now() - chrono::Duration::seconds(31)).to_rfc3339())

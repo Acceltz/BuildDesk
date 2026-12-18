@@ -167,7 +167,7 @@ clave de Windows (`Win32_Security`, `Win32_Security_Credentials`), puestas solo 
 | phc | 0.6.1 | MIT o Apache-2.0 | leer y escribir el formato PHC; la trae `password-hash` |
 | blake2 | 0.11.0 | MIT o Apache-2.0 | la función que usa argon2 por dentro; la trae `argon2` |
 
-Versión 0.4.2, actualizarse solo desde GitHub (paso 4.9; `docs/contexto/decisiones-v42-actualizar.md`), revisado el
+Versión 0.4.2, actualizarse solo desde GitHub (paso 4.9; decisiones 733-748 de `08-decisiones.md`), revisado el
 2026-12-18:
 
 | Librería | Versión | Licencia | Para qué |

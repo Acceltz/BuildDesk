@@ -57,7 +57,8 @@ repositorio («Tablero»). En los documentos, «el Tablero» de antes es el mism
 ```
 Cargo.toml        el workspace: versiones de las librerías en un solo lugar y el [patch] de whatsapp-rust (09-licencias)
 instalar.cmd      compila y deja BuildDesk.exe y builddesk-consola.exe en programa\ (y el modelo de Whisper)
-tools/publicar.py publica una versión en GitHub, sin rutas del PC (solo cuando el usuario lo pide)
+tools/publicar.py publica una versión en GitHub, firmada y sin rutas del PC (solo cuando el usuario lo pide)
+tools/llave_actualizar.py crea una vez la llave de las actualizaciones en local\llaves (nunca en el repositorio)
 vendor/           whisper-rs-sys con su arreglo (09-licencias)
 docs/contexto/    00-LEEME-PRIMERO (estado e historia), 08-decisiones, 09-licencias, 10-microsoft-365
 
@@ -90,16 +91,18 @@ apps/tablero      builddesk-consola.exe (main.rs, comandos.rs, comandos/) y la l
                   listas.rs y listas/documentos.rs, avisos.rs (grupo y etiqueta de cada aviso), whisper.rs
   tests/          claude.rs, servicio.rs, correo.rs, whatsapp.rs, borrar.rs, sin_ventanas.rs
 apps/escritorio   BuildDesk.exe (Tauri 2): src/main.rs (la ventana; corre el servicio mientras está abierta), vida.rs,
-                  avisos.rs y avisar.rs (avisos de Windows), vincular.rs, elegir.rs, importar.rs; src/datos.rs y
-                  src/datos/<tema>.rs lo que pide la pantalla (con sus pruebas, armadas con `Datos::de_prueba`),
-                  src/comandos_<tema>.rs sus comandos
-  ui/             la pantalla (HTML/CSS/JS sin npm). Marco: index.html, marco.js, app.js, sistema.js, botones.js,
-                  menu.js, vida.js. Secciones: hoy.js, resumen.js, contratos.js, correo.js, correo_html.js,
-                  numeros.js, propuestos.js, listas.js, cola.js, claude.js (panel del chat), orquestador.js, barra.js,
-                  preguntas.js, acciones.js, clasificar.js, vigilante.js, cada_chat.js. Archivos: visor.js,
-                  documentos.js, pdf.js, stickers.js, ediciones.js, historial.js, importar.js, cable.js, celular.js.
-                  Partes de Sistema: avisos.js, espacio.js, respaldos.js, copia.js, borrar.js, sesion.js. Estilos:
-                  app.css, hoy.css, correo.css, visor.css, documentos.css (las clases doc-* las escribe Rust)
+                  clave.rs (y clave/con_windows.rs), actualizar.rs, avisos.rs y avisar.rs (avisos de Windows),
+                  vincular.rs, elegir.rs, importar.rs; src/datos.rs y src/datos/<tema>.rs lo que pide la pantalla (con
+                  sus pruebas, armadas con `Datos::de_prueba`), src/comandos_<tema>.rs sus comandos
+  ui/             la pantalla (HTML/CSS/JS sin npm). Antes de todo: clave.html, clave.js, guardia.js. Marco:
+                  index.html, marco.js, app.js, sistema.js, botones.js, menu.js, vida.js. Secciones: hoy.js,
+                  resumen.js, contratos.js, correo.js, correo_html.js, numeros.js, propuestos.js, listas.js, cola.js,
+                  claude.js (panel del chat), orquestador.js, barra.js, preguntas.js, acciones.js, clasificar.js,
+                  vigilante.js, cada_chat.js. Archivos: visor.js, documentos.js, pdf.js, stickers.js, ediciones.js,
+                  historial.js, importar.js, cable.js, celular.js.
+                  Partes de Sistema: avisos.js, espacio.js, respaldos.js, copia.js, borrar.js, sesion.js, usuarios.js,
+                  actualizar.js, ayudante.js. Estilos: app.css, hoy.css, correo.css, visor.css, clave.css,
+                  ayudante.css, documentos.css (las clases doc-* las escribe Rust)
   tests/          pantalla.rs (vistas, orden de los archivos, partes de Sistema…) y nombre.rs
 ```
 
@@ -147,6 +150,25 @@ El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de 
 - Clases del prototipo en `app.css`: `.card`, `.btn` (`.primary`, `.naranja`, `.sm`, `.fantasma`), `.pill`/`.st`
   (`.bad`, `.warn`, `.ok`, `.none`), `.info`, `.nota`, `.subtabs`, `.pildoras`, `.dt-views`, `.dt-bar`, `.dtw`,
   `.chipf`, `.kline`, `.side.OBRA`/`.side.INT`, `.construccion`. «Reducir movimiento» de Windows apaga las animaciones.
+- **¿Se ve la ventana?** Solo `ventanaOculta()` (marco.js) lo dice: oculta o minimizada (WebView2 no pone
+  `document.hidden` al minimizar; se sabe por `tauri://resize` con 0 × 0). Al cambiar se dispara `ventana-cambio` en
+  `document`. Nada mira `visibilityState` ni `document.hidden` por su lado (`tests/pantalla.rs`; n.º 756).
+- **El ayudante de Sistema** (`ui/ayudante.js` y `ayudante.css`, n.º 749-756): un Claude en pixel art, solo en
+  Sistema y con la ventana de 1500 px o más. Flota 20 s y luego se queda quieto (lo escogió el usuario); se duerme a
+  los 60 s sin mouse ni teclado. Solo se anima con `.vivo` (lo sin fin, además con `.flota`) y con `transform` u
+  `opacity`. Sus consejos están escritos en el programa (3 a 5 por parte, `tests/pantalla.rs`): **no llama a Claude
+  ni a Rust y no gasta**.
+- **Nada se sale de la pantalla** (n.º 757-767, pedido del usuario): a cualquier tamaño, desde el mínimo de 800 × 440
+  (`tauri.conf.json`, el mismo `MINIMO` de `vida.rs`), y a cualquier escala de Windows, la página no tiene barra de
+  lado y nada pasa del borde; solo se desplazan `.nav-lista` y lo de dentro de la vista. Sistema y los estados del
+  pie, «En construcción», Contrato, el buscador, «Crear» y «Continuar en Claude» se ven siempre. Lo cuidan reglas de
+  fondo (el bloque «0.4.2» al final de `app.css`), no arreglos por vista: nada de la vista se encoge
+  (`.vista>:not(.mail){flex-shrink:0}`), las palabras largas se parten, los hijos de flex y grid llevan
+  `min-width:0` o `minmax(0,1fr)`, una tabla se desplaza dentro de su tarjeta, y lo cortado con «…» muestra el texto
+  completo al pasar el ratón (marco.js). Una vista nueva sigue esas reglas y se mide con el detector de
+  `local\prueba-v042-margenes\` (fuera de git; `detectar.js` se inyecta por CDP y `recorrer.py` recorre 17 tamaños y
+  escalas con 72 escenarios, y `clave.py` la pantalla de la clave: deben dar `{}`). La prueba
+  `nada_se_sale_de_la_pantalla` cuida las reglas de fondo.
 
 ## La app
 
@@ -161,6 +183,25 @@ una función de `src/datos.rs` (o `src/datos/<tema>.rs`) con su prueba.
 **Sin ventanas:** al abrir o usar BuildDesk no aparece ninguna ventana de cmd. **La única ventana que abre** es
 «Abrir en terminal» (`asistente/terminal.rs`, marcada «VENTANA PEDIDA»; `tests/sin_ventanas.rs` solo acepta esa), y
 solo al tocar el botón; todo otro programa externo va con `CREATE_NO_WINDOW`.
+
+## Clave y actualizaciones (0.4.2)
+
+- **Clave para abrir** (`src/clave.rs`, n.º 712-732): la ventana abre `clave.html`; con la clave buena (o sin clave)
+  pasa a `index.html`, que lleva `guardia.js` antes que todo. Todos los comandos de la pantalla se registran en una
+  sola lista, dentro de `con_clave(tauri::generate_handler![…])` en `main.rs`: **todo comando nuevo va dentro de
+  ella** y queda bloqueado sin la clave («Bloqueado»); solo `clave::SIN_CLAVE` (`clave_estado`, `clave_abrir`,
+  `clave_con_windows`) funcionan sin ella. La prueba `todo_comando_registrado_pasa_por_la_revision_de_la_clave` falla
+  si hay otra lista u otro `invoke_handler`. En la base solo va la huella (argon2id, tabla `clave_abrir`); sin la
+  clave escrita los avisos de Windows solo dicen «Llegó algo nuevo» (`clave::aviso`). **La consola y el conector no
+  piden clave** (los usa Claude). «Confirmar con Windows» va detrás de `clave::ConWindows`: las pruebas usan uno de
+  mentira y el de verdad lo prueba el usuario a mano.
+- **Se actualiza solo desde GitHub** (`src/actualizar.rs`, n.º 733-748): busca `latest.json` de la última versión;
+  de fábrica la pone al cerrar BuildDesk (o «avisar», en Sistema › Cuentas › General). Solo acepta una versión mayor
+  con **firma Ed25519 propia**: la llave pública va en `apps/escritorio/llave-actualizar.pub`; **la privada vive solo
+  en `local\llaves` (fuera de git), nunca en el repositorio**, y la crea el usuario una vez con
+  `tools/llave_actualizar.py`. `tools/publicar.py` firma, escribe `latest.json` y toma las notas de la fila de la
+  versión en la tabla del 00-LEEME (sin fila no publica). Las pruebas usan un GitHub de mentira (wiremock) y llaves de
+  prueba; `TABLERO_ACTUALIZAR_BASE` y `TABLERO_ACTUALIZAR_LLAVE` solo valen en la copia de pruebas (debug).
 
 ## WhatsApp
 

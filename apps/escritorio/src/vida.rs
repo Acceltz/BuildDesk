@@ -112,13 +112,21 @@ where
     }
 }
 
-/// El tamaño de la ventana (en puntos, como la pide Tauri) para un área de trabajo de `ancho` × `alto` píxeles con
-/// esa escala (1.25 = 125 %): la de siempre (1360 × 860) si cabe; si no, lo que quepa, sin bajar del mínimo.
+/// El mínimo de la ventana por dentro, en puntos: el mismo `minWidth` × `minHeight` de tauri.conf.json (0.4.2).
+const MINIMO: (f64, f64) = (800.0, 440.0);
+/// Lo que ocupa la barra de título de Windows, en puntos (unos 31 en Windows 10 y 11; uno de más por si acaso).
+const BARRA_TITULO: f64 = 32.0;
+
+/// El tamaño de la ventana por dentro (en puntos, como lo pide Tauri, sin la barra de título) para un área de
+/// trabajo de `ancho` × `alto` píxeles con esa escala (1.25 = 125 %): la de siempre (1360 × 860) si cabe; si no, lo
+/// que quepa, sin bajar del mínimo. La barra de título va encima, así que ventana y barra juntas nunca pasan del
+/// área de trabajo y el pie del menú (Sistema) no queda debajo de la barra de tareas (0.4.2).
 pub fn medida(ancho: u32, alto: u32, escala: f64) -> (f64, f64) {
     let (ancho, alto) = (f64::from(ancho) / escala, f64::from(alto) / escala);
+    let libre = (alto - BARRA_TITULO).max(0.0);
     (
-        (ancho * 0.96).min(1360.0).max(960.0_f64.min(ancho)),
-        (alto * 0.94).min(860.0).max(540.0_f64.min(alto)),
+        (ancho * 0.96).min(1360.0).max(MINIMO.0.min(ancho)),
+        (alto * 0.94).min(860.0).min(libre).max(MINIMO.1.min(libre)),
     )
 }
 
@@ -251,24 +259,46 @@ mod pruebas {
 
     #[test]
     fn la_ventana_cabe_en_la_pantalla() {
+        // Ventana y barra de título juntas caben en el área de trabajo.
+        let cabe = |(ancho, alto): (f64, f64), (w, h): (f64, f64)| {
+            ancho <= w && alto + BARRA_TITULO <= h + 0.01
+        };
         // 1920 × 1040 libres al 100 %: la de siempre.
         assert_eq!(medida(1920, 1040, 1.0), (1360.0, 860.0));
         // 1920 × 1040 al 125 % son 1536 × 832 puntos: no caben 860 de alto.
         let (ancho, alto) = medida(1920, 1040, 1.25);
         assert_eq!(ancho, 1360.0);
-        assert!((540.0..=832.0 * 0.94 + 0.01).contains(&alto), "{alto}");
+        assert!((440.0..=832.0 * 0.94 + 0.01).contains(&alto), "{alto}");
         // 1366 × 728 libres al 125 % (portátil común): 1093 × 582 puntos; cabe.
-        let (ancho, alto) = medida(1366, 728, 1.25);
-        assert!(
-            ancho <= 1093.0 && (540.0..=583.0).contains(&alto),
-            "{ancho} {alto}"
-        );
+        let m = medida(1366, 728, 1.25);
+        assert!(m.1 >= 440.0 && cabe(m, (1093.0, 582.4)), "{m:?}");
         // 1366 × 728 al 100 %: lo que quepa.
-        let (ancho, alto) = medida(1366, 728, 1.0);
-        assert!(ancho <= 1366.0 && alto <= 728.0, "{ancho} {alto}");
-        // Una pantalla más chica que el mínimo: la pantalla entera, no más.
-        let (ancho, alto) = medida(800, 600, 1.0);
-        assert!(ancho <= 800.0 && alto <= 600.0);
+        let m = medida(1366, 728, 1.0);
+        assert!(cabe(m, (1366.0, 728.0)), "{m:?}");
+        // 1366 × 720 libres al 150 % (portátil con la pantalla al 150 %): 911 × 480 puntos. Antes la ventana pedía
+        // 480 por dentro y la barra de título la empujaba 31 debajo de la barra de tareas (el pie con Sistema no se
+        // veía). Ahora cabe entera y no baja del mínimo.
+        let m = medida(1366, 720, 1.5);
+        assert!(cabe(m, (911.4, 480.0)), "{m:?}");
+        assert!(m.0 >= MINIMO.0 && m.1 >= MINIMO.1, "{m:?}");
+        // Una pantalla más chica que el mínimo: la pantalla entera (con su barra de título), no más.
+        let m = medida(800, 600, 1.0);
+        assert!(cabe(m, (800.0, 600.0)), "{m:?}");
+        let m = medida(640, 400, 1.0);
+        assert!(cabe(m, (640.0, 400.0)) && m.1 > 0.0, "{m:?}");
+    }
+
+    #[test]
+    fn el_minimo_es_el_de_tauri_conf() {
+        let conf = include_str!("../tauri.conf.json");
+        assert!(
+            conf.contains(&format!("\"minWidth\": {}", MINIMO.0)),
+            "minWidth"
+        );
+        assert!(
+            conf.contains(&format!("\"minHeight\": {}", MINIMO.1)),
+            "minHeight"
+        );
     }
 
     #[test]

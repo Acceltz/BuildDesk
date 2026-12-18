@@ -33,7 +33,7 @@
       "Al guardar, BuildDesk se cierra y se abre solo, y antes hace su respaldo.",
       "Si amplía el historial, las cuentas buscan desde la nueva fecha y lo que ya estaba no se repite.",
       "Las palabras urgentes (P1) y las que piden algo (P2) van una por renglón.",
-      "De fábrica, BuildDesk se actualiza solo; si prefiere, puede pedir que solo avise y usted toca «Actualizar».", // al juntar: revisar (bloque «Actualizaciones», de otro agente)
+      "De fábrica, BuildDesk se actualiza solo; si prefiere, puede pedir que solo avise y usted toca «Actualizar».",
     ],
     claude: [
       "Claude solo ve lo de trabajo: los correos sin la etiqueta Personal y los chats marcados de trabajo.",
@@ -93,9 +93,8 @@
       "El registro no guarda textos de mensajes ni claves.",
       "Arriba puede ver solo lo que hizo usted, lo que hizo Claude o lo que salió.",
     ],
-    // al juntar: revisar (Usuarios y permisos la hace otro agente)
     "sis-usuarios": [
-      "BuildDesk pide la clave cada vez que se abre.",
+      "Con una clave puesta, BuildDesk la pide cada vez que se abre.",
       "Si olvida la clave, se cambia confirmando con su clave o PIN de Windows: no se pierde nada.",
       "La clave cuida la entrada a BuildDesk; sus datos siguen en este PC.",
     ],
