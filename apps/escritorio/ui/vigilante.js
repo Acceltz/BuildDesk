@@ -70,7 +70,7 @@ $("vigi-sw").addEventListener("change", async (ev) => {
 });
 pintarVigilante();
 // Solo lee la base (no gasta consultas a Claude).
-setInterval(() => document.visibilityState === "visible" && pintarVigilante(true), 2500);
+setInterval(() => !ventanaOculta() && pintarVigilante(true), 2500); // 0.4.2: tampoco minimizada (marco.js)
 
 // Configuración → Claude: el interruptor general, el aviso de Windows y lo que hace.
 async function cardVigilante(caja) {

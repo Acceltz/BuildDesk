@@ -54,16 +54,17 @@
 #ayudante.dormido .ay-z{visibility:visible}
 #ayudante.dormido .ay-globo{opacity:.6}
 
-/* Flotar en reposo (2,6 s por vuelta, a saltos de pixel), con las patitas colgando y los brazos apenas.
-   Todas las piezas saltan juntas (steps(4) en cada mitad y esperas de 0,65 o 1,3 s, múltiplos de un salto):
-   así la pantalla cambia solo 3 veces por segundo. Medido por CDP, 30 s, ventana visible en una pantalla de 144 Hz:
-   suave (sin steps) la tarjeta de video y la pantalla gastaban 6,6-7,9 % de un núcleo; a saltos juntos, 4,3-6,5 % (decisiones-v42-ayudante, n.º 4). */
-#ayudante.vivo .ay-flota{animation:ay-flota 2.6s steps(4,end) infinite}
-#ayudante.vivo .ay-sombra{animation:ay-sombra 2.6s steps(4,end) infinite}
-#ayudante.vivo .ay-pata{animation:ay-pata 2.6s steps(4,end) infinite}
-#ayudante.vivo .ay-pata.p2,#ayudante.vivo .ay-pata.p4{animation-delay:-.65s}
-#ayudante.vivo .ay-brazo{animation:ay-brazo 2.6s steps(4,end) infinite}
-#ayudante.vivo .ay-brazo.der{animation-delay:-1.3s}
+/* Flotar (2,6 s por vuelta, a saltos de pixel), con las patitas colgando y los brazos apenas: solo con .flota, los 20 s
+   después de entrar, cambiar de pestaña, «Otro consejo» o despertar (ayudante.js); después, quieto en el aire.
+   Todas las piezas saltan juntas (steps(4) en cada mitad y esperas de 0,65 o 1,3 s, múltiplos de un salto).
+   Medido por CDP con la ventana visible en una pantalla de 144 Hz: suave (sin steps) la tarjeta de video y la
+   pantalla gastaban 6,6-7,9 % de un núcleo; a saltos juntos, 4,3-6,5 % (decisiones-v42-ayudante, n.º 4). */
+#ayudante.vivo.flota .ay-flota{animation:ay-flota 2.6s steps(4,end) infinite}
+#ayudante.vivo.flota .ay-sombra{animation:ay-sombra 2.6s steps(4,end) infinite}
+#ayudante.vivo.flota .ay-pata{animation:ay-pata 2.6s steps(4,end) infinite}
+#ayudante.vivo.flota .ay-pata.p2,#ayudante.vivo.flota .ay-pata.p4{animation-delay:-.65s}
+#ayudante.vivo.flota .ay-brazo{animation:ay-brazo 2.6s steps(4,end) infinite}
+#ayudante.vivo.flota .ay-brazo.der{animation-delay:-1.3s}
 @keyframes ay-flota{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 @keyframes ay-sombra{0%,100%{transform:scaleX(1);opacity:1}50%{transform:scaleX(.78);opacity:.65}}
 @keyframes ay-pata{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}}

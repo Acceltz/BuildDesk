@@ -397,11 +397,12 @@ const llegados = new Set();
 let repintando = false;
 // 0.4.1 (n.º 711): con la ventana minimizada no se repinta nada (se junta y se pinta al volver), y el repintado de
 // Hoy y de WhatsApp es «suave»: si lo que llegó no cambia lo que se ve, no se toca la pantalla.
+// 0.4.2: «oculta» también es minimizada (ventanaOculta, marco.js); al volver se pinta una vez lo juntado.
 async function alLlegar() {
-  if (repintando || document.visibilityState !== "visible") return;
+  if (repintando || ventanaOculta()) return;
   repintando = true;
   try {
-    while (llegados.size && document.visibilityState === "visible") {
+    while (llegados.size && !ventanaOculta()) {
       const de = new Set(llegados);
       llegados.clear();
       await alDia();
@@ -420,7 +421,7 @@ tauri.event.listen("datos-nuevos", ({ payload }) => {
   llegados.add(payload);
   alLlegar();
 });
-document.addEventListener("visibilitychange", alLlegar);
+document.addEventListener("ventana-cambio", alLlegar);
 
 // ------------------------------------------------------------------ hoy
 

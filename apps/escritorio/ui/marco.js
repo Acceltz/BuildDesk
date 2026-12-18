@@ -66,8 +66,26 @@ const ICONOS_MARCO = {
 
 // ------------------------------------------------------------------ armar el marco (lo llama app.js una vez)
 
+// ------------------------------------------------------------------ ¿se ve la ventana? (0.4.2, corrige la n.º 711)
+// WebView2 no pone document.hidden al minimizar BuildDesk y sigue dibujando (medido): por eso también cuenta el tamaño
+// 0 × 0 que manda Tauri al minimizar. Lo usan «datos nuevos» (app.js), el Vigilante, Listas y el ayudante. Cada vez que
+// cambia (minimizar, restaurar, ocultar, volver) se dispara «ventana-cambio» en document, para ponerse al día una vez.
+let ventanaMinimizada = false;
+const ventanaOculta = () => document.hidden || ventanaMinimizada;
+function vigilarVentana() {
+  const avisar = () => document.dispatchEvent(new Event("ventana-cambio"));
+  window.__TAURI__?.event.listen("tauri://resize", ({ payload }) => {
+    const m = !payload.width && !payload.height;
+    if (m === ventanaMinimizada) return;
+    ventanaMinimizada = m;
+    avisar();
+  });
+  document.addEventListener("visibilitychange", avisar);
+}
+
 function construirMarco() {
   Object.assign(I, ICONOS_MARCO);
+  vigilarVentana();
   for (const s of SECCIONES) if (s.construccion) for (const [v] of s.pestanas) vistas[v] = verEnConstruccion;
   const atajo = (s) => (SECCIONES_ATAJO.includes(s.id) ? ` (Ctrl+${SECCIONES_ATAJO.indexOf(s.id) + 1})` : s.id === "sistema" ? " (Ctrl+,)" : s.construccion ? " (en construcción)" : "");
   const boton = (s) =>

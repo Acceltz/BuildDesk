@@ -5,8 +5,10 @@
 // - Los consejos están escritos aquí (nunca llama a Claude) y cada uno es cierto en esta versión.
 // - «Ahora:» sale solo de lo que la pantalla ya tiene (estado.inicio, estado.numerosWa, estado.etiquetas,
 //   estado.contratos): ninguna llamada nueva a Rust.
-// - Que no gaste (n.º 711): solo se anima con Sistema a la vista, la ventana visible (ni minimizada ni oculta) y el
-//   ayudante despierto; fuera de eso no hay animación ni temporizador vivo. Todo se mueve con transform/opacity en piezas HTML (lo hace la
+// - Que no gaste (n.º 711): solo se anima con Sistema a la vista, la ventana visible (ni minimizada ni oculta,
+//   ventanaOculta de marco.js) y el ayudante despierto; fuera de eso no hay animación ni temporizador vivo. Y flota
+//   solo 20 s después de algo (entrar, cambiar de pestaña, «Otro consejo», despertar): después queda quieto en el
+//   aire y solo parpadea (pedido del usuario: «Flota 20 s y luego quieto»). Todo se mueve con transform/opacity en piezas HTML (lo hace la
 //   tarjeta de video, sin recolocar la página). «Reducir movimiento» de Windows: solo cambia la cara.
 // marco.js (ir) y sistema.js (las píldoras) llaman a window.ayudanteSigue() al cambiar lo que se ve.
 "use strict";
@@ -142,12 +144,13 @@
   };
 
   const DORMIR_MS = 60000;
+  const FLOTAR_MS = 20000;
   const ancho = matchMedia("(min-width: 1500px)"); // el mismo ancho de ayudante.css
   let caja = null; // #ayudante, se arma la primera vez que se entra a Sistema
   let clave = null; // la parte o pestaña que se ve; null: fuera de Sistema
   let activo = false; // con temporizadores y oídos puestos
   let dormido = false;
-  let minimizada = false; // WebView2 no pone document.hidden al minimizar (medido): se sabe por el tamaño 0 × 0
+  let relojFlota = 0;
   let ultimaActividad = 0;
   let mirando = "";
   const indice = {};
@@ -159,6 +162,7 @@
       fn();
     }, ms);
     relojes.add(id);
+    return id;
   };
   const pararRelojes = () => {
     relojes.forEach(clearTimeout);
@@ -220,6 +224,14 @@
     caja.classList.add(`${nombre}-${a ? "b" : "a"}`);
   }
 
+  // Flota 20 s (otra vez desde cero si ya flotaba) y luego se queda quieto: lo que se mueve sin fin es lo que gasta.
+  function flotar() {
+    clearTimeout(relojFlota);
+    relojes.delete(relojFlota);
+    caja.classList.add("flota");
+    relojFlota = despues(FLOTAR_MS, () => caja.classList.remove("flota"));
+  }
+
   function alegrar() {
     caja.classList.add("contento");
     despues(1400, () => caja.classList.remove("contento"));
@@ -241,12 +253,14 @@
     if (dormido) despertar();
     pintarGlobo();
     alegrar();
+    flotar();
     unaVez("salta");
   }
 
   function otroConsejo() {
     indice[clave] = (indice[clave] ?? 0) + 1;
     pintarGlobo();
+    flotar();
     unaVez("inclina");
   }
 
@@ -264,7 +278,7 @@
   }
 
   function parpadeo() {
-    despues(3000 + Math.random() * 3000, () => {
+    despues(4000 + Math.random() * 4000, () => {
       caja.classList.add("parpadea");
       despues(150, () => {
         caja.classList.remove("parpadea");
@@ -282,7 +296,7 @@
   function dormir() {
     pararRelojes();
     dormido = true;
-    caja.classList.remove("contento", "parpadea");
+    caja.classList.remove("contento", "parpadea", "flota");
     caja.classList.add("dormido");
     ajustar();
   }
@@ -296,6 +310,7 @@
       parpadeo();
     }
     alegrar();
+    flotar();
     ajustar();
   }
 
@@ -308,7 +323,7 @@
   // Prende o apaga todo según lo que se ve: Sistema, ventana ancha y visible. Despierto, además, se anima.
   function ajustar() {
     if (!caja) return;
-    const debe = !!clave && ancho.matches && !document.hidden && !minimizada;
+    const debe = !!clave && ancho.matches && !ventanaOculta();
     if (debe && !activo) {
       activo = true;
       ultimaActividad = performance.now();
@@ -317,11 +332,11 @@
         revisarSueno();
         parpadeo();
       }
-    } else if (!debe && activo) {
+    } else if (!debe) {
+      if (activo) for (const ev of EVENTOS) document.removeEventListener(ev, actividad, { capture: true });
       activo = false;
-      for (const ev of EVENTOS) document.removeEventListener(ev, actividad, { capture: true });
       pararRelojes();
-      caja.classList.remove("contento", "parpadea");
+      caja.classList.remove("contento", "parpadea", "flota");
     }
     const arriba = debe && `${$("vista").offsetTop + 16}px`; // a la altura de la primera tarjeta
     if (arriba && caja.style.top !== arriba) caja.style.top = arriba;
@@ -346,12 +361,5 @@
     ajustar();
   };
   ancho.addEventListener("change", ajustar);
-  document.addEventListener("visibilitychange", ajustar);
-  tauri.event.listen("tauri://resize", ({ payload }) => {
-    const m = !payload.width && !payload.height;
-    if (m !== minimizada) {
-      minimizada = m;
-      ajustar();
-    }
-  });
+  document.addEventListener("ventana-cambio", ajustar); // marco.js: minimizada, oculta o de vuelta
 })();
