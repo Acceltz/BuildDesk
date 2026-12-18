@@ -14,8 +14,8 @@
         "url": "clave.html",
         "width": 1360,
         "height": 860,
-        "minWidth": 960,
-        "minHeight": 540,
+        "minWidth": 800,
+        "minHeight": 440,
         "center": true,
         "visible": false
       }

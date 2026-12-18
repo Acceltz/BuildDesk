@@ -387,3 +387,38 @@ tr.clic{cursor:pointer} tr.clic:hover td{background:var(--hover)}
 body.con-barra .filtro-contrato .rotulo,body.con-barra #seguir-claude .largo{display:none}
 /* «Reducir movimiento» de Windows: nada se mueve solo (la rayita de carga). */
 @media (prefers-reduced-motion: reduce){.carga::after,.carga-puntos i{animation:none}.drawer,.toast{transition:none}}
+/* ---------------- 0.4.2: nada se sale de la pantalla (pedido del usuario: «revisa que nada se salga de los márgenes
+   de la pantalla al cambiar de tamaño la ventana o la resolución»). Medido con un programa en 15 tamaños y escalas.
+   Regla: una línea larga va con «…» y el texto completo al pasar el ratón (marco.js); un párrafo corta las palabras
+   largas; los hijos de flex y grid pueden achicarse (min-width:0); una tabla se desplaza dentro de su caja; los
+   botones bajan a otra línea. */
+body{overflow-wrap:break-word}
+/* Lo de la vista no se aplasta: antes una tarjeta con overflow:hidden se encogía al alto de la ventana y lo de abajo
+   quedaba cortado sin poder bajar (Sistema › Registro, Contratos, Buscar). Solo el correo y los chats llenan el alto. */
+.vista>:not(.mail){flex-shrink:0}
+.card.sinpad{overflow:auto hidden}
+.vista>.row{flex-wrap:wrap}
+.row>h2{min-width:0;overflow-wrap:anywhere}
+.pill{max-width:100%;overflow:hidden}
+.plazo>.grow{min-width:0;overflow-wrap:anywhere}
+.hallazgo{overflow-wrap:anywhere}
+.hallazgo .row>b{min-width:0}
+.toast{overflow-wrap:anywhere}
+/* El menú en una ventana baja con «En construcción» abierto: solo se desplaza la lista y el título del grupo queda a
+   la vista (el pie con Sistema nunca se mueve). */
+.nav-pronto>summary{position:sticky;top:0;z-index:1;background-color:var(--side)}
+.nav-pronto>summary:hover{background:linear-gradient(var(--side-2),var(--side-2)) var(--side)}
+.nav-pronto .nav-item{scroll-margin-top:36px}
+/* Lo que trae nombres de otros (etiquetas, contratos, personas, archivos) no ensancha su caja. */
+select{max-width:100%}
+.btn{max-width:100%}
+.tag{max-width:100%;overflow-wrap:anywhere}
+.att{max-width:100%;overflow-wrap:anywhere;text-align:left}
+.vg-casillas{flex-wrap:wrap} .vg-casillas label{min-width:0;overflow-wrap:anywhere}
+.row>.grow{min-width:0;overflow-wrap:anywhere}
+/* Una tabla dentro de una tarjeta se desplaza de lado dentro de la tarjeta, nunca la vista entera. */
+.card:has(>table){overflow-x:auto}
+/* La barra de arriba en una ventana muy angosta con la barra de Claude abierta: si no cabe, baja a dos líneas (antes
+   «Continuar en Claude» y los botones de la derecha quedaban debajo de la barra de Claude). */
+header{flex-wrap:wrap;row-gap:8px;padding-top:11px;padding-bottom:11px}
+.buscador{flex:1 1 44px}

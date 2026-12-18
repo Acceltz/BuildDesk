@@ -1360,7 +1360,7 @@ async function verResumen() {
     </div>
     <div class="card mb"><h2>Mi equipo</h2>
       <p class="small muted">A quienes les pone correos a cargo (en cada correo, «A cargo de»). No se les avisa nada: BuildDesk no envía.</p>
-      <div class="row wrap mb">${equipo.length ? equipo.map((p) => `<button class="btn" data-ficha-id="${esc(p.id)}" style="padding-left:4px">${avatar(p.nombre, true)}${esc(p.nombre)}</button>`).join("") : `<span class="small faint">Todavía nadie. Agregue a alguien aquí, o abra la ficha de quien le escribe y marque «Es de mi equipo».</span>`}</div>
+      <div class="row wrap mb">${equipo.length ? equipo.map((p) => `<button class="btn" data-ficha-id="${esc(p.id)}" style="padding-left:4px" title="${esc(p.nombre)}">${avatar(p.nombre, true)}<span class="corta">${esc(p.nombre)}</span></button>`).join("") : `<span class="small faint">Todavía nadie. Agregue a alguien aquí, o abra la ficha de quien le escribe y marque «Es de mi equipo».</span>`}</div>
       <div class="row wrap"><input id="r-nuevo" placeholder="Nombre: Residente de obra, Ing. Pérez…" style="flex:1;min-width:240px"><button class="btn primary" id="r-agregar">Agregar a mi equipo</button></div>
     </div>
     <div class="card"><h2>Quién le escribe más</h2>

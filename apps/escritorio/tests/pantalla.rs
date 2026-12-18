@@ -505,3 +505,24 @@ fn lo_arreglado_en_la_revision_de_la_040_sigue_arreglado() {
     let paleta = cuerpo(&marco, "function pintarPaleta(");
     assert!(paleta.contains("vaPrimero") && paleta.contains("grupo: \"En construcción\""));
 }
+
+/// 0.4.2 (márgenes, pedido del usuario: «revisa que nada se salga de los márgenes de la pantalla al cambiar de tamaño
+/// la ventana o la resolución»): lo que se arregló, medido con un programa en 15 tamaños y escalas, no vuelve.
+#[test]
+fn nada_se_sale_de_la_pantalla() {
+    let css = ui("app.css");
+    // Una tarjeta de la vista ya no se encoge al alto de la ventana dejando lo de abajo cortado (Registro, Contratos).
+    assert!(css.contains(".vista>:not(.mail){flex-shrink:0}"));
+    // Las palabras largas (direcciones, enlaces, nombres sin espacios) se parten en vez de salirse.
+    assert!(css.contains("body{overflow-wrap:break-word}"));
+    // Con «En construcción» abierto en una ventana baja, su título queda a la vista y el pie con Sistema no se mueve.
+    assert!(css.contains(".nav-pronto>summary{position:sticky;top:0"));
+    // Las vistas del correo bajan a otra línea en vez de desplazarse de lado.
+    assert!(ui("correo.css").contains(".split-tabs{display:flex;flex:none;flex-wrap:wrap"));
+    // Un texto cortado con «…» muestra el completo al pasar el ratón, en toda la pantalla.
+    let marco = ui("marco.js");
+    assert!(
+        marco.contains("document.addEventListener(\"mouseover\"")
+            && marco.contains("el.title = el.innerText")
+    );
+}

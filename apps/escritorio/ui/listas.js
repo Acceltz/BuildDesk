@@ -164,7 +164,7 @@ async function verLista(id) {
   const revisada = !!v.revisada;
   $("vista").innerHTML = `
     <div class="row mb"><button class="btn" id="l-volver">← Todas las listas</button><h2 class="grow" style="margin:0">${esc(v.nombre)}</h2>
-      <span class="pill AZUL" title="Etiqueta de la lista">${esc(v.etiqueta ?? "(etiqueta borrada)")}</span>
+      <span class="pill AZUL" title="Etiqueta de la lista: ${esc(v.etiqueta ?? "(etiqueta borrada)")}">${esc(v.etiqueta ?? "(etiqueta borrada)")}</span>
       <button class="btn" id="l-claude" ${v.etiqueta ? "" : "disabled"} title="El Claude de la etiqueta de la lista">${ico("propuestas")}Claude de esta lista</button>
       <button class="btn peligro" id="l-borrar" ${ocupado}>Borrar lista</button></div>
     ${v.trabajando ? `<div class="info mb">Claude está trabajando en esta lista. Puede seguir usando BuildDesk; vuelva en un momento.</div>` : ""}

@@ -230,7 +230,7 @@ async function abrirCorreo(x, op = {}) {
       <div class="row between"><div class="src">${recibido ? "Recibido en" : "Enviado desde"} ${esc(x.cuenta)}</div>${x.contrato ? ladoContrato(x.contrato) : ""}</div>
       <h2>${esc(x.asunto || "(sin asunto)")}</h2>
       <div class="remite">${avatar(quien)}
-        <div style="min-width:0;flex:1"><div class="quien">${esc(quien)}</div><div class="dir">${esc(x.remitente || "")}</div></div>
+        <div style="min-width:0;flex:1 1 160px"><div class="quien">${esc(quien)}</div><div class="dir">${esc(x.remitente || "")}</div></div>
         <div class="small faint" style="text-align:right">${esc(fechaLarga(x.fecha))}<div>${esc(hace(x.fecha))}</div></div>
       </div>
       <div class="meta">

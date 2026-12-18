@@ -472,3 +472,17 @@ function ladoContrato(codigo) {
   const c = (estado.contratos || []).find((k) => k.codigo === codigo);
   return c ? pastillaLado(c.lado) : "";
 }
+
+// 0.4.2 (márgenes): un texto cortado con «…» (o a dos líneas) muestra el texto completo al pasar el ratón, en toda la
+// pantalla, sin que cada vista tenga que ponerle `title`. Se pone solo si de verdad está cortado y no tiene uno propio.
+document.addEventListener("mouseover", (e) => {
+  for (let el = e.target, n = 0; el instanceof HTMLElement && n < 4; el = el.parentElement, n++) {
+    if (el.hasAttribute("title")) return;
+    const s = getComputedStyle(el);
+    const cortado = (s.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1) || (s.webkitLineClamp !== "none" && el.scrollHeight > el.clientHeight + 1);
+    if (cortado) {
+      el.title = el.innerText.replace(/\s+/g, " ").trim();
+      return;
+    }
+  }
+});

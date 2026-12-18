@@ -15,8 +15,9 @@ button.c-grupo:hover{background:var(--hover);color:var(--text)} button.c-grupo.o
 .c-rotulo{display:block;font-size:11px;color:var(--faint);margin:10px 6px 3px}
 .mfilters .small{margin:10px 6px 0}
 
-/* Las vistas de arriba de la lista: subrayadas, con su número, y se desplazan de lado si no caben. */
-.split-tabs{display:flex;flex:none;overflow-x:auto;overflow-y:hidden;border-bottom:1px solid var(--line);background:var(--panel)}
+/* Las vistas de arriba de la lista: subrayadas, con su número. 0.4.2 (márgenes): si no caben bajan a otra línea (antes
+   se desplazaban de lado y las últimas quedaban fuera de la vista). */
+.split-tabs{display:flex;flex:none;flex-wrap:wrap;border-bottom:1px solid var(--line);background:var(--panel)}
 .split-tabs button{border:0;background:none;padding:9px 10px 7px;white-space:nowrap;color:var(--muted);border-bottom:2px solid transparent;font-size:12.5px;font-weight:500}
 .split-tabs button:hover{color:var(--text)}
 .split-tabs button.on{color:var(--text);border-bottom-color:var(--text);font-weight:700}
@@ -54,7 +55,22 @@ button.c-grupo:hover{background:var(--hover);color:var(--text)} button.c-grupo.o
 .btn.primary kbd{background:transparent;color:inherit;border-color:currentColor;opacity:.7}
 
 @media (max-width:1250px){.mail.correo{grid-template-columns:330px minmax(0,1fr)} .mail.correo .mfilters{display:none}}
-@media (max-width:1000px){.mail.correo{grid-template-columns:300px minmax(0,1fr)} .reader .ai dl{grid-template-columns:76px 1fr}}
+@media (max-width:1000px){.mail.correo{grid-template-columns:300px minmax(0,1fr)} .reader .ai dl{grid-template-columns:76px minmax(0,1fr)}}
+/* 0.4.2 (márgenes): un asunto, un remitente o una dirección larga (sin espacios) se parte en vez de salirse. */
+.reader .ai dl{grid-template-columns:90px minmax(0,1fr)}
+@media (max-width:1000px){.reader .ai dl{grid-template-columns:76px minmax(0,1fr)}}
+.reader h2,.lector-cuerpo h2,.remite .quien,.remite .dir,.meta span,.reader .ai dd{overflow-wrap:anywhere;min-width:0}
+.meta{grid-template-columns:64px minmax(0,1fr)}
+.campos{grid-template-columns:auto minmax(0,1fr)}
+.campos>span{min-width:0} .campos select{max-width:min(340px,100%)} .tags{max-width:100%}
+.remite{flex-wrap:wrap} .campos .row{flex-wrap:wrap}
+/* En la lista, la etiqueta va dentro de la línea que se corta con «…»: no se achica por su cuenta. */
+.mail.correo .mitem .sum .tag{max-width:none}
+/* Ventana muy angosta con la barra de Claude: la lista y el correo abierto, mitad y mitad. */
+@media (max-width:900px){body.con-barra .mail.correo{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+/* El correo abierto en una columna muy angosta (ventana chica con la barra de Claude): los rótulos van arriba. */
+.reader{container-type:inline-size}
+@container (max-width:340px){.reader .ai dl,.meta,.campos{grid-template-columns:minmax(0,1fr)} .reader .ai dd,.meta span{margin-bottom:4px} .lector-barra kbd{display:none}}
 
 /* ---------------------------------------------------------------- Sistema */
 
