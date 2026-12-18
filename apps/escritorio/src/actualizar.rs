@@ -235,13 +235,18 @@ pub async fn revisar(
     fs::create_dir_all(carpeta).map_err(|e| e.to_string())?;
     let zip = carpeta.join(format!("builddesk-{version}-windows.zip"));
     // Si ya se había bajado entera (una vez anterior), no se vuelve a bajar.
-    if sha256_de(&zip).ok().as_deref() != Some(sha.as_str()) {
+    let ya_estaba = sha256_de(&zip).ok().as_deref() == Some(sha.as_str());
+    if !ya_estaba {
         bajar(cliente, &u.zip, &zip, &sha).await?;
     }
     let dir = carpeta.join(&version);
-    sacar(&zip, &dir).inspect_err(|_| {
-        let _ = fs::remove_file(&zip);
-    })?;
+    // Los programas ya sacados (cada uno queda en su sitio solo cuando está entero) no se vuelven a sacar.
+    let sacados = PROGRAMAS.iter().all(|p| dir.join(p).is_file());
+    if !(ya_estaba && sacados) {
+        sacar(&zip, &dir).inspect_err(|_| {
+            let _ = fs::remove_file(&zip);
+        })?;
+    }
     // Lo de versiones anteriores ya no sirve (salvo que BuildDesk se esté cerrando con una de ellas).
     if !CERRANDO.load(Ordering::SeqCst)
         && let Ok(entradas) = fs::read_dir(carpeta)
