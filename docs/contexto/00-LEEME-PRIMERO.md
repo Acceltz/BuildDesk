@@ -117,7 +117,9 @@ Detalle de cada paso en el plan del proyecto (fuera del repositorio).
 ## Plan a futuro
 
 - **Versiones retrocompatibles** (pedido del usuario, 2026-12-18: «agrega en el plan a futuro que las versiones serán
-  retrocompatibles»). Una versión nueva nunca deja a una anterior sin poder trabajar con los mismos datos:
+  retrocompatibles»). **Empieza en la versión que escoja el usuario** («más adelante empezaremos a implementar la
+  retrocompatibilidad a partir de una versión que yo elija»); hasta entonces no aplica (la 0.4.3 todavía quita lo que
+  no se usa). Desde esa versión, una nueva nunca deja a una anterior sin poder trabajar con los mismos datos:
   - **La base solo crece:** las migraciones agregan tablas, columnas (con valor por defecto o que aceptan vacío) e
     índices; no quitan, no cambian de nombre ni cambian lo que significa una columna o un valor. Lo que se deja de usar
     se queda (marcado «sin uso» en su migración) y se quita solo con una decisión anotada, nunca de paso.
