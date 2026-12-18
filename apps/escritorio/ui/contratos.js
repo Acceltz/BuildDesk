@@ -84,7 +84,10 @@ async function abrirFichaContrato(codigo) {
   }
   const c = registro.find((x) => x.codigo === codigo);
   if (!c) return aviso("Ese contrato ya no está.");
-  const correos = hoy.correos.filter((x) => x.contrato === codigo);
+  // Primero lo vencido o más cercano, luego lo P1 sin plazo, luego lo demás.
+  const correos = hoy.correos
+    .filter((x) => x.contrato === codigo)
+    .sort((a, b) => (a.vence || "9999").localeCompare(b.vence || "9999") || String(a.prioridad || "P9").localeCompare(String(b.prioridad || "P9")));
   const chats = hoy.chats.filter((x) => x.contrato === codigo);
   const suyas = reglas.filter((r) => r.contrato === codigo);
   const tiposRegla = [["dominio", "Viene del dominio"], ["remitente", "Viene de (correo exacto)"], ["palabra", "Dice la palabra"], ["codigo_asunto", "El asunto tiene el código"]];
@@ -92,16 +95,16 @@ async function abrirFichaContrato(codigo) {
   const pendiente = [
     ...correos.map((x, n) => {
       const plazo = x.vence ? x.vence.slice(0, 10) : "";
-      return `<div class="plazo" data-correo="${n}">${x.prioridad ? `<span class="pill ${esc(x.prioridad)}">${esc(x.prioridad)}</span>` : ""}<span class="grow">${esc(x.asunto || "(sin asunto)")}<div class="small faint">${esc(x.remitente_nombre || x.remitente || "")}${plazo ? ` · ${esc(fechaTabla(plazo))}` : ""}</div></span>${plazo ? restanHabiles(hoy.habiles[plazo] ?? null) : ""}</div>`;
+      return `<div class="plazo" data-correo="${n}">${x.prioridad ? `<span class="pill ${esc(x.prioridad)}">${esc(x.prioridad)}</span>` : ""}<span class="grow">${esc(x.asunto || "(sin asunto)")}<div class="small faint">${esc(x.remitente_nombre || x.remitente || "")}${plazo ? ` · ${esc(fechaTabla(plazo))}` : ""}</div></span>${plazo ? restanHabiles(hoy.habiles[plazo] ?? null, diasHasta(plazo)) : ""}</div>`;
     }),
     ...chats.map((x, n) => `<div class="plazo" data-chat="${n}"><span style="color:var(--wa)">${ico("whatsapp")}</span><span class="grow">${esc(x.nombre || x.canal_id.split("@")[0])}<div class="small faint">${esc(x.texto || "")}</div></span><span class="small faint">${esc(hace(x.fecha))}</span></div>`),
   ].join("");
   cajon(
-    `${c.codigo} · ${c.nombre}`,
+    "Ficha del contrato",
     `<div class="ficha-cab mb">
       <div class="row wrap">${pastillaLado(c.lado)}<span class="src">${esc([ESTADOS_CONTRATO[c.estado]?.[0] || c.estado, c.empresa].filter(Boolean).join(" · "))}</span></div>
       <h1>${esc(c.codigo)} · ${esc(c.nombre)}</h1>
-      <div class="kline small"><span><b>${c.por_atender}</b> correos por atender</span><span><b>${c.correos}</b> correos</span><span><b>${c.chats}</b> chats</span><span><b>${c.reglas}</b> reglas</span></div>
+      <div class="kline small">${[[c.por_atender, "correo por atender", "correos por atender"], [c.correos, "correo", "correos"], [c.chats, "chat", "chats"], [c.reglas, "regla", "reglas"]].map(([n, uno, varios]) => `<span><b>${n}</b> ${n === 1 ? uno : varios}</span>`).join("")}</div>
       <div class="row wrap mt"><button class="btn" id="f-correo">${ico("correo")}Ver su correo</button><button class="btn" id="f-solo">Ver solo este contrato</button><button class="btn primary" id="f-claude">Continuar en Claude</button></div>
     </div>
     <div class="card mb sinpad"><div class="card-cab"><h2>Lo pendiente</h2><span class="faint small">lo mismo que en Hoy</span></div>

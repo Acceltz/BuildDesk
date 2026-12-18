@@ -266,3 +266,65 @@ fn el_claude_de_la_esquina_escapa_y_no_llama_a_claude() {
         );
     }
 }
+
+/// Versión 0.4.0: Hoy (hoy.js) y Contratos (contratos.js) van entre marco.js y app.js (solo declaran: app.js pone
+/// sus vistas), con sus pestañas nuevas, y lo que escribió otra persona (asuntos, nombres, mensajes) va con esc().
+#[test]
+fn hoy_y_contratos_van_antes_de_app_js_y_escapan() {
+    let html = ui("index.html");
+    let pos = |a: &str| {
+        html.find(&format!("src=\"{a}\""))
+            .unwrap_or_else(|| panic!("index.html no carga {a}"))
+    };
+    for archivo in ["hoy.js", "contratos.js"] {
+        assert!(pos("marco.js") < pos(archivo) && pos(archivo) < pos("app.js"));
+    }
+    assert!(html.contains("href=\"hoy.css\""));
+    let app = ui("app.js");
+    for f in [
+        "async function verHoy(",
+        "async function verContratos(",
+        "async function yaEsta(",
+        "async function hechoRapido(",
+    ] {
+        assert!(!app.contains(f), "{f} ya no va en app.js");
+    }
+    let hoy = ui("hoy.js");
+    for p in [
+        "[\"avisos-obra\", \"Avisos a obra\"]",
+        "[\"gerencia\", \"Gerencia\"]",
+    ] {
+        assert!(hoy.contains(p), "falta la pestaña {p}");
+    }
+    for e in [
+        "${esc(r.que)}",
+        "${esc(r.sub)}",
+        "esc(r.resp)",
+        "esc(r.contrato)",
+    ] {
+        assert!(hoy.contains(e), "la tabla de Hoy debe escapar: {e}");
+    }
+    for crudo in ["${r.que}", "${r.sub}", "${r.resp}", "${r.contrato}"] {
+        assert!(!hoy.contains(crudo), "texto sin escapar en Hoy: {crudo}");
+    }
+    let contratos = ui("contratos.js");
+    for e in [
+        "${esc(c.nombre)}",
+        "${esc(x.asunto || \"(sin asunto)\")}",
+        "${esc(r.valor)}",
+    ] {
+        assert!(contratos.contains(e), "la ficha debe escapar: {e}");
+    }
+    for p in [
+        "Consultas",
+        "Materiales",
+        "Cambios y NP",
+        "Comités",
+        "Entregables a la entidad",
+    ] {
+        assert!(
+            contratos.contains(&format!("\"{p}\"]")),
+            "falta la pestaña {p}"
+        );
+    }
+}

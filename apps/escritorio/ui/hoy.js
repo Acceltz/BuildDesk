@@ -63,10 +63,11 @@ function fechaTabla(dia) {
   return `${d} ${MESES_CORTOS[m - 1]}${a !== new Date().getFullYear() ? ` ${a}` : ""}`;
 }
 // Lo que falta para un plazo, en días hábiles, con el color del prototipo.
-function restanHabiles(n) {
+// `dias`: días de calendario; un plazo que cae en fin de semana o festivo tiene 0 días hábiles sin ser «hoy».
+function restanHabiles(n, dias) {
   if (n == null) return `<span class="faint">—</span>`;
   if (n < 0) return `<span class="st bad">vencido (${-n} d háb.)</span>`;
-  if (n === 0) return `<span class="st bad">hoy</span>`;
+  if (n === 0) return `<span class="st bad">${dias > 0 ? "0 d hábiles" : "hoy"}</span>`;
   const t = `${n} ${n === 1 ? "d hábil" : "d hábiles"}`;
   return `<span class="st ${n <= 3 ? "bad" : n <= 10 ? "warn" : "ok"}">${t}</span>`;
 }
@@ -113,7 +114,7 @@ function filasHoy(h, propuestas, deClaude) {
       contrato: x.contrato || "",
       resp: x.a_cargo || "",
       abrir: () => abrirCorreoAparte(x, verHoy),
-      acciones: [["Hecho", () => hechoRapido(x), "Hecho (en su correo no cambia nada)"]],
+      acciones: [["Hecho", () => hechoRapido(x), "en su correo no cambia nada", "hecho"]],
     });
   }
   for (const c of h.chats) {
@@ -131,7 +132,7 @@ function filasHoy(h, propuestas, deClaude) {
       sub: `${c.es_grupo && c.quien ? `${c.quien}: ` : ""}${que}`,
       contrato: c.contrato || "",
       abrir: () => abrirChatHoy(c.id),
-      acciones: [["Ya está", () => yaEsta(c), "Ya lo atendí: deja de salir aquí hasta que le escriban algo nuevo"]],
+      acciones: [["Ya está", () => yaEsta(c), "lo atendí; deja de salir aquí hasta que le escriban algo nuevo", "hecho"]],
     });
   }
   // Un borrador de respuesta es una fila (se copia desde aquí); las demás propuestas (contrato, prioridad,
@@ -239,19 +240,19 @@ async function verHoy() {
   const malas = i.cuentas.filter((c) => c.estado === "error");
   const nadaQueHacer = !i.cuentas.length && !i.whatsapp;
   // Los números de siempre, en la línea del prototipo; cada uno lleva a lo suyo.
-  const numero = (n, texto, a) => `<button class="kl" ${a}><b>${n}</b> ${esc(texto)}</button>`;
+  const numero = (n, [uno, varios], a) => `<button class="kl" ${a}><b>${n}</b> ${esc(n === 1 ? uno : varios)}</button>`;
   const enfocado = document.activeElement?.id === "h-q" ? $("h-q").selectionStart : null;
   const html = `
     ${nadaQueHacer ? `<div class="info mb">Para empezar, agregue una cuenta de correo o vincule WhatsApp en <b>Sistema</b>. <button class="btn sm primary" id="h-empezar">Ir a Sistema</button></div>` : ""}
     ${malas.length ? `<div class="error mb row" style="white-space:normal">${ico("alerta")}<span class="grow">${malas.length === 1 ? "Una cuenta de correo no se pudo leer" : `${malas.length} cuentas de correo no se pudieron leer`}: ${malas.map((c) => `<b title="${esc(c.ultimo_error || "")}">${esc(c.direccion)}</b>`).join(", ")}. Lo nuevo de esas cuentas no está llegando.</span><button class="btn sm" data-ir-conf="cuentas">Ver el error</button></div>` : ""}
     ${avisoNumeros()}${await avisoEspacio()}
     <div class="kline mb hoy-numeros">
-      ${numero(cuenta("P1"), "urgentes", `data-filtro="P1" title="Correos P1"`)}
-      ${numero(cuenta("P2"), "piden algo", `data-filtro="P2" title="Correos P2"`)}
-      ${numero(cuenta("semana"), "plazos esta semana", `data-filtro="semana"`)}
-      ${numero(cuenta("wa"), "chats esperando", `data-filtro="wa"`)}
-      ${numero(i.preguntas, "sin contrato", `data-ir="preguntas" title="Hoy › Por revisar (de todos los contratos)"`)}
-      ${numero(i.propuestas, "propuestas de Claude", `data-ir="propuestas" title="Claude › Propuestas de Claude (de todos los contratos)"`)}
+      ${numero(cuenta("P1"), ["urgente", "urgentes"], `data-filtro="P1" title="Correos P1"`)}
+      ${numero(cuenta("P2"), ["pide algo", "piden algo"], `data-filtro="P2" title="Correos P2"`)}
+      ${numero(cuenta("semana"), ["plazo esta semana", "plazos esta semana"], `data-filtro="semana"`)}
+      ${numero(cuenta("wa"), ["chat esperando", "chats esperando"], `data-filtro="wa"`)}
+      ${numero(i.preguntas, ["sin contrato", "sin contrato"], `data-ir="preguntas" title="Hoy › Por revisar (de todos los contratos)"`)}
+      ${numero(i.propuestas, ["propuesta de Claude", "propuestas de Claude"], `data-ir="propuestas" title="Claude › Propuestas de Claude (de todos los contratos)"`)}
     </div>
     <div class="dt-views" id="h-vistas">${FILTROS_HOY.filter(([k, , , siempre]) => siempre || k === f.filtro || cuenta(k))
       .map(([k, n]) => `<button class="${k === f.filtro ? "on" : ""}" data-filtro="${k}">${esc(n)}<span class="n">${cuenta(k)}</span></button>`)
@@ -324,7 +325,7 @@ function pintarTablaHoy(tabla) {
     f.q.trim() ? `<span class="chipf">Texto: «${esc(f.q.trim())}»<button data-quitar="texto" title="Quitar">×</button></span>` : "",
   ].join("");
   $("h-chips").innerHTML = chips + (chips ? `<button class="btn sm fantasma" data-quitar="todo">Limpiar</button>` : "");
-  const cols = ["Fecha", "Restan", "Qué", "Contrato", "Tipo", ...(tabla.conResp ? ["Responsable"] : []), ""];
+  const cols = [["Fecha"], ["Restan"], ["Qué"], ["Contrato"], ["Tipo", "h-tipo"], ...(tabla.conResp ? [["Responsable"]] : []), [""]];
   const quitado = [contratoFiltro() && "el contrato", f.filtro !== "todo" && "la vista", f.q.trim() && "el texto"].filter(Boolean);
   const vacia = `<tr><td colspan="${cols.length}"><div class="empty">${ico("hecho")}<b>Nada pendiente aquí</b>${
     quitado.length ? `<span>Pruebe quitar un filtro: ${esc(quitado.join(", "))}.</span>` : `<span>No hay correos que pidan algo, plazos cercanos, chats esperando ni propuestas de Claude.</span>`
@@ -336,15 +337,15 @@ function pintarTablaHoy(tabla) {
     const extras = `${r.grupo ? ` <span class="pill GRIS">Grupo</span>` : ""}${r.chat ? pillNumeros(r.chat) : ""}`;
     return `<tr class="clic ${cls}" data-n="${n}" tabindex="0">
       <td class="h-fecha"><b>${esc(fechaTabla(r.dia))}</b></td>
-      <td>${r.plazo ? restanHabiles(r.habiles) : `<span class="faint">—</span>`}</td>
+      <td class="h-restan">${r.plazo ? restanHabiles(r.habiles, r.dias) : `<span class="faint">—</span>`}</td>
       <td class="h-que">${prio}${campana}<span class="h-que-t">${esc(r.que)}</span>${extras}${r.sub ? `<div class="faint small h-sub">${esc(r.sub)}</div>` : ""}</td>
       <td class="h-contrato">${r.contrato ? `${esc(r.contrato)} ${ladoContrato(r.contrato)}` : `<span class="faint">—</span>`}</td>
-      <td>${esc(TIPOS_HOY[r.tipo])}</td>
+      <td class="h-tipo">${esc(TIPOS_HOY[r.tipo])}</td>
       ${tabla.conResp ? `<td>${r.resp ? esc(r.resp) : `<span class="faint">—</span>`}</td>` : ""}
-      <td class="h-acciones">${r.acciones.map(([t, , titulo], k) => `<button class="btn sm" data-acc="${k}" title="${esc(titulo)}">${esc(t)}</button>`).join("")}<button class="btn sm" data-abrir title="Abrir">Abrir</button></td>
+      <td class="h-acciones">${r.acciones.map(([t, , titulo, icono], k) => (icono ? `<button class="btn sm solo-ico" data-acc="${k}" title="${esc(`${t}: ${titulo}`)}" aria-label="${esc(t)}">${ico(icono)}</button>` : `<button class="btn sm" data-acc="${k}" title="${esc(titulo)}">${esc(t)}</button>`)).join("")}<button class="btn sm" data-abrir title="Abrir">Abrir</button></td>
     </tr>`;
   };
-  $("h-tabla").innerHTML = `<div class="dtw hoy-tabla"><table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${filas.length ? filas.map(fila).join("") : vacia}</tbody></table></div>`;
+  $("h-tabla").innerHTML = `<div class="dtw hoy-tabla"><table><thead><tr>${cols.map(([c, k]) => `<th${k ? ` class="${k}"` : ""}>${esc(c)}</th>`).join("")}</tr></thead><tbody>${filas.length ? filas.map(fila).join("") : vacia}</tbody></table></div>`;
   $("h-chips").querySelectorAll("[data-quitar]").forEach((b) =>
     b.addEventListener("click", () => {
       const que = b.dataset.quitar;

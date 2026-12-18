@@ -112,6 +112,7 @@ apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras es
                   acciones del orquestador y «Hecho por Claude» con «Deshacer»)
                   versión 0.4.0: ui/marco.js (el marco de la pantalla: menú por secciones, pestañas, barra de arriba,
                   paleta Ctrl K, filtro «Contrato» y el Claude de la esquina; ver «La pantalla» abajo)
+                  ui/hoy.js, ui/contratos.js y ui/hoy.css con src/datos/hoy.rs, registro.rs y src/comandos_hoy.rs
 ```
 
 ## La pantalla (versión 0.4.0)
@@ -119,7 +120,7 @@ apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras es
 El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de ejemplo). `ui/marco.js` va antes de
 `app.js` y solo declara; `app.js` llama a `construirMarco()`. Lo que hay que saber para tocar la pantalla:
 
-- **Secciones y pestañas** (`SECCIONES` en marco.js): Hoy (Pendientes, Por revisar), Correo, WhatsApp (Chats, Listas,
+- **Secciones y pestañas** (`SECCIONES` en marco.js): Hoy (Pendientes, Gerencia), Correo, WhatsApp (Chats, Listas,
   Personas), Contratos, Claude (Conversaciones, Propuestas de Claude), siete «En construcción» y Sistema (la
   Configuración). Cada pestaña es una vista de `vistas` y `estado.vista` es la pestaña (`"listas"`, `"preguntas"`…),
   así que `ir("listas")` abre WhatsApp › Listas. Una pestaña nueva: `agregarPestana(seccion, vista, nombre, fn)`.
@@ -128,6 +129,11 @@ El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de 
 - **Pestañas dentro de una vista** (en píldora): `pildoras(caja, opciones, actual, alCambiar)`.
 - **Filtro «Contrato»** de arriba: `contratoFiltro()` ("" = todos); al cambiar se dispara `contrato-cambio` en
   `document` y se vuelve a pintar la vista si está en `vistasConContrato` (hoy: Hoy, Correo, Contratos).
+- **Hoy y Contratos** (`ui/hoy.js`, `ui/contratos.js`, `ui/hoy.css`; van entre marco.js y app.js): Hoy es una tabla
+  de pendientes (correos P1/P2 o con plazo, chats que esperan, propuestas y lo del Claude principal) con filtros,
+  búsqueda y «Restan» en días hábiles con festivos (comando `hoy_tabla`, `src/datos/hoy.rs`); Por revisar y Avisos a
+  obra son píldoras de Pendientes (su pestaña de arriba está escondida). Contratos › Registro sale de
+  `registro_contratos` (`src/datos/registro.rs`) y cada fila abre la ficha en el panel de la derecha (`cajon`).
 - **El Claude de la esquina** (`mensajeEsquina`): arma su mensaje con lo que ya hay (permisos pendientes, Por revisar,
   «¿Salió?», resumen de Hoy) y nunca llama a Claude; se pone al día con `programarEsquina()` (los mismos momentos que
   los contadores). El texto de otras personas va con `textContent` o `esc()`.

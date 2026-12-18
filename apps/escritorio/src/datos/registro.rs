@@ -70,7 +70,10 @@ mod pruebas {
             config,
             pool,
         };
-        assert!(registro_contratos(&d).await.unwrap().is_empty(), "sin contratos, nada");
+        assert!(
+            registro_contratos(&d).await.unwrap().is_empty(),
+            "sin contratos, nada"
+        );
         let ob = super::super::agregar_contrato(&d, "OB-01", "Puente", "obra")
             .await
             .unwrap();
@@ -102,15 +105,28 @@ mod pruebas {
         let r = registro_contratos(&d).await.unwrap();
         assert_eq!(r.len(), 2);
         let (inn, obra) = (&r[0], &r[1]);
-        assert_eq!((inn.codigo.as_str(), inn.lado.as_str()), ("IN-02", "interventoria"));
-        assert_eq!((inn.empresa.as_deref(), inn.cuentas.as_deref()), (None, None));
-        assert_eq!((inn.reglas, inn.correos, inn.por_atender, inn.chats), (0, 0, 0, 0));
+        assert_eq!(
+            (inn.codigo.as_str(), inn.lado.as_str()),
+            ("IN-02", "interventoria")
+        );
+        assert_eq!(
+            (inn.empresa.as_deref(), inn.cuentas.as_deref()),
+            (None, None)
+        );
+        assert_eq!(
+            (inn.reglas, inn.correos, inn.por_atender, inn.chats),
+            (0, 0, 0, 0)
+        );
         assert_eq!(obra.codigo, "OB-01");
         assert_eq!(obra.estado, "activo");
         assert_eq!(obra.empresa.as_deref(), Some("Constructora Ejemplo"));
         let mut cuentas: Vec<&str> = obra.cuentas.as_deref().unwrap().split(", ").collect();
         cuentas.sort();
         assert_eq!(cuentas, ["obra@empresa.example", "otra@empresa.example"]);
-        assert_eq!((obra.reglas, obra.correos, obra.por_atender, obra.chats), (1, 3, 1, 1), "por atender: solo el P1 sin hacer");
+        assert_eq!(
+            (obra.reglas, obra.correos, obra.por_atender, obra.chats),
+            (1, 3, 1, 1),
+            "por atender: solo el P1 sin hacer"
+        );
     }
 }

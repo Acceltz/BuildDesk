@@ -30,13 +30,8 @@ pub async fn hoy_tabla(d: &Datos) -> R<HoyTabla> {
         .iter()
         .filter_map(|c| c.vence.as_deref()?.get(..10)?.parse().ok())
         .collect();
-    let habiles = habiles_desde(
-        &d.pool,
-        d.org(),
-        chrono::Local::now().date_naive(),
-        fechas,
-    )
-    .await?;
+    let habiles =
+        habiles_desde(&d.pool, d.org(), chrono::Local::now().date_naive(), fechas).await?;
     Ok(HoyTabla { hoy, habiles })
 }
 
@@ -99,27 +94,48 @@ mod pruebas {
     async fn cuenta_dias_habiles_sin_fines_de_semana_ni_festivos() {
         let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
-        let fechas: BTreeSet<NaiveDate> = ["2026-12-04", "2026-12-07", "2026-12-09", "2026-12-01", "2027-01-12", "9999-01-01"]
-            .into_iter()
-            .map(dia)
-            .collect();
+        let fechas: BTreeSet<NaiveDate> = [
+            "2026-12-04",
+            "2026-12-07",
+            "2026-12-09",
+            "2026-12-01",
+            "2027-01-12",
+            "9999-01-01",
+        ]
+        .into_iter()
+        .map(dia)
+        .collect();
         let esperado = |m: &BTreeMap<String, i64>| {
             assert_eq!(m["2026-12-04"], 0, "vence hoy");
             assert_eq!(m["2026-12-07"], 1, "sábado y domingo no cuentan");
             assert_eq!(m["2026-12-09"], 2, "el 8 de diciembre es festivo");
-            assert_eq!(m["2026-12-01"], -3, "venció el martes: 2, 3 y 4 de diciembre");
+            assert_eq!(
+                m["2026-12-01"], -3,
+                "venció el martes: 2, 3 y 4 de diciembre"
+            );
             // Del 7 dic al 12 ene hay 27 días de lunes a viernes; 8 y 25 dic, 1 ene y 11 ene (Reyes, pasado al
             // lunes) son festivos.
             assert_eq!(m["2027-01-12"], 23);
-            assert!(!m.contains_key("9999-01-01"), "una fecha absurda no se cuenta");
+            assert!(
+                !m.contains_key("9999-01-01"),
+                "una fecha absurda no se cuenta"
+            );
         };
         // Sin festivos en la base (carpeta nueva): con los de la ley.
-        esperado(&habiles_desde(&d.pool, d.org(), dia("2026-12-04"), fechas.clone()).await.unwrap());
+        esperado(
+            &habiles_desde(&d.pool, d.org(), dia("2026-12-04"), fechas.clone())
+                .await
+                .unwrap(),
+        );
         // Con los de la base (los carga el servicio por año).
         nucleo::dias_habiles::guardar_festivos(&d.pool, d.org(), 2026..=2027)
             .await
             .unwrap();
-        esperado(&habiles_desde(&d.pool, d.org(), dia("2026-12-04"), fechas).await.unwrap());
+        esperado(
+            &habiles_desde(&d.pool, d.org(), dia("2026-12-04"), fechas)
+                .await
+                .unwrap(),
+        );
     }
 
     /// La tabla trae lo de siempre de «Hoy» y los días hábiles de cada plazo de un correo.
@@ -150,6 +166,11 @@ mod pruebas {
         assert_eq!(t.hoy.correos[0].vence.as_deref(), Some(vence.as_str()));
         assert_eq!(t.habiles.get(&vence), Some(&0), "vence hoy: 0 días hábiles");
         let json = serde_json::to_value(&t).unwrap();
-        assert!(json["correos"].is_array() && json["chats"].is_array() && json["a_cargo"].is_array() && json["habiles"].is_object());
+        assert!(
+            json["correos"].is_array()
+                && json["chats"].is_array()
+                && json["a_cargo"].is_array()
+                && json["habiles"].is_object()
+        );
     }
 }

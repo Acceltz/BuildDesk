@@ -14,22 +14,29 @@
 /* La tabla de pendientes (como `dtable` del prototipo): la fila vencida o urgente lleva una raya roja a la
    izquierda; la que vence pronto, naranja. */
 .hoy-tabla { max-height: max(300px, calc(100vh - 330px)) }
-.hoy-tabla table { min-width: 760px }
+.hoy-tabla table { min-width: 640px }
 .hoy-tabla th { position: sticky; top: 0; z-index: 2 }
-.hoy-tabla td { vertical-align: top }
+.hoy-tabla td { vertical-align: top; overflow-wrap: normal }
+.hoy-tabla .h-que { overflow-wrap: anywhere }
 .hoy-tabla tr.rP1 td:first-child { box-shadow: inset 3px 0 0 #E5484D }
 .hoy-tabla tr.rP2 td:first-child { box-shadow: inset 3px 0 0 #F79009 }
 .hoy-tabla tr.clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
 .hoy-tabla .h-fecha { white-space: nowrap }
-.hoy-tabla .h-que { min-width: 260px }
+.hoy-tabla .h-que { min-width: 200px }
+.hoy-tabla .h-restan { white-space: nowrap }
 .hoy-tabla .h-que .pill { vertical-align: 1px }
 .hoy-tabla .h-sub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 1px }
-.hoy-tabla .h-contrato { white-space: nowrap }
+.hoy-tabla .h-contrato .side { display: inline-block; margin-top: 2px }
 .hoy-tabla .h-acciones { white-space: nowrap; text-align: right }
 .hoy-tabla .h-acciones .btn + .btn { margin-left: 4px }
 .hoy-tabla .empty { padding: 28px 16px }
 .hoy-abajo { margin-top: 14px }
-@media (max-width: 1250px) { .hoy-abajo { grid-template-columns: 1fr } }
+/* Ventana angosta: el tipo ya lo dicen los filtros de arriba; la pastilla del lado va debajo del código. */
+@media (max-width: 1250px) {
+  .hoy-abajo { grid-template-columns: 1fr }
+  .hoy-tabla .h-tipo { display: none }
+  .hoy-tabla .h-contrato .side { display: table; margin-top: 3px }
+}
 
 /* La ficha de un contrato (el «drawer» del prototipo). */
 .src { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .4px; font-weight: 600 }
