@@ -91,7 +91,7 @@ function construirMarco() {
 
   $("filtro-contrato").addEventListener("change", (e) => ponerContrato(e.target.value));
   $("abrir-paleta").addEventListener("click", () => abrirPaleta(""));
-  $("seguir-claude").addEventListener("click", seguirEnClaude);
+  $("seguir-claude").addEventListener("click", seguirOTerminal);
   $("crear-boton").addEventListener("click", (e) => {
     e.stopPropagation();
     const m = $("crear");
@@ -131,6 +131,7 @@ async function ir(vista) {
   if (s?.construccion && $("nav-pronto")) $("nav-pronto").open = true; // la sección abierta se ve en el menú
   document.querySelector(".nav-lista .nav-item.on")?.scrollIntoView({ block: "nearest" }); // ventana baja: que se vea dónde está
   $("titulo").textContent = s ? s.nombre : VISTAS_SUELTAS[vista] || "";
+  ponerSeguir(s?.id === "claude");
   pintarPestanas(s, vista);
   subtitulo("");
   $("vista").scrollTop = 0;
@@ -270,6 +271,22 @@ function pintarCrear() {
 }
 
 // La sección Claude con la conversación del orquestador (el Claude principal).
+// Pedido del usuario (0.4.2): dentro de la sección Claude el botón de arriba dice «Continuar en terminal» y abre la
+// conversación escogida en la terminal (el mismo «Abrir en terminal» de la conversación); fuera de ella, «Continuar en Claude».
+function ponerSeguir(enClaude) {
+  $("seguir-que").textContent = enClaude ? "terminal" : "Claude";
+  $("seguir-claude").title = enClaude
+    ? "Continuar en terminal: abre esta conversación de Claude en la terminal"
+    : "Continuar en Claude: abre la sección Claude con la conversación del orquestador";
+}
+
+async function seguirOTerminal() {
+  if (seccionDe(estado.vista)?.id !== "claude") return seguirEnClaude();
+  const boton = () => $("cf-terminal") || $("cf-terminal-otra");
+  if (!boton()) await seguirEnClaude(); // en otra pestaña de Claude: primero la conversación del orquestador
+  boton()?.click();
+}
+
 function seguirEnClaude() {
   fija().sel = "principal"; // claude.js
   cerrarCajon();
