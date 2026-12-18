@@ -42,8 +42,11 @@ Se numeran al juntar. Sin migración: nada de esto cambia la base.
    buscadas (como comienzo de palabra, sin tildes ni mayúsculas, como el buscador), hasta 50 remitentes; se juntan
    sin repetir y por fecha. Esos resultados muestran el nombre de hoy, no el código. Lo más simple que funciona: no
    se reescribe el buscador (con una base grande tardaba minutos, n.º 247-260) ni hay migración; los nombres se leen
-   del índice de Personas, no de los mensajes. Límite: «nombre + palabra» (por ejemplo «Ana acta») no junta las dos
-   cosas para lo viejo; se busca por el nombre solo. Personas ya juntaba el LID con el número (n.º 421).
+   con el índice que ya usa Personas (`wa_mensajes_personas`). Con «de quién» pasa igual: «De quién: Ángela» más
+   una palabra encuentra lo que Ángela mandó con el LID. Para eso se arregló de paso la consulta de «de quién» con
+   varios números o códigos y palabras a la vez, que FTS5 rechazaba («syntax error»): ahora lleva el «AND» escrito.
+   Límite: en el cuadro de palabras, «nombre + palabra» (por ejemplo «Ana acta») no junta las dos cosas para lo
+   viejo; para eso está «de quién». Personas ya juntaba el LID con el número (n.º 421).
 
 4. **El visor abre el PDF, el video o el audio que viene dentro de un .zip (n.º 180).** El visor de PDF y los
    reproductores necesitan el archivo en disco: «Ver» lo saca a `datos\temporal\visor-zip\` (nunca a la carpeta

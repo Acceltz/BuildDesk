@@ -75,7 +75,10 @@ pub fn consulta_fts_de(
             let todos: Vec<String> = std::iter::once(frase(q))
                 .chain(otros.iter().map(|o| frase(o)))
                 .collect();
-            partes.push(format!("quien : ({})", todos.join(" OR ")));
+            // 0.3.9: con palabras antes, el «AND» va escrito: FTS5 no acepta «"acta"* quien : (… OR …)» (daba
+            // «syntax error» al buscar palabras de alguien con más de un número o código).
+            let y = if partes.is_empty() { "" } else { "AND " };
+            partes.push(format!("{y}quien : ({})", todos.join(" OR ")));
         }
     }
     (!partes.is_empty()).then(|| partes.join(" "))
@@ -108,7 +111,16 @@ pub async fn buscar_de(
     otros: &[String],
     limite: i64,
 ) -> Resultado<Vec<Hallazgo>> {
-    let Some(consulta) = consulta_fts_de(texto, quien, otros, true) else {
+    // 0.3.9 (n.º 421): «De quién» con un nombre vale también por los remitentes que hoy tienen ese nombre aunque
+    // entraron con su número o su código (LID).
+    let mut otros = otros.to_vec();
+    if let Some(q) = quien.map(str::trim)
+        && !q.is_empty()
+        && !q.chars().all(|c| c.is_ascii_digit())
+    {
+        otros.extend(remitentes_con_nombre(pool, org, q).await?);
+    }
+    let Some(consulta) = consulta_fts_de(texto, quien, &otros, true) else {
         return Ok(Vec::new());
     };
     let mut lista: Vec<Hallazgo> = Vec::new();
@@ -276,6 +288,10 @@ mod pruebas {
             consulta_fts("", Some("tia@familia.example"), true).unwrap(),
             "quien : \"tia@familia.example\""
         );
+        assert_eq!(
+            consulta_fts_de("acta", Some("57300"), &["9900".into()], true).unwrap(),
+            "\"acta\"* AND quien : (\"57300\" OR \"9900\")"
+        );
     }
 
     #[tokio::test]
@@ -370,6 +386,18 @@ mod pruebas {
         assert_eq!(
             buscar(&pool, ORG, "concreto", None, 50).await.unwrap()[0].objeto_id,
             "m1"
+        );
+        // «De quién» con el nombre de hoy también lo encuentra (con o sin palabras).
+        for (texto, quien) in [("", "Ángela Pérez"), ("concreto", "angela")] {
+            let r = buscar(&pool, ORG, texto, Some(quien), 50).await.unwrap();
+            assert_eq!(r.len(), 1, "{quien}: {r:?}");
+            assert_eq!(r[0].objeto_id, "m1");
+        }
+        assert!(
+            buscar(&pool, ORG, "listo", Some("angela"), 50)
+                .await
+                .unwrap()
+                .is_empty()
         );
         let r = buscar(&pool, ORG, "pedro", None, 50).await.unwrap();
         assert_eq!((r.len(), r[0].objeto_id.as_str()), (1, "m2"));
