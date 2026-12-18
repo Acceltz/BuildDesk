@@ -45,7 +45,7 @@ async function confEspacio() {
     ${wa.length ? `<div class="card mb"><h2>WhatsApp, por tipo</h2><table><tbody>${wa.map((t) => fila(esc(t.tipo), t.bytes, mayorWa, esc(`${t.archivos.toLocaleString("es-CO")} archivo(s)`))).join("")}</tbody></table></div>` : ""}
     ${tarjetaPorChat(porChat)}
     ${tarjetaPorEtiqueta(etiquetas)}
-    <div class="info">Para ocupar menos: un archivo que llega repetido (el mismo formato en varios correos, la misma foto reenviada a varios grupos) se guarda una sola vez. De los chats que no son de trabajo se guardan los mensajes, pero sus fotos y archivos se bajan solo si usted los pide (eso se cambia en Configuración → WhatsApp y en el menú de cada chat). Para liberar espacio puede borrar un chat o un correo (botón «Borrar» al abrirlo; el espacio se libera la próxima vez que abra BuildDesk), o una cuenta o un número entero (en Cuentas de correo y en WhatsApp). Antes de borrar se guarda una copia de la base: necesita espacio para ella. Los respaldos viejos también se pueden borrar. <button class="btn sm" data-ir-conf="respaldos">Ir a Respaldos</button></div>`;
+    <div class="info">Para ocupar menos: un archivo que llega repetido (el mismo formato en varios correos, la misma foto reenviada a varios grupos) se guarda una sola vez. De los chats que no son de trabajo se guardan los mensajes, pero sus fotos y archivos se bajan solo si usted los pide (eso se cambia en Sistema › Cuentas › WhatsApp y en el menú de cada chat). Para liberar espacio puede borrar un chat o un correo (botón «Borrar» al abrirlo; el espacio se libera la próxima vez que abra BuildDesk), o una cuenta o un número entero (en Cuentas de correo y en WhatsApp). Antes de borrar se guarda una copia de la base: necesita espacio para ella. Los respaldos viejos también se pueden borrar. <button class="btn sm" data-ir-conf="respaldos">Ir a Respaldos</button></div>`;
   $("conf").querySelectorAll("[data-borrar-archivos]").forEach((b) => b.addEventListener("click", () => borrarArchivosChat(porChat.chats.find((c) => c.chat_id === b.dataset.borrarArchivos))));
   $("be-borrar")?.addEventListener("click", () => {
     const et = etiquetas.find((x) => x.id === $("be-etiqueta").value);
@@ -116,7 +116,7 @@ async function borrarArchivosChat(c) {
       const r = await pedir("archivos_borrar_de_chat", { filtro: filtro() });
       cerrarCajon();
       aviso(r.no_se_pudo ? `Se liberaron ${tamanoGrande(r.bytes)}. ${r.no_se_pudo} archivo(s) no se pudieron borrar (¿abiertos en otro programa?): quedaron como estaban.` : `Listo: se liberaron ${tamanoGrande(r.bytes)}.`, !!r.no_se_pudo);
-      if (estado.vista === "configuracion" && estado.conf === "espacio") await confEspacio();
+      if (enSistema() && estado.conf === "espacio") await confEspacio();
     } catch (e) {
       fallo(e);
     }

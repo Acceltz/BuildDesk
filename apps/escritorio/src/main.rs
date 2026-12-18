@@ -10,6 +10,7 @@ mod avisar;
 mod avisos;
 mod comandos_acciones;
 mod comandos_avisos;
+mod comandos_bandeja;
 mod comandos_borrar;
 mod comandos_cable;
 mod comandos_cada_chat;
@@ -451,6 +452,8 @@ fn main() {
             comandos_cada_chat::fotos_chats,
             comandos_cada_chat::foto_chat,
             comandos_cada_chat::claude_lee_chat,
+            comandos_bandeja::bandeja,
+            comandos_bandeja::auditoria,
             comandos_cola::cola_vista,
             comandos_cola::cola_encolar_lista,
             comandos_cola::cola_guardar_horario,

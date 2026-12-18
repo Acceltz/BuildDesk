@@ -12,10 +12,10 @@ let listaAbierta = null;
 // Versión 3.8: cómo va cada fila en la cola de envío («Enviar poco a poco»); reemplaza «Listo para enviar» mientras
 // espera o sale, y explica qué hacer si quedó en duda o no salió.
 const estadoCola = {
-  en_cola: ["AZUL", "En cola", "Espera su turno en la cola de envío (Configuración → Envío)."],
+  en_cola: ["AZUL", "En cola", "Espera su turno en la cola de envío (Sistema › Envío)."],
   enviando: ["P2", "Enviando", "Está saliendo ahora."],
-  dudoso: ["P2", "¿Salió?", "BuildDesk se cerró mientras salía: mire el chat o Enviados y dígalo en Configuración → Envío."],
-  fallo: ["MAL", "No salió", "No salió: en Configuración → Envío puede volver a ponerlo en la cola."],
+  dudoso: ["P2", "¿Salió?", "BuildDesk se cerró mientras salía: mire el chat o Enviados y dígalo en Sistema › Envío."],
+  fallo: ["MAL", "No salió", "No salió: en Sistema › Envío puede volver a ponerlo en la cola."],
 };
 const enLaCola = (v, f) => ["en_cola", "enviando", "dudoso"].includes(v.cola[f.id]?.estado);
 // N.º 537: mientras su mensaje sale o está en duda, la fila no se cambia ni se aprueba ni se marca enviada a mano.
@@ -266,7 +266,7 @@ function tablaFilas(v) {
       ${v.columnas.map((c) => `<td class="small">${esc(f.datos[c] || "")}</td>`).join("")}
       <td class="small faint" style="min-width:140px">${esc(f.origen)}</td>
       ${v.revisada ? `<td>${yaHay(f)}</td><td><select data-camino="${esc(f.id)}" ${enDuda(v, f) ? "disabled" : ""}>${["", "chat", "correo_existente", "correo", "whatsapp", "llamar"].filter((c) => c !== "whatsapp" || f.numero_whatsapp || (f.camino_propio && f.camino === "whatsapp")).map((c) => `<option value="${c}" ${(f.camino_propio ? f.camino : "") === c ? "selected" : ""}>${c ? esc(caminoNombre[c]) : `Automático: ${esc(caminoNombre[f.camino || "sin_camino"])}`}</option>`).join("")}</select>${destinoFila(f)}</td><td>${pillFila(v, f)}</td>` : ""}
-      <td style="white-space:nowrap"><button class="btn sm" data-editar="${esc(f.id)}">Corregir</button> <button class="btn sm" data-quitar="${esc(f.id)}" ${enDuda(v, f) ? "disabled title=\"Primero responda «¿Salió?» en Configuración → Envío\"" : ""}>Quitar</button></td></tr>`).join("")}
+      <td style="white-space:nowrap"><button class="btn sm" data-editar="${esc(f.id)}">Corregir</button> <button class="btn sm" data-quitar="${esc(f.id)}" ${enDuda(v, f) ? "disabled title=\"Primero responda «¿Salió?» en Sistema › Envío\"" : ""}>Quitar</button></td></tr>`).join("")}
   </tbody></table>`;
 }
 
@@ -277,7 +277,7 @@ function saleDesde(v) {
   if (!nuevos) return "";
   const n = (x) => `+${esc(x)}`;
   const cual = !v.numeros_propios.length
-    ? `<span class="pill MAL">No hay ningún número suyo vinculado</span> <span class="small">(Configuración → WhatsApp)</span>`
+    ? `<span class="pill MAL">No hay ningún número suyo vinculado</span> <span class="small">(Sistema › Cuentas › WhatsApp)</span>`
     : v.numeros_propios.length === 1
       ? `<b>${n(v.numeros_propios[0])}</b>`
       : `<select id="l-sale-desde"><option value="">Escoja desde cuál…</option>${v.numeros_propios.map((x) => `<option value="${esc(x)}" ${v.sale_desde === x ? "selected" : ""}>${n(x)}</option>`).join("")}</select>${v.sale_desde ? "" : ` <span class="pill MAL">Escójalo antes de enviar</span>`}`;
@@ -347,7 +347,7 @@ function seccionesRevisada(v) {
       ${conMensaje.length ? `<div class="row mt"><span class="small muted grow">${envioApagado ? "El envío está apagado: lo que ponga en la cola espera hasta que se prenda. También puede copiar cada mensaje, enviarlo a mano y tocar «Ya lo envié»." : "«Enviar poco a poco» manda los aprobados de a uno, con pausas y en horario. También puede copiar cada mensaje y enviarlo a mano."}${enCola ? ` <a href="#" id="l-ver-cola">${enCola} en la cola: ver cómo va</a>` : ""}</span><button class="btn" id="l-aprobar-todos">Aprobar todos</button><button class="btn primary" id="l-poco-a-poco" data-faltan="${porEncolar}" ${porEncolar ? "" : "disabled"} title="${porEncolar ? `Pone en la cola ${porEncolar === 1 ? "el aprobado" : `los ${porEncolar} aprobados`}` : "No hay mensajes aprobados que falten por poner en la cola"}">${ico("enviar")}Enviar poco a poco</button></div>
         ${conMensaje.map((f) => `<div class="card mt" style="padding:10px 12px"><div class="row"><b class="grow">${esc(f.nombre)}</b><span class="small muted">${esc(caminoNombre[f.camino || "sin_camino"])}${f.destino ? `: <b>${esc(f.destino)}</b>` : ""}</span>${f.camino && f.camino !== "llamar" && !f.destino ? `<span class="pill MAL" title="Corrija el teléfono o el correo, o escoja otro camino">Sin a dónde enviarlo</span>` : ""}${pillFila(v, f)}</div>
           <textarea data-mensaje="${esc(f.id)}" rows="4" style="width:100%;margin-top:6px" ${["enviado", "respondio"].includes(f.estado) || enDuda(v, f) ? "disabled" : ""}>${esc(f.mensaje)}</textarea>
-          ${enDuda(v, f) ? `<div class="small mt">Este mensaje se está enviando o quedó en duda: no se puede cambiar hasta responder «¿Salió?» en <a href="#" data-ver-cola>Configuración → Envío</a>.</div>` : ""}
+          ${enDuda(v, f) ? `<div class="small mt">Este mensaje se está enviando o quedó en duda: no se puede cambiar hasta responder «¿Salió?» en <a href="#" data-ver-cola>Sistema › Envío</a>.</div>` : ""}
           <div class="row wrap">${f.estado === "por_revisar" && !enDuda(v, f) ? `<button class="btn sm" data-guardar-msj="${esc(f.id)}">Guardar cambio</button><button class="btn sm primary" data-aprobar="${esc(f.id)}">Aprobar</button>` : ""}
             <button class="btn sm" data-copiar="${esc(f.id)}">Copiar</button>
             ${f.estado === "listo" && !enLaCola(v, f) ? `<button class="btn sm" data-enviado="${esc(f.id)}">Ya lo envié</button>` : ""}

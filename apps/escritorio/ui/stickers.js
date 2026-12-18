@@ -188,7 +188,7 @@ async function abrirStickers(c) {
   }
   cajon(
     "Stickers y GIF",
-    `${estado.whatsapp.envio ? "" : `<div class="nota mb">El envío está apagado: puede mirarlos, pero nada sale hasta que lo prenda en Configuración → Envío.</div>`}
+    `${estado.whatsapp.envio ? "" : `<div class="nota mb">El envío está apagado: puede mirarlos, pero nada sale hasta que lo prenda en Sistema › Envío.</div>`}
      <div class="cl-sub">Recientes</div>
      <p class="small muted">Los que ya llegaron a sus chats. Salen tal cual: los animados, animados; los GIF, con su sonido si tienen.</p>
      ${st_grilla(lista, false)}

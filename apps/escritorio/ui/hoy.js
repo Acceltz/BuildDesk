@@ -71,12 +71,6 @@ function restanHabiles(n, dias) {
   const t = `${n} ${n === 1 ? "d hábil" : "d hábiles"}`;
   return `<span class="st ${n <= 3 ? "bad" : n <= 10 ? "warn" : "ok"}">${t}</span>`;
 }
-// La pastilla del lado de un contrato (Obra o Interventoría), si el contrato existe.
-function ladoContrato(codigo) {
-  const c = estado.contratos.find((k) => k.codigo === codigo);
-  if (!c) return "";
-  return c.lado === "obra" ? `<span class="side OBRA">Obra</span>` : `<span class="side INT">Interventoría</span>`;
-}
 
 const TIPOS_HOY = { correo: "Correo", wa: "WhatsApp", propuesta: "Propuesta de Claude", claude: "Claude principal" };
 // Los filtros de arriba de la tabla (como `views` del prototipo). Los de tipo solo salen si tienen algo.

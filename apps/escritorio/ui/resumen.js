@@ -84,7 +84,7 @@ async function pintarResumen() {
   const plegados = cerrados.length ? `<details class="mt" id="r-cerrados" ${r.abiertos ? "open" : ""}><summary class="small" style="cursor:pointer">Terminados y archivados (${cerrados.length})</summary>${cerrados.map(filaPunto).join("")}</details>` : "";
   let cuerpo;
   if (v.haciendo) cuerpo = `<div class="empty">Claude está haciendo el resumen… aparece aquí en cuanto termine (puede tardar un par de minutos).</div>`;
-  else if (!s) cuerpo = `<div class="small faint" style="padding:4px 0">${esHoy ? (v.prendido ? "Todavía no hay resumen de hoy. Se hace solo en la mañana (desde las 6), o ahora con «Actualizar»." : "Claude está apagado: se prende en Configuración → Claude («Dejar que Claude lea»).") : "Ese día no hay resumen."}</div>`;
+  else if (!s) cuerpo = `<div class="small faint" style="padding:4px 0">${esHoy ? (v.prendido ? "Todavía no hay resumen de hoy. Se hace solo en la mañana (desde las 6), o ahora con «Actualizar»." : "Claude está apagado: se prende en Sistema › Claude («Dejar que Claude lea»).") : "Ese día no hay resumen."}</div>`;
   else if (s.estado === "fallo") cuerpo = `<div class="error" style="white-space:normal">No se pudo hacer el resumen: ${esc(s.error || "sin detalle")}</div>`;
   else
     cuerpo = `${v.fallo_despues != null ? `<div class="nota mb">${ico("alerta")} Se intentó uno más nuevo y no se pudo (${esc(v.fallo_despues || "sin detalle")}); este es el último que salió bien.</div>` : ""}

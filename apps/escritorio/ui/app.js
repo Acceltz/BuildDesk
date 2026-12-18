@@ -194,7 +194,7 @@ function editorEtiquetas(caja, tipo, id, texto, alCambiar, hecho) {
 
 // ------------------------------------------------------------------ navegación
 
-const vistas = { hoy: verHoy, correo: verCorreo, whatsapp: verWhatsapp, buscar: verBuscar, resumen: verResumen, contratos: verContratos, preguntas: verPreguntas, propuestas: verPropuestas, configuracion: verConfiguracion, claude: (...a) => verClaude(...a) }; // verClaude: claude.js
+const vistas = { hoy: verHoy, correo: (...a) => verCorreo(...a), whatsapp: verWhatsapp, buscar: verBuscar, resumen: verResumen, contratos: verContratos, preguntas: verPreguntas, propuestas: verPropuestas, configuracion: (...a) => verConfiguracion(...a), claude: (...a) => verClaude(...a) }; // verClaude: claude.js; verCorreo: correo.js; verConfiguracion: sistema.js
 // Versión 0.4.0: el menú por secciones con sus pestañas internas, la barra de arriba (filtro «Contrato», paleta Ctrl K,
 // «Crear» y «Continuar en Claude») y el Claude de la esquina están en marco.js, y también `ir`.
 construirMarco();
@@ -236,9 +236,9 @@ async function pintarEstado() {
     const numeros = (estado.numerosWa = await pedir("motor_whatsapp"));
     const peor = ["desvinculado", "reemplazado", "qr", "desconectado", "arrancando", "conectado", "apagado"].find((f) => numeros.some((m) => m.fase === f));
     const [punto, texto] = numeros.length ? fasesCortas[peor] || ["", peor || "—"] : ["medio", "Sin número"];
-    linea("est-wa", punto, texto, numeros.map((m) => `${m.nombre}: ${(fasesMotor[m.fase] || ["", m.fase])[1]}`).join("\n") || "Agregue un número en Configuración → WhatsApp");
+    linea("est-wa", punto, texto, numeros.map((m) => `${m.nombre}: ${(fasesMotor[m.fase] || ["", m.fase])[1]}`).join("\n") || "Agregue un número en Sistema › Cuentas › WhatsApp");
   }
-  linea("est-envio", i.envio ? "azul" : "", i.envio ? "Prendido" : "Apagado", i.envio ? "BuildDesk puede enviar en su nombre" : "No sale nada de BuildDesk (Configuración → Envío)");
+  linea("est-envio", i.envio ? "azul" : "", i.envio ? "Prendido" : "Apagado", i.envio ? "BuildDesk puede enviar en su nombre" : "No sale nada de BuildDesk (Sistema › Envío)");
   window.pintarSalud?.(); // vida.js: si el servicio se cayó, nada dice «Conectado»
   programarEsquina(); // marco.js: el Claude de la esquina se pone al día con los contadores
 }
@@ -427,222 +427,7 @@ async function confCuentas() {
 
 // ------------------------------------------------------------------ correo
 
-async function verCorreo() {
-  const c = estado.correo;
-  const [ini, lista, equipo] = await Promise.all([
-    estado.inicio || pedir("inicio"),
-    pedir("correos", { filtro: { cuenta: c.cuenta, prioridad: c.prioridad, contrato: c.contrato, origen: c.origen, etiqueta: c.etiqueta, a_cargo: c.a_cargo, hechos: c.hechos ? c.hechos === "1" : null, limite: c.limite } }),
-    pedir("equipo"),
-  ]);
-  const cuentas = ini.cuentas;
-  estado.equipo = equipo;
-  estado.cuentas = cuentas;
-  estado.envio = ini.envio;
-  c.lista = lista;
-  const p1 = lista.filter((x) => x.prioridad === "P1" && !esHecho(x)).length;
-  if (!c.hechos && !c.prioridad && !c.cuenta && !c.contrato && !c.etiqueta && !c.a_cargo) $("b-correo").textContent = p1 || "";
-  const otros = [c.cuenta, c.prioridad, c.contrato, c.etiqueta, c.a_cargo].some(Boolean);
-  const filtrado = otros || !!c.hechos;
-  subtitulo(`${lista.length >= c.limite ? `Los ${lista.length} más recientes` : `${lista.length} correo(s)`}${{ 1: " hechos", 0: " por hacer" }[c.hechos] || ""}${otros ? " con este filtro" : ""}`);
-  const opcion = (campo, valor, nombre, n) =>
-    `<button class="fopt ${c[campo] === valor ? "on" : ""}" data-campo="${campo}" data-valor="${esc(valor)}"><span>${esc(nombre)}</span><span class="faint small">${n ?? ""}</span></button>`;
-  const prioridades = [["", "Todas"], ["P1", "P1 Urgente"], ["P2", "P2 Hoy"], ["P3", "P3 Para saber"], ["P4", "P4 Ruido"]];
-  const origenes = [["persona", "De personas"], ["automatico", "Notificaciones"], ["boletin", "Boletines y publicidad"], ["", "Todo"]];
-  $("vista").innerHTML = `
-    <div class="mail">
-      <div class="mfilters">
-        ${ini.envio && cuentas.length ? `<button class="btn primary" id="escribir" style="width:100%;margin-bottom:10px">${ico("escribir")}Escribir correo</button>` : ""}
-        ${filtrado ? `<button class="btn sm fantasma" id="sin-filtro" style="width:100%;margin-bottom:6px">Quitar filtros</button>` : ""}
-        <h3>Cuentas (${cuentas.length})</h3>
-        ${opcion("cuenta", "", "Todas")}
-        ${cuentas.map((x) => opcion("cuenta", x.direccion, x.direccion, x.correos)).join("")}
-        <h3>Bandeja</h3>
-        ${origenes.map(([v, n]) => opcion("origen", v, n)).join("")}
-        <h3>Prioridad</h3>
-        ${prioridades.map(([v, n]) => opcion("prioridad", v, n)).join("")}
-        <h3>Contrato</h3>
-        <select id="f-contrato">${opcionesContrato(c.contrato, "Todos")}</select>
-        <h3>Etiqueta</h3>
-        <select id="f-etiqueta">${opcionesEtiqueta(c.etiqueta, "Todas", `<option value="__hecho:1" ${c.hechos === "1" ? "selected" : ""}>✓ Hecho</option><option value="__hecho:0" ${c.hechos === "0" ? "selected" : ""}>Por hacer</option>`)}</select>
-        <p class="small faint">Las etiquetas y sus reglas se crean en Configuración.</p>
-        ${equipo.length ? `<h3>A cargo de</h3><select id="f-cargo"><option value="">Todos</option>${equipo.map((p) => `<option value="${esc(p.id)}" ${c.a_cargo === p.id ? "selected" : ""}>${esc(p.nombre)}</option>`).join("")}</select>` : ""}
-      </div>
-      <div class="mlist" id="lista">${lista.length ? lista.map(itemCorreo).join("") : !cuentas.length ? vacio("correo", "No hay cuentas de correo", `Todas las cuentas están juntas en Configuración → Cuentas de correo. <button class="btn sm primary" data-ir-conf="cuentas">Agregar cuenta</button>`) : vacio("hecho", c.hechos === "1" ? "No hay correos hechos con este filtro" : c.hechos === "0" ? "Nada por hacer con este filtro" : "No hay correos con este filtro")}${lista.length >= c.limite ? `<div class="row" style="justify-content:center;padding:10px"><button class="btn sm" id="ver-mas">Ver 300 más</button></div>` : ""}</div>
-      <div class="reader" id="lector">${vacio("correo", "Escoja un correo de la lista", "Con las flechas ↑ ↓ también se pasa de uno a otro.")}</div>
-    </div>`;
-  document.querySelectorAll(".fopt").forEach((b) =>
-    b.addEventListener("click", () => {
-      c[b.dataset.campo] = b.dataset.valor;
-      c.limite = 300;
-      verCorreo();
-    })
-  );
-  // «Hecho» y «Por hacer» van en la lista de etiquetas pero filtran por la marca de hecho (n.º 420).
-  $("f-etiqueta").addEventListener("change", (e) => {
-    const v = e.target.value;
-    [c.etiqueta, c.hechos] = v.startsWith("__hecho:") ? ["", v.slice(8)] : [v, ""];
-    c.limite = 300;
-    verCorreo();
-  });
-  [["f-contrato", "contrato"], ["f-cargo", "a_cargo"]].forEach(([id, campo]) =>
-    $(id)?.addEventListener("change", (e) => {
-      c[campo] = e.target.value;
-      c.limite = 300;
-      verCorreo();
-    })
-  );
-  $("sin-filtro")?.addEventListener("click", () => {
-    Object.assign(c, { cuenta: "", prioridad: "", contrato: "", etiqueta: "", a_cargo: "", hechos: "", limite: 300 });
-    verCorreo();
-  });
-  $("ver-mas")?.addEventListener("click", () => {
-    c.limite += 300;
-    recargarCorreo();
-  });
-  $("escribir")?.addEventListener("click", () => formularioCorreo({ cuenta_id: (cuentas.find((x) => x.direccion === c.cuenta) || cuentas[0]).id }));
-  document.querySelectorAll(".mitem").forEach((m) => m.addEventListener("click", () => abrirCorreo(lista.find((x) => x.id === m.dataset.id))));
-  const antes = c.sel && lista.find((x) => x.id === c.sel);
-  if (antes) abrirCorreo(antes);
-}
-
-// Vuelve a pintar el correo sin perder dónde iba en la lista.
-async function recargarCorreo() {
-  const y = $("lista")?.scrollTop || 0;
-  await verCorreo();
-  if ($("lista")) $("lista").scrollTop = y;
-}
-
-function itemCorreo(x) {
-  const nivel = x.prioridad ? `<span class="pill ${x.prioridad}">${x.prioridad}</span>` : `<span class="pill GRIS" title="Enviado desde una cuenta propia">Env</span>`;
-  const extras = [
-    x.vence ? `<span class="pill ${diasHasta(x.vence) <= 0 ? "P1" : "P2"}" title="Plazo">${ico("reloj")}${esc(textoPlazo(diasHasta(x.vence)))}</span>` : "",
-    x.contrato ? `<span class="pill AZUL">${esc(x.contrato)}</span>` : x.pregunta ? `<span class="pill GRIS" title="Falta decir de qué contrato es">¿contrato?</span>` : "",
-    esHecho(x) ? chipHecho() : "",
-    chips(x.etiquetas),
-    x.a_cargo ? `<span class="pill OK">${esc(x.a_cargo)}</span>` : "",
-  ].filter(Boolean).join(" ");
-  return `<div class="mitem ${estado.correo.sel === x.id ? "sel" : ""} ${x.estado === "nuevo" && x.carpeta === "recibidos" ? "nuevo" : ""} ${esHecho(x) ? "hecho" : ""}" data-id="${esc(x.id)}" tabindex="0">
-    <span class="lvl">${nivel}</span>
-    <span class="who">${window.avatarCorreo?.(x) || ""}${esc(x.carpeta === "recibidos" ? x.remitente_nombre || x.remitente || "" : `Para: ${x.remitente_nombre || x.remitente || ""}`)}</span><span class="when">${x.adjuntos ? `<span title="${x.adjuntos} adjunto(s)">${ico("clip")}</span>` : ""}${esc(fechaCorta(x.fecha))}</span>
-    <span class="subj">${esc(x.asunto || "(sin asunto)")}</span>
-    <span class="sum">${extras ? extras + " " : ""}${esc(x.inicio || "")}</span>
-  </div>`;
-}
-
-// Abre un correo en la columna de lectura, o en otro lugar (`op.el`, por ejemplo el panel de la derecha).
-// `op.despues` se llama cuando algo cambió (contrato, hecho…) para poner al día lo de atrás.
-async function abrirCorreo(x, op = {}) {
-  const aparte = !!op.el;
-  const despues = op.despues || recargarCorreo;
-  if (!aparte) {
-    estado.correo.sel = x.id;
-    document.querySelectorAll(".mitem").forEach((m) => m.classList.toggle("sel", m.dataset.id === x.id));
-  }
-  const lector = op.el || $("lector");
-  lector.innerHTML = vacio("correo", "Abriendo…");
-  let d;
-  try {
-    d = await pedir("correo", { id: x.id });
-  } catch (e) {
-    lector.innerHTML = `<div class="error" style="margin:16px">${esc(e)}</div>`;
-    return;
-  }
-  document.querySelector(`.mitem[data-id="${CSS.escape(x.id)}"]`)?.classList.remove("nuevo");
-  const razon = (r) => (r ? ` <span class="faint small">${esc(r)}</span>` : "");
-  const quien = x.remitente_nombre || x.remitente || "";
-  const recibido = x.carpeta === "recibidos";
-  lector.innerHTML = `
-    <div class="lector-barra">
-      ${recibido ? `<button class="btn ${esHecho(x) ? "" : "primary"}" id="l-hecho" title="Pone o quita la etiqueta «Hecho». Solo en BuildDesk: en su correo no cambia nada (atajo: E)">${ico("hecho")}${pila(["Hecho", "Quitar «Hecho»"], esHecho(x) ? 1 : 0)}</button>` : ""}
-      ${estado.envio ? `<button class="btn" id="l-responder" title="Atajo: R">${ico("responder")}Responder</button>` : ""}
-      <span class="grow"></span>
-      ${x.enlace_web ? `<button class="btn fantasma" data-enlace="${esc(x.enlace_web)}">${ico("afuera")}Correo web</button>` : ""}
-      <button class="btn fantasma" data-relativa="${esc(x.ruta_eml)}" title="Ver el correo original (.eml) aquí mismo; arriba en el visor está «Abrir con Windows»">${ico("archivo")}Original</button>
-      <button class="btn fantasma" data-borrar-que="correo" data-borrar-id="${esc(x.id)}" title="Lo borra de BuildDesk, con sus adjuntos (en su correo no cambia nada)">Borrar</button>
-    </div>
-    <div class="lector-cuerpo">
-      <div class="row wrap">
-        ${x.prioridad ? `<span class="pill ${x.prioridad}">${x.prioridad}</span>${razon(x.prioridad_razon)}` : `<span class="pill GRIS">Enviado</span>`}
-        ${x.contrato ? `<span class="pill AZUL">${esc(x.contrato)}</span>${razon(x.contrato_razon)}` : ""}
-      </div>
-      <h2>${esc(x.asunto || "(sin asunto)")}</h2>
-      <div class="remite">${avatar(quien)}
-        <div style="min-width:0;flex:1"><div class="quien">${esc(quien)}</div><div class="dir">${esc(x.remitente || "")}</div></div>
-        <div class="small faint" style="text-align:right">${esc(fechaLarga(x.fecha))}<div>${esc(hace(x.fecha))}</div></div>
-      </div>
-      <div class="meta">
-        <b>Para</b><span>${esc(d.para || "—")}</span>
-        ${d.cc ? `<b>Copia</b><span>${esc(d.cc)}</span>` : ""}
-        <b>Cuenta</b><span>${esc(x.cuenta)}</span>
-      </div>
-      ${x.vence ? `<div class="nota mb">${ico("reloj")} Plazo: ${esc(textoPlazo(diasHasta(x.vence)))} (${esc(new Date(x.vence + "T00:00:00").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" }))}). Calculado en días hábiles: revíselo.</div>` : ""}
-      <div class="campos">
-        <label for="l-contrato">Contrato</label>
-        <span class="row wrap"><select id="l-contrato">${opcionesContrato(x.contrato || "", "Sin contrato")}</select>${estado.contratos.length ? "" : `<span class="small faint">Los contratos se crean en «Contratos».</span>`}</span>
-        <label for="l-cargo">A cargo de</label>
-        <span class="row wrap"><select id="l-cargo"><option value="">Nadie</option>${(estado.equipo || []).map((p) => `<option value="${esc(p.id)}" ${d.a_cargo === p.id ? "selected" : ""}>${esc(p.nombre)}</option>`).join("")}</select>${(estado.equipo || []).length ? "" : `<span class="small faint">Su equipo se arma en «Personas».</span>`}</span>
-        <label>Etiquetas</label><span class="row wrap" id="l-etiquetas"></span>
-        <label for="l-nota">Nota</label>
-        <span class="row" style="align-items:flex-start"><textarea id="l-nota" rows="1" style="flex:1" placeholder="Nota suya sobre este correo (si prendió a Claude, Claude también la lee)">${esc(d.nota || "")}</textarea><button class="btn sm" id="l-guardar-nota">Guardar</button></span>
-      </div>
-      <div class="body">${esc(d.texto || "(sin texto)")}</div>
-      <div class="fotos">${d.adjuntos.filter(esImagen).map((a) => `<img alt="${esc(a.nombre)}" title="${esc(a.nombre)}" data-relativa="${esc(a.ruta)}">`).join("")}</div>
-      <div>${d.adjuntos.filter((a) => !esImagen(a)).map((a) => `<button class="att" data-relativa="${esc(a.ruta)}">${ico("clip")} ${esc(a.nombre)} <span class="faint">${tamano(a.tamano)}</span></button>`).join("")}</div>
-    </div>`;
-  const q = (id) => lector.querySelector("#" + id);
-  // Hecho ya no saca el correo de la lista (n.º 420): queda abierto, atenuado y con la etiqueta. Si la lista tiene el
-  // filtro «Por hacer» (o «Hecho») y el correo sale de ella, se abre el que quedó en su lugar.
-  const cambiarHecho = async (hecho) => {
-    try {
-      await marcarHecho(x, hecho);
-      if (aparte) {
-        cerrarCajon();
-        return await despues();
-      }
-      const i = Math.max(0, (estado.correo.lista || []).findIndex((y) => y.id === x.id));
-      await recargarCorreo();
-      const lista = estado.correo.lista;
-      if (lista.some((y) => y.id === x.id)) return;
-      estado.correo.sel = null;
-      const siguiente = lista[Math.min(i, lista.length - 1)];
-      if (siguiente) abrirCorreo(siguiente);
-    } catch (err) {
-      fallo(err);
-    }
-  };
-  editorEtiquetas(q("l-etiquetas"), "correo", x.id, x.etiquetas, despues, recibido && { puesto: esHecho(x), cambiar: cambiarHecho });
-  q("l-cargo").addEventListener("change", async (e) => {
-    try {
-      await pedir("asignar_correo", { id: x.id, persona: e.target.value || null });
-      aviso(e.target.value ? "Listo: quedó a su cargo." : "Ya no está a cargo de nadie.");
-      await despues();
-    } catch (err) {
-      fallo(err);
-    }
-  });
-  q("l-contrato").addEventListener("change", async (e) => {
-    try {
-      await pedir("contrato_correo", { id: x.id, contrato: e.target.value || null });
-      aviso(e.target.value ? `Listo: es del contrato ${e.target.value}.` : "Quedó sin contrato.");
-      await despues();
-    } catch (err) {
-      fallo(err);
-    }
-  });
-  q("l-hecho")?.addEventListener("click", () => cambiarHecho(!esHecho(x)));
-  q("l-responder")?.addEventListener("click", () => responderCorreo(x.id, ""));
-  q("l-guardar-nota").addEventListener("click", async () => {
-    try {
-      await pedir("nota_correo", { id: x.id, nota: q("l-nota").value });
-      aviso("Nota guardada.");
-    } catch (err) {
-      fallo(err);
-    }
-  });
-  await cargarImagenes(lector);
-  lector.querySelectorAll("[data-relativa],[data-enlace]").forEach((b) => b.addEventListener("click", () => abrir(b.dataset)));
-  await window.correoConFormato?.(lector, x); // correo_html.js (versión 3.7)
-}
+// Versión 0.4.0: la bandeja (verCorreo, itemCorreo, abrirCorreo…) está en correo.js.
 
 const esImagen = (a) => /\.(jpe?g|png|gif|webp|bmp)$/i.test(a.nombre || "");
 
@@ -829,7 +614,7 @@ async function verWhatsapp() {
   const i = estado.inicio || (await pedir("inicio"));
   if (estado.vista !== "whatsapp") return; // versión 3.6: el usuario ya se fue a otra sección
   if (!i.whatsapp) {
-    $("vista").innerHTML = `<div class="card">${vacio("whatsapp", "WhatsApp está apagado", "Para prenderlo, vincule su número en Configuración → WhatsApp.")}<div class="row" style="justify-content:center;padding-bottom:20px"><button class="btn primary" id="w-conf">Ir a Configuración</button></div></div>`;
+    $("vista").innerHTML = `<div class="card">${vacio("whatsapp", "WhatsApp está apagado", "Para prenderlo, vincule su número en Sistema › Cuentas › WhatsApp.")}<div class="row" style="justify-content:center;padding-bottom:20px"><button class="btn primary" id="w-conf">Ir a Sistema</button></div></div>`;
     $("w-conf").addEventListener("click", () => {
       estado.conf = "whatsapp";
       ir("configuracion");
@@ -842,7 +627,7 @@ async function verWhatsapp() {
   if (w.claudeLee === undefined) w.claudeLee = (await pedir("config")).claude.leer;
   if (w.claude === undefined) w.claude = true;
   await cargarNumeros();
-  const lista = (w.marca === "propuestos" ? await pedir("chats_propuestos") : await pedir("chats", { marca: w.marca || null, etiqueta: w.etiqueta || null })).filter((c) => pasaNumero(c, w.numero));
+  const lista = (w.marca === "propuestos" ? await pedir("chats_propuestos") : await pedir("chats", { marca: w.marca || null, etiqueta: w.etiqueta || null })).filter((c) => pasaNumero(c, w.numero) && (!contratoFiltro() || c.contrato === contratoFiltro())); // 0.4.0: el filtro «Contrato» de arriba
   // Versión 3.5 (n.º 399): lo que se etiquetó o se marcó y ya no es de este filtro sigue en su sitio hasta cambiar de filtro.
   const faltan = [...(w.quedan || [])].filter((id) => !lista.some((c) => c.id === id));
   if (faltan.length) {
@@ -953,7 +738,7 @@ async function abrirChat(c) {
     <div class="conv" id="w-conv">${vacio("whatsapp", "Cargando mensajes…")}</div>
     ${!estado.whatsapp.motor ? "" : estado.whatsapp.envio
       ? `<div class="escribir">${escogerDesde(c)}<textarea id="w-texto" rows="2" placeholder="Escriba un mensaje (Ctrl+Enter envía)"></textarea><button class="btn primary" id="w-enviar">${ico("enviar")}Enviar</button></div>`
-      : `<div class="escribir small faint">Para escribir desde aquí, prenda el envío en Configuración → Envío.</div>`}`;
+      : `<div class="escribir small faint">Para escribir desde aquí, prenda el envío en Sistema › Envío.</div>`}`;
   // Lo escrito y no enviado se guarda por chat: la pantalla se repinta sola cuando llega algo.
   const escritos = (estado.whatsapp.escritos ||= {});
   const caja = $("w-texto");
@@ -1074,7 +859,7 @@ async function pintarClaude(c) {
     $("cl-cerrar").addEventListener("click", () => alternarClaude(c));
   };
   if (!w.claudeLee) {
-    p.innerHTML = cab + `<div class="cl-cuerpo">${vacio("propuestas", "Claude todavía no puede leer", "Para que Claude lea los chats de trabajo y le ayude, préndalo en Configuración → Claude.")}<div class="row" style="justify-content:center"><button class="btn primary" id="cl-conf">Ir a Configuración</button></div></div>`;
+    p.innerHTML = cab + `<div class="cl-cuerpo">${vacio("propuestas", "Claude todavía no puede leer", "Para que Claude lea los chats de trabajo y le ayude, préndalo en Sistema › Claude.")}<div class="row" style="justify-content:center"><button class="btn primary" id="cl-conf">Ir a Sistema</button></div></div>`;
     enganchar();
     $("cl-conf").addEventListener("click", () => ((estado.conf = "claude"), ir("configuracion")));
     return;
@@ -1257,7 +1042,7 @@ async function pintarRegla(c, p, cab, enganchar) {
   const envio = estado.whatsapp.envio;
   p.innerHTML = cab + `<div class="cl-cuerpo">
       <p class="small">Escriba en qué casos Claude puede contestar <b>solo</b> en este chat y qué debe decir. Fuera de eso no contesta: usted lo verá y responderá.</p>
-      ${!motor ? `<div class="nota mb">Para que algo salga, WhatsApp debe ir por el motor propio (Configuración → WhatsApp).</div>` : !envio ? `<div class="nota mb">El envío está apagado: la regla queda guardada, pero <b>nada sale</b> hasta que lo prenda en Configuración → Envío.</div>` : ""}
+      ${!motor ? `<div class="nota mb">Para que algo salga, WhatsApp debe ir por el motor propio (Sistema › Cuentas › WhatsApp).</div>` : !envio ? `<div class="nota mb">El envío está apagado: la regla queda guardada, pero <b>nada sale</b> hasta que lo prenda en Sistema › Envío.</div>` : ""}
       <textarea id="rg-texto" rows="6" style="width:100%;padding:8px 10px" placeholder="Ejemplo: Si preguntan por el acta de vecindad o por el horario de obra, responde que el acta va el viernes y que el horario es de 7 a. m. a 5 p. m. Si piden plata, documentos o algo distinto, no respondas.">${esc(g.instruccion)}</textarea>
       <div class="row wrap mt">
         <label class="small">Máximo por día <input id="rg-limite" type="number" min="1" max="50" value="${g.limite_dia}" style="width:64px;padding:4px 6px"></label>
@@ -1306,7 +1091,7 @@ async function respuestaAutomatica(c) {
   cajon(
     "Respuesta automática",
     `<p>Cuando <b>${esc(c.nombre || c.canal_id.split("@")[0])}</b> le escriba, le sale sola esta respuesta. Para que no reciba la misma una y otra vez si escribe varios mensajes seguidos, sale como mucho <b>una vez cada 12 horas</b>.</p>
-    ${estado.whatsapp.envio ? "" : `<div class="nota mb">El envío está apagado: la respuesta queda escrita, pero no sale hasta que lo prenda en Configuración → Envío.</div>`}
+    ${estado.whatsapp.envio ? "" : `<div class="nota mb">El envío está apagado: la respuesta queda escrita, pero no sale hasta que lo prenda en Sistema › Envío.</div>`}
     <textarea id="a-texto" rows="5" style="width:100%;padding:8px 10px" placeholder="Ejemplo: Recibido. Estoy en obra; le respondo apenas pueda.">${esc(actual || "")}</textarea>
     <div class="row mt"><span class="grow"></span>${actual ? `<button class="btn" id="a-quitar">Quitarla</button>` : ""}<button class="btn primary" id="a-guardar">Guardar</button></div>`
   );
@@ -1340,7 +1125,7 @@ async function pintarMensajes(mensajes, chat) {
     antes = d;
     let medio = "";
     const nombre = m.tipo === "sticker" ? "sticker" : m.adjunto;
-    if (m.a_pedido) medio = m.borrado ? `<button class="att" data-pedir="${esc(m.adjunto_id)}" title="Se borró para liberar espacio: se vuelve a bajar de WhatsApp, si WhatsApp todavía lo tiene">📥 Bajar de nuevo ${esc(nombre)} <span class="faint">${tamano(m.tamano)}</span></button>` : `<button class="att" data-pedir="${esc(m.adjunto_id)}" title="Los archivos de este chat se bajan solo si los pide (Configuración → WhatsApp y el menú del chat)">📥 Bajar ${esc(nombre)} <span class="faint">${tamano(m.tamano)}</span></button>`;
+    if (m.a_pedido) medio = m.borrado ? `<button class="att" data-pedir="${esc(m.adjunto_id)}" title="Se borró para liberar espacio: se vuelve a bajar de WhatsApp, si WhatsApp todavía lo tiene">📥 Bajar de nuevo ${esc(nombre)} <span class="faint">${tamano(m.tamano)}</span></button>` : `<button class="att" data-pedir="${esc(m.adjunto_id)}" title="Los archivos de este chat se bajan solo si los pide (Sistema › Cuentas › WhatsApp y el menú del chat)">📥 Bajar ${esc(nombre)} <span class="faint">${tamano(m.tamano)}</span></button>`;
     else if (m.adjunto && !m.bajado && !m.error) medio = `<div class="faint small">${m.tipo === "sticker" ? "[sticker]" : esc(m.adjunto)} (bajando…)</div>`;
     else if (m.tipo === "sticker") medio = m.adjunto && !m.error ? `<img class="sticker" alt="sticker" data-relativa="${esc(m.ruta)}">` : `<div class="faint small">[sticker]</div>`;
     else if (m.adjunto && m.error) medio = `<div class="small" style="color:var(--p1)">${esc(m.adjunto)}: no se pudo bajar (${esc(m.error)}) <button class="btn sm" data-pedir="${esc(m.adjunto_id)}">Intentar otra vez</button>${estado.whatsapp.motor ? ` <button class="btn sm" data-denuevo="${esc(m.adjunto_id)}" title="Si ya no está en WhatsApp: el teléfono de quien lo envió lo vuelve a subir (a esa persona no le llega ningún mensaje)">Pedir a quien lo envió</button>` : ""}</div>`;
@@ -1499,7 +1284,7 @@ async function verResumen() {
       <div class="card"><h2>Por etiqueta</h2>
         ${estado.etiquetas.length ? `<table><thead><tr><th>Etiqueta</th><th>Correos</th><th>Chats</th></tr></thead><tbody>
           ${estado.etiquetas.map((e) => `<tr><td>${e.madre_id ? "\u2003" : ""}<span class="tag">${esc(rutaEtiqueta(e))}</span></td><td><button class="btn sm" data-correo="${esc(e.id)}">${e.correos}</button></td><td><button class="btn sm" data-chats="${esc(e.id)}">${e.chats}</button></td></tr>`).join("")}
-        </tbody></table>` : `<div class="empty">Todavía no hay etiquetas. Créelas en Configuración.</div>`}
+        </tbody></table>` : `<div class="empty">Todavía no hay etiquetas. Créelas en Sistema › Etiquetas.</div>`}
       </div>
     </div>
     <div class="card mb"><h2>Mi equipo</h2>
@@ -1694,7 +1479,7 @@ const opciones = (pares, actual) => {
   return pares.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(actual) ? "selected" : ""}>${esc(t)}</option>`).join("");
 };
 
-const secciones = [["cuentas", "Cuentas de correo", "cuentas"], ["whatsapp", "WhatsApp", "whatsapp"], ["avisos", "Avisos", "campana"], ["audios", "Visor y audios a texto", "escribir"], ["envio", "Envío", "enviar"], ["claude", "Claude", "propuestas"], ["etiquetas", "Etiquetas y sus reglas", "etiqueta"], ["reglas", "Reglas de contrato", "reglas"], ["general", "General", "configuracion"], ["espacio", "Espacio en disco", "disco"], ["respaldos", "Respaldos", "disco"], ["exportar", "Exportar", "exportar"]];
+// Versión 0.4.0: las partes de Sistema (antes la lista de Configuración) y sus pestañas están en sistema.js.
 
 // ------------------------------------------------------------------ propuestas de Claude (paso 4.3a)
 
@@ -1736,7 +1521,7 @@ async function verPropuestas() {
     </div>`;
   $("vista").innerHTML = `
     <p class="sub">Lo que Claude sugiere después de leer el correo y los chats de trabajo. Nada cambia hasta que usted lo acepta, y Claude nunca envía nada: un borrador de respuesta se copia${envio ? ", o lo envía usted con «Enviar» (un chat) o «Escribirla para enviar» (un correo)" : ""}.</p>
-    ${lista.length ? lista.map(tarjeta).join("") : `<div class="empty">No hay propuestas por revisar. Claude las deja aquí cuando usted le pide, desde Claude, que revise BuildDesk (se prende en Configuración → Claude).</div>`}`;
+    ${lista.length ? lista.map(tarjeta).join("") : `<div class="empty">No hay propuestas por revisar. Claude las deja aquí cuando usted le pide, desde Claude, que revise BuildDesk (se prende en Sistema › Claude).</div>`}`;
   lista.forEach((p) => {
     const caja = document.querySelector(`[data-id="${CSS.escape(p.id)}"]`);
     const resolver = async (aceptar) => {
@@ -1821,7 +1606,7 @@ async function confClaude() {
       <div class="body" style="font-family:Consolas,monospace;font-size:12px">${esc(code)}</div>
       <div class="row"><span class="grow"></span><button class="btn sm" id="cl-copiar2">Copiar</button></div>
       <p class="small muted">Si lo conectó antes de que el programa se llamara BuildDesk, quite el de antes: en Claude Desktop, la parte de «tablero» en «mcpServers»; en Claude Code, <span style="font-family:Consolas,monospace">claude mcp remove tablero --scope user</span>.</p>
-      <p class="small">Este conector ve todo lo de trabajo. Para uno que solo vea lo de una empresa o proyecto, toque <b>«Usar en Claude Desktop»</b> en esa etiqueta (en la sección Claude o en Configuración → Etiquetas).</p>
+      <p class="small">Este conector ve todo lo de trabajo. Para uno que solo vea lo de una empresa o proyecto, toque <b>«Usar en Claude Desktop»</b> en esa etiqueta (en la sección Claude o en Sistema › Etiquetas).</p>
       <p class="small muted">Para instalar una versión nueva de BuildDesk, cierre antes Claude Desktop y Claude Code (tienen abierto builddesk-consola.exe).</p>
       <p class="small muted">Después pídale a Claude, por ejemplo: «Revisa los correos de trabajo de esta semana en BuildDesk y propón contrato y prioridad a los que no tengan».</p>
     </div>`;
@@ -1846,19 +1631,6 @@ async function confClaude() {
   if (c.claude.leer) $("cl-cambiar").addEventListener("click", cambiar);
   else conConfirmacion($("cl-cambiar"), "Sí, dejar que lea lo de trabajo (BuildDesk se reabre)", cambiar);
   await cardProgramaClaude(c); // claude.js
-}
-
-async function verConfiguracion() {
-  if (!secciones.some(([s]) => s === estado.conf)) estado.conf = "cuentas";
-  $("vista").innerHTML = `<div class="conf"><div class="conf-nav">${secciones.map(([s, t, i]) => `<button class="${estado.conf === s ? "on" : ""}" data-conf="${s}">${ico(i)}${t}</button>`).join("")}</div><div id="conf" style="min-width:0"></div></div>`;
-  subtitulo(secciones.find(([s]) => s === estado.conf)[1]);
-  document.querySelectorAll("[data-conf]").forEach((b) =>
-    b.addEventListener("click", () => {
-      estado.conf = b.dataset.conf;
-      verConfiguracion();
-    })
-  );
-  await { cuentas: confCuentas, general: confGeneral, whatsapp: confWhatsapp, avisos: () => window.confAvisos(), audios: confAudios, claude: confClaude, etiquetas: confEtiquetas, reglas: confReglas, espacio: confEspacio, exportar: confExportar, envio: confEnvio, respaldos: confRespaldos }[estado.conf]();
 }
 
 // Un botón que pide un segundo clic antes de hacer algo que no se deshace: conConfirmacion, en botones.js.
@@ -1893,7 +1665,7 @@ async function confWhatsapp() {
         <p>WhatsApp está apagado. BuildDesk puede vincularse él mismo como un dispositivo más de su celular, igual que WhatsApp Web: los mensajes llegan al momento y no depende de otro programa.</p>
         <ul class="small">
           <li>En el celular aparece en <b>Dispositivos vinculados</b>; se puede quitar desde allí cuando quiera.</li>
-          <li>BuildDesk no marca leído, no reacciona y no aparece «en línea» (el celular sigue avisando los mensajes). Solo escribe si usted prende el envío (Configuración → Envío).</li>
+          <li>BuildDesk no marca leído, no reacciona y no aparece «en línea» (el celular sigue avisando los mensajes). Solo escribe si usted prende el envío (Sistema › Envío).</li>
           <li>No es un programa oficial de WhatsApp: Meta podría suspender la cuenta por usarlo.</li>
           <li>Lo ya guardado se queda; lo nuevo llega por el motor y no se repite.</li>
         </ul>
@@ -1904,7 +1676,7 @@ async function confWhatsapp() {
     return;
   }
   $("conf").innerHTML = `
-    <p class="sub">Como con el correo, puede tener varios números: cada uno se vincula con su propio código y tiene sus propios chats: lo de una persona que le escribe a dos de sus números queda en dos chats, y cada respuesta sale por el número de su chat (un grupo en el que están dos de sus números aparece una vez y, al escribir, pregunta desde cuál). BuildDesk no marca leído, no reacciona y no aparece «en línea»; solo escribe si usted prende el envío (Configuración → Envío).</p>
+    <p class="sub">Como con el correo, puede tener varios números: cada uno se vincula con su propio código y tiene sus propios chats: lo de una persona que le escribe a dos de sus números queda en dos chats, y cada respuesta sale por el número de su chat (un grupo en el que están dos de sus números aparece una vez y, al escribir, pregunta desde cuál). BuildDesk no marca leído, no reacciona y no aparece «en línea»; solo escribe si usted prende el envío (Sistema › Envío).</p>
     <div id="m-numeros"><div class="empty">Mirando…</div></div>
     <div class="card mt" style="max-width:760px">
       <h2 id="m-titulo">Agregar número</h2>

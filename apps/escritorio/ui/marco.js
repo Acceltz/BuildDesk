@@ -609,3 +609,10 @@ function pintarBotonesEsquina() {
     })
   );
 }
+
+// La pastilla del lado de un contrato (Obra o Interventoría), si el contrato existe. La usan Hoy y Correo.
+function ladoContrato(codigo) {
+  const c = (estado.contratos || []).find((k) => k.codigo === codigo);
+  if (!c) return "";
+  return c.lado === "obra" ? `<span class="side OBRA">Obra</span>` : `<span class="side INT">Interventoría</span>`;
+}

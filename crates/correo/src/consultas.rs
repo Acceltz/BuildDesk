@@ -51,6 +51,12 @@ pub struct Filtro {
     /// Solo lo de hoy (pantalla «Hoy»): lo urgente de personas desde esta fecha (P1 y P2) y lo que tiene un
     /// plazo que vence hasta este día (AAAA-MM-DD), aunque sea más viejo.
     pub para_hoy: Option<(String, String)>,
+    /// Versión 0.4.0 (Correo › Bandeja): solo estos niveles, separados por coma («P1,P2»). Lo enviado (sin nivel)
+    /// pasa siempre; para verlo solo, `vista = "enviados"`.
+    pub prioridades: Option<String>,
+    /// Versión 0.4.0: una de las vistas de arriba de la bandeja que no es un campo de los de antes: «plazo» (con un
+    /// plazo abierto), «sin_contrato» (falta decir de qué contrato es) o «enviados».
+    pub vista: Option<String>,
     pub limite: i64,
 }
 
@@ -136,6 +142,13 @@ pub async fn correos(pool: &SqlitePool, org: &str, f: &Filtro) -> Resultado<Vec<
                           WHEN 2 THEN c.carpeta = 'recibidos' AND c.estado = 'hecho'
                           WHEN 3 THEN c.carpeta = 'recibidos' AND c.estado <> 'hecho'
                           ELSE c.carpeta <> 'recibidos' OR c.estado <> 'hecho' END)
+              AND (? IS NULL OR c.prioridad IS NULL OR INSTR(',' || ? || ',', ',' || c.prioridad || ',') > 0)
+              AND (CASE ? WHEN 'plazo' THEN p.vence IS NOT NULL AND p.estado IN ('por_revisar', 'confirmado')
+                          WHEN 'sin_contrato' THEN EXISTS (SELECT 1 FROM preguntas q
+                               WHERE q.organizacion_id = c.organizacion_id AND q.objeto_tipo = 'correo'
+                                 AND q.objeto_id = c.id AND q.estado = 'abierta')
+                          WHEN 'enviados' THEN c.carpeta <> 'recibidos'
+                          ELSE 1 END)
          ORDER BY c.fecha DESC
          LIMIT ?)
          ",
@@ -166,6 +179,9 @@ pub async fn correos(pool: &SqlitePool, org: &str, f: &Filtro) -> Resultado<Vec<
         Hechos::Solo => 2,
         Hechos::PorHacer => 3,
     })
+    .bind(&f.prioridades)
+    .bind(&f.prioridades)
+    .bind(&f.vista)
     .bind(f.limite)
     .fetch_all(pool)
     .await?)
