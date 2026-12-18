@@ -334,11 +334,7 @@ async fn marcar(c: &mut SqliteConnection, raiz: &Path, org: &str, que: Que<'_>) 
         Que::TodoWhatsapp => {
             m.ultimo = true;
             marcar_todo_whatsapp(c, org).await?;
-            carpetas.extend([
-                "whatsapp/medios".into(),
-                "whatsapp/.conector-viejo".into(),
-                "whatsapp/fotos".into(),
-            ]);
+            carpetas.extend(["whatsapp/medios".into(), "whatsapp/fotos".into()]);
             let ids: Vec<String> =
                 sqlx::query_scalar("SELECT id FROM wa_cuentas WHERE organizacion_id = ?")
                     .bind(org)
@@ -708,25 +704,15 @@ pub async fn hacer_con_claude(
 }
 
 /// `tablero whatsapp borrar-todo`: todos los números y todo lo de WhatsApp, con el respaldo de antes, por el mismo
-/// camino que el botón «Borrar» de un número (el último número también borra todo). Además saca de config.toml la
-/// carpeta del conector viejo, si seguía ahí: si no, al arrancar volvería a traer sus chats. `[whatsapp] motor` no
-/// se toca: al abrir, WhatsApp queda vacío y pide «Agregar número». Va con la app cerrada (`escritor`).
+/// camino que el botón «Borrar» de un número (el último número también borra todo). `[whatsapp] motor` no se toca:
+/// al abrir, WhatsApp queda vacío y pide «Agregar número». Va con la app cerrada (`escritor`).
 pub async fn todo_whatsapp(
     pool: &SqlitePool,
     carpeta: &Carpeta,
     org: &str,
     confirmacion: &str,
 ) -> Result<Cuanto> {
-    let hecho = hacer(pool, carpeta, org, Que::TodoWhatsapp, Some(confirmacion)).await?;
-    let ruta = carpeta.config();
-    if ruta.is_file() {
-        let mut config = nucleo::config::Config::cargar(&ruta)?;
-        if !config.whatsapp.carpeta_conector.is_empty() {
-            config.whatsapp.carpeta_conector.clear();
-            config.guardar(&ruta)?;
-        }
-    }
-    Ok(hecho)
+    hacer(pool, carpeta, org, Que::TodoWhatsapp, Some(confirmacion)).await
 }
 
 /// Dónde guarda Claude Code sus conversaciones en este PC: `CLAUDE_CONFIG_DIR` o `~\.claude`.

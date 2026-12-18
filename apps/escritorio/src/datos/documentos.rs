@@ -18,6 +18,29 @@ pub async fn ver_en_zip(d: &Datos, relativa: &str, nombre: &str) -> R<Documento>
     Ok(ver_ruta(ruta, Some(nombre.to_string())).await)
 }
 
+/// Dónde se saca lo de un .zip para verlo (versión 0.3.9): dentro de `datos\temporal`, nunca en la carpeta temporal
+/// de Windows. La pantalla puede leerla (`main.rs`) y el visor la acepta (`visor::archivo_visible`).
+pub fn carpeta_zip(d: &Datos) -> std::path::PathBuf {
+    d.carpeta.temporal().join("visor-zip")
+}
+
+/// Comando `sacar_de_zip` (versión 0.3.9, n.º 180): un PDF, video o audio de adentro de un .zip guardado, sacado a
+/// [`carpeta_zip`] para verlo con el visor de siempre. Devuelve su ruta relativa a la carpeta de datos.
+pub async fn sacar_de_zip(d: &Datos, relativa: &str, nombre: &str) -> R<String> {
+    let zip = super::visor::archivo_visible(d, relativa)?;
+    let carpeta = carpeta_zip(d);
+    let nombre = nombre.to_string();
+    let sacado = tokio::task::spawn_blocking(move || {
+        tablero::documentos::sacar_de_zip(&zip, &nombre, &carpeta)
+    })
+    .await
+    .map_err(|_| "No se pudo sacar el archivo.".to_string())??;
+    let relativa = sacado
+        .strip_prefix(d.carpeta.raiz())
+        .map_err(|_| "No se pudo sacar el archivo.".to_string())?;
+    Ok(relativa.to_string_lossy().replace('\\', "/"))
+}
+
 #[cfg(test)]
 mod pruebas {
     use std::io::Write;
@@ -106,6 +129,32 @@ mod pruebas {
         );
         assert!(h.contains("revisión del andén"));
         assert!(!raiz.join("adjuntos/notas.txt").exists());
+
+        // Versión 0.3.9: un PDF de adentro del .zip se saca a datos\temporal\visor-zip y el visor lo acepta; lo
+        // que no es de ahí, no.
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("actas/acta.pdf", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"%PDF-1.4 acta").unwrap();
+        std::fs::write(
+            raiz.join("adjuntos/con-pdf.zip"),
+            zip.finish().unwrap().into_inner(),
+        )
+        .unwrap();
+        let sacada = sacar_de_zip(&d, "adjuntos/con-pdf.zip", "actas/acta.pdf")
+            .await
+            .unwrap();
+        assert!(sacada.starts_with("temporal/visor-zip/") && sacada.ends_with("/acta.pdf"));
+        assert!(super::super::visor::es_pdf(&d, &sacada).unwrap());
+        for malo in [
+            ("adjuntos/con-pdf.zip", "../acta.pdf"),
+            ("config.toml", "actas/acta.pdf"),
+            ("temporal/visor-zip", "actas/acta.pdf"),
+        ] {
+            assert!(sacar_de_zip(&d, malo.0, malo.1).await.is_err(), "{malo:?}");
+        }
+        std::fs::write(raiz.join("temporal/suelto.pdf"), b"%PDF-1.4").unwrap();
+        assert!(super::super::visor::archivo_visible(&d, "temporal/suelto.pdf").is_err());
 
         // Más de 60 MB: no se lee.
         let grande = std::fs::File::create(raiz.join("adjuntos/enorme.docx")).unwrap();

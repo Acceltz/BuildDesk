@@ -74,10 +74,15 @@ pub async fn por_chat(d: &Datos) -> R<PorChat> {
     Ok(r)
 }
 
-/// Qué archivos de un chat borrar.
+/// Qué archivos de un chat (o, desde la 0.3.9, de una etiqueta) borrar.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Filtro {
+    #[serde(default)]
     pub chat_id: String,
+    /// Versión 0.3.9 (n.º 106): en vez de un chat, los chats de WhatsApp de esta etiqueta y de sus subetiquetas
+    /// («Borrar lo viejo» de Configuración → Espacio). Solo archivos, nunca mensajes.
+    #[serde(default)]
+    pub etiqueta_id: Option<String>,
     /// «todos», «fotos», «videos», «audios» o «documentos».
     pub tipo: String,
     /// Solo los de mensajes de hace más de estos meses (1, 3 o 6); 0: todos.
@@ -126,13 +131,25 @@ async fn escoger(
     let por_tipo = if tipos.is_empty() {
         String::new()
     } else {
-        format!("AND a.tipo IN ({})", vec!["?"; tipos.len()].join(", "))
+        let lugares: Vec<String> = (0..tipos.len()).map(|i| format!("?{}", i + 4)).collect();
+        format!("AND a.tipo IN ({})", lugares.join(", "))
+    };
+    // De un chat, o (0.3.9) de los chats de una etiqueta y sus subetiquetas.
+    let (de_donde, cual) = match f.etiqueta_id.as_deref().filter(|e| !e.is_empty()) {
+        Some(e) => (
+            "m.chat_id IN (SELECT t.objeto_id FROM etiquetados_con_madre t
+                           WHERE t.organizacion_id = a.organizacion_id AND t.objeto_tipo = 'wa_chat'
+                             AND t.etiqueta_id = ?2)",
+            e,
+        ),
+        None if !f.chat_id.is_empty() => ("m.chat_id = ?2", f.chat_id.as_str()),
+        None => return Err("falta el chat o la etiqueta".into()),
     };
     let sql = format!(
         "WITH esc AS (
              SELECT a.id, a.ruta, COALESCE(a.tamano, 0) AS tamano FROM wa_adjuntos a
              JOIN wa_mensajes m ON m.id = a.mensaje_id
-             WHERE a.organizacion_id = ? AND m.chat_id = ? AND a.huella IS NOT NULL AND m.fecha < ?
+             WHERE a.organizacion_id = ?1 AND {de_donde} AND a.huella IS NOT NULL AND m.fecha < ?3
                {por_tipo})
          SELECT e.id, e.ruta, e.tamano FROM esc e
          WHERE NOT EXISTS (SELECT 1 FROM wa_adjuntos o WHERE o.ruta = e.ruta AND o.huella IS NOT NULL
@@ -142,7 +159,7 @@ async fn escoger(
     );
     let mut q = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(d.org())
-        .bind(&f.chat_id)
+        .bind(cual)
         .bind(hasta);
     for t in tipos {
         q = q.bind(*t);
@@ -386,6 +403,7 @@ mod pruebas {
             chat_id: "A".into(),
             tipo: "fotos".into(),
             meses: 1,
+            etiqueta_id: None,
         };
         sql(
             &d,
@@ -444,6 +462,7 @@ mod pruebas {
             chat_id: "A".into(),
             tipo: "todos".into(),
             meses: 0,
+            etiqueta_id: None,
         };
         let r = borrar_de_chat(&d, &todo).await.unwrap();
         assert_eq!((r.archivos, r.bytes), (2, 8));
@@ -474,9 +493,86 @@ mod pruebas {
             chat_id: "A".into(),
             tipo: "fotos".into(),
             meses: 0,
+            etiqueta_id: None,
         };
         assert_eq!(cuanto_libera(&d, &b).await.unwrap().archivos, 0);
         assert!(tipos("otros").is_err());
+    }
+
+    /// Versión 0.3.9 (n.º 106): «Borrar lo viejo» de una etiqueta: los archivos de más de N meses de sus chats y de
+    /// los de sus subetiquetas, nunca los mensajes, con «Bajar de nuevo»; lo de otra etiqueta y lo que otro chat usa
+    /// se quedan.
+    #[tokio::test]
+    async fn borrar_lo_viejo_de_una_etiqueta_solo_quita_archivos() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp).await;
+        con_archivos(&d).await;
+        let raiz = d.carpeta.raiz().to_path_buf();
+        d.carpeta
+            .escribir("whatsapp/medios/c/2026-01/plano.pdf", b"plano viejo")
+            .unwrap();
+        sql(&d, "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, marca, creado) VALUES
+                 ('C', ?1, 'c@g.us', 'Proveedor', 0, 'trabajo', 'x')").await;
+        sql(&d, "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, mio, fecha, texto, tipo,
+                     creado) VALUES ('m6', ?1, 'C', 'M6', '57', 0, '2026-01-05T10:00:00Z', 'el plano', 'document', 'x')").await;
+        sql(&d, "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella) VALUES
+                 ('a6', ?1, 'm6', 'plano.pdf', 'document', 11, 'whatsapp/medios/c/2026-01/plano.pdf', 'h6')").await;
+        // «Obra» con el chat A, su subetiqueta «Obra › Planos» con C; «Otra» con B.
+        sql(
+            &d,
+            "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id) VALUES
+                 ('obra', ?1, 'Obra', 'x', NULL), ('planos', ?1, 'Planos', 'x', 'obra'),
+                 ('otra', ?1, 'Otra', 'x', NULL)",
+        )
+        .await;
+        sql(&d, "INSERT INTO etiquetados (etiqueta_id, organizacion_id, objeto_tipo, objeto_id, origen, creado) VALUES
+                 ('obra', ?1, 'wa_chat', 'A', 'manual', 'x'), ('planos', ?1, 'wa_chat', 'C', 'manual', 'x'),
+                 ('otra', ?1, 'wa_chat', 'B', 'manual', 'x')").await;
+        let viejo = |etiqueta: &str| Filtro {
+            chat_id: String::new(),
+            etiqueta_id: Some(etiqueta.into()),
+            tipo: "todos".into(),
+            meses: 3,
+        };
+        // De «Obra»: la foto y el audio viejos de A y el plano de C; no la foto reenviada (está en B) ni el acta
+        // nueva.
+        let antes = cuanto_libera(&d, &viejo("obra")).await.unwrap();
+        assert_eq!((antes.archivos, antes.bytes, antes.mensajes), (3, 26, 3));
+        let mensajes = || async {
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM wa_mensajes")
+                .fetch_one(&d.pool)
+                .await
+                .unwrap()
+        };
+        let cuantos = mensajes().await;
+        assert_eq!(borrar_de_chat(&d, &viejo("obra")).await.unwrap(), antes);
+        assert_eq!(mensajes().await, cuantos, "los mensajes nunca se borran");
+        for (ruta, queda) in [
+            ("whatsapp/medios/a/2026-01/foto.jpg", false),
+            ("whatsapp/medios/a/2026-01/nota.ogg", false),
+            ("whatsapp/medios/c/2026-01/plano.pdf", false),
+            ("whatsapp/medios/a/2026-01/comun.jpg", true),
+            ("whatsapp/medios/a/2026-12/acta.pdf", true),
+        ] {
+            assert_eq!(raiz.join(ruta).exists(), queda, "{ruta}");
+        }
+        let m = whatsapp::chats::mensajes(&d.pool, "C", None, 50)
+            .await
+            .unwrap();
+        assert!(m[0].borrado && m[0].a_pedido, "con «Bajar de nuevo»");
+        // Ya no queda nada viejo; la otra etiqueta no se tocó; sin chat ni etiqueta, error.
+        assert_eq!(cuanto_libera(&d, &viejo("obra")).await.unwrap().archivos, 0);
+        assert!(raiz.join("whatsapp/medios/a/2026-01/comun.jpg").exists());
+        assert_eq!(
+            cuanto_libera(&d, &viejo("no-existe"))
+                .await
+                .unwrap()
+                .archivos,
+            0
+        );
+        let mut nada = viejo("obra");
+        nada.etiqueta_id = None;
+        assert!(cuanto_libera(&d, &nada).await.is_err());
     }
 
     #[tokio::test]

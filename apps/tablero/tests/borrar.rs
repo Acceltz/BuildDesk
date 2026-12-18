@@ -1622,7 +1622,7 @@ async fn whatsapp_vacio(b: &Banco) {
 }
 
 /// `tablero whatsapp borrar-todo` (la función de librería, la misma del botón): todos los números y todo WhatsApp,
-/// con respaldo antes, y config.toml sin la carpeta del conector viejo (si no, volvería a traer sus chats).
+/// con respaldo antes; `[whatsapp] motor` sigue como estaba.
 #[tokio::test]
 async fn borrar_todo_whatsapp() {
     let b = banco().await;
@@ -1650,13 +1650,9 @@ async fn borrar_todo_whatsapp() {
         b"llaves de mentira",
     )
     .unwrap();
-    let viejo = b.carpeta.raiz().join("whatsapp").join(".conector-viejo");
-    std::fs::create_dir_all(&viejo).unwrap();
-    std::fs::write(viejo.join("messages.db"), b"copia de mentira").unwrap();
     let mut config = nucleo::config::Config::de_fabrica();
     config.organizacion.id = ORG.into();
     config.whatsapp.motor = true;
-    config.whatsapp.carpeta_conector = "C:/conector/store".into();
     config.guardar(&b.carpeta.config()).unwrap();
     // Mal escrito, nada.
     assert!(
@@ -1683,7 +1679,6 @@ async fn borrar_todo_whatsapp() {
         );
     }
     let config = nucleo::config::Config::cargar(&b.carpeta.config()).unwrap();
-    assert!(config.whatsapp.carpeta_conector.is_empty());
     assert!(
         config.whatsapp.motor,
         "el motor sigue prendido: la pantalla pide «Agregar número»"

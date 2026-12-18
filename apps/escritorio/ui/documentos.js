@@ -151,16 +151,31 @@ window.visorDocumentos = (() => {
     const filas = doc.archivos
       .map(
         (a, i) => `<tr><td>${esc(a.nombre)}</td><td class="num">${tamano(a.tamano)}</td>
-          <td>${a.se_ve ? `<button class="btn sm" data-zip="${i}">Ver</button>` : `<span class="faint small">Con Windows</span>`}</td></tr>`
+          <td>${a.se_ve ? `<button class="btn sm" data-zip="${i}">Ver</button>` : a.sacar ? `<button class="btn sm" data-sacar="${i}">Ver</button>` : `<span class="faint small">Con Windows</span>`}</td></tr>`
       )
       .join("");
-    caja.innerHTML = `<p class="small muted">Lo que trae el .zip (${doc.archivos.length} archivo${doc.archivos.length === 1 ? "" : "s"}). Se ve sin sacarlo del .zip.</p>
+    caja.innerHTML = `<p class="small muted">Lo que trae el .zip (${doc.archivos.length} archivo${doc.archivos.length === 1 ? "" : "s"}).</p>
       <table class="docv-tabla docv-lista"><thead><tr><th>Archivo</th><th>Tamaño</th><th></th></tr></thead><tbody>${filas}</tbody></table>`;
     if (!doc.archivos.length) caja.append(avisoDoc("El .zip está vacío."));
     if (doc.recortado) caja.append(sigue("La lista"));
     // Cada «Ver» cuenta: si llega tarde la respuesta de uno anterior, no se pinta.
     let turno = 0;
     caja.addEventListener("click", async (ev) => {
+      // Versión 0.3.9: un PDF, video o audio se saca a la carpeta temporal de BuildDesk y se ve con el visor de
+      // siempre; «‹ Anterior» vuelve al .zip.
+      const s = ev.target.closest("[data-sacar]");
+      if (s) {
+        const a = doc.archivos[+s.dataset.sacar];
+        s.disabled = true;
+        try {
+          const sacada = await pedir("sacar_de_zip", { relativa, nombre: a.nombre });
+          verArchivo([relativa, sacada], 1);
+        } catch (e) {
+          caja.append(avisoDoc(String(e), true));
+        }
+        s.disabled = false;
+        return;
+      }
       const b = ev.target.closest("[data-zip]");
       if (!b) return;
       const a = doc.archivos[+b.dataset.zip];

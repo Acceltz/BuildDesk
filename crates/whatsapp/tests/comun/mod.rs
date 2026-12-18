@@ -1,8 +1,6 @@
 //! Ayudas para las pruebas de WhatsApp. Carpetas temporales y chats inventados; nada real.
 #![allow(dead_code)]
 
-pub mod store;
-
 use std::collections::HashMap;
 
 use chrono::{DateTime, SubsecRound, TimeDelta, Utc};

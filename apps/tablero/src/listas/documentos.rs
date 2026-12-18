@@ -289,8 +289,8 @@ pub fn dentro(raiz: &Path, ruta: &str) -> Option<PathBuf> {
 
 /// N.º 552 y 557: una carpeta o un archivo del PC que el orquestador quiere agregar a una lista. Debe existir, no
 /// puede ser, tener adentro ni estar dentro del programa, de los datos de BuildDesk ni del código, ni estar dentro de
-/// nada que Claude no lee (`prohibidas`, de `programa::no_se_leen`: la copia externa de los respaldos, la carpeta del
-/// conector viejo, `~\.claude`, las llaves de otros programas…), ni ser una copia `.builddesk`. Devuelve la ruta
+/// nada que Claude no lee (`prohibidas`, de `programa::no_se_leen`: la copia externa de los respaldos,
+/// `~\.claude`, las llaves de otros programas…), ni ser una copia `.builddesk`. Devuelve la ruta
 /// completa (n.º 563: una de red como `\\servidor\carpeta`).
 pub fn ruta_para_lista(
     programa: &Path,
