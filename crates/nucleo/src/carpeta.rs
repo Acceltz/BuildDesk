@@ -10,6 +10,14 @@ use crate::{Error, Resultado, archivo};
 pub const VARIABLE: &str = "TABLERO_DATOS";
 /// Nombre de la carpeta de datos, junto al programa (decisión del usuario del 2026-12-14).
 pub const NOMBRE: &str = "datos";
+// ---- 0.4.3 instalador
+/// La carpeta propia de BuildDesk dentro de la del usuario de Windows (`C:\Users\<usuario>\BuildDesk`), con
+/// `datos` adentro: la de quien lo instala con `BuildDesk-instalar.exe` (pedido del usuario del 2026-12-18).
+pub const CARPETA_DEL_USUARIO: &str = "BuildDesk";
+/// Un archivo con este nombre (o `portatil.txt`) junto al programa: los datos van al lado aunque `datos` no exista
+/// todavía (una copia en una memoria USB, por ejemplo).
+pub const PORTATIL: &str = "portatil";
+// ---- fin 0.4.3 instalador
 
 const SUBCARPETAS: &[&str] = &[
     "claves",
@@ -28,13 +36,14 @@ pub struct Carpeta {
 }
 
 impl Carpeta {
-    /// Ubica la carpeta (variable `TABLERO_DATOS` o `datos` junto al programa) y revisa que no
-    /// esté sincronizada. No crea nada.
+    /// Ubica la carpeta ([`ruta_de_datos`]: la variable `TABLERO_DATOS`, `datos` junto al programa o
+    /// `%USERPROFILE%\BuildDesk\datos`) y revisa que no esté sincronizada. No crea nada.
     pub fn ubicar() -> Resultado<Self> {
         let programa = std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(Path::to_path_buf));
-        let raiz = ruta_de_datos(std::env::var_os(VARIABLE), programa)?;
+        // 0.4.3 instalador: la carpeta del usuario de Windows, para la copia instalada.
+        let raiz = ruta_de_datos(std::env::var_os(VARIABLE), programa, casa())?;
         revisar_no_sincronizada(&raiz, &raices_sincronizadas())?;
         Ok(Self { raiz })
     }
@@ -389,21 +398,42 @@ pub fn nombre_seguro(nombre: &str, respaldo: &str) -> String {
     }
 }
 
-/// Decide la ruta: la variable si viene (debe ser absoluta), si no `datos` en la carpeta del programa.
-pub fn ruta_de_datos(variable: Option<OsString>, programa: Option<PathBuf>) -> Resultado<PathBuf> {
-    match variable.filter(|v| !v.is_empty()) {
-        Some(v) => {
-            let ruta = PathBuf::from(v);
-            if ruta.is_absolute() {
-                Ok(ruta)
-            } else {
-                Err(Error::RutaNoAbsoluta(ruta))
-            }
-        }
-        None => programa
-            .map(|c| c.join(NOMBRE))
-            .ok_or(Error::SinCarpetaDelPrograma),
+/// Decide la ruta: la variable si viene (debe ser absoluta); si no, `datos` en la carpeta del programa cuando ya
+/// existe o hay un archivo [`PORTATIL`] (la instalación con `instalar.cmd` y las copias de antes, que siguen igual);
+/// si no, `<casa>\BuildDesk\datos` (0.4.3 instalador: la copia instalada en `%LOCALAPPDATA%\Programs\BuildDesk`,
+/// donde los datos no van junto al programa para que actualizar o desinstalar nunca los toque).
+pub fn ruta_de_datos(
+    variable: Option<OsString>,
+    programa: Option<PathBuf>,
+    casa: Option<PathBuf>,
+) -> Resultado<PathBuf> {
+    if let Some(v) = variable.filter(|v| !v.is_empty()) {
+        let ruta = PathBuf::from(v);
+        return if ruta.is_absolute() {
+            Ok(ruta)
+        } else {
+            Err(Error::RutaNoAbsoluta(ruta))
+        };
     }
+    let programa = programa.ok_or(Error::SinCarpetaDelPrograma)?;
+    let al_lado = programa.join(NOMBRE);
+    let portatil = [PORTATIL, "portatil.txt"]
+        .iter()
+        .any(|m| programa.join(m).is_file());
+    if al_lado.is_dir() || portatil {
+        return Ok(al_lado);
+    }
+    match casa.filter(|c| c.is_absolute()) {
+        Some(c) => Ok(c.join(CARPETA_DEL_USUARIO).join(NOMBRE)),
+        None => Ok(al_lado),
+    }
+}
+
+/// 0.4.3 instalador: la carpeta del usuario de Windows (`USERPROFILE`), donde va `BuildDesk\datos`.
+pub fn casa() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .filter(|c| !c.is_empty())
+        .map(PathBuf::from)
 }
 
 /// Raíces de OneDrive que Windows publica en variables de entorno.
@@ -482,27 +512,55 @@ mod pruebas {
         let ruta = ruta_de_datos(
             Some(r"D:\Datos\Tablero".into()),
             Some(r"K:\Proyectos\Tablero\programa".into()),
+            Some(r"C:\Users\alguien".into()),
         )
         .unwrap();
         assert_eq!(ruta, PathBuf::from(r"D:\Datos\Tablero"));
     }
 
+    /// 0.4.3 instalador: `datos` junto al programa si ya existe (la instalación de siempre) o con el archivo
+    /// «portátil»; si no, la carpeta BuildDesk del usuario de Windows.
     #[test]
-    fn sin_variable_usa_datos_junto_al_programa() {
-        let ruta = ruta_de_datos(None, Some(r"K:\Proyectos\Tablero\programa".into())).unwrap();
-        assert_eq!(ruta, PathBuf::from(r"K:\Proyectos\Tablero\programa\datos"));
-        let vacia = ruta_de_datos(
-            Some("".into()),
-            Some(r"K:\Proyectos\Tablero\programa".into()),
-        )
-        .unwrap();
-        assert_eq!(vacia, ruta);
+    fn sin_variable_datos_al_lado_si_existe_y_si_no_en_la_carpeta_del_usuario() {
+        let tmp = ::pruebas::carpeta();
+        let (programa, casa) = (tmp.path().join("programa"), tmp.path().join("casa"));
+        fs::create_dir_all(&programa).unwrap();
+        let ubicar = |v: Option<OsString>| {
+            ruta_de_datos(v, Some(programa.clone()), Some(casa.clone())).unwrap()
+        };
+        let del_usuario = casa.join("BuildDesk").join("datos");
+        assert_eq!(ubicar(None), del_usuario, "instalada: sin datos al lado");
+        assert_eq!(ubicar(Some("".into())), del_usuario, "variable vacía");
+        assert!(!del_usuario.exists(), "no crea nada");
+        fs::create_dir(programa.join("datos")).unwrap();
+        assert_eq!(ubicar(None), programa.join("datos"), "la de siempre");
+        fs::remove_dir(programa.join("datos")).unwrap();
+        for marca in ["portatil", "portatil.txt"] {
+            fs::write(programa.join(marca), b"").unwrap();
+            assert_eq!(ubicar(None), programa.join("datos"), "{marca}");
+            fs::remove_file(programa.join(marca)).unwrap();
+        }
+        // Una carpeta «portatil» no es la marca; sin carpeta del usuario, al lado como antes.
+        fs::create_dir(programa.join("portatil")).unwrap();
+        assert_eq!(ubicar(None), del_usuario);
+        assert_eq!(
+            ruta_de_datos(None, Some(programa.clone()), None).unwrap(),
+            programa.join("datos")
+        );
+        assert_eq!(
+            ruta_de_datos(None, Some(programa.clone()), Some("relativa".into())).unwrap(),
+            programa.join("datos")
+        );
     }
 
     #[test]
     fn la_variable_debe_ser_ruta_completa() {
-        let error = ruta_de_datos(Some("datos".into()), None).unwrap_err();
+        let error = ruta_de_datos(Some("datos".into()), None, None).unwrap_err();
         assert!(matches!(error, Error::RutaNoAbsoluta(_)));
+        assert!(matches!(
+            ruta_de_datos(None, None, Some(r"C:\Users\alguien".into())),
+            Err(Error::SinCarpetaDelPrograma)
+        ));
     }
 
     #[test]

@@ -182,3 +182,13 @@ Las licencias BSD solo piden conservar el aviso de copyright. `wiremock` (ya est
 las actualizaciones (un GitHub de mentira en 127.0.0.1). La firma en `tools/` es Ed25519 en Python puro (la
 implementación de referencia del RFC 8032, sección 6, con la licencia BSD simplificada que el IETF Trust da al
 código de los RFC: se conserva el aviso en el archivo), sin librerías de afuera.
+
+## 0.4.3 — instalador
+
+| Librería | Versión | Licencia | Para qué |
+|---|---|---|---|
+| embed-resource | 3.0.12 | MIT | poner el ícono de BuildDesk, el manifiesto (sin pedir administrador) y los datos del archivo dentro de `BuildDesk-instalar.exe` (ya la usaba `tauri-build` por dentro; ahora también directo) |
+
+El modelo de voz que la app baja sola es el mismo de antes (`ggml-large-v3-turbo-q5_0.bin`, MIT, arriba). WebView2, que
+el instalador baja de Microsoft solo si falta, es un componente de Windows con su propia licencia de Microsoft: no va
+dentro de BuildDesk.

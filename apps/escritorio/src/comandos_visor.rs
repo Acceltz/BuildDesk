@@ -16,17 +16,31 @@ pub fn es_pdf(e: Pedido<'_>, relativa: String) -> R<bool> {
     datos::visor::es_pdf(e.datos()?, &relativa)
 }
 
-/// Sistema › Avisos («Visor y audios a texto»): si Whisper está junto al programa y cuántos audios van.
+/// Sistema › Avisos («Visor y audios a texto»): si está el modelo de Whisper y cuántos audios van. 0.4.3
+/// instalador: además, cómo va la bajada del modelo (`modelo`).
 #[tauri::command(rename_all = "snake_case")]
-pub async fn audios_a_texto(e: Pedido<'_>) -> R<datos::visor::EstadoAudios> {
+pub async fn audios_a_texto(e: Pedido<'_>) -> R<AudiosYModelo> {
     use tablero::whisper;
-    datos::visor::estado_audios(
-        e.datos()?,
-        whisper::ubicar().is_some(),
+    let d = e.datos()?;
+    let audios = datos::visor::estado_audios(
+        d,
+        whisper::ubicar(d.carpeta.raiz()).is_some(),
         whisper::MODELO_MALO.load(std::sync::atomic::Ordering::Relaxed),
         whisper::procesador_sirve(),
     )
-    .await
+    .await?;
+    Ok(AudiosYModelo {
+        audios,
+        modelo: crate::voz::vista(),
+    })
+}
+
+/// 0.4.3 instalador: lo de siempre y la bajada del modelo de voz.
+#[derive(serde::Serialize)]
+pub struct AudiosYModelo {
+    #[serde(flatten)]
+    pub audios: datos::visor::EstadoAudios,
+    pub modelo: crate::voz::Vista,
 }
 
 /// La ventana del Tablero solo navega dentro de la app. Si algo de un archivo ajeno (un PDF o una página dentro del

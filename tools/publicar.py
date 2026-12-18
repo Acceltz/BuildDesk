@@ -15,6 +15,10 @@ repositorio). Para que la versión publicada no lleve nada de este PC:
 
 Nunca entra al zip la carpeta `datos` (base, claves, chats): solo los dos programas y una nota para instalar.
 
+0.4.3 instalador: además se arma `BuildDesk-instalar.exe` (apps/instalar, compilado igual, sin rutas del PC) con el
+mismo zip pegado al final, y se sube junto al zip. Es lo que bajan las personas nuevas; la actualización sola sigue
+usando el zip y `latest.json` (no cambia).
+
 Paso 4.9 (0.4.2, actualizarse solo): el zip se firma con la llave privada de `local\\llaves` (la crea una vez
 `tools/llave_actualizar.py`) y se sube junto a `latest.json` (versión, notas, dirección del zip, sha256 y firma). Las
 copias instaladas leen `latest.json` de la última versión, revisan la firma con la llave pública que llevan dentro y
@@ -37,6 +41,16 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 PROGRAMAS = ["BuildDesk.exe", "builddesk-consola.exe"]
+# 0.4.3 instalador: el programa que instala (en target, sin el zip; en la carpeta de publicar, ya armado).
+INSTALADOR = "BuildDesk-instalar.exe"
+# Lo que se lee primero en la página de la versión (personas nuevas, que no saben de programas).
+PARA_INSTALAR = (
+    "Para instalar: baje BuildDesk-instalar.exe y ábralo.\n\n"
+    "Windows puede mostrar «Windows protegió su PC» (BuildDesk todavía no tiene firma de un certificado): toque "
+    "«Más información» y luego «Ejecutar de todas formas». Después toque «Instalar» y, al final, «Abrir BuildDesk». "
+    "No pide permisos de administrador. Sus datos quedan en su carpeta de usuario, en BuildDesk.\n\n"
+    "Si ya tiene BuildDesk, no tiene que hacer nada: se actualiza solo."
+)
 # El repositorio de GitHub de donde se actualizan las copias instaladas (el mismo de `actualizar::BASE`).
 GITHUB = "Acceltz/BuildDesk"
 
@@ -151,6 +165,19 @@ def con_cmake(entorno):
     sys.exit("Falta CMake (viene con Visual Studio Build Tools, «Desarrollo para el escritorio con C++»).")
 
 
+def armar_instalador(solo, zip_ruta, destino):
+    """0.4.3 instalador: el programa que instala y, pegado al final, el zip de la versión (Windows corre el .exe igual
+    y el instalador lee el zip desde el final). Se revisa que el zip se lea y traiga los dos programas."""
+    with open(destino, "wb") as f:
+        f.write(solo.read_bytes())
+        f.write(zip_ruta.read_bytes())
+    with zipfile.ZipFile(destino) as z:
+        nombres = set(z.namelist())
+        if not set(PROGRAMAS) <= nombres or z.testzip() is not None:
+            sys.exit(f"{destino.name} no quedó bien armado. No se publica nada.")
+    return destino
+
+
 def main():
     prueba = "--prueba" in sys.argv
     carpeta_llave = REPO / "local" / "llaves"
@@ -210,14 +237,15 @@ def main():
     # que revise el procesador al arrancar (whisper::procesador_sirve) y apague Whisper con aviso si no sirve.
     entorno["GGML_NATIVE"] = "OFF"
     entorno = con_cmake(entorno)
-    correr(["cargo", "build", "--release", "--locked", "-p", "escritorio", "-p", "tablero"], cwd=fuente, env=entorno)
+    correr(["cargo", "build", "--release", "--locked", "-p", "escritorio", "-p", "tablero", "-p", "instalar"],
+           cwd=fuente, env=entorno)
 
     # 3. Revisar que no quede nada de este PC.
     salida_dir = obra / "target" / "release"
     textos = prohibidos(rutas)  # la carpeta neutra puede quedar (no dice nada del PC)
     secretos, crudos = secretos_de(semilla)  # n.º 770: y nunca la llave privada
     textos |= secretos
-    problemas = {p: revisar(salida_dir / p, textos, crudos) for p in PROGRAMAS}
+    problemas = {p: revisar(salida_dir / p, textos, crudos) for p in PROGRAMAS + [INSTALADOR]}
     if any(problemas.values()):
         for p, h in problemas.items():
             if h:
@@ -230,21 +258,29 @@ def main():
     nota = (
         f"BuildDesk {version}\r\n\r\n"
         "1. Descomprima en una carpeta propia, fuera de OneDrive o Dropbox (por ejemplo C:\\BuildDesk).\r\n"
-        "2. Abra BuildDesk.exe. La primera vez crea la carpeta datos al lado, con la base y las claves.\r\n"
+        "   Más fácil: baje BuildDesk-instalar.exe de la misma página y ábralo (instala y crea los accesos).\r\n"
+        "2. Abra BuildDesk.exe. Sus datos (la base y las claves) van a la carpeta de su usuario de Windows, en\r\n"
+        "   BuildDesk\\datos. Para tenerlos al lado del programa (una memoria USB), cree antes una carpeta\r\n"
+        "   llamada datos junto a BuildDesk.exe.\r\n"
         "3. Desde la 0.4.2 BuildDesk se actualiza solo desde GitHub (Sistema > General > Actualizaciones).\r\n"
         "   A mano: cierre la app y cambie solo los dos .exe; la carpeta datos se queda.\r\n"
         "   Si viene de una versión de antes de la 0.3.2 (cuando se llamaba Tablero de obras), copie los dos .exe\r\n"
         "   nuevos en la misma carpeta y borre tablero-app.exe y tablero.exe; la carpeta datos se queda igual.\r\n\r\n"
         "Hace falta WebView2 (ya viene en Windows 10 y 11). El envío de WhatsApp y correo viene apagado.\r\n\r\n"
-        "Audios a texto: el programa trae Whisper por dentro, pero no su modelo (574 MB). Para que los audios de los\r\n"
-        "chats de trabajo se pasen a texto, ponga ggml-large-v3-turbo-q5_0.bin en una carpeta whisper al lado de\r\n"
-        "BuildDesk.exe.\r\n"
+        "Audios a texto: el programa trae Whisper por dentro y baja solo su modelo (574 MB, una vez) la primera vez\r\n"
+        "que se abre; los audios de los chats de trabajo esperan y se pasan a texto cuando termina.\r\n"
     )
     with zipfile.ZipFile(zip_ruta, "w", zipfile.ZIP_DEFLATED) as z:
         for p in PROGRAMAS:
             z.write(salida_dir / p, p)
         z.writestr("LEAME.txt", nota)
     print(f"Listo: {zip_ruta} ({zip_ruta.stat().st_size // (1024 * 1024)} MB)")
+
+    # 4b. 0.4.3 instalador: el instalador con el zip pegado al final (el mismo zip, ya revisado).
+    instalador = armar_instalador(salida_dir / INSTALADOR, zip_ruta, obra / INSTALADOR)
+    if revisar(instalador, textos, crudos):
+        sys.exit(f"{INSTALADOR} lleva rastros del PC. No se publica nada.")
+    print(f"Listo: {instalador} ({instalador.stat().st_size // (1024 * 1024)} MB), revisado")
 
     # 5. Firmar y escribir latest.json (lo que leen las copias instaladas para actualizarse solas).
     sha = sha256_de(zip_ruta)
@@ -269,11 +305,14 @@ def main():
         print("Prueba: no se subió nada.")
         return
 
-    # 6. Subir: primero el código, luego la versión con su zip y su latest.json.
+    # 6. Subir: primero el código, luego la versión con su instalador, su zip y su latest.json.
     correr(["git", "push", "origin", "HEAD:main"], cwd=REPO)
-    texto = f"{notas}\n\nDescargue el zip, descomprima y abra BuildDesk.exe (ver LEAME.txt). Las copias instaladas se actualizan solas."
-    correr(["gh", "release", "create", etiqueta, str(zip_ruta), str(json_ruta), "--title", f"BuildDesk {version}",
-            "--notes", texto, "--target", salida(["git", "rev-parse", "HEAD"], cwd=REPO)], cwd=REPO)
+    # 0.4.3 instalador: primero cómo instalar (para personas nuevas), luego lo nuevo y el zip para quien lo quiera.
+    texto = (f"{PARA_INSTALAR}\n\nLo nuevo: {notas}\n\nTambién está el zip (descomprima y abra BuildDesk.exe; ver "
+             "LEAME.txt). Las copias instaladas se actualizan solas.")
+    correr(["gh", "release", "create", etiqueta, str(instalador), str(zip_ruta), str(json_ruta), "--title",
+            f"BuildDesk {version}", "--notes", texto, "--target", salida(["git", "rev-parse", "HEAD"], cwd=REPO)],
+           cwd=REPO)
     print(f"Publicada {etiqueta}.")
 
 

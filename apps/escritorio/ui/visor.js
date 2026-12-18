@@ -267,6 +267,14 @@ async function cargarSonidos(el) {
   );
 }
 
+// 0.4.3 instalador: el modelo de voz (574 MB) se baja solo la primera vez; aquí se ve cómo va.
+function modeloDeVoz(m = {}) {
+  if (m.estado === "bajando") return `<div class="info mb"><span class="pill AZUL">Bajando ${m.porcentaje} %</span> Modelo de voz: bajándolo por detrás (574 MB, una sola vez). Puede seguir usando BuildDesk; los audios esperan y se pasan a texto solos cuando termine.</div>`;
+  if (m.estado === "esperando") return `<div class="nota mb">Modelo de voz: lleva ${m.porcentaje} % y se detuvo (${esc(m.detalle)}). Se vuelve a intentar solo, sin perder lo ya bajado; los audios esperan.</div>`;
+  if (m.estado === "no_baja") return `<div class="nota mb">Falta el modelo de voz (${esc(m.detalle)}), así que los audios no se pasan a texto.</div>`;
+  return `<div class="info mb">Modelo de voz: todavía no está. Se baja solo, por detrás, un minuto después de abrir BuildDesk; los audios esperan su texto.</div>`;
+}
+
 // Sistema › Audios a texto.
 async function confAudios() {
   const [a, c] = await Promise.all([pedir("audios_a_texto"), pedir("config")]);
@@ -285,10 +293,10 @@ async function confAudios() {
         !a.procesador
           ? `<div class="nota mb">El procesador de este PC no tiene las instrucciones que necesita Whisper (AVX2), así que los audios no se pasan a texto.</div>`
           : !a.instalado
-            ? `<div class="nota mb">Falta el modelo de Whisper (el archivo ggml-….bin, en la carpeta «whisper» al lado de BuildDesk.exe), así que los audios no se pasan a texto. Lo copia instalar.cmd.</div>`
+            ? modeloDeVoz(a.modelo) // 0.4.3 instalador: se baja solo
             : a.danado
-              ? `<div class="nota mb">El modelo de Whisper está dañado o incompleto y no se pudo cargar: cópielo otra vez con instalar.cmd y vuelva a abrir BuildDesk.</div>`
-              : `<div class="info mb"><span class="pill OK">Listo</span> El modelo de Whisper está junto al programa.</div>`
+              ? `<div class="nota mb">El modelo de voz está dañado o incompleto y no se pudo cargar. Cierre BuildDesk, borre la carpeta «whisper» de sus datos y vuelva a abrirlo: se baja otra vez solo.</div>`
+              : `<div class="info mb"><span class="pill OK">Listo</span> Modelo de voz: listo.</div>`
       }
       <table><tbody>
         <tr><td>Pasados a texto</td><td class="num"><b>${a.hechos}</b></td></tr>

@@ -8,6 +8,9 @@ where cmake >nul 2>nul || call :buscar_cmake
 where cmake >nul 2>nul || (echo Falta CMake: instale Visual Studio Build Tools con "Desarrollo para el escritorio con C++" ^(trae CMake^) y vuelva a correr instalar.cmd & exit /b 1)
 cargo build --release -p escritorio -p tablero || exit /b 1
 if not exist programa mkdir programa
+rem 0.4.3 instalador: los datos de esta instalacion van al lado (programa\datos), como siempre; sin esa carpeta
+rem BuildDesk usaria la del usuario de Windows (C:\Users\<usuario>\BuildDesk), la de BuildDesk-instalar.exe.
+if not exist programa\datos mkdir programa\datos
 copy /y target\release\BuildDesk.exe programa\ >nul || (echo No se pudo copiar: la app sigue abierta? & exit /b 1)
 copy /y target\release\builddesk-consola.exe programa\ >nul || (echo No se pudo copiar builddesk-consola.exe: cierre Claude Desktop y Claude Code, y vuelva a correrlo & exit /b 1)
 rem Whisper (audios a texto, paso 4.5f): el programa ya lo trae por dentro; solo falta el modelo, que no va en el

@@ -8,6 +8,27 @@ Empezar la app de control de obras con solo los dos módulos prioritarios, **cor
 en versión temporal: sin Supabase y sin servidor. Todo vive en una carpeta de este PC (la de datos, abajo) y la
 app la lee de ahí. Lo que se programe sirve igual después: pasar a Supabase es exportar la base.
 
+## Instalar BuildDesk (para otras personas)
+
+Desde la 0.4.3 hay un instalador para quien no sabe de programas. En la página de la versión en GitHub
+(Acceltz/BuildDesk › Releases), el archivo **BuildDesk-instalar.exe**:
+
+1. Bájelo y ábralo (doble clic).
+2. Windows puede mostrar un cuadro azul, **«Windows protegió su PC»**, porque BuildDesk todavía no tiene la firma de un
+   certificado. Toque **«Más información»** y luego **«Ejecutar de todas formas»**.
+3. Toque **«Instalar»**. No pide clave de administrador ni hace preguntas.
+4. Al terminar, toque **«Abrir BuildDesk»**. Queda un acceso «BuildDesk» en el escritorio y en el menú Inicio.
+5. La primera vez BuildDesk pregunta si quiere ponerle una clave y luego, en Hoy, lo lleva de la mano: **«Conecte su
+   WhatsApp»** (lee un código con el celular) y **«Agregue su correo»**.
+6. El modelo de voz (para pasar los audios a texto, 574 MB) se baja solo, por detrás; en Sistema › Avisos › Visor y
+   audios a texto se ve «bajando 45 %» o «listo».
+
+Dónde queda cada cosa: el programa en `C:\Users\<usuario>\AppData\Local\Programs\BuildDesk` y los datos en
+**`C:\Users\<usuario>\BuildDesk\datos`** (pedido del usuario), cada usuario de Windows con los suyos. Se actualiza solo
+como cualquier BuildDesk. Para quitarlo: Configuración de Windows › Aplicaciones › BuildDesk › Desinstalar; **los
+datos no se borran** (el desinstalador dice dónde quedan). Para quien sabe: `BuildDesk-instalar.exe /S` instala sin
+cuadros y `/D=<carpeta>` en otra carpeta.
+
 ## La carpeta de datos
 
 Desde el 2026-12-14 (pedido del usuario): **`datos\` junto al programa**, o sea
@@ -15,7 +36,9 @@ Desde el 2026-12-14 (pedido del usuario): **`datos\` junto al programa**, o sea
 `instalar.cmd` compila y copia `BuildDesk.exe` (la app) y `builddesk-consola.exe` (la consola y el conector de Claude) a
 `programa\`. Se puede cambiar con la variable
 `TABLERO_DATOS`, que también usan las pruebas para no tocar la real. La app se niega a usar una carpeta dentro
-de OneDrive o Dropbox. Ojo: un `cargo run` sin `TABLERO_DATOS` crearía `target\debug\datos`; usar `programa\`.
+de OneDrive o Dropbox. Desde la 0.4.3 (`nucleo::carpeta::ruta_de_datos`): si junto al programa no hay `datos\` ni un
+archivo `portatil`, los datos van a `%USERPROFILE%\BuildDesk\datos` (la copia instalada con `BuildDesk-instalar.exe`);
+la instalación con `instalar.cmd` sigue con `programa\datos`. Ojo: un `cargo run` sin `TABLERO_DATOS` crearía `target\debug\datos`; usar `programa\`.
 
 ```
 programa\datos\
@@ -46,9 +69,10 @@ programa\datos\
                               copia-por-quitar.txt (lo borrado que falta quitar de esa copia)
   registro\                   tablero.AAAA-MM-DD.log, uno por día; app.log (la app); aviso-al-abrir.txt (lo que la
                               app dice al abrir tras cargar una copia completa)
+  whisper\                    el modelo de voz que la app baja sola si no está en programa\whisper (0.4.3)
   temporal\                   lo temporal del programa (SQLite, Claude, la copia del celular, visor-zip\ lo sacado de
                               un .zip para verlo): TMP y TEMP del proceso apuntan aquí, nunca a la carpeta temporal de
-                              Windows; se limpia al abrir (3.1)
+                              Windows; se limpia al abrir (3.1); modelo-voz\ el modelo a medio bajar (0.4.3)
   copia-temporal\             lo que arma de paso la copia completa al exportar o cargar; se borra al terminar (3.1)
   copia-cargar.json           marca de una copia completa lista para ponerse al volver a abrir BuildDesk (3.1)
 ```
@@ -111,6 +135,7 @@ programa\datos\
 | Versión 4.0 (0.4.0) | **La pantalla como el prototipo del usuario** (una reorganización, no algo nuevo; solo su diseño, nunca sus datos): menú lateral oscuro y **fijo** (pedido del usuario) con Hoy, Correo, WhatsApp (Chats, Listas y Personas), Contratos, Claude (y «Propuestas de Claude»), siete secciones «En construcción» (Obra, Financiero, Jurídico y pólizas, Comunidad, Licitaciones, Talento humano, Administración) y Sistema; barra de arriba con el filtro **Contrato** (Hoy, Correo, Contratos y Chats), la **paleta Ctrl K** (ir a, buscar en todo, crear, preguntarle a Claude), «Crear» y «Continuar en Claude»; el **Claude de la esquina** (un mensaje armado con lo que hay: permisos pendientes, correos sin contrato, «¿Salió?» o lo de hoy; nunca llama a Claude). **Hoy** es una tabla de pendientes con «Restan» en días hábiles, filtros y Por revisar en una píldora; **Contratos** un registro con su ficha al lado; **Correo** tres columnas (cuentas por contrato y niveles, la lista con sus vistas, el correo con «Por qué está aquí»); **Sistema** en 9 pestañas (Cuentas, Claude, Envío, Etiquetas, Avisos, Espacio y respaldos, Auditoría de verdad, y «En construcción» Usuarios y permisos y Costos y plazos); WhatsApp solo cambia de aspecto. Los textos dicen «Sistema › …» en vez de «Configuración → …» (n.º 601-662, sin migración; las 654-662 son su revisión) | Hecho 2026-12-18, espera revisión del usuario; sigue la 0.4.1 (quitar lo redundante), sola al instalar |
 | Versión 0.4.1 | **Quitar lo repetido** (pedido del usuario: «revisa la redundancia transversalmente en el proyecto»): una sola cuenta de días hábiles, «Personal» igual en todas las consultas, los números de Correo con las mismas condiciones que su lista, una sola forma de abrir un chat, de ir a una parte de Sistema, de escribir un tamaño («1,5 MB») y una fecha, la configuración que ya no se pisa al guardar, comandos y CSS sin uso fuera, CLAUDE.md por tema y los documentos al día. Lo que el usuario decidió: «Terminado» del resumen del día saca el correo de Hoy (en Correo sigue igual), un solo botón de Claude por pestaña, la empresa de un contrato se escribe en su ficha, «Hecho» una sola vez en el clic derecho de un correo, WhatsApp › Chats con su propio filtro de contrato (apagado al abrir, solo para Trabajo), sin el Claude de la esquina (lo suyo quedó en «Continuar en Claude», Hoy y la línea «Envío») con el menú que cabe sin desplazarse (las siete «En construcción» en un grupo plegable), y la pantalla que en reposo ya no gasta procesador (de ~10 % de un núcleo a menos de 0,1 %) (n.º 663-711, sin migración) | Hecho 2026-12-18, espera revisión del usuario |
 | Versión 0.4.2 | **Clave para abrir** (Sistema › Usuarios y permisos): se pide solo al abrir BuildDesk; si se olvida, se cambia confirmando con Windows (PIN, huella, cara o la clave de Windows) y no se pierde nada; después de 5 intentos equivocados hay que esperar, y mientras falta la clave los avisos de Windows solo dicen «Llegó algo nuevo». **Se actualiza solo desde GitHub**: de fábrica pone la versión nueva al cerrar BuildDesk; en Sistema › Cuentas › General se puede escoger «Avisar y yo toco Actualizar»; cada versión va firmada, nunca queda un BuildDesk a medias y los datos no se tocan. **Un Claude animado en Sistema** con la ventana ancha: flota 20 segundos y se queda quieto, da un consejo de la pestaña que se ve, no llama a Claude y casi no gasta. **Nada se sale de la pantalla** en ningún tamaño ni escala de Windows: lo de abajo ya no queda cortado, los textos largos se parten o muestran el texto completo al pasar el ratón, y la ventana cabe entera en pantallas pequeñas (puede ser tan chica como 800 × 440), con el botón Sistema siempre a la vista. Además: «Sistema» con letras anaranjadas, «Continuar en terminal» en la sección Claude, la pestaña «Registro» (antes Auditoría), el resumen del día corta los títulos largos y, minimizada, la pantalla no trabaja (n.º 712-782, migraciones 0041 y 0042) | Hecho 2026-12-18, espera revisión del usuario |
+| Versión 0.4.3 | **Instalador para otras personas** (pedido del usuario: «haz el instalador para otras personas, buildesk crea una carpeta propia en una subcarpeta en el directorio de usuarios»): para instalar, baje BuildDesk-instalar.exe y ábralo; con «Instalar» queda en su usuario de Windows sin pedir administrador, con accesos en el escritorio y el menú Inicio, y sus datos en C:\Users\<usuario>\BuildDesk (la instalación de siempre, con los datos junto al programa, sigue igual). Windows puede decir «Windows protegió su PC»: toque «Más información» y «Ejecutar de todas formas». Para quitarlo, «Desinstalar» en las aplicaciones de Windows, que nunca borra los datos. **El modelo de voz se baja solo** la primera vez (574 MB, por detrás, revisado por su huella; los audios esperan su texto). **Primeros pasos** en Hoy para quien empieza: «Conecte su WhatsApp» y «Agregue su correo» | Hecho 2026-12-18, espera revisión del usuario |
 
 Detalle de cada paso en el plan del proyecto (fuera del repositorio).
 

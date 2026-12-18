@@ -45,6 +45,8 @@ mod importar;
 mod otra_cuenta;
 mod vida;
 mod vincular;
+// 0.4.3 instalador: el modelo de voz se baja solo.
+mod voz;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -209,6 +211,9 @@ fn arrancar_con(
     let para_actualizar = datos.clone();
     tauri::async_runtime::spawn(actualizar::vigilar(app.clone(), para_actualizar));
     // ---- fin 0.4.2 actualizar
+    // ---- 0.4.3 instalador: si falta el modelo de voz, se baja solo (por detrás, desde el minuto).
+    tauri::async_runtime::spawn(voz::vigilar(datos.carpeta.raiz().to_path_buf()));
+    // ---- fin 0.4.3 instalador
     lanzar(app, e, escritor, &datos);
     Ok(datos)
 }
@@ -335,6 +340,9 @@ fn main() {
     // El registro de la app va en la carpeta de datos, desde antes de abrirla (para anotar también las fallas).
     let carpeta = nucleo::carpeta::Carpeta::ubicar().ok();
     if let Some(c) = &carpeta {
+        // 0.4.3 instalador: la primera vez (la carpeta del usuario todavía no existe) se crea ya, para que lo temporal
+        // vaya a `datos\temporal` desde el primer arranque y no a la carpeta temporal de Windows.
+        let _ = std::fs::create_dir_all(c.raiz());
         // SAFETY: es lo primero de `main`, todavía no hay otros hilos.
         if unsafe { c.usar_temporal_propia() }.is_ok() {
             c.limpiar_temporal();

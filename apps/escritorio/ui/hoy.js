@@ -226,7 +226,7 @@ async function verHoy({ suave } = {}) {
   const enfocado = document.activeElement?.id === "h-q" ? $("h-q").selectionStart : null;
   const html = `
     ${window.tarjetaActualizado ? await tarjetaActualizado() : ""}
-    ${nadaQueHacer ? `<div class="info mb">Para empezar, agregue una cuenta de correo o vincule WhatsApp en <b>Sistema</b>. <button class="btn sm primary" id="h-empezar">Ir a Sistema</button></div>` : ""}
+    ${primerosPasos(i) ?? (nadaQueHacer ? `<div class="info mb">Para empezar, agregue una cuenta de correo o vincule WhatsApp en <b>Sistema</b>. <button class="btn sm primary" id="h-empezar">Ir a Sistema</button></div>` : "")}
     ${malas.length ? `<div class="error mb row" style="white-space:normal">${ico("alerta")}<span class="grow">${malas.length === 1 ? "Una cuenta de correo no se pudo leer" : `${malas.length} cuentas de correo no se pudieron leer`}: ${malas.map((c) => `<b title="${esc(c.ultimo_error || "")}">${esc(c.direccion)}</b>`).join(", ")}. Lo nuevo de esas cuentas no está llegando.</span><button class="btn sm" data-ir-conf="cuentas">Ver el error</button></div>` : ""}
     ${avisoNumeros()}${await avisoEspacio()}
     <div class="kline mb hoy-numeros">
@@ -278,6 +278,7 @@ async function verHoy({ suave } = {}) {
   );
   v.querySelectorAll(".kl[data-ir]").forEach((b) => b.addEventListener("click", () => ir(b.dataset.ir)));
   $("h-empezar")?.addEventListener("click", () => irSistema("cuentas"));
+  engancharPrimeros(i); // primeros.js (0.4.3 instalador)
   $("h-numero")?.addEventListener("change", (e) => {
     f.numero = e.target.value;
     verHoy();
