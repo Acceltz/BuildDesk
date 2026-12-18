@@ -117,7 +117,7 @@ pub async fn borrar_todo(si: bool) -> Result<()> {
     let numeros = whatsapp::cuentas::lista(&s.pool, s.org()).await?.len();
     println!(
         "Se borra todo WhatsApp: {numeros} número(s), {} chats ({} sin número), {} mensajes, {} archivos ({:.1} MB), \
-         {} cosas de Claude. Antes se hace un respaldo de la base (Configuración → Respaldos, «Antes de borrar»); \
+         {} cosas de Claude. Antes se hace un respaldo de la base (Sistema › Espacio y respaldos › Respaldos, «Antes de borrar»); \
          fuera de ese respaldo no se puede deshacer, y los archivos borrados no van en él.",
         c.chats,
         c.sin_numero,
@@ -137,7 +137,7 @@ pub async fn borrar_todo(si: bool) -> Result<()> {
     let hecho = todo_whatsapp(&s.pool, &s.carpeta, s.org(), CONFIRMAR_TODO).await?;
     println!(
         "Listo: se borraron {} chats, {} mensajes y {} archivos ({:.1} MB). Al abrir BuildDesk, WhatsApp queda vacío: \
-         agregue un número en Configuración → WhatsApp. Quite también BuildDesk de «Dispositivos vinculados» en el \
+         agregue un número en Sistema › Cuentas › WhatsApp. Quite también BuildDesk de «Dispositivos vinculados» en el \
          celular.",
         hecho.chats,
         hecho.mensajes,

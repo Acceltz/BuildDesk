@@ -1333,7 +1333,7 @@ pub async fn orden_terminal(
 ) -> Result<super::terminal::Orden> {
     if !config.claude.leer {
         bail!(
-            "Claude todavía no puede leer BuildDesk: se prende en Configuración → Claude («Dejar que Claude lea»)."
+            "Claude todavía no puede leer BuildDesk: se prende en Sistema › Claude («Dejar que Claude lea»)."
         );
     }
     let org = config.organizacion.id.as_str();

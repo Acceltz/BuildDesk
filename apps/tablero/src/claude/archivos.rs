@@ -310,8 +310,8 @@ async fn leer_archivo(ctx: &Contexto, args: &Value) -> Result<Vec<Value>> {
                 asistente::no_confiable(t),
                 ya_resumido(ctx, &a)
             ),
-            _ => "Es un audio que todavía no está pasado a texto (se hace en BuildDesk: Configuración → Audios a \
-                  texto)."
+            _ => "Es un audio que todavía no está pasado a texto (se hace en BuildDesk: Sistema › Avisos › Visor y \
+                  audios a texto)."
                 .to_string(),
         }));
     }

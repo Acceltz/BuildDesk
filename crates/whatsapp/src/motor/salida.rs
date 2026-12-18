@@ -127,7 +127,7 @@ impl PorMotor<'_> {
         let cuentas = numeros::cuentas_de(self.pool, self.org, &numero).await?;
         let (cuenta, cliente) = self.panel.conectado(&cuentas).ok_or_else(|| {
             Error::Canal(format!(
-                "el número +{numero} de este chat no está conectado: no salió nada (mire Configuración → WhatsApp)"
+                "el número +{numero} de este chat no está conectado: no salió nada (mire Sistema › Cuentas › WhatsApp)"
             ))
         })?;
         Ok((numero, cuenta, cliente))

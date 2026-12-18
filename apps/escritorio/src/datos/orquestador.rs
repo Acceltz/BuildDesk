@@ -400,7 +400,7 @@ pub async fn archivar(d: &Datos, clave: &str, archivar: bool) -> R<String> {
 pub async fn escribir_agente(d: &Datos, id: &str, texto_usuario: &str) -> R<()> {
     if !d.config.claude.leer {
         return Err(
-            "Claude todavía no puede leer BuildDesk: se prende en Configuración → Claude («Dejar que Claude lea»)."
+            "Claude todavía no puede leer BuildDesk: se prende en Sistema › Claude («Dejar que Claude lea»)."
                 .into(),
         );
     }

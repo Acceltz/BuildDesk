@@ -27,7 +27,7 @@ pub struct Resumen {
 
 /// Paso 4.6a: por qué se detiene la descarga cuando queda poco espacio en el disco. No es una falla de la cuenta: no
 /// se anota en ella ni alarga la espera (sigue en la revisión siguiente); «Hoy» ya avisa del espacio.
-pub const POCO_ESPACIO: &str = "queda poco espacio en el disco de los datos: la descarga se detuvo y sigue sola cuando haya espacio (libere espacio o borre lo que no necesite en Configuración)";
+pub const POCO_ESPACIO: &str = "queda poco espacio en el disco de los datos: la descarga se detuvo y sigue sola cuando haya espacio (libere espacio o borre lo que no necesite en Sistema › Espacio y respaldos)";
 
 /// Lo que comparten todas las cuentas en una revisión.
 pub struct Entorno<'a> {

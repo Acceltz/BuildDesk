@@ -684,7 +684,7 @@ client_id = {client_id}
 inquilino = {inquilino}
 
 [whatsapp]
-# true: el motor propio de BuildDesk, vinculado con un QR desde la app (Configuración). false: WhatsApp apagado.
+# true: el motor propio de BuildDesk, vinculado con un QR desde la app (Sistema). false: WhatsApp apagado.
 motor = {motor}
 # true (así viene): los archivos (fotos, audios, videos, documentos) de los chats de trabajo se bajan solos.
 # false: no se baja ninguno solo; cada mensaje muestra «Bajar». Cada chat puede tener su propia opción.

@@ -129,7 +129,7 @@ fn listo_para_salir(config: &Config) -> Result<()> {
     permitido(config)?;
     if !config.whatsapp.motor {
         bail!(
-            "Para enviar, WhatsApp debe ir por el motor propio de BuildDesk (Configuración → WhatsApp)."
+            "Para enviar, WhatsApp debe ir por el motor propio de BuildDesk (Sistema › Cuentas › WhatsApp)."
         );
     }
     Ok(())
@@ -557,7 +557,7 @@ mod pruebas {
         for e in errores {
             let e = e.unwrap_err().to_string();
             assert!(
-                e.contains("apagado") && e.contains("Configuración → Envío"),
+                e.contains("apagado") && e.contains("Sistema › Envío"),
                 "{e}"
             );
         }

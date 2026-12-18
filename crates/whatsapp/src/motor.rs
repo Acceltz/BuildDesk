@@ -204,7 +204,7 @@ const PEDIDO: i32 = 50;
 
 fn sin_motor() -> Error {
     Error::Canal(
-        "el motor no está conectado: pruebe cuando Configuración → WhatsApp diga «Conectado»"
+        "el motor no está conectado: pruebe cuando Sistema › Cuentas › WhatsApp diga «Conectado»"
             .into(),
     )
 }
@@ -283,7 +283,7 @@ async fn para_enviar(
     let cuentas = numeros::cuentas_de(pool, org, &numero).await?;
     panel.conectado(&cuentas).ok_or_else(|| {
         Error::Canal(format!(
-            "el número +{numero} de este chat no está conectado: no salió nada (mire Configuración → WhatsApp)"
+            "el número +{numero} de este chat no está conectado: no salió nada (mire Sistema › Cuentas › WhatsApp)"
         ))
     })
 }
@@ -397,7 +397,7 @@ fn aviso_de_envio(
                            puede que sí haya salido."
             .into(),
         None if corte => "Se cortó la conexión con WhatsApp: el mensaje no salió. Vuelva a enviarlo cuando \
-                          Configuración → WhatsApp diga «Conectado»."
+                          Sistema › Cuentas › WhatsApp diga «Conectado»."
             .into(),
         None => "El mensaje no salió por un error del motor de WhatsApp. Lo escrito no se perdió.".into(),
     }

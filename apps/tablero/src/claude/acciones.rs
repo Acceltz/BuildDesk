@@ -21,7 +21,7 @@ use crate::acciones as a;
 pub const INSTRUCCION: &str = "Además de leer y proponer, tú (el orquestador) puedes cambiar BuildDesk (no su código) cuando el usuario te \
      lo pide: etiquetas y subetiquetas, ponerlas o quitarlas en chats y correos, marcar correos («Hecho», \
      contrato, «Terminado» o «Archivado»), el tipo, los avisos y los archivos de los chats, dejar que Claude lea \
-     un chat, el Vigilante y las carpetas de referencia de una etiqueta, ajustes de Configuración y borrar, con \
+     un chat, el Vigilante y las carpetas de referencia de una etiqueta, ajustes de Sistema y borrar, con \
      las herramientas cambiar_etiqueta, etiquetar, cambiar_correos, cambiar_chats, cambiar_etiqueta_claude, \
      cambiar_ajuste y borrar (mira cómo está todo con ajustes). Ninguna cambia nada sola: cada una le deja al \
      usuario una tarjeta con «Sí, hazlo» y «No», y solo con su sí BuildDesk lo hace. Después de pedir una, dile \
@@ -186,7 +186,7 @@ pub fn herramientas() -> Vec<Value> {
         herramienta(
             "cambiar_ajuste",
             &format!(
-                "Un ajuste de Configuración: modelo (con «uso»: {}; valor opus, sonnet, haiku o claude_code), \
+                "Un ajuste de Sistema: modelo (con «uso»: {}; valor opus, sonnet, haiku o claude_code), \
                  avisos_whatsapp (todos, trabajo, vigilados o ninguno), avisos_correo (personas, urgentes o ninguno), \
                  bajar_archivos (si o no: los archivos de los chats de trabajo se bajan solos) u horario_envio (con \
                  «horario»). El envío y su interruptor no se cambian aquí. {pide}",

@@ -41,7 +41,7 @@ pub fn nombre_tipo(tipo: &str) -> &'static str {
         "correos" => "marcar correos",
         "chats" => "cambiar chats",
         "etiqueta_claude" => "el Vigilante o las carpetas de una etiqueta",
-        "ajuste" => "un ajuste de Configuración",
+        "ajuste" => "un ajuste de Sistema",
         "borrar" => "borrar",
         _ => "otra cosa",
     }

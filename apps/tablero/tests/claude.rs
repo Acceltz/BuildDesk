@@ -117,7 +117,7 @@ async fn sin_permiso_del_usuario_claude_no_lee_nada() {
     .unwrap();
     assert_eq!(lista["result"]["tools"].as_array().unwrap().len(), 12);
     let (error, texto) = usar(&ctx, "correos", json!({})).await;
-    assert!(error && texto.contains("Configuración → Claude"), "{texto}");
+    assert!(error && texto.contains("Sistema › Claude"), "{texto}");
     assert!(!texto.contains("Acta"), "nada del contenido");
 }
 
@@ -1979,7 +1979,7 @@ async fn los_archivos_solo_de_lo_que_claude_puede_leer_y_se_van_al_borrar() {
     config.claude.leer = false;
     config.guardar(&ctx.carpeta.config()).unwrap();
     let (error, texto) = usar(&ctx, "leer_archivo", json!({"id": "acta"})).await;
-    assert!(error && texto.contains("Configuración → Claude"), "{texto}");
+    assert!(error && texto.contains("Sistema › Claude"), "{texto}");
     config.claude.leer = true;
     config.guardar(&ctx.carpeta.config()).unwrap();
 

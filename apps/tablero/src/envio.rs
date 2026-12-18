@@ -30,7 +30,7 @@ const LARGO_MAXIMO: usize = 10_000;
 /// Error si el usuario no ha prendido el envío.
 pub fn permitido(config: &Config) -> Result<()> {
     if !config.envio.prendido {
-        bail!("El envío está apagado: nada sale de BuildDesk. Se prende en Configuración → Envío.");
+        bail!("El envío está apagado: nada sale de BuildDesk. Se prende en Sistema › Envío.");
     }
     Ok(())
 }
@@ -62,7 +62,7 @@ pub async fn whatsapp(
     permitido(config)?;
     if !config.whatsapp.motor {
         bail!(
-            "Para enviar, WhatsApp debe ir por el motor propio de BuildDesk (Configuración → WhatsApp)."
+            "Para enviar, WhatsApp debe ir por el motor propio de BuildDesk (Sistema › Cuentas › WhatsApp)."
         );
     }
     if texto.chars().count() > LARGO_MAXIMO {

@@ -60,7 +60,7 @@ pub async fn confirma(d: &Datos, tipo: &str, id: &str, sin_numero: bool, escrito
 /// Un correo o un chat suelto, con el servicio andando.
 pub async fn borrar_suelto(d: &Datos, tipo: &str, id: &str) -> R<Cuanto> {
     if !matches!(tipo, "correo" | "chat") {
-        return Err("una cuenta o un número se borran desde Configuración".into());
+        return Err("una cuenta o un número se borran desde Sistema › Cuentas".into());
     }
     let ids = [id.to_string()];
     borrar::hacer(

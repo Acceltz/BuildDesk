@@ -48,7 +48,7 @@ window.confAvisos = async function confAvisos() {
       ${grupo("av-wa", nivelesWhatsapp, a.avisos_whatsapp)}
       <h3>Correo</h3>
       ${grupo("av-co", nivelesCorreo, a.avisos_correo)}
-      <p class="small muted">Cada chat se puede cambiar: menú del chat → Avisos → «Avisarme de cada mensaje», «Como en Configuración» o «Silenciar».</p>
+      <p class="small muted">Cada chat se puede cambiar: menú del chat → Avisos → «Avisarme de cada mensaje», «Como en Sistema» o «Silenciar».</p>
       <div class="row"><button class="btn" id="av-probar">Probar un aviso</button><span class="small muted" id="av-probado"></span></div>
     </div>`;
   const guardar = async () => {
@@ -91,7 +91,7 @@ window.tarjetaArchivos = async function tarjetaArchivos() {
     `<div class="card mt" style="max-width:760px">
       <h2>Fotos y archivos</h2>
       <label class="row" style="cursor:pointer"><input type="checkbox" id="ar-solos" ${a.bajar_archivos ? "checked" : ""}><b>Bajar archivos solos</b></label>
-      <p class="small muted">Prendido: las fotos, audios, videos y documentos de los chats de trabajo se bajan solos al llegar. Apagado: no se baja nada solo, y cada archivo sale con el botón «Bajar» (así no se llena el disco). En cada chat se puede cambiar: menú del chat → Archivos → «Bajar solos siempre», «Solo cuando los pida» o «Como en Configuración». Para liberar espacio: Sistema › Espacio y respaldos.</p>
+      <p class="small muted">Prendido: las fotos, audios, videos y documentos de los chats de trabajo se bajan solos al llegar. Apagado: no se baja nada solo, y cada archivo sale con el botón «Bajar» (así no se llena el disco). En cada chat se puede cambiar: menú del chat → Archivos → «Bajar solos siempre», «Solo cuando los pida» o «Como en Sistema». Para liberar espacio: Sistema › Espacio y respaldos.</p>
     </div>`
   );
   $("ar-solos").addEventListener("change", async (e) => {
@@ -111,14 +111,14 @@ window.tarjetaArchivos = async function tarjetaArchivos() {
 const modosArchivos = [
   ["siempre", "Bajar solos siempre", "Las fotos, audios y documentos de este chat se bajan al llegar."],
   ["nunca", "Solo cuando los pida", "Cada archivo sale con «Bajar»; así no se llena el disco."],
-  ["", "Como en Configuración", "Hace lo de Sistema › Cuentas › WhatsApp → «Bajar archivos solos» (así viene)."],
+  ["", "Como en Sistema", "Hace lo de Sistema › Cuentas › WhatsApp → «Bajar archivos solos» (así viene)."],
 ];
 
 // Versión 3.8: los avisos de un chat en un solo lugar. «Avisarme de cada mensaje» es lo que antes se llamaba
 // «Vigilar» (`wa_chats.vigilado`); «Silenciar» es `silenciado`. Nunca los dos a la vez.
 const modosAvisos = [
   ["cada", "Avisarme de cada mensaje", "Un aviso de Windows por cada mensaje nuevo de otra persona, aunque el chat no sea de trabajo. También sale en «Hoy» si espera respuesta."],
-  ["", "Como en Configuración", "Avisa según Sistema › Avisos (así viene)."],
+  ["", "Como en Sistema", "Avisa según Sistema › Avisos (así viene)."],
   ["silencio", "Silenciar", "Este chat nunca sale en los avisos de Windows."],
 ];
 const modoAvisos = (c) => (c.silenciado ? "silencio" : c.vigilado ? "cada" : "");

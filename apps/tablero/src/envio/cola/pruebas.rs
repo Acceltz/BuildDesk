@@ -476,7 +476,7 @@ async fn se_frena_con_el_motor_desconectado_y_sigue_con_el_boton() {
     *p.aviso.lock().unwrap() = None;
     seguir(&pool, &org).await.unwrap();
     p.salida.fallar(
-        "Se cortó la conexión con WhatsApp: el mensaje no salió. Vuelva a enviarlo cuando Configuración → WhatsApp diga «Conectado».",
+        "Se cortó la conexión con WhatsApp: el mensaje no salió. Vuelva a enviarlo cuando Sistema › Cuentas › WhatsApp diga «Conectado».",
     );
     let v = una_vuelta(&pool, &config, &p, a("2026-12-18T10:31:00"))
         .await

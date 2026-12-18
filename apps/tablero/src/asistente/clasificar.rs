@@ -127,7 +127,7 @@ where
     let org = config.organizacion.id.as_str();
     if !config.claude.leer {
         anyhow::bail!(
-            "Claude todavía no puede leer BuildDesk: se prende en Configuración → Claude («Dejar que Claude lea»)."
+            "Claude todavía no puede leer BuildDesk: se prende en Sistema › Claude («Dejar que Claude lea»)."
         );
     }
     let Some((texto, ids)) = pedido(pool, org).await? else {

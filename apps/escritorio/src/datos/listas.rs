@@ -99,8 +99,7 @@ where
 {
     if !d.config.claude.leer {
         return Err(
-            "Claude está apagado: se prende en Configuración → Claude («Dejar que Claude lea»)."
-                .into(),
+            "Claude está apagado: se prende en Sistema › Claude («Dejar que Claude lea»).".into(),
         );
     }
     tablero::asistente::consultas::contar(&d.pool, &d.config, Uso::Lista)
@@ -759,8 +758,7 @@ where
     let l = lista_fila(d, lista).await?;
     if !d.config.claude.leer {
         return Err(
-            "Claude está apagado: se prende en Configuración → Claude («Dejar que Claude lea»)."
-                .into(),
+            "Claude está apagado: se prende en Sistema › Claude («Dejar que Claude lea»).".into(),
         );
     }
     let _turno = Turno::tomar(&l.id)?;
@@ -1606,7 +1604,7 @@ where
     if en_duda > 0 {
         return Err(format!(
             "{en_duda} mensaje(s) de esta lista se están enviando o quedaron en duda: primero responda «¿Salió?» en \
-             Configuración → Envío."
+             Sistema › Envío."
         ));
     }
     let por_escribir: Vec<Fila> = filas(d, &l.id)
@@ -1732,7 +1730,7 @@ pub async fn sale_desde(d: &Datos, lista: &str, numero: &str) -> R<()> {
     .await
     .map_err(texto)?;
     if !propios.iter().any(|p| p == numero) {
-        return Err("Ese número no está vinculado: mire Configuración → WhatsApp.".into());
+        return Err("Ese número no está vinculado: mire Sistema › Cuentas › WhatsApp.".into());
     }
     sqlx::query("UPDATE listas SET sale_desde = ? WHERE id = ?")
         .bind(numero)
@@ -2049,7 +2047,7 @@ async fn borrar_lista_con(d: &Datos, lista: &str, dir_claude: Option<&Path>) -> 
     if en_duda {
         return Err(
             "Un mensaje de esta lista se está enviando o quedó en duda: primero responda «¿Salió?» en \
-             Configuración → Envío."
+             Sistema › Envío."
                 .into(),
         );
     }

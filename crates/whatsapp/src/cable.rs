@@ -341,7 +341,7 @@ impl Celular for Cable {
         {
             return Err(io::Error::other(format!(
                 "No hay espacio en el disco para traer {ruta}: pesa {}, quedan {} libres y se dejan 2 GB para \
-                 la base y Windows. Libere espacio (Configuración → Espacio) y vuelva a intentar.",
+                 la base y Windows. Libere espacio (Sistema › Espacio y respaldos) y vuelva a intentar.",
                 legible(total),
                 legible(libre)
             )));

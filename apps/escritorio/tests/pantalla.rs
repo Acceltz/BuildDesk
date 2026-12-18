@@ -259,7 +259,16 @@ fn el_claude_de_la_esquina_escapa_y_no_llama_a_claude() {
     let botones = funcion("function pintarBotonesEsquina(");
     assert!(botones.contains("${esc(b.texto)}") && botones.contains("${esc(b.titulo || b.texto)}"));
     let mensaje = funcion("async function mensajeEsquina(");
-    for comando in ["claude_", "clasificar_con_claude", "orquestador_"] {
+    // Los comandos que despiertan a Claude (`claude_pendientes`, que solo lee la base como Hoy, sí se puede).
+    for comando in [
+        "claude_preguntar",
+        "claude_otra",
+        "claude_de_chat",
+        "clasificar_con_claude",
+        "orquestador_",
+        "agente_escribir",
+        "actualizar_resumen",
+    ] {
         assert!(
             !mensaje.contains(&format!("pedir(\"{comando}")),
             "la esquina no llama a Claude ({comando}…)"

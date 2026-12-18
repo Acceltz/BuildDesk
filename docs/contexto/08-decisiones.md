@@ -4007,3 +4007,298 @@ hace, o sea así como funciona Claude normalmente».
     `busca_reintenta_conecta_y_entrega_el_celular` a veces fallaba: el aviso «el celular no responde» duraba una sola
     vuelta (20 ms) y la prueba no siempre alcanzaba a verlo. Ahora el intento que conecta espera a que la prueba lo
     haya visto; mientras, cada intento se vence igual y el aviso sigue.
+
+## 2026-12-18 · Versión 4.0 (0.4.0): la pantalla como el prototipo
+
+601. *Versión 4.0.* **La reorganización de la pantalla es la versión 0.4.0.** El usuario pasó el prototipo de la idea
+    original (un HTML del 2026-12-14) y pidió volver a su estilo y a su forma de presentar la información: Hoy,
+    Correo, Contratos y Sistema (la Configuración de antes) como el prototipo; WhatsApp y Claude como estaban, con
+    Listas y Personas dentro de WhatsApp; las demás secciones del prototipo «En construcción»; y el Claude que da un
+    mensaje en la esquina de abajo a la izquierda. «Esto lo trato más como una reorganización que como una
+    reconstrucción.» Se le propuso hacerla como 0.4.0 en esta misma sesión y contestó «Sí, hazla tú». Se hizo en tres
+    partes en paralelo (base: el marco; Hoy y Contratos; Correo, Sistema y WhatsApp), cada una en su copia, y se
+    juntaron.
+
+602. *Versión 4.0.* **La clave para abrir (4.8) y la actualización sola desde GitHub (4.9) pasan a después.** Eran lo
+    siguiente de la versión 4; quedan para cuando el usuario conteste lo que hay que preguntarle (clave cada vez o por
+    sesión de Windows, bloqueo por inactividad, certificado de firma, repositorio público, dónde guardan sus datos
+    otros usuarios).
+
+603. *Versión 4.0.* **La 0.4.1 arranca sola al instalar la 0.4.0:** revisar lo redundante en todo el proyecto (pedido
+    del usuario: «revisa la redundancia transversalmente en el proyecto, añádelo como tarea» y «0.4.1 inicia
+    automáticamente»). No espera su «sigue».
+
+### Versión 4.0: el marco (menú, barra de arriba, paleta y Claude de la esquina)
+
+604. *Versión 4.0, base.* **Solo el diseño del prototipo, nunca sus datos.** Del prototipo del usuario se tomaron los
+    colores, la letra, las tarjetas, los botones en píldora, las pestañas subrayadas y en píldora, la paleta, la tabla
+    de datos y la estrella del Claude de la esquina (dibujada aparte, no es el logo de Anthropic). Ninguna empresa,
+    NIT, persona, contrato, correo ni carpeta de ejemplo entró al código. El modo oscuro de Windows sigue (colores
+    propios para él).
+
+605. *Versión 4.0, base.* **El marco va en un archivo propio, `ui/marco.js`, cargado antes de `app.js`.** Solo
+    declara; `app.js` llama a `construirMarco()` donde antes armaba el menú. Así las vistas de siempre no cambian y
+    los dos agentes que rehacen las vistas no pisan el marco.
+
+606. *Versión 4.0, base.* **Cada pestaña interna es una vista de las de antes.** `estado.vista` sigue siendo la
+    pestaña («listas», «preguntas», «propuestas»…), así que todo lo que ya preguntaba por la vista sigue andando, y
+    los enlaces de los avisos y menús (`ir("listas")`, `ir("configuracion")`…) llevan a su sección y su pestaña sin
+    tocarlos. Los nombres nuevos o cortos («sistema», «personas», «chats»…) van en `ALIAS_VISTA`; una vista
+    desconocida abre Hoy.
+
+607. *Versión 4.0, base.* **Las secciones, en este orden:** Hoy (Pendientes, Por revisar), Correo, WhatsApp (Chats,
+    Listas, Personas), Contratos, Claude (Conversaciones, Propuestas de Claude), Obra, Financiero, Jurídico y pólizas,
+    Comunidad, Licitaciones, Talento humano, Administración y Sistema. Las siete del medio dicen «En construcción:
+    esta sección llega en una versión próxima» con los nombres de pestaña del prototipo. Al volver a una sección se
+    abre la última pestaña que se usó en ella. (Al juntar: Hoy suma Gerencia y Avisos a obra, Correo suma Radicados y
+    Contratos cinco pestañas «En construcción», n.º 622, 630 y 634; Sistema son nueve pestañas, n.º 644.)
+
+608. *Versión 4.0, base.* **Buscar sale del menú** y se abre desde la paleta («Buscar «…» en todos los correos y
+    chats»), con la misma vista de antes. `ir("buscar")` sigue andando.
+
+609. *Versión 4.0, base.* **Atajos:** Ctrl+1…5 son las secciones que ya funcionan (Hoy, Correo, WhatsApp, Contratos,
+    Claude); las «En construcción» no tienen. Ctrl+, abre Sistema, Ctrl+K (y «/») la paleta, Esc la cierra. La ayuda
+    de atajos se arma con la misma lista.
+
+610. *Versión 4.0, base.* **Filtro «Contrato» de arriba:** con los contratos de verdad, sin guardarse entre una vez y
+    otra (al abrir siempre «Todos»). Por ahora filtran Hoy (la lista y sus números, menos «Sin contrato» y
+    «Propuestas», que no son de un contrato), Correo (usa el filtro de contrato que ya tenía) y Contratos. En las
+    demás, una franja arriba dice que esa pestaña todavía muestra todo, con «Ver todos los contratos». Lo demás se
+    conecta en las vistas nuevas (`vistasConContrato`). (Al juntar: también WhatsApp › Chats, n.º 649.)
+
+611. *Versión 4.0, base.* **«Crear» solo trae lo que ya existe:** contrato, lista y etiqueta. Nada nuevo.
+
+612. *Versión 4.0, base.* **«Continuar en Claude»** abre la sección Claude con el orquestador. En ventanas angostas o
+    con la barra lateral abierta queda solo «Claude».
+
+613. *Versión 4.0, base.* **La paleta (Ctrl K):** recientes, ir a una sección o pestaña (también las de Sistema), ver
+    solo un contrato, buscar, hacer (crear) y «Preguntarle a Claude: …», que entra en la misma cola de preguntas del
+    orquestador (si Claude está apagado, lo dice y lleva a prenderlo). Si se escribe empezando con «?», solo ofrece
+    preguntarle a Claude. Busca sin importar tildes ni mayúsculas.
+
+614. *Versión 4.0, base.* **El Claude de la esquina nunca llama a Claude ni gasta consultas.** Arma su mensaje con lo
+    que ya hay, en este orden: (1) tarjetas de permiso del orquestador («Espero su permiso…», botón a la tarjeta); (2)
+    correos sin contrato, con los contratos que Claude propuso (o todos si son tres o menos), «Ninguno» y «Otro…»,
+    usando el mismo comando de Por revisar, sin «aprender» el remitente; (3) mensajes «¿Salió?» de la cola de envío,
+    con «Sí salió» y «No salió» (los mismos de Sistema › Envío); (4) si no hay nada de eso, el resumen de Hoy con los
+    mismos datos de Hoy (al cerrar: las mismas filas de la tabla de Hoy, n.º 652). El número de abajo suma (1), (2) y
+    (3). Saluda según la hora, sin nombre de persona.
+
+615. *Versión 4.0, base.* **La esquina se pone al día en los mismos momentos que los contadores** (los datos nuevos,
+    el reloj de un minuto, al cambiar el contador de Por revisar y al pintar las tarjetas de permiso), con una espera
+    de 0,3 s para no repetir. No se agregó ningún reloj por segundo. El mensaje se escribe letra a letra solo cuando
+    cambia, y de una vez con «Reducir movimiento».
+
+616. *Versión 4.0, base.* **Texto de otras personas siempre escapado** en la esquina (con `textContent`, y `esc()` en
+    los botones) y en la paleta. Una prueba (`tests/pantalla.rs`) lo revisa, junto con que la esquina no use comandos
+    de Claude.
+
+617. *Versión 4.0, base.* **Pedido del usuario: el menú de la izquierda no se desplaza.** Ocupa toda la altura de la
+    ventana y no se mueve; al bajar en una vista larga solo se mueve el contenido de la derecha (la barra de arriba y
+    el título tampoco). Abajo quedan siempre a la vista los estados (Vigilante, Correo, WhatsApp, Envío), Sistema y el
+    Claude de la esquina; si la ventana es baja y no caben las secciones, solo esa lista se desplaza, en medio, y la
+    sección abierta se asoma sola. A 1440×900 todo cabe sin desplazarse; a 1100×700 solo se desplaza la lista. Por eso
+    Sistema pasó al pie, junto a los estados.
+
+618. *Versión 4.0, base.* **Ventanas angostas:** a 1100 px de ancho caben el filtro, el buscador, «Crear», «Claude» y
+    los botones sin salirse (se acortan los rótulos); por debajo de 1000 px el menú se pliega a iconos y la esquina
+    queda solo con la estrella (se toca y abre la paleta).
+
+619. *Versión 4.0, base.* **Barra lateral de Claude:** su título dice ahora «Sección › Pestaña» (`tituloActual()`),
+    para que Claude sepa en qué pestaña está el usuario.
+
+620. *Versión 4.0, base.* **Lo que la base dejó para las vistas** (el filtro de contrato en WhatsApp y rehacer por
+    dentro Hoy, Contratos, Correo, Sistema y WhatsApp con las tablas del prototipo) lo hicieron las otras dos partes
+    (n.º 621-649).
+
+### Versión 4.0: Hoy y Contratos
+
+621. *Versión 4.0, Hoy y Contratos.* **Solo el diseño del prototipo, nunca sus datos.** De Hoy se tomaron la tabla de
+    pendientes (`dtable`: filtros arriba con su número, «Buscar en la tabla», chips de lo que filtra con «Limpiar», la
+    raya roja o naranja a la izquierda de la fila y los colores de «Restan») y de Contratos el registro y la ficha al
+    lado (el «drawer»). Ninguna empresa, NIT, persona, contrato, correo ni carpeta del prototipo entró al código.
+
+622. *Versión 4.0, Hoy y Contratos.* **Hoy tiene dos pestañas arriba: Pendientes y Gerencia** (en construcción).
+    Dentro de Pendientes van tres píldoras, como en el prototipo: Pendientes, Avisos a obra (en construcción) y **Por
+    revisar**. Por revisar sigue siendo la vista de siempre («preguntas»), de la sección Hoy, así que
+    `ir("preguntas")`, la paleta, la esquina y los avisos siguen llevando ahí; solo su pestaña de arriba no se ve
+    (hoy.css) y, mientras está abierta, queda marcada la de Pendientes. El número de Por revisar va en su píldora (el
+    mismo del menú). Las píldoras van debajo de las pestañas, fuera de lo que se desplaza, para que no se pierdan al
+    bajar.
+
+623. *Versión 4.0, Hoy y Contratos.* **Qué entra en la tabla:** los correos que piden algo (P1, P2) o tienen plazo,
+    los chats de trabajo que esperan respuesta, las propuestas de Claude y lo pendiente según el Claude principal que
+    no esté ya (chats que esperan desde hace más de dos días, correos más viejos, conversaciones de una etiqueta que
+    quedaron a medias). Antes eso último era una tarjeta aparte debajo del resumen; ahora son filas («Claude
+    principal») y la tarjeta se quitó para no repetir.
+
+624. *Versión 4.0, Hoy y Contratos.* **Los borradores de respuesta de Claude son una fila cada uno** (con «Copiar»,
+    que copia y lo da por usado, como antes); las demás propuestas (contrato, prioridad, etiqueta, de quién es) van
+    **juntas en una sola fila** («N propuestas de Claude por revisar») que abre Claude › Propuestas: pueden ser muchas
+    y taparían lo demás. «Enviar» un borrador sigue en Propuestas y en el chat (pide confirmación), no en la tabla.
+
+625. *Versión 4.0, Hoy y Contratos.* **«Restan» en días hábiles**, sin sábados, domingos ni festivos de Colombia,
+    contados en Rust con el calendario del núcleo (`nucleo::dias_habiles`) por el comando nuevo `hoy_tabla` (lo mismo
+    de `hoy` más los días hábiles de cada plazo). Usa los festivos guardados en la base y, si falta el año, los que
+    dice la ley. Un plazo que cae en sábado, domingo o festivo tiene «0 d hábiles» (no «hoy»). Lo que no tiene plazo
+    dice «—»: no se inventa un plazo.
+
+626. *Versión 4.0, Hoy y Contratos.* **Filtros de arriba:** Todo, Vencido y hoy, Esta semana (siempre) y Urgentes,
+    Piden algo, Correo, WhatsApp, Propuestas de Claude y Claude principal solo si tienen algo. «Esta semana» son los
+    plazos (los que vencen en 7 días o ya vencieron). La columna Responsable solo sale si hay «Mi equipo» o algún
+    correo con responsable. Sin casillas de selección: no hay acciones para varios a la vez que pedir.
+
+627. *Versión 4.0, Hoy y Contratos.* **El filtro Contrato de arriba** deja solo las filas de ese contrato y lo dice
+    con un chip; las propuestas y lo del Claude principal no dicen de qué contrato son, así que no salen con un
+    contrato escogido (como en la base).
+
+628. *Versión 4.0, Hoy y Contratos.* **Nada de lo que Hoy mostraba se perdió:** el aviso para empezar, el de cuentas
+    con error, los de números y espacio, los números de arriba (ahora la línea del prototipo; cada número filtra la
+    tabla o lleva a Por revisar o a Propuestas), la lista (ahora la tabla), los plazos (ahora en la tabla, con
+    «Vencido y hoy» y «Esta semana»), el Resumen del día con «Actualizar», Mi equipo y Estado. Orden: avisos, números,
+    tabla, Resumen del día y, abajo, Mi equipo y Estado (la tabla es lo que se usa primero; en el prototipo también va
+    primero).
+
+629. *Versión 4.0, Hoy y Contratos.* **Cada fila abre lo suyo:** el correo al lado (como antes), el chat en WhatsApp,
+    Claude › Propuestas o la conversación de la etiqueta. «Hecho» y «Ya está» quedan como botón con ✓ en la fila, para
+    que la tabla quepa a 1100 px; en ventanas angostas la columna Tipo se esconde (ya lo dicen los filtros).
+
+630. *Versión 4.0, Hoy y Contratos.* **Contratos tiene Registro** y, en construcción, Consultas, Materiales, Cambios y
+    NP, Comités y Entregables a la entidad. El registro es una sola tabla (no hay proyecto u obra con qué agrupar) con
+    las columnas del prototipo que BuildDesk sabe llenar: Contrato, Lado, Empresa (solo si alguno la tiene), Estado y
+    Cuentas de correo (las que tienen ese contrato por defecto). Cliente, Valor, Plazo y Carpeta no se muestran: no
+    están en la base. Comando nuevo `registro_contratos`.
+
+631. *Versión 4.0, Hoy y Contratos.* **La ficha del contrato** (clic en la fila o «Abrir») va en el panel de la
+    derecha de siempre: lado, estado y empresa, cuántos correos por atender, correos, chats y reglas; «Ver su correo»,
+    «Ver solo este contrato» y «Continuar en Claude»; lo pendiente de ese contrato (lo mismo que en Hoy); sus cuentas
+    de correo, y sus reglas de contrato, que se pueden quitar o agregar ahí mismo con los mismos comandos de Sistema →
+    Reglas de contrato.
+
+632. *Versión 4.0, Hoy y Contratos.* **Agregar un contrato sigue igual** (mismo comando y mismo formulario, ahora
+    debajo del registro, o solo si no hay ninguno), así «Crear › Contrato» sigue llevando al campo Código. Editar un
+    contrato no existía y no se agregó.
+
+633. *Versión 4.0, Hoy y Contratos.* **hoy.js y contratos.js van antes de app.js**, como marco.js: solo declaran; las
+    pestañas nuevas se registran con `agregarPestana` cuando app.js ya puso `vistas`. Se sacaron de app.js `verHoy`,
+    `yaEsta`, `hechoRapido` y `verContratos`. Una prueba (`tests/pantalla.rs`) revisa el orden, las pestañas y que lo
+    de otras personas se escape.
+
+### Versión 4.0: Correo, Sistema y WhatsApp
+634. *Versión 4.0, Correo, Sistema y WhatsApp.* **Correo › Bandeja como en el prototipo, en tres columnas**
+    (`ui/correo.js`, `ui/correo.css`): a la izquierda las cuentas, los niveles y los demás filtros; en el medio las
+    vistas de arriba y la lista; a la derecha el correo abierto. «Radicados» es la segunda pestaña y dice «En
+    construcción». `verCorreo`, `itemCorreo`, `recargarCorreo` y `abrirCorreo` salieron de `app.js` a `correo.js`; lo
+    que comparten con otras partes (`cajon`, `formularioCorreo`, `responderCorreo`, `cargarImagenes`…) sigue en
+    `app.js`.
+
+635. *Versión 4.0, Correo, Sistema y WhatsApp.* **Las vistas de arriba de la lista** son las que tienen datos de
+    verdad: Todo, De personas, Urgentes (P1), Piden algo (P2), Con plazo, Sin contrato (lo mismo que Hoy › Por
+    revisar: una pregunta abierta de contrato), Notificaciones (lo automático) y Enviados. «Boletines» no va aparte:
+    son el nivel P4. Cada vista muestra cuánto falta por hacer. «Sin contrato» se esconde si el filtro «Contrato»
+    tiene uno puesto.
+
+636. *Versión 4.0, Correo, Sistema y WhatsApp.* **Niveles con casillas (P1 a P4) y «Mostrar hechos».** De entrada, P1,
+    P2 y P3 (P4 son boletines y ruido, como en el prototipo) y «Mostrar hechos» prendido (n.º 420: lo hecho queda en
+    la lista, atenuado). Lo enviado no tiene nivel y pasa siempre; para verlo solo está «Enviados». Apagar «Mostrar
+    hechos» saca los hechos (lo enviado sigue). En «Etiqueta» siguen «✓ Hecho» y «Por hacer». Lo que llega de Hoy o de
+    Personas con un filtro de antes abre «Todo» con los cuatro niveles, para que no se esconda nada.
+
+637. *Versión 4.0, Correo, Sistema y WhatsApp.* **El filtro se hace en la base**, con la consulta de siempre
+    (`correo::consultas::correos`) más dos filtros nuevos: `prioridades` (varios niveles a la vez) y `vista` («plazo»,
+    «sin_contrato», «enviados»). Lo de la pantalla está en `datos::bandeja` (comando `bandeja`), con su prueba. El
+    orden sigue siendo el de la fecha, lo más nuevo arriba (el prototipo ordenaba por nivel; aquí el nivel se ve en
+    cada fila y se filtra con las casillas).
+
+638. *Versión 4.0, Correo, Sistema y WhatsApp.* **Los números** (de cada vista, de cada nivel y de cada cuenta)
+    cuentan lo recibido que falta por hacer, dentro del filtro «Contrato». Los de las vistas y los niveles siguen la
+    cuenta escogida; los de las cuentas no. El contador de Correo en el menú son los P1 por hacer, como antes.
+
+639. *Versión 4.0, Correo, Sistema y WhatsApp.* **Los plazos en días hábiles** («2 d hábiles», «vence hoy», «vencido
+    (1 d háb.)»), con el calendario de festivos de BuildDesk, calculados en la base (`habiles`). Rojo hasta 3 días,
+    amarillo hasta 10, verde más.
+
+640. *Versión 4.0, Correo, Sistema y WhatsApp.* **Las cuentas, agrupadas por su contrato**, con un buscador por cuenta
+    o contrato (si hay más de 3). Tocar el nombre del contrato del grupo pone ese contrato en el filtro de arriba
+    (otra vez lo quita). Las cuentas de varios contratos van al final en «Varios contratos».
+
+641. *Versión 4.0, Correo, Sistema y WhatsApp.* **El filtro «Contrato» de arriba y el de Correo son uno solo**
+    (arreglo pedido): Correo lee el de arriba cada vez que se pinta, y el «Contrato» de la columna izquierda (y el
+    grupo de cuentas) lo cambia con `ponerContrato()`, que pone el de arriba, la tira y vuelve a pintar. Ya no hay un
+    filtro de contrato propio de Correo que se pueda quedar distinto.
+
+642. *Versión 4.0, Correo, Sistema y WhatsApp.* **El correo abierto** tiene lo de siempre (Hecho con E, Responder con
+    R, Correo web, Original, Borrar, contrato, a cargo, etiquetas, nota, correo con formato, fotos y adjuntos) con el
+    aspecto del prototipo: la cuenta en la línea de arriba, Obra o Interventoría, y un cuadro «Por qué está aquí» con
+    el nivel y su razón, el contrato y su razón y el plazo. Las flechas, J/K, E y R siguen igual; el clic derecho de
+    la lista también.
+
+643. *Versión 4.0, Correo, Sistema y WhatsApp.* **Con la ventana angosta (menos de 1250 px) o con la barra de Claude
+    abierta (menos de 1800 px)** la columna de filtros no cabe: se esconde y sale encima con el botón «Filtros», al
+    principio de las vistas.
+
+
+#### Sistema
+
+644. *Versión 4.0, Correo, Sistema y WhatsApp.* **Sistema son pestañas** (`ui/sistema.js`), como en el prototipo, y
+    cada una junta partes de la Configuración de antes (las mismas funciones; si son varias, en píldoras): -
+    **Cuentas:** Correo (las cuentas), WhatsApp (los números) y General (correo, Microsoft 365, respaldo diario). -
+    **Claude:** todo lo de Claude (leer, conectarlo, Vigilante, modelos, carpetas). «Hecho por Claude» sigue en la
+    sección Claude, junto a las conversaciones, que es donde se usa. - **Envío:** el interruptor (lo toca solo el
+    usuario) y el envío poco a poco. - **Etiquetas:** Etiquetas y sus reglas, y Reglas de contrato. - **Avisos:**
+    Avisos de Windows, y Visor y audios a texto. - **Espacio y respaldos:** Espacio en disco (con borrar lo viejo),
+    Respaldos (con la copia a otro disco) y Exportar (con la copia completa). - **Auditoría:** la de verdad (ver 12).
+    - **Usuarios y permisos** y **Costos y plazos:** «En construcción».
+
+645. *Versión 4.0, Correo, Sistema y WhatsApp.* **Auditoría** muestra la tabla `auditoria` (comando `auditoria`,
+    `datos::auditoria`, las 1000 más nuevas), que ya existía y nadie puede cambiar ni borrar (lo cuidan dos
+    disparadores de la base). Vistas: Todo, Lo que hizo usted, Lo que hizo Claude, Lo que salió y BuildDesk, y un
+    buscador. Cada acción va en palabras; una que no tiene traducción sale con su nombre.
+
+646. *Versión 4.0, Correo, Sistema y WhatsApp.* **Todo enlace de antes lleva a su pestaña.** `estado.conf` sigue
+    diciendo la parte, y `ir("configuracion")`, `ir("sistema")` e `ir("config")` abren la pestaña que tiene esa parte
+    (en `ALIAS_VISTA`, sin tocar marco.js). Ctrl+, abre Sistema en la última parte vista. La barra de Claude sigue sin
+    salir en Sistema (`enSistema()`). La paleta ofrece cada pestaña y cada parte («Sistema › Respaldos»).
+
+647. *Versión 4.0, Correo, Sistema y WhatsApp.* **Los textos que decían «Configuración → X»** ahora dicen dónde está:
+    «Sistema › Envío», «Sistema › Cuentas › WhatsApp», «Sistema › Espacio y respaldos»… Quedan igual los de Windows y
+    Claude Desktop (su propia «Configuración») y los textos que arman los archivos de Rust (acciones de Claude,
+    comentarios), que se cambian en la 0.4.1 si hace falta. (Al cerrar se cambiaron también los de Rust, n.º 651.)
+
+
+#### WhatsApp
+
+648. *Versión 4.0, Correo, Sistema y WhatsApp.* **WhatsApp cambia solo de aspecto** (`ui/correo.css`): los filtros de
+    Chats en un segmento, la cabecera con fondo de panel. Listas y Personas ya eran tarjetas y tablas como el
+    prototipo. El panel del chat, el clic derecho, la cola, las listas con su agente, los stickers y el visor no
+    cambiaron.
+
+649. *Versión 4.0, Correo, Sistema y WhatsApp.* **Chats respeta el filtro «Contrato»** (solo los chats de ese
+    contrato; `ui/whatsapp_vista.js` la suma a `vistasConContrato`). Listas y Personas no tienen contrato: la tira del
+    marco dice que muestran todo.
+
+
+#### Pruebas
+
+650. *Versión 4.0, Correo, Sistema y WhatsApp.* `tests/pantalla.rs` suma
+    `sistema_en_pestanas_sin_perder_ninguna_parte`: los archivos nuevos van después de `app.js`, cada una de las 12
+    partes está en una sola pestaña y tiene quién la pinte, todo `estado.conf = "…"` y `data-ir-conf` nombra una parte
+    que existe, Radicados es una pestaña de Correo y ningún archivo mira ya `estado.vista === "configuracion"`.
+
+### Al cerrar la versión 4.0
+
+651. *Versión 4.0, al cerrar.* **Los textos de Rust que llegan a la pantalla dicen «Sistema › …».** Los errores y
+    avisos (Claude apagado, envío apagado, WhatsApp sin conectar, respaldos, espacio, claves de otra cuenta…), las
+    descripciones de las tarjetas de las acciones de Claude («Sistema › Claude: el modelo de…») y lo que el conector
+    le dice a Claude ahora nombran la pestaña de Sistema donde está cada cosa; «Como en Configuración» de los menús
+    del chat es «Como en Sistema». Quedan igual los que hablan de la «Configuración» de Windows, de Claude Desktop o
+    del celular, y los comentarios. Las pruebas que miraban el texto viejo miran el nuevo.
+
+652. *Versión 4.0, al cerrar.* **El resumen de la esquina cuenta lo mismo que Hoy.** Con la tabla nueva, Hoy cuenta
+    también las propuestas de Claude y lo pendiente del Claude principal; la esquina arma sus números con las mismas
+    filas (`filasHoy`, de todos los contratos) y llama «urgente» a lo mismo que Hoy (vencido, de hoy o P1). La prueba
+    de la esquina nombra los comandos que despiertan a Claude en vez de todo lo que empieza por `claude_`
+    (`claude_pendientes` solo lee la base).
+
+653. *Versión 4.0, al cerrar.* **La paleta no repite.** Las pestañas de Sistema y sus partes llevaban a veces el mismo
+    nombre («Sistema › Claude», «Sistema › Envío»): una parte con el nombre de una pestaña ya no se repite.

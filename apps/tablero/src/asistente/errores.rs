@@ -29,7 +29,7 @@ impl Tipo {
         Some(match self {
             Tipo::NoInstalado => {
                 "BuildDesk no encuentra Claude Code en este PC. Instálelo desde claude.ai/code o escójalo en \
-                 Configuración → Claude («Buscar Claude Code…»)."
+                 Sistema › Claude («Buscar Claude Code…»)."
             }
             Tipo::SinSesion => {
                 "Claude Code no tiene la sesión iniciada. Ábralo una vez en este PC (por ejemplo con «Abrir en \

@@ -17,7 +17,7 @@ pub async fn historial_anio(d: &Datos, chat_id: &str) -> R<Option<Vista>> {
 pub async fn traer_anio(d: &Datos, panel: &Panel, chat_id: &str) -> R<Vista> {
     if !d.config.whatsapp.motor {
         return Err(
-            "para traer historial hay que prender el motor propio de WhatsApp en Configuración → WhatsApp"
+            "para traer historial hay que prender el motor propio de WhatsApp en Sistema › Cuentas › WhatsApp"
                 .into(),
         );
     }

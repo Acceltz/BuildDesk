@@ -637,7 +637,7 @@ where
     F: Future<Output = Result<Value>>,
 {
     if !config.claude.leer {
-        bail!("Claude está apagado: se prende en Configuración → Claude («Dejar que Claude lea»).");
+        bail!("Claude está apagado: se prende en Sistema › Claude («Dejar que Claude lea»).");
     }
     let Ok(_turno) = HACIENDO.try_lock() else {
         bail!("Claude ya está haciendo el resumen; aparece aquí en cuanto termine.");
@@ -1651,7 +1651,7 @@ mod pruebas {
         let e = hacer(&pool, &config, Como::Boton, |_| bien())
             .await
             .unwrap_err();
-        assert!(format!("{e}").contains("Configuración"));
+        assert!(format!("{e}").contains("Sistema"));
     }
 
     #[tokio::test]

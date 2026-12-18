@@ -44,7 +44,7 @@ const ACTIVOS: &str = "('en_cola', 'enviando', 'dudoso')";
 /// Versión 3.8 (n.º 537): lo que se le dice al usuario (o al agente) si quiere cambiar, aprobar o enviar a mano una fila
 /// cuyo mensaje se está mandando o quedó en duda.
 pub const EN_DUDA: &str = "El mensaje de esa fila se está enviando o quedó en duda: primero responda «¿Salió?» en \
-                           Configuración → Envío (o espere a que salga).";
+                           Sistema › Envío (o espere a que salga).";
 
 /// Para el `WHERE` de un `UPDATE lista_filas`: la fila no tiene nada «enviando» ni «dudoso» en la cola.
 pub const SIN_DUDA: &str = "NOT EXISTS (SELECT 1 FROM envio_cola d WHERE d.fila_id = lista_filas.id
@@ -687,11 +687,11 @@ impl Canales for Reales<'_> {
             .any(|f| f == "desvinculado" || f == "reemplazado")
         {
             Some(format!(
-                "WhatsApp cerró la sesión del número +{numero} (o la abrió otro programa). Mire Configuración → WhatsApp."
+                "WhatsApp cerró la sesión del número +{numero} (o la abrió otro programa). Mire Sistema › Cuentas › WhatsApp."
             ))
         } else {
             Some(format!(
-                "El número +{numero} no está conectado a WhatsApp. Mire Configuración → WhatsApp."
+                "El número +{numero} no está conectado a WhatsApp. Mire Sistema › Cuentas › WhatsApp."
             ))
         }
     }
@@ -751,12 +751,12 @@ pub enum Vuelta {
 /// correo solo frena el interruptor apagado (sus fallos cuentan para los seguidos).
 fn freno(canal: &str, error: &str) -> Option<&'static str> {
     let e = error.to_lowercase();
-    if e.contains("apagado") && e.contains("configuración → envío") {
+    if e.contains("apagado") && e.contains("sistema › envío") {
         Some("El envío está apagado.")
     } else if canal != "whatsapp" {
         None
     } else if e.contains("sin el motor propio") {
-        Some("WhatsApp está apagado en BuildDesk (Configuración → WhatsApp).")
+        Some("WhatsApp está apagado en BuildDesk (Sistema › Cuentas › WhatsApp).")
     } else if e.contains("rechazó")
         || e.contains("límite")
         || e.contains("bloque")
@@ -770,9 +770,9 @@ fn freno(canal: &str, error: &str) -> Option<&'static str> {
         || e.contains("se cortó la conexión")
         || e.contains("no había conexión")
     {
-        Some("WhatsApp está desconectado. Mire Configuración → WhatsApp.")
+        Some("WhatsApp está desconectado. Mire Sistema › Cuentas › WhatsApp.")
     } else if e.contains("cerró la sesión") || e.contains("desvincul") {
-        Some("WhatsApp cerró la sesión. Mire Configuración → WhatsApp.")
+        Some("WhatsApp cerró la sesión. Mire Sistema › Cuentas › WhatsApp.")
     } else {
         None
     }

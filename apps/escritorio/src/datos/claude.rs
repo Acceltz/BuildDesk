@@ -540,8 +540,8 @@ mod pruebas {
         let e = preguntar(&d, "principal", None, "Hola", &|_| {})
             .await
             .unwrap_err();
-        assert!(e.contains("Configuración → Claude"), "{e}");
+        assert!(e.contains("Sistema › Claude"), "{e}");
         let e = orden_terminal(&d, "principal").await.unwrap_err();
-        assert!(e.contains("Configuración → Claude"), "{e}");
+        assert!(e.contains("Sistema › Claude"), "{e}");
     }
 }

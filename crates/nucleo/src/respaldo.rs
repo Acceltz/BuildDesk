@@ -320,7 +320,7 @@ pub fn cabe_antes_de_borrar(carpeta: &Carpeta, entera: bool) -> Resultado<()> {
     {
         return Err(Error::Datos(format!(
             "no hay espacio en el disco para el respaldo de antes de borrar (necesita unos {} MB libres y hay {} MB); \
-             borre respaldos viejos en Configuración → Respaldos o libere espacio en el disco",
+             borre respaldos viejos en Sistema › Espacio y respaldos › Respaldos o libere espacio en el disco",
             (ocupa + crate::disco::PARAR) / 1_048_576,
             libre / 1_048_576
         )));

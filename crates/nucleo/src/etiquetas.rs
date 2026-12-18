@@ -131,7 +131,7 @@ pub async fn crear_sub(
             return Ok(id);
         }
         return Err(Error::Datos(format!(
-            "ya hay una etiqueta «{nombre}»: use otro nombre, o cámbiela de madre en Configuración → Etiquetas"
+            "ya hay una etiqueta «{nombre}»: use otro nombre, o cámbiela de madre en Sistema › Etiquetas"
         )));
     }
     let id = uuid::Uuid::new_v4().to_string();

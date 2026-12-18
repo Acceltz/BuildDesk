@@ -226,7 +226,7 @@ async fn renovar_para(
         .map(|e| e.error)
         .unwrap_or_default();
     Err(Error::Autenticacion(format!(
-        "Microsoft no renovó el acceso ({error}): en Configuración → Cuentas de correo toque «Volver a iniciar sesión» \
+        "Microsoft no renovó el acceso ({error}): en Sistema › Cuentas toque «Volver a iniciar sesión» \
          en esta cuenta"
     )))
 }
@@ -278,7 +278,7 @@ pub async fn enviar(
         .await
         .map_err(|e| match e {
             Error::Autenticacion(_) => Error::Autenticacion(
-                "Microsoft no dio permiso para enviar desde esta cuenta: en Configuración → Envío toque «Autorizar \
+                "Microsoft no dio permiso para enviar desde esta cuenta: en Sistema › Envío toque «Autorizar \
                  envío» junto a la cuenta"
                     .into(),
             ),

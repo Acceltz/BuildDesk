@@ -739,7 +739,7 @@ async fn hojas_de_vida_y_quien_encaja() {
         leer_documentos(&d, &id, &leer)
             .await
             .unwrap_err()
-            .contains("Configuración")
+            .contains("Sistema")
     );
     assert!(reg.lock().unwrap().is_empty());
     d.config.claude.leer = true;

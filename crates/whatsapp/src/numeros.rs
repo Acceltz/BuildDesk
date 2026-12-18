@@ -134,7 +134,7 @@ pub async fn para_enviar(
                     Ok(uno.clone())
                 }
                 [] => Err(Error::Canal(
-                    "no hay ningún número de WhatsApp vinculado: mire Configuración → WhatsApp".into(),
+                    "no hay ningún número de WhatsApp vinculado: mire Sistema › Cuentas › WhatsApp".into(),
                 )),
                 _ => Err(Error::Canal(
                     "este chat todavía no es de ninguno de sus números: no se sabe desde cuál enviarlo".into(),

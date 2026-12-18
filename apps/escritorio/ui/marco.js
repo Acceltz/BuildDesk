@@ -371,7 +371,8 @@ function destinos() {
     if (s.pestanas.length === 1) lista.push({ texto: s.nombre + pronto, vista: s.pestanas[0][0] });
     else s.pestanas.forEach(([v, n], k) => lista.push({ texto: `${s.nombre} › ${n}${pronto}`, vista: v, clave: k ? "" : s.nombre }));
   }
-  for (const [k, n] of secciones) lista.push({ texto: `Sistema › ${n}`, vista: "configuracion", conf: k }); // app.js
+  // Las partes de Sistema (sistema.js) que no tienen ya una pestaña con el mismo nombre.
+  for (const [k, n] of secciones) if (!lista.some((d) => d.texto === `Sistema › ${n}`)) lista.push({ texto: `Sistema › ${n}`, vista: "configuracion", conf: k });
   lista.push({ texto: "Buscar en todo", vista: "buscar" });
   return lista;
 }
@@ -548,10 +549,16 @@ async function mensajeEsquina() {
       ],
     };
   }
-  const h = await pedir("hoy").catch(() => null);
+  // Lo mismo que cuenta Hoy en «Todo» (hoy.js, filasHoy), de todos los contratos: urgente es lo vencido, lo de hoy o P1.
+  const [h, propuestas, deClaude] = await Promise.all([
+    pedir("hoy_tabla").catch(() => null),
+    pedir("propuestas").catch(() => []),
+    pedir("claude_pendientes").catch(() => []),
+  ]);
   if (!h) return { cuenta, texto: "" };
-  const n = h.correos.length + h.chats.length;
-  const urgentes = h.correos.filter((x) => x.prioridad === "P1" || (x.vence && diasHasta(x.vence) <= 0)).length;
+  const filas = filasHoy(h, propuestas, deClaude);
+  const n = filas.length;
+  const urgentes = filas.filter((r) => (r.habiles != null && r.habiles <= 0) || r.prio === "P1").length;
   if (!n) return { cuenta, texto: "Nada pendiente para hoy. Si necesita algo, pregúnteme con Ctrl K." };
   return {
     cuenta,

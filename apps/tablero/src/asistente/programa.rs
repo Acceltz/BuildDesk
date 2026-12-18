@@ -21,7 +21,7 @@ pub struct Programa {
 }
 
 const NO_ESTA: &str = "No encontré Claude Code en este PC. Instálelo desde claude.ai/code y ábralo una vez para \
-     iniciar sesión, o escójalo en Configuración → Claude («Buscar Claude Code…»).";
+     iniciar sesión, o escójalo en Sistema › Claude («Buscar Claude Code…»).";
 
 /// Dónde está Claude Code: el que escogió el usuario (si sigue ahí) o los lugares de siempre: el PATH, donde lo
 /// deja su instalador (`~\.local\bin`) y donde lo deja npm (`%APPDATA%\npm\claude.cmd`).

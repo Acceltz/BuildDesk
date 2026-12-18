@@ -831,8 +831,8 @@ async fn preparar(carpeta: &Carpeta, paquete: &Path, avance: Arc<Avance>) -> Res
     let mut avisos = Vec::new();
     if !vista.manifiesto.sin_clave.is_empty() {
         avisos.push(format!(
-            "Estas claves no venían en la copia (se guardaron desde otra cuenta de Windows): {}. En Configuración → \
-             Cuentas de correo toque «Volver a iniciar sesión» en esas cuentas.",
+            "Estas claves no venían en la copia (se guardaron desde otra cuenta de Windows): {}. En Sistema › \
+             Cuentas toque «Volver a iniciar sesión» en esas cuentas.",
             vista.manifiesto.sin_clave.join(", ")
         ));
     }
@@ -884,7 +884,7 @@ fn rutas_que_faltan(config: &Config) -> Vec<String> {
     if !faltan.is_empty() {
         avisos.push(format!(
             "Estas carpetas donde Claude podía escribir no están en este PC y no se usan: {}. Cámbielas en \
-             Configuración → Claude.",
+             Sistema › Claude.",
             faltan.join(", ")
         ));
     }
@@ -895,14 +895,14 @@ fn rutas_que_faltan(config: &Config) -> Vec<String> {
     {
         avisos.push(format!(
             "La copia semanal a otro disco va a «{copia}», que no está conectado en este PC: cámbiela en \
-             Configuración → Respaldos."
+             Sistema › Espacio y respaldos › Respaldos."
         ));
     }
     let claude = config.claude.programa.trim();
     if !claude.is_empty() && !Path::new(claude).is_file() {
         avisos.push(
             "Claude Code no está donde estaba en el otro PC: BuildDesk lo busca solo; si no lo encuentra, toque \
-             «Buscar Claude Code…» en Configuración → Claude."
+             «Buscar Claude Code…» en Sistema › Claude."
                 .into(),
         );
     }

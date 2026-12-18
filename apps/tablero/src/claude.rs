@@ -811,7 +811,7 @@ async fn revisar(ctx: &Contexto, nombre: &str) -> Result<Config> {
     let config = Config::cargar(&ctx.carpeta.config())?;
     if !config.claude.leer {
         bail!(
-            "El usuario no ha dejado que Claude lea BuildDesk. Se prende en BuildDesk: Configuración → Claude."
+            "El usuario no ha dejado que Claude lea BuildDesk. Se prende en BuildDesk: Sistema › Claude."
         );
     }
     let (pool, org) = (&ctx.pool, ctx.org.as_str());

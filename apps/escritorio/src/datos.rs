@@ -1496,7 +1496,7 @@ mod pruebas {
         let e = claude::preguntar(&d, "principal", Some("obra"), "¿Qué falta?", &|_| {})
             .await
             .unwrap_err();
-        assert!(e.contains("Configuración"), "{e}");
+        assert!(e.contains("Sistema"), "{e}");
         d.config.claude.leer = true;
         let e = claude::preguntar(&d, "principal", Some("casa"), "¿Qué falta?", &|_| {})
             .await

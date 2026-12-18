@@ -710,18 +710,14 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
                     None,
                 ),
                 "avisos_cada_mensaje" => ("Avisarme de cada mensaje en".to_string(), None),
-                "avisos_como_configuracion" => {
-                    ("Avisos como en Configuración en".to_string(), None)
-                }
+                "avisos_como_configuracion" => ("Avisos como en Sistema en".to_string(), None),
                 "silenciar" => ("Silenciar los avisos de".to_string(), None),
                 "archivos_siempre" => ("Bajar solos siempre los archivos de".to_string(), None),
                 "archivos_a_pedido" => (
                     "Bajar los archivos solo cuando los pida en".to_string(),
                     None,
                 ),
-                "archivos_como_configuracion" => {
-                    ("Archivos como en Configuración en".to_string(), None)
-                }
+                "archivos_como_configuracion" => ("Archivos como en Sistema en".to_string(), None),
                 "claude_lee" => (
                     "Dejar que Claude lea".to_string(),
                     hoy_no(
@@ -790,33 +786,33 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
                     let uso = cadena(x, "uso").unwrap_or_default();
                     let en = USOS.iter().find(|u| u.0 == uso).map(|u| u.1).unwrap_or(uso);
                     format!(
-                        "Configuración → Claude: el modelo de {en} pasa de {} a {}.",
+                        "Sistema › Claude: el modelo de {en} pasa de {} a {}.",
                         modelo_en_palabras(&modelo_de(&c.claude.modelos, uso)),
                         modelo_en_palabras(valor)
                     )
                 }
                 "avisos_whatsapp" => format!(
-                    "Configuración → Avisos de WhatsApp: de «{}» a «{}».",
+                    "Sistema › Avisos (WhatsApp): de «{}» a «{}».",
                     aviso_en_palabras(&c.avisos.whatsapp),
                     aviso_en_palabras(valor)
                 ),
                 "avisos_correo" => format!(
-                    "Configuración → Avisos del correo: de «{}» a «{}».",
+                    "Sistema › Avisos (correo): de «{}» a «{}».",
                     aviso_en_palabras(&c.avisos.correo),
                     aviso_en_palabras(valor)
                 ),
                 "bajar_archivos" => {
                     if x["valor"].as_bool().unwrap_or(true) {
-                        "Configuración → WhatsApp: prender «Bajar archivos solos» (los de los chats de trabajo).".into()
+                        "Sistema › Cuentas › WhatsApp: prender «Bajar archivos solos» (los de los chats de trabajo).".into()
                     } else {
-                        "Configuración → WhatsApp: apagar «Bajar archivos solos» (cada archivo sale con «Bajar»).".into()
+                        "Sistema › Cuentas › WhatsApp: apagar «Bajar archivos solos» (cada archivo sale con «Bajar»).".into()
                     }
                 }
                 _ => {
                     let h: nucleo::config::Cola =
                         serde_json::from_value(x["horario"].clone()).map_err(texto)?;
                     format!(
-                        "Configuración → Envío, horario del envío poco a poco: {} (antes: {}).",
+                        "Sistema › Envío, horario del envío poco a poco: {} (antes: {}).",
                         horario_en_palabras(&h),
                         horario_en_palabras(&c.envio.cola)
                     )
@@ -1539,9 +1535,9 @@ fn donde(tipo: &str) -> &'static str {
     match tipo {
         "correos" => "el correo (en Correo o en «Hoy»)",
         "chats" => "el menú del chat (clic derecho en WhatsApp)",
-        "etiqueta_claude" => "Configuración → Claude",
-        "ajuste" => "Configuración",
-        _ => "Configuración → Etiquetas",
+        "etiqueta_claude" => "Sistema › Claude",
+        "ajuste" => "Sistema",
+        _ => "Sistema › Etiquetas",
     }
 }
 
@@ -2260,12 +2256,7 @@ mod pruebas {
         responder(&d, &id, true).await.unwrap();
         let c = config_ahora(&d).unwrap();
         poner_modelo(&d, &c, "resumen", "opus").unwrap();
-        assert!(
-            deshacer(&d, &id)
-                .await
-                .unwrap_err()
-                .contains("Configuración")
-        );
+        assert!(deshacer(&d, &id).await.unwrap_err().contains("Sistema"));
         assert_eq!(config_ahora(&d).unwrap().claude.modelos.resumen, "opus");
 
         // Etiquetas: la que el usuario ya quitó a mano no se vuelve a tocar; la otra sí se deshace.

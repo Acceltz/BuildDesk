@@ -112,7 +112,9 @@ apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras es
                   acciones del orquestador y «Hecho por Claude» con «Deshacer»)
                   versión 0.4.0: ui/marco.js (el marco de la pantalla: menú por secciones, pestañas, barra de arriba,
                   paleta Ctrl K, filtro «Contrato» y el Claude de la esquina; ver «La pantalla» abajo)
-                  ui/hoy.js, ui/contratos.js y ui/hoy.css con src/datos/hoy.rs, registro.rs y src/comandos_hoy.rs
+                  ui/hoy.js, ui/contratos.js y ui/hoy.css con src/datos/hoy.rs, registro.rs y src/comandos_hoy.rs;
+                  ui/correo.js y ui/correo.css con src/datos/bandeja.rs (Correo), ui/sistema.js con src/datos/auditoria.rs
+                  (Sistema en pestañas y Auditoría) y ui/whatsapp_vista.js (Chats con el filtro «Contrato»)
 ```
 
 ## La pantalla (versión 0.4.0)
@@ -135,13 +137,14 @@ El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de 
   obra son píldoras de Pendientes (su pestaña de arriba está escondida). Contratos › Registro sale de
   `registro_contratos` (`src/datos/registro.rs`) y cada fila abre la ficha en el panel de la derecha (`cajon`).
 - **El Claude de la esquina** (`mensajeEsquina`): arma su mensaje con lo que ya hay (permisos pendientes, Por revisar,
-  «¿Salió?», resumen de Hoy) y nunca llama a Claude; se pone al día con `programarEsquina()` (los mismos momentos que
+  «¿Salió?», o lo de Hoy con las mismas filas de su tabla, `filasHoy`) y nunca llama a Claude; se pone al día con `programarEsquina()` (los mismos momentos que
   los contadores). El texto de otras personas va con `textContent` o `esc()`.
 - **El menú no se desplaza** (pedido del usuario): solo `.nav-lista` (las secciones) se desplaza si la ventana es baja;
   el pie (estados y Sistema) y la esquina quedan siempre a la vista.
 - **Correo** (`ui/correo.js`, comando `bandeja`): vistas de arriba, niveles P1-P4 con casillas y cuentas por contrato;
   su «Contrato» es el mismo filtro de arriba (`ponerContrato`). **Sistema** (`ui/sistema.js`) son pestañas que juntan
   las partes de antes (`estado.conf`; `ir("configuracion")` abre la pestaña de esa parte) y Auditoría (comando `auditoria`).
+  Los textos (también los de Rust) dicen «Sistema › Pestaña», nunca «Configuración → …» (n.º 651).
 - Clases del prototipo en `app.css`: `.card`, `.btn` (`.primary`, `.naranja`, `.sm`, `.fantasma`), `.pill`/`.st`
   (`.bad`, `.warn`, `.ok`, `.none`), `.info`, `.nota`, `.subtabs`, `.pildoras`, `.dt-views`, `.dt-bar`, `.dtw`,
   `.chipf`, `.kline`, `.side.OBRA`/`.side.INT`, `.construccion`. «Reducir movimiento» de Windows apaga las animaciones.
