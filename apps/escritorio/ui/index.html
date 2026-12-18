@@ -11,25 +11,33 @@
 <nav aria-label="Secciones" id="nav"></nav>
 <main>
   <header>
-    <div style="min-width:0">
-      <h1 id="titulo"></h1>
-      <div class="subtitulo" id="subtitulo"></div>
-    </div>
-    <label class="busca-global" title="Buscar en todos los correos y chats (Ctrl+K)">
+    <label class="filtro-contrato"><span class="rotulo">Contrato</span> <select id="filtro-contrato" aria-label="Contrato"></select></label>
+    <button class="buscador" id="abrir-paleta" title="Ir a una sección, buscar en correos y chats, hacer algo o preguntarle a Claude (Ctrl+K)">
       <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="busca-global" placeholder="Buscar en correos y chats…" autocomplete="off" spellcheck="false">
-      <kbd>Ctrl K</kbd>
-    </label>
-    <button class="btn" id="actualizar" title="Revisa ya el correo y WhatsApp, sin esperar su turno">
-      <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>Traer lo nuevo
+      <span class="grow">Ir a, hacer algo o preguntarle a Claude…</span><kbd>Ctrl K</kbd>
     </button>
-    <button class="btn" id="barra-boton" title="Abrir o cerrar la barra de Claude (Ctrl+J)">
-      <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>Claude
+    <div class="dd" id="crear">
+      <button class="btn naranja" id="crear-boton" aria-haspopup="menu" title="Crear un contrato, una lista o una etiqueta">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Crear ▾
+      </button>
+      <div class="ddm" id="crear-menu" role="menu"></div>
+    </div>
+    <button class="btn primary" id="seguir-claude" title="Continuar en Claude: abre la sección Claude con la conversación del orquestador"><span class="largo">Continuar en&nbsp;</span>Claude</button>
+    <button class="btn fantasma solo-ico" id="actualizar" title="Traer lo nuevo: revisa ya el correo y WhatsApp, sin esperar su turno" aria-label="Traer lo nuevo">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>
     </button>
-    <button class="btn fantasma" id="ayuda" title="Atajos de teclado (?)" aria-label="Atajos de teclado">
+    <button class="btn fantasma solo-ico" id="barra-boton" title="Abrir o cerrar la barra de Claude (Ctrl+J)" aria-label="Barra de Claude">
+      <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+    </button>
+    <button class="btn fantasma solo-ico" id="ayuda" title="Atajos de teclado (?)" aria-label="Atajos de teclado">
       <svg class="ico" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
     </button>
   </header>
+  <div class="miga" id="miga" hidden></div>
+  <div class="sechead">
+    <div class="sechead-fila"><h1 id="titulo"></h1><span class="subtitulo" id="subtitulo"></span></div>
+    <div class="subtabs" id="pestanas" role="tablist" hidden></div>
+  </div>
   <div class="carga" id="carga"></div>
   <div class="vista" id="vista"></div>
 </main>
@@ -44,6 +52,7 @@
 <script src="numeros.js"></script>
 <script src="cada_chat.js"></script>
 <script src="preguntas.js"></script>
+<script src="marco.js"></script>
 <script src="app.js"></script>
 <script src="respaldos.js"></script>
 <script src="copia.js"></script>

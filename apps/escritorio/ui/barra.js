@@ -27,7 +27,7 @@ function alternarBarra() {
 function queMira() {
   return {
     seccion: estado.vista,
-    titulo: $("titulo")?.textContent || "",
+    titulo: tituloActual(), // marco.js: «WhatsApp › Listas»
     correo_id: estado.vista === "correo" ? estado.correo.sel || null : null,
   };
 }

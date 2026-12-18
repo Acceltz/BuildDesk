@@ -110,7 +110,32 @@ apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras es
                   poco»; la lista muestra cómo va cada fila con `cola_filas_lista`)
                   versión 3.9: ui/acciones.js con src/datos/acciones.rs y src/comandos_acciones.rs (las tarjetas de las
                   acciones del orquestador y «Hecho por Claude» con «Deshacer»)
+                  versión 0.4.0: ui/marco.js (el marco de la pantalla: menú por secciones, pestañas, barra de arriba,
+                  paleta Ctrl K, filtro «Contrato» y el Claude de la esquina; ver «La pantalla» abajo)
 ```
+
+## La pantalla (versión 0.4.0)
+
+El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de ejemplo). `ui/marco.js` va antes de
+`app.js` y solo declara; `app.js` llama a `construirMarco()`. Lo que hay que saber para tocar la pantalla:
+
+- **Secciones y pestañas** (`SECCIONES` en marco.js): Hoy (Pendientes, Por revisar), Correo, WhatsApp (Chats, Listas,
+  Personas), Contratos, Claude (Conversaciones, Propuestas de Claude), siete «En construcción» y Sistema (la
+  Configuración). Cada pestaña es una vista de `vistas` y `estado.vista` es la pestaña (`"listas"`, `"preguntas"`…),
+  así que `ir("listas")` abre WhatsApp › Listas. Una pestaña nueva: `agregarPestana(seccion, vista, nombre, fn)`.
+  Nombres de antes o cortos van en `ALIAS_VISTA`. Una prueba (`tests/pantalla.rs`) falla si un `ir("…")` o un
+  `data-ir` lleva a una vista que no existe.
+- **Pestañas dentro de una vista** (en píldora): `pildoras(caja, opciones, actual, alCambiar)`.
+- **Filtro «Contrato»** de arriba: `contratoFiltro()` ("" = todos); al cambiar se dispara `contrato-cambio` en
+  `document` y se vuelve a pintar la vista si está en `vistasConContrato` (hoy: Hoy, Correo, Contratos).
+- **El Claude de la esquina** (`mensajeEsquina`): arma su mensaje con lo que ya hay (permisos pendientes, Por revisar,
+  «¿Salió?», resumen de Hoy) y nunca llama a Claude; se pone al día con `programarEsquina()` (los mismos momentos que
+  los contadores). El texto de otras personas va con `textContent` o `esc()`.
+- **El menú no se desplaza** (pedido del usuario): solo `.nav-lista` (las secciones) se desplaza si la ventana es baja;
+  el pie (estados y Sistema) y la esquina quedan siempre a la vista.
+- Clases del prototipo en `app.css`: `.card`, `.btn` (`.primary`, `.naranja`, `.sm`, `.fantasma`), `.pill`/`.st`
+  (`.bad`, `.warn`, `.ok`, `.none`), `.info`, `.nota`, `.subtabs`, `.pildoras`, `.dt-views`, `.dt-bar`, `.dtw`,
+  `.chipf`, `.kline`, `.side.OBRA`/`.side.INT`, `.construccion`. «Reducir movimiento» de Windows apaga las animaciones.
 
 ## La app (paso 4)
 

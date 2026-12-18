@@ -39,6 +39,7 @@ async function pintarAcciones(caja, preguntar) {
   let lista;
   try {
     lista = await pedir("acciones_pendientes");
+    programarEsquina(); // marco.js: el Claude de la esquina dice si hay tarjetas esperando su «Sí»
   } catch (e) {
     caja.innerHTML = `<div class="small error">${esc(e)}</div>`;
     return;

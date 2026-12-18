@@ -92,3 +92,177 @@ fn las_acciones_escapan_todo_lo_que_muestran() {
         );
     }
 }
+
+fn ui(archivo: &str) -> String {
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("ui")
+            .join(archivo),
+    )
+    .unwrap()
+}
+
+/// Todos los textos entre comillas que siguen a `antes` en `texto` (p. ej. `ir("` da cada vista de `ir("…")`), sin
+/// contar donde `antes` es el final de otra palabra (`pedir("` no es `ir("`).
+fn citados<'a>(texto: &'a str, antes: &str) -> Vec<&'a str> {
+    texto
+        .match_indices(antes)
+        .filter(|(i, _)| {
+            !texto[..*i]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.')
+        })
+        .filter_map(|(i, _)| {
+            let resto = &texto[i + antes.len()..];
+            let fin = resto.find('"')?;
+            Some(&resto[..fin])
+        })
+        .collect()
+}
+
+/// Versión 0.4.0: el marco (marco.js) se carga antes de app.js, que llama a `construirMarco()` donde antes armaba el
+/// menú, y el menú tiene sus secciones en el orden pedido.
+#[test]
+fn el_marco_va_antes_de_app_js_con_las_secciones_en_orden() {
+    let html = ui("index.html");
+    let marco = html
+        .find("src=\"marco.js\"")
+        .expect("index.html no carga marco.js");
+    let app = html
+        .find("src=\"app.js\"")
+        .expect("index.html no carga app.js");
+    assert!(marco < app, "marco.js debe ir antes de app.js");
+    assert!(ui("app.js").contains("\nconstruirMarco();"));
+    let js = ui("marco.js");
+    let secciones = &js[js.find("const SECCIONES = [").unwrap()..];
+    let secciones = &secciones[..secciones.find("\n];").unwrap()];
+    let orden = [
+        "hoy",
+        "correo",
+        "whatsapp",
+        "contratos",
+        "claude",
+        "obra",
+        "financiero",
+        "juridico",
+        "comunidad",
+        "licitaciones",
+        "talento",
+        "administracion",
+        "sistema",
+    ];
+    assert_eq!(citados(secciones, "{ id: \""), orden);
+    // Las pestañas de las secciones que ya funcionan, con las vistas de antes dentro.
+    for (vista, seccion) in [
+        ("preguntas", "hoy"),
+        ("listas", "whatsapp"),
+        ("resumen", "whatsapp"),
+        ("propuestas", "claude"),
+        ("configuracion", "sistema"),
+    ] {
+        let linea = secciones
+            .lines()
+            .find(|l| l.contains(&format!("{{ id: \"{seccion}\"")))
+            .unwrap();
+        assert!(
+            linea.contains(&format!("[\"{vista}\", ")),
+            "«{vista}» debe ser una pestaña de «{seccion}»"
+        );
+    }
+    assert!(js.contains("En construcción: esta sección llega en una versión próxima"));
+}
+
+/// Versión 0.4.0: cada `ir("…")` y `data-ir="…"` de la pantalla (los avisos, los menús, Hoy…) lleva a una vista que
+/// existe, a una sección del menú o a un nombre de antes (ALIAS_VISTA): ninguno cae en una vista que no está.
+#[test]
+fn todo_ir_lleva_a_una_vista_que_existe() {
+    let marco = ui("marco.js");
+    let app = ui("app.js");
+    let mut validas: Vec<String> = Vec::new();
+    let vistas = app
+        .lines()
+        .find(|l| l.starts_with("const vistas = {"))
+        .expect("falta const vistas en app.js");
+    for parte in vistas["const vistas = {".len()..].split(", ") {
+        if let Some((nombre, _)) = parte.trim().split_once(':') {
+            validas.push(nombre.trim().to_string());
+        }
+    }
+    let mut todo = String::new();
+    for e in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui")).unwrap() {
+        let ruta = e.unwrap().path();
+        if ruta.extension().is_some_and(|x| x == "js") {
+            todo.push_str(&std::fs::read_to_string(&ruta).unwrap());
+        }
+    }
+    for linea in todo.lines().filter(|l| l.starts_with("vistas.")) {
+        validas.push(
+            linea["vistas.".len()..]
+                .split(' ')
+                .next()
+                .unwrap()
+                .to_string(),
+        );
+    }
+    let secciones = &marco[marco.find("const SECCIONES = [").unwrap()..];
+    let secciones = &secciones[..secciones.find("\n];").unwrap()];
+    validas.extend(citados(secciones, "{ id: \"").into_iter().map(String::from));
+    validas.extend(citados(secciones, "[\"").into_iter().map(String::from));
+    let alias = marco
+        .lines()
+        .find(|l| l.starts_with("const ALIAS_VISTA = {"))
+        .unwrap();
+    for parte in alias["const ALIAS_VISTA = {".len()..]
+        .trim_end_matches(" };")
+        .split(", ")
+    {
+        let (nombre, destino) = parte.split_once(": ").unwrap();
+        let destino = destino.trim_matches('"');
+        assert!(
+            validas.iter().any(|v| v == destino),
+            "el alias {nombre} lleva a «{destino}», que no existe"
+        );
+        validas.push(nombre.trim_matches('"').to_string());
+    }
+    let mut malos: Vec<&str> = citados(&todo, "ir(\"")
+        .into_iter()
+        .chain(citados(&todo, "data-ir=\""))
+        .filter(|v| !v.contains('$') && !validas.iter().any(|x| x == v))
+        .collect();
+    malos.dedup();
+    assert!(malos.is_empty(), "ir() a vistas que no existen: {malos:?}");
+    // Las pestañas que existen son vistas de verdad (salvo las «En construcción», que pinta marco.js).
+    for linea in secciones.lines().filter(|l| l.contains("pestanas: [")) {
+        for v in citados(linea, "[\"") {
+            assert!(
+                validas.iter().any(|x| x == v),
+                "la pestaña «{v}» no es una vista"
+            );
+        }
+    }
+}
+
+/// Versión 0.4.0: el Claude de la esquina muestra asuntos y nombres que escribió otra persona: el mensaje va con
+/// `textContent` (nunca como HTML) y los botones con `esc()`. Y nunca llama a Claude: arma el mensaje con lo que ya
+/// hay en BuildDesk.
+#[test]
+fn el_claude_de_la_esquina_escapa_y_no_llama_a_claude() {
+    let js = ui("marco.js");
+    let funcion = |nombre: &str| {
+        let i = js.find(nombre).unwrap_or_else(|| panic!("falta {nombre}"));
+        &js[i..i + js[i..].find("\n}\n").unwrap()]
+    };
+    let escribir = funcion("function escribirEsquina(");
+    assert!(escribir.contains("dice.textContent = texto"));
+    assert!(!escribir.contains("innerHTML = texto") && !escribir.contains("${texto"));
+    let botones = funcion("function pintarBotonesEsquina(");
+    assert!(botones.contains("${esc(b.texto)}") && botones.contains("${esc(b.titulo || b.texto)}"));
+    let mensaje = funcion("async function mensajeEsquina(");
+    for comando in ["claude_", "clasificar_con_claude", "orquestador_"] {
+        assert!(
+            !mensaje.contains(&format!("pedir(\"{comando}")),
+            "la esquina no llama a Claude ({comando}…)"
+        );
+    }
+}

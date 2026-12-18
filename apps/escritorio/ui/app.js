@@ -195,66 +195,12 @@ function editorEtiquetas(caja, tipo, id, texto, alCambiar, hecho) {
 // ------------------------------------------------------------------ navegación
 
 const vistas = { hoy: verHoy, correo: verCorreo, whatsapp: verWhatsapp, buscar: verBuscar, resumen: verResumen, contratos: verContratos, preguntas: verPreguntas, propuestas: verPropuestas, configuracion: verConfiguracion, claude: (...a) => verClaude(...a) }; // verClaude: claude.js
-// [vista, nombre en el menú, título arriba, id del contador]; un texto solo es el nombre de un grupo.
-const menu = [
-  "Bandejas",
-  ["hoy", "Hoy", "Lo de hoy"],
-  ["correo", "Correo", "Correo", "b-correo"],
-  ["whatsapp", "WhatsApp", "WhatsApp"],
-  "Organizar",
-  ["preguntas", "Por clasificar", "¿De qué contrato es?", "b-preguntas"],
-  ["propuestas", "Propuestas de Claude", "Propuestas de Claude", "b-propuestas"],
-  ["contratos", "Contratos", "Contratos"],
-  ["resumen", "Personas", "Personas y contratos"],
-  ["buscar", "Buscar", "Buscar en todo"],
-  ["claude", "Claude", "Claude"],
-  ["listas", "Listas", "Listas para escribirle a muchos"],
-];
-const titulos = Object.fromEntries(menu.filter(Array.isArray).map(([v, , t]) => [v, t]));
-titulos.configuracion = "Configuración";
-const iconoVista = { resumen: "personas", listas: "reglas" };
-const atajoVista = menu.filter(Array.isArray).map(([v]) => v);
-
-$("nav").innerHTML = `
-  <div class="brand"><i>B</i><span>BuildDesk<small>Correo y WhatsApp de obra</small></span></div>
-  ${menu
-    .map((m) =>
-      typeof m === "string"
-        ? `<div class="nav-grupo">${esc(m)}</div>`
-        : `<button class="nav-item" data-vista="${m[0]}" title="${esc(m[1])} (Ctrl+${atajoVista.indexOf(m[0]) + 1})">${ico(iconoVista[m[0]] || m[0])}<span class="nombre">${esc(m[1])}</span>${m[3] ? `<span class="badge ${m[0] === "correo" ? "fuerte" : ""}" id="${m[3]}"></span>` : ""}</button>`
-    )
-    .join("")}
-  <div class="navpie" id="pie">
-    <div class="estado-linea" id="est-correo"><span class="punto"></span><span>Correo</span><span></span></div>
-    <div class="estado-linea" id="est-wa"><span class="punto"></span><span>WhatsApp</span><span></span></div>
-    <div class="estado-linea" id="est-envio"><span class="punto"></span><span>Envío</span><span></span></div>
-    <button class="nav-item aparte" data-vista="configuracion" title="Configuración (Ctrl+,)">${ico("configuracion")}<span class="nombre">Configuración</span></button>
-  </div>`;
+// Versión 0.4.0: el menú por secciones con sus pestañas internas, la barra de arriba (filtro «Contrato», paleta Ctrl K,
+// «Crear» y «Continuar en Claude») y el Claude de la esquina están en marco.js, y también `ir`.
+construirMarco();
 
 const subtitulo = (t) => ($("subtitulo").textContent = t || "");
 
-async function ir(vista) {
-  // Versión 3.6 (hallazgo 14): un nombre que no es de ninguna sección va a «Hoy» (y queda en el registro) en vez de
-  // mostrar «vistas[vista] is not a function».
-  if (typeof vistas[vista] !== "function") {
-    console.warn(`ir(): no hay ninguna sección «${vista}»; se va a Hoy`);
-    pedir("anotar_pantalla", { texto: `ir(): sección desconocida «${String(vista).slice(0, 40)}»` }).catch(() => {});
-    vista = "hoy";
-  }
-  estado.vista = vista;
-  document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("on", b.dataset.vista === vista));
-  $("titulo").textContent = titulos[vista];
-  subtitulo("");
-  try {
-    await cargarContratos();
-    await vistas[vista]();
-  } catch (e) {
-    $("vista").innerHTML = `<div class="error">${esc(e)}</div>`;
-  }
-  window.pintarBarra?.(); // barra.js (versión 3.7): la barra lateral de Claude sigue a la sección
-}
-
-document.querySelectorAll(".nav-item").forEach((b) => b.addEventListener("click", () => ir(b.dataset.vista)));
 $("actualizar").addEventListener("click", async () => {
   try {
     await pedir("traer_ahora");
@@ -262,16 +208,6 @@ $("actualizar").addEventListener("click", async () => {
   } catch (e) {
     fallo(e);
   }
-});
-// El buscador de arriba: Enter busca en todo.
-$("busca-global").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && e.target.value.trim()) {
-    estado.buscar = { texto: e.target.value, quien: "", limite: 200 };
-    e.target.value = "";
-    e.target.blur();
-    cerrarCajon();
-    ir("buscar");
-  } else if (e.key === "Escape") e.target.blur();
 });
 $("ayuda").addEventListener("click", () => verAtajos());
 
@@ -304,6 +240,7 @@ async function pintarEstado() {
   }
   linea("est-envio", i.envio ? "azul" : "", i.envio ? "Prendido" : "Apagado", i.envio ? "BuildDesk puede enviar en su nombre" : "No sale nada de BuildDesk (Configuración → Envío)");
   window.pintarSalud?.(); // vida.js: si el servicio se cayó, nada dice «Conectado»
+  programarEsquina(); // marco.js: el Claude de la esquina se pone al día con los contadores
 }
 const alDia = () => pintarEstado().catch(() => {});
 // Paso 4.5b: con un número desvinculado, la línea de WhatsApp lleva a arreglarlo.
@@ -320,15 +257,21 @@ function escribiendo() {
   return ["INPUT", "SELECT", "TEXTAREA"].includes(t) || !!document.activeElement?.isContentEditable;
 }
 document.addEventListener("keydown", (e) => {
+  // Versión 0.4.0: Ctrl+K abre la paleta (marco.js); Ctrl+número va a una sección, a la pestaña que se vio la última vez.
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
-    $("busca-global").focus();
+    if (paletaAbierta()) cerrarPaleta();
+    else abrirPaleta("");
     return;
   }
-  if (e.ctrlKey && !e.shiftKey && /^[1-9]$/.test(e.key) && atajoVista[e.key - 1]) {
+  if (e.key === "Escape" && paletaAbierta()) {
     e.preventDefault();
-    cerrarCajon();
-    ir(atajoVista[e.key - 1]);
+    cerrarPaleta();
+    return;
+  }
+  if (e.ctrlKey && !e.shiftKey && /^[1-9]$/.test(e.key) && SECCIONES_ATAJO[e.key - 1]) {
+    e.preventDefault();
+    irSeccion(SECCIONES_ATAJO[e.key - 1]);
     return;
   }
   if (e.ctrlKey && e.key === ",") {
@@ -356,7 +299,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "?") return verAtajos();
   if (e.key === "/") {
     e.preventDefault();
-    return $("busca-global").focus();
+    return abrirPaleta("");
   }
   const enCajon = $("cajon").classList.contains("on");
   const tecla = e.key.toLowerCase();
@@ -388,16 +331,16 @@ function verAtajos() {
   cajon(
     "Atajos de teclado",
     `<div class="atajos">
-      ${t("Ctrl K", "Buscar en todos los correos y chats (también /)")}
-      ${atajoVista.map((v, n) => t(`Ctrl ${n + 1}`, `Ir a ${titulos[v]}`)).join("")}
-      ${t("Ctrl ,", "Configuración")}
+      ${t("Ctrl K", "Ir a, buscar en correos y chats, hacer algo o preguntarle a Claude (también /)")}
+      ${SECCIONES_ATAJO.map((id, n) => t(`Ctrl ${n + 1}`, `Ir a ${SECCIONES.find((s) => s.id === id).nombre}`)).join("")}
+      ${t("Ctrl ,", "Sistema (la configuración)")}
       ${t("↓ ↑", "Bajar y subir en la lista (también J y K)")}
       ${t("Enter", "Abrir lo escogido (en Hoy y Buscar)")}
       ${t("E", "Poner o quitar «Hecho» al correo abierto")}
       ${t("R", "Responder el correo abierto (con el envío prendido)")}
       ${t("Ctrl Enter", "Enviar el WhatsApp escrito")}
-      ${t("Ctrl J", "En un chat: abrir o cerrar a Claude")}
-      ${t("Esc", "Cerrar el panel de la derecha")}
+      ${t("Ctrl J", "Abrir o cerrar la barra de Claude (en un chat, su Claude)")}
+      ${t("Esc", "Cerrar la paleta o el panel de la derecha")}
       ${t("?", "Esta ayuda")}
     </div>`
   );
@@ -461,12 +404,14 @@ async function verHoy() {
       return { tipo: "correo", x, dias, fecha: x.fecha, rango: x.prioridad === "P1" || (dias != null && dias <= 0) ? 0 : 1 };
     }),
     ...h.chats.map((c) => ({ tipo: "wa", c, fecha: c.fecha, rango: 1 })),
-  ].sort((a, b) => a.rango - b.rango || String(b.fecha).localeCompare(String(a.fecha)));
+  ]
+    .filter((t) => !contratoFiltro() || (t.tipo === "correo" ? t.x.contrato : t.c.contrato) === contratoFiltro()) // marco.js
+    .sort((a, b) => a.rango - b.rango || String(b.fecha).localeCompare(String(a.fecha)));
   const cuenta = {
     P1: items.filter((t) => t.tipo === "correo" && t.x.prioridad === "P1").length,
     P2: items.filter((t) => t.tipo === "correo" && t.x.prioridad === "P2").length,
     plazos: items.filter((t) => t.dias != null).length,
-    wa: h.chats.length,
+    wa: items.filter((t) => t.tipo === "wa").length, // con el filtro de contrato de arriba
   };
   const filtros = {
     todo: () => true,
@@ -479,7 +424,7 @@ async function verHoy() {
   const f = estado.hoy;
   if (!filtros[f.filtro]) f.filtro = "todo";
   const vistos = items.filter((t) => filtros[f.filtro](t) && (t.tipo !== "wa" || pasaNumero(t.c, f.numero)));
-  $("b-correo").textContent = cuenta.P1 || "";
+  $("b-correo").textContent = h.correos.filter((x) => x.prioridad === "P1").length || ""; // de todos los contratos
   const tile = (clave, n, nombre, tono, icono, ir_) =>
     `<button class="kpi-t ${f.filtro === clave ? "on" : ""}" style="--tono:${tono}" ${ir_ ? `data-ir="${ir_}"` : `data-filtro="${clave}"`}>
       <span class="v">${n}</span><span class="l">${ico(icono)}${esc(nombre)}</span></button>`;
@@ -1917,6 +1862,7 @@ async function verPreguntas() {
 
 async function verContratos() {
   const filas = estado.contratos
+    .filter((c) => !contratoFiltro() || c.codigo === contratoFiltro()) // el filtro de arriba (marco.js)
     .map((c) => `<tr><td><b>${esc(c.codigo)}</b></td><td>${esc(c.nombre)}</td><td>${c.lado === "obra" ? "Obra" : "Interventoría"}</td></tr>`)
     .join("");
   $("vista").innerHTML = `

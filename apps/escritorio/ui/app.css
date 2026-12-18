@@ -1,29 +1,31 @@
-/* BuildDesk: profesional y sobrio. Barra lateral oscura, contenido claro, letra de Windows.
-   Sigue el modo claro u oscuro de Windows («Modo de aplicación»). */
+/* BuildDesk: el diseño del prototipo del usuario (versión 0.4.0): menú lateral oscuro, contenido claro, tarjetas
+   redondeadas, botones en píldora, pestañas subrayadas y en píldora. Sigue el modo claro u oscuro de Windows. */
 :root{
   color-scheme:light dark;
-  --bg:#F5F6F8; --card:#FFFFFF; --panel:#FAFBFC; --line:#E4E7EC; --row:#EEF0F3;
-  --text:#101828; --muted:#475467; --faint:#667085;
-  --side:#101828; --side-2:#1D2939; --side-text:#D0D5DD; --side-faint:#98A2B3; --side-line:#283244;
-  --accent:#1565C0; --accent-hover:#0F57AB; --on-accent:#FFFFFF; --accent-soft:#E8F0FB; --on-accent-soft:#0B3A75;
-  --ink:#101828; --on-ink:#F2F4F7;
-  --p1:#B42318; --p1bg:#FEE4E2; --p2:#93370D; --p2bg:#FEF0C7; --p3:#344054; --p3bg:#EEF0F3; --p4:#667085; --p4bg:#F5F6F8;
-  --ok:#067647; --okbg:#DCFAE6; --wa:#128C7E;
-  --hover:#F5F7FA; --sel:#EAF1FB;
-  --nota-borde:#FEDF89; --error-borde:#FDA29B; --marca:#FFF0A8;
-  --scrim:rgba(16,24,40,.35); --sombra:0 1px 2px rgba(16,24,40,.05); --sombra-alta:0 12px 32px rgba(16,24,40,.16);
-  --r:10px; --r-sm:7px;
+  --bg:#F4F6F8; --card:#FFFFFF; --panel:#FAFBFC; --line:#E2E6EB; --row:#EDF0F3;
+  --text:#17202B; --muted:#5B6573; --faint:#6B7480;
+  --side:#17202B; --side-2:rgba(255,255,255,.07); --side-text:#C9D1DA; --side-faint:#8C97A4; --side-line:rgba(255,255,255,.1);
+  --accent:#1565C0; --accent-hover:#0F57AB; --on-accent:#FFFFFF; --accent-soft:#E3EEFD; --on-accent-soft:#0B3A75;
+  --ink:#17202B; --on-ink:#F2F4F7;
+  --p1:#B42318; --p1bg:#FDECEC; --p2:#8A5A00; --p2bg:#FFF4D6; --p3:#46505C; --p3bg:#EEF0F3; --p4:#6B7480; --p4bg:#F4F6F8;
+  --ok:#1A7F37; --okbg:#E7F6EC; --wa:#128C7E;
+  --naranja:#EF6C00; --naranja-hover:#D85F00; --claude:#C4693D;
+  --hover:#F7F9FC; --sel:#EAF1FB; --pildora:#EEF0F3;
+  --nota-borde:#F3DFB6; --error-borde:#F5B5AE; --marca:#FFF0A8;
+  --scrim:rgba(18,32,42,.35); --sombra:0 1px 2px rgba(16,24,40,.04); --sombra-alta:0 12px 32px rgba(16,24,40,.16);
+  --r:16px; --r-sm:10px;
   --mono:"Cascadia Mono",Consolas,monospace;
 }
 @media (prefers-color-scheme: dark){:root{
   --bg:#0C111D; --card:#131A26; --panel:#0F1520; --line:#253041; --row:#1C2433;
   --text:#F2F4F7; --muted:#B4BCC8; --faint:#8A94A6;
-  --side:#080C14; --side-2:#161D2B; --side-text:#D0D5DD; --side-faint:#8A94A6; --side-line:#1E2736;
+  --side:#080C14; --side-2:rgba(255,255,255,.07); --side-text:#D0D5DD; --side-faint:#8A94A6; --side-line:rgba(255,255,255,.08);
   --accent:#84B6F4; --accent-hover:#A9CBF7; --on-accent:#0B2140; --accent-soft:#16304F; --on-accent-soft:#D6E4F7;
   --ink:#F2F4F7; --on-ink:#101828;
   --p1:#FDA29B; --p1bg:#4A1C18; --p2:#FEC84B; --p2bg:#3D2A0B; --p3:#B4BCC8; --p3bg:#1F2838; --p4:#8A94A6; --p4bg:#131A26;
   --ok:#75E0A7; --okbg:#0E3B26; --wa:#4FD1B5;
-  --hover:#182030; --sel:#16304F;
+  --naranja:#F08A2E; --naranja-hover:#F5A050;
+  --hover:#182030; --sel:#16304F; --pildora:#1C2433;
   --nota-borde:#5C4A1A; --error-borde:#6B2B26; --marca:#5C4A00;
   --scrim:rgba(0,0,0,.6); --sombra:none; --sombra-alta:0 12px 32px rgba(0,0,0,.6);
 }}
@@ -38,50 +40,78 @@ button{font:inherit;cursor:pointer;color:inherit} input,select,textarea{font:inh
 .ico{width:16px;height:16px;flex:none;display:inline-block;vertical-align:-3px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 kbd{font:600 10.5px var(--mono);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--faint);background:var(--card)}
 
-/* ---------------- barra lateral */
-nav{background:var(--side);color:var(--side-text);display:flex;flex-direction:column;padding:14px 10px 10px;gap:1px;overflow:auto;min-height:0}
-.brand{display:flex;align-items:center;gap:10px;padding:2px 10px 16px;font-weight:700;font-size:14px;color:#fff;letter-spacing:-.2px}
-.brand i{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#3B82F6,#1565C0);display:grid;place-items:center;color:#fff;font-style:normal;font-weight:800;font-size:13px;box-shadow:inset 0 -2px 0 rgba(0,0,0,.2)}
+/* ---------------- menú lateral (marco.js) */
+nav{background:var(--side);color:var(--side-text);display:flex;flex-direction:column;padding:12px 10px 8px;height:100vh;overflow:hidden;min-height:0}
+/* Pedido del usuario: el menú no se desplaza; solo la lista de secciones si la ventana es muy baja. */
+.nav-lista{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:2px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+.nav-lista::-webkit-scrollbar{width:6px} .nav-lista::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border:0}
+.brand{display:flex;align-items:center;gap:9px;padding:2px 8px 12px;font-weight:700;font-size:14px;color:#fff;letter-spacing:-.2px}
+.brand i{width:24px;height:24px;border-radius:7px;background:linear-gradient(135deg,#3B82F6,#1565C0);display:grid;place-items:center;color:#fff;font-style:normal;font-weight:800;font-size:12px;flex:none}
 .brand small{display:block;font-weight:500;font-size:11px;color:var(--side-faint);letter-spacing:0}
-.nav-grupo{font-size:10.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--side-faint);padding:14px 12px 5px}
-.nav-item{display:flex;align-items:center;gap:10px;width:100%;min-height:34px;border:0;background:none;color:inherit;padding:6px 10px;border-radius:var(--r-sm);text-align:left;font-weight:500;position:relative}
-.nav-item .ico{color:var(--side-faint)}
+.nav-item{display:flex;align-items:center;gap:10px;width:100%;min-height:32px;border:0;background:none;color:inherit;padding:6px 10px;border-radius:10px;text-align:left;font-weight:600;position:relative;flex:none}
+.nav-item .ico{width:18px;height:18px;stroke-width:1.7;color:var(--side-faint)}
 .nav-item:hover{background:var(--side-2);color:#fff} .nav-item:hover .ico{color:#fff}
-.nav-item.on{background:var(--side-2);color:#fff;font-weight:600}
-.nav-item.on::before{content:"";position:absolute;left:-10px;top:7px;bottom:7px;width:3px;border-radius:0 3px 3px 0;background:#60A5FA}
-.nav-item.on .ico{color:#93C5FD}
-.nav-item .nombre{flex:1}
-.badge{min-width:20px;padding:0 6px;border-radius:10px;font-size:11px;font-weight:700;text-align:center;background:#2E3A4F;color:#E4E7EC;line-height:18px}
-.badge.fuerte{background:#D92D20;color:#fff}
+.nav-item.on{background:#1565C0;color:#fff;font-weight:700} .nav-item.on .ico{color:#fff}
+.nav-item.pronto{color:var(--side-faint);font-weight:500}
+.nav-item.pronto.on{color:#fff;font-weight:700}
+.nav-item .nombre{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{min-width:20px;padding:0 6px;border-radius:10px;font-size:11px;font-weight:700;text-align:center;background:rgba(255,255,255,.16);color:#E4E7EC;line-height:18px}
+.badge.fuerte{background:#B42318;color:#fff}
 .badge:empty{display:none}
-.navpie{margin-top:auto;padding:12px 6px 4px;display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--side-line)}
+.navpie{margin-top:6px;padding:8px 0 0;display:flex;flex-direction:column;gap:3px;border-top:1px solid var(--side-line);flex:none}
+.navpie .estado-linea{padding:0 12px}
+.navpie .nav-item{margin-top:2px}
 .estado-linea{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--side-text);padding:0 6px;cursor:default}
 .estado-linea span:last-child{color:var(--side-faint);margin-left:auto;font-size:11px}
 .punto{width:8px;height:8px;border-radius:50%;flex:none;background:#667085}
 .punto.ok{background:#32D583} .punto.mal{background:#F97066} .punto.medio{background:#FDB022} .punto.azul{background:#60A5FA}
-.nav-item.aparte{margin-top:4px}
 
-/* ---------------- cabecera */
+/* ---------------- barra de arriba (marco.js) */
 main{display:flex;flex-direction:column;min-width:0;height:100vh;position:relative}
-header{display:flex;align-items:center;gap:12px;padding:0 20px;background:var(--card);border-bottom:1px solid var(--line);min-height:56px}
-header h1{font-size:16px;font-weight:650;margin:0;letter-spacing:-.2px;white-space:nowrap}
-header .subtitulo{color:var(--faint);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.busca-global{display:flex;align-items:center;gap:8px;width:min(420px,34vw);margin-left:auto;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--bg);padding:0 8px;height:34px;color:var(--faint)}
-.busca-global:focus-within{border-color:var(--accent);background:var(--card);box-shadow:0 0 0 3px var(--accent-soft)}
-.busca-global input{flex:1;border:0;background:none;outline:0;height:100%;min-width:0;color:var(--text)}
+header{display:flex;align-items:center;gap:10px;padding:0 18px;background:var(--card);border-bottom:1px solid var(--line);min-height:56px;flex:none}
+.filtro-contrato{display:flex;align-items:center;gap:6px;color:var(--muted);white-space:nowrap;flex:none}
+.filtro-contrato select{border-radius:12px;width:min(230px,17vw);min-width:120px}
+.buscador{flex:1 1 auto;max-width:620px;min-width:44px;display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:12px;padding:0 10px;height:34px;background:var(--bg);color:var(--muted);cursor:text;text-align:left;overflow:hidden;white-space:nowrap}
+.buscador:hover{border-color:var(--faint);background:var(--card)}
+.buscador .grow{overflow:hidden;text-overflow:ellipsis}
+.btn.naranja{background:var(--naranja);border-color:var(--naranja);color:#fff} .btn.naranja:hover{background:var(--naranja-hover);border-color:var(--naranja-hover)}
+.btn.solo-ico{width:34px;padding:0;flex:none}
+#seguir-claude{gap:0}
+.dd{position:relative;flex:none}
+.ddm{display:none;position:absolute;top:100%;right:0;margin-top:6px;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--sombra-alta);padding:6px;z-index:30;min-width:250px}
+.dd.abierto .ddm{display:block}
+.ddm button{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:10px;color:var(--text)}
+.ddm button:hover,.ddm button:focus-visible{background:var(--accent-soft)}
+.ddm .hd{font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.4px;padding:6px 10px 2px;font-weight:700}
+.miga{display:flex;align-items:center;gap:8px;padding:6px 24px;border-bottom:1px solid var(--line);background:var(--card);font-size:12.5px;color:var(--muted);flex:none}
+.miga b{color:var(--text)}
+.miga[hidden],.subtabs[hidden]{display:none}
+.side{font-size:10.5px;font-weight:700;letter-spacing:.3px;padding:2px 9px;border-radius:20px;text-transform:uppercase;white-space:nowrap}
+.side.OBRA{background:var(--accent-soft);color:var(--accent);border:1px solid #C7DBF7} .side.INT{background:var(--p3bg);color:var(--p3);border:1px solid var(--line)}
+.sechead{padding:16px 24px 0;flex:none}
+.sechead-fila{display:flex;align-items:baseline;gap:12px;min-width:0}
+.sechead h1{font-size:21px;font-weight:800;margin:0;letter-spacing:-.3px;white-space:nowrap}
+.sechead .subtitulo{color:var(--faint);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.subtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);flex-wrap:wrap;margin-top:8px}
+.subtabs button{border:0;background:none;padding:8px 12px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px;font-weight:600}
+.subtabs button:hover{color:var(--text)}
+.subtabs button.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:700}
+.subtabs .n{color:var(--p1);font-weight:700;font-size:11.5px;margin-left:5px}
+.subtabs .n:empty{display:none}
 .carga{position:absolute;left:0;right:0;top:55px;height:2px;overflow:hidden;opacity:0;transition:opacity .15s;z-index:5;pointer-events:none}
 .carga.on{opacity:1}
 .carga::after{content:"";position:absolute;top:0;bottom:0;width:30%;background:var(--accent);animation:carga 1s ease-in-out infinite}
 @keyframes carga{from{left:-30%}to{left:100%}}
 .grow{flex:1}
-.vista{flex:1;overflow:auto;padding:20px 24px 40px;display:flex;flex-direction:column;min-height:0}
+.vista{flex:1;overflow:auto;padding:16px 24px 40px;display:flex;flex-direction:column;min-height:0}
 .vista:has(.mail){overflow:hidden;padding:16px}
 
 /* ---------------- piezas comunes */
-h2{font-size:14px;margin:0 0 10px;font-weight:650;letter-spacing:-.1px}
+h2{font-size:14px;margin:0 0 10px;font-weight:800;letter-spacing:-.1px}
 h3{font-size:12px;margin:0 0 8px;font-weight:650;color:var(--muted)}
 .sub{color:var(--muted);margin:0 0 16px;max-width:900px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;box-shadow:var(--sombra)}
+.card-cab{border-radius:var(--r) var(--r) 0 0}
 .card.sinpad{padding:0;overflow:hidden}
 .card-cab{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)}
 .card-cab h2{margin:0}
@@ -93,16 +123,16 @@ h3{font-size:12px;margin:0 0 8px;font-weight:650;color:var(--muted)}
 .kpi .v{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.5px} .kpi .l{color:var(--muted);font-size:12px}
 
 table{width:100%;border-collapse:collapse}
-th{font-weight:600;color:var(--faint);font-size:11.5px;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--panel)}
+th{font-weight:700;color:var(--muted);font-size:11.5px;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--panel)}
 td{padding:9px 10px;border-bottom:1px solid var(--row);vertical-align:top;overflow-wrap:anywhere}
 tbody tr:last-child td{border-bottom:0}
 tbody tr:hover td{background:var(--hover)}
 
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--card);border-radius:var(--r-sm);padding:0 12px;height:32px;color:var(--text);white-space:nowrap;font-weight:600;font-size:12.5px;box-shadow:var(--sombra)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:0 14px;height:32px;color:var(--text);white-space:nowrap;font-weight:700;font-size:12.5px;box-shadow:var(--sombra)}
 .btn:hover{background:var(--hover);border-color:var(--faint)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)} .btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
 .btn.peligro{color:var(--p1)} .btn.peligro.seguro,.btn.seguro{background:var(--p1);border-color:var(--p1);color:#fff}
-.btn.sm{height:26px;padding:0 9px;font-size:12px}
+.btn.sm{height:26px;padding:0 11px;font-size:12px}
 .btn.tonal,.tabs .btn.primary{background:var(--accent-soft);border-color:transparent;color:var(--on-accent-soft)}
 .btn.accion{background:var(--card);color:var(--text)}
 .btn.fantasma{border-color:transparent;background:none;box-shadow:none;color:var(--muted)} .btn.fantasma:hover{background:var(--hover);color:var(--text)}
@@ -111,16 +141,16 @@ input:not([type=checkbox]):not([type=radio]),select,textarea{border:1px solid va
 input:not([type=checkbox]):not([type=radio]):focus,select:focus,textarea:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px}
 
-.pill{display:inline-flex;align-items:center;gap:4px;border-radius:5px;padding:0 6px;font-weight:650;font-size:11px;line-height:18px;white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:4px;border-radius:20px;padding:1px 9px;font-weight:700;font-size:11px;line-height:18px;white-space:nowrap}
 .P1{color:var(--p1);background:var(--p1bg)} .P2{color:var(--p2);background:var(--p2bg)} .P3{color:var(--p3);background:var(--p3bg)} .P4{color:var(--p4);background:var(--p4bg);box-shadow:inset 0 0 0 1px var(--line)}
 .OK{color:var(--ok);background:var(--okbg)} .MAL{color:var(--p1);background:var(--p1bg)} .GRIS{color:var(--p3);background:var(--p3bg)} .AZUL{color:var(--on-accent-soft);background:var(--accent-soft)}
 .tags{display:inline-flex;flex-wrap:wrap;gap:4px;vertical-align:middle}
 .tag{display:inline-flex;align-items:center;gap:4px;border-radius:5px;padding:0 6px;font-size:11px;font-weight:600;line-height:18px;color:var(--muted);background:var(--card);border:1px solid var(--line)}
 .tag button{border:0;background:none;padding:0;color:inherit;font-weight:800}
 .tag.hecho{color:var(--ok);background:var(--okbg);border-color:transparent}
-.info{background:var(--accent-soft);border:1px solid transparent;border-radius:var(--r);color:var(--on-accent-soft);padding:12px 14px}
-.nota{background:var(--p2bg);border:1px solid var(--nota-borde);border-radius:var(--r);color:var(--p2);padding:10px 12px}
-.error{background:var(--p1bg);border:1px solid var(--error-borde);border-radius:var(--r);color:var(--p1);padding:10px 12px;white-space:pre-wrap}
+.info{background:var(--accent-soft);border:0;border-left:4px solid var(--accent);border-radius:var(--r-sm);color:var(--on-accent-soft);padding:12px 14px}
+.nota{background:var(--p2bg);border:1px solid var(--nota-borde);border-radius:12px;color:var(--p2);padding:10px 12px}
+.error{background:var(--p1bg);border:1px solid var(--error-borde);border-radius:12px;color:var(--p1);padding:10px 12px;white-space:pre-wrap}
 .empty{color:var(--faint);padding:40px 24px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:6px}
 .empty .ico{width:28px;height:28px;stroke-width:1.4;color:var(--line);margin-bottom:4px}
 .empty b{color:var(--muted);font-weight:600}
@@ -280,13 +310,13 @@ input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px}
 .drawer .dh h2{margin:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .drawer .db{overflow:auto;padding:18px 20px 30px;flex:1}
 .drawer .db:has(.lector-barra){padding:0;background:var(--card)}
-.toast{position:fixed;right:20px;bottom:20px;transform:translateY(12px);background:var(--ink);color:var(--on-ink);padding:10px 14px 10px 12px;border-radius:var(--r);opacity:0;transition:.2s;z-index:40;max-width:min(520px,80vw);pointer-events:none;box-shadow:var(--sombra-alta);display:flex;gap:10px;align-items:flex-start;white-space:pre-wrap}
+.toast{position:fixed;right:20px;bottom:20px;transform:translateY(12px);background:var(--ink);color:var(--on-ink);padding:10px 14px 10px 12px;border-radius:12px;opacity:0;transition:.2s;z-index:40;max-width:min(520px,80vw);pointer-events:none;box-shadow:var(--sombra-alta);display:flex;gap:10px;align-items:flex-start;white-space:pre-wrap}
 .toast.on{opacity:1;transform:none}
 .toast.mal{background:#B42318;color:#fff}
 .atajos{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;align-items:center}
 .atajos kbd{font-size:11.5px;padding:1px 6px}
 @media (max-width:1250px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))} .hoy{grid-template-columns:1fr} .mail{grid-template-columns:190px 340px 1fr} .mail.dos.tres{grid-template-columns:260px minmax(0,1fr) 320px}}
-@media (max-width:1000px){body{grid-template-columns:64px 1fr} .brand span,.nav-item .nombre,.nav-grupo,.estado-linea span:not(.punto),.brand small{display:none} .nav-item{justify-content:center} .badge{position:absolute;top:2px;right:2px;min-width:16px;font-size:10px;line-height:15px;padding:0 4px} .mail{grid-template-columns:300px 1fr} .mail.dos.tres{grid-template-columns:220px minmax(0,1fr) 300px} .mfilters{display:none} .busca-global{width:220px}}
+@media (max-width:1000px){body{grid-template-columns:64px 1fr} .brand span,.nav-item .nombre,.estado-linea span:not(.punto),.brand small{display:none} .nav-item{justify-content:center} .badge{position:absolute;top:2px;right:2px;min-width:16px;font-size:10px;line-height:15px;padding:0 4px} .mail{grid-template-columns:300px 1fr} .mail.dos.tres{grid-template-columns:220px minmax(0,1fr) 300px} .mfilters{display:none}}
 /* Paso 4.5d: la nota de cada chat en el panel de Claude y la marca de órdenes a la IA en el chat. */
 .cl-nota{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:8px 10px}
 .cl-nota summary{cursor:pointer}
@@ -297,7 +327,7 @@ input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px}
    medir los 500 globos del chat abierto). Su tamaño lo pone la grilla, no lo que tienen adentro. */
 .chat,.mitem{content-visibility:auto;contain-intrinsic-size:auto 78px}
 #w-panel,#w-grilla>.mlist{contain:strict}
-.vigi .vigi-texto{flex:1;min-width:0;overflow-wrap:anywhere} .vigi .vigi-texto.enlace{cursor:pointer;text-decoration:underline} .vigi-sw{margin:0;flex:none;cursor:pointer}
+.vigi .vigi-texto{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .vigi .vigi-texto.enlace{cursor:pointer;text-decoration:underline} .vigi-sw{margin:0;flex:none;cursor:pointer}
 .cl-leyendo{color:var(--muted);padding:6px 12px;border-bottom:1px solid var(--line);flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .cl-para{color:var(--muted);margin-bottom:4px} .cl-borrador.urgente{border-left-color:var(--p1)}
 .cl-de{display:inline-flex;align-items:center;gap:3px;font-size:10px;line-height:16px;padding:0 6px;border-radius:9px;background:var(--accent-soft);color:var(--on-accent-soft);margin-right:6px;vertical-align:middle} .cl-de .ico{width:11px;height:11px}
 /* ---------------- versión 3.7: la barra lateral de Claude (barra.js) y la vista del orquestador (orquestador.js) */
@@ -312,8 +342,7 @@ body.con-barra .barra-claude{display:flex;flex-direction:column}
 .orq-etiquetas summary{cursor:pointer;padding:10px 12px}
 #cf-panel .cl-cab{flex-wrap:wrap;row-gap:6px}
 .pc-sugerida .pill .ico{width:11px;height:11px}
-body.con-barra .busca-global{width:auto;flex:0 1 240px;min-width:120px}
-body.con-barra .busca-global kbd{display:none}
+body.con-barra .buscador kbd{display:none}
 .pc-tabla td{vertical-align:top}
 .pc-tabla tr.pc-props td{padding-top:0;border-top:0}
 .pc-sugerida{gap:8px;margin:2px 0 4px;flex-wrap:wrap}
@@ -333,3 +362,75 @@ body.con-barra .busca-global kbd{display:none}
    quedaba en una columna de 150 px). Lo mismo que hace la pantalla sin barra al achicarse. */
 @media (max-width:2100px){body.con-barra .mail:not(.dos){grid-template-columns:190px 340px minmax(0,1fr)}}
 @media (max-width:1800px){body.con-barra .mail:not(.dos){grid-template-columns:300px minmax(0,1fr)} body.con-barra .mail .mfilters{display:none}}
+/* ---------------- versión 0.4.0: lo del prototipo que usan las vistas y el marco (marco.js) */
+/* La paleta (Ctrl K) */
+.palov{position:fixed;inset:0;background:var(--scrim);z-index:49;display:none} .palov.on{display:block}
+.pal{position:fixed;top:12vh;left:50%;transform:translateX(-50%);width:min(680px,92vw);background:var(--card);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.25);z-index:50;display:none;overflow:hidden;border:1px solid var(--line)}
+.pal.on{display:block}
+.pal input{width:100%;border:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important;padding:16px 18px!important;font-size:16px;outline:none;background:var(--card)}
+.pal .res{max-height:52vh;overflow:auto;padding:6px}
+.pal .grp{font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.4px;padding:8px 12px 2px;font-weight:700}
+.pal .it{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 12px;border-radius:10px;cursor:pointer}
+.pal .it>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pal .it.on,.pal .it:hover{background:var(--accent-soft)}
+.pal .empty{padding:24px}
+.pal-pie{padding:8px 14px;border-top:1px solid var(--line)}
+.spark{color:var(--claude);font-weight:700}
+/* Pestañas en píldora dentro de una vista (pildoras() en marco.js) */
+.pildoras{display:inline-flex;gap:2px;background:var(--pildora);border-radius:999px;padding:3px;margin:0 0 14px;flex-wrap:wrap}
+.pildoras button{border:0;background:none;padding:6px 14px;border-radius:999px;color:var(--muted);font-size:13px;font-weight:600}
+.pildoras button.on{background:var(--card);color:var(--accent);font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.pildoras .n{font-size:11px;color:var(--faint);margin-left:2px}
+/* Tablas de datos como las del prototipo: vistas subrayadas con su número, barra de buscar y filtros, tabla con cabecera fija */
+.dt-views{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:10px;flex-wrap:wrap}
+.dt-views button{border:0;background:none;padding:7px 12px;border-bottom:2px solid transparent;margin-bottom:-1px;color:var(--muted);font-weight:600}
+.dt-views button.on{border-bottom-color:var(--text);color:var(--text);font-weight:700}
+.dt-views .n{font-size:11px;color:var(--faint);margin-left:4px}
+.dt-bar{display:flex;align-items:center;gap:8px;min-height:38px;margin-bottom:8px;flex-wrap:wrap}
+.dt-bar input{min-width:220px}
+.chipf{display:inline-flex;align-items:center;gap:4px;font-size:12px;background:var(--accent-soft);color:var(--on-accent-soft);border-radius:12px;padding:2px 4px 2px 10px}
+.chipf button{border:0;background:none;color:inherit;padding:0 4px;font-size:14px;line-height:1}
+.dtw{overflow:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--card)}
+.dtw table th{position:sticky;top:0;z-index:2}
+tr.clic{cursor:pointer} tr.clic:hover td{background:var(--hover)}
+/* Estados (como pastillas) y números en línea */
+.st{display:inline-flex;align-items:center;font-size:11px;font-weight:700;padding:2px 9px;border-radius:20px;line-height:1.35;white-space:nowrap}
+.st.bad{color:var(--p1);background:var(--p1bg)} .st.warn{color:var(--p2);background:var(--p2bg)} .st.ok{color:var(--ok);background:var(--okbg)} .st.none{color:var(--p3);background:var(--p3bg)}
+.kline{display:flex;gap:22px;flex-wrap:wrap;color:var(--muted)} .kline b{color:var(--text);font-weight:800;font-size:16px;font-variant-numeric:tabular-nums}
+/* «En construcción» */
+.construccion{max-width:720px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:28px 30px}
+.construccion h2{font-size:16px;margin:4px 0 0}
+.construccion p{margin:0}
+.construccion-ico{width:44px;height:44px;border-radius:12px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center}
+.construccion-ico .ico{width:22px;height:22px}
+/* El Claude de la esquina (del prototipo: claudeSide, orb y rayos) */
+.esquina{flex:none;height:220px;margin:8px 0 2px;padding:10px 10px 8px;border-radius:12px;background:linear-gradient(160deg,rgba(217,119,87,.20),rgba(255,255,255,.04));border:1px solid rgba(232,163,131,.35);cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:42px 68px 54px 16px;row-gap:6px;overflow:hidden}
+.esquina:hover{background:linear-gradient(160deg,rgba(217,119,87,.30),rgba(255,255,255,.06))}
+.esq-arriba{display:flex;align-items:center;gap:10px;min-width:0}
+.esq-saludo{font:600 15px/1.2 Georgia,"Times New Roman",serif;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.esq-dice{overflow-wrap:anywhere;font-size:12.5px;line-height:1.38;color:#E8D5CB;margin:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:rgba(232,163,131,.5) transparent}
+.esq-dice .cur{display:inline-block;width:2px;height:13px;background:#E8A383;margin-left:2px;vertical-align:-2px;animation:parpadeo 1s steps(2) infinite}
+@keyframes parpadeo{50%{opacity:0}}
+.esq-botones{display:flex;flex-wrap:wrap;align-content:flex-start;gap:5px;overflow:hidden}
+.esq-botones button{font-size:12px;line-height:1.2;border:1px solid rgba(232,163,131,.6);background:rgba(255,255,255,.08);color:#fff;border-radius:999px;padding:3px 9px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.esq-botones button:hover{background:rgba(255,255,255,.18)} .esq-botones button:disabled{opacity:.5}
+.esq-preguntar{font-size:11px;color:#C9B3A7;display:flex;align-items:center;gap:6px;white-space:nowrap;border:0;background:none;padding:0;text-align:left}
+.esq-preguntar:hover{color:#fff}
+.esq-cuenta{margin-left:auto}
+.esq-cuenta:not(:empty){background:#E5484D;color:#fff;border-radius:9px;padding:0 6px;font-weight:700}
+.orb{width:40px;height:40px;flex:none;position:relative;perspective:340px}
+.orb .spin{position:absolute;inset:0;transform-style:preserve-3d;animation:orbGira 5.5s cubic-bezier(.45,.05,.55,.95) infinite,orbTiembla .26s steps(2) infinite}
+.orb .lay{position:absolute;inset:0}
+.orb .lay svg{width:100%;height:100%;display:block}
+.orb .glow{position:absolute;inset:-8px;border-radius:50%;background:radial-gradient(circle,rgba(217,119,87,.38) 0%,rgba(217,119,87,0) 68%);animation:orbBrilla 2.8s ease-in-out infinite}
+@keyframes orbGira{0%{transform:rotateX(14deg) rotateY(0) rotateZ(0)}35%{transform:rotateX(-18deg) rotateY(160deg) rotateZ(25deg)}60%{transform:rotateX(10deg) rotateY(250deg) rotateZ(-12deg)}100%{transform:rotateX(14deg) rotateY(360deg) rotateZ(0)}}
+@keyframes orbTiembla{0%{translate:0 0}50%{translate:.6px -.5px}100%{translate:-.5px .5px}}
+@keyframes orbBrilla{0%,100%{opacity:.55;transform:scale(.9)}50%{opacity:1;transform:scale(1.08)}}
+@media (max-height:860px){.esquina{height:190px;grid-template-rows:38px 52px 50px 16px;margin-top:6px} .orb{width:34px;height:34px}}
+@media (max-width:1000px){.esquina{height:auto;grid-template-rows:auto;padding:6px;background:none;border-color:transparent;justify-items:center} .esq-saludo,.esq-dice,.esq-botones,.esq-preguntar,.navpie .estado-linea{display:none} .esq-arriba{justify-content:center}}
+/* La barra de arriba en ventanas angostas: lo largo se acorta, nada se sale. */
+@media (max-width:1400px){.buscador kbd{display:none}}
+@media (max-width:1250px){.filtro-contrato .rotulo{display:none} #seguir-claude .largo{display:none}}
+body.con-barra .filtro-contrato .rotulo,body.con-barra #seguir-claude .largo{display:none}
+/* «Reducir movimiento» de Windows: nada se mueve solo (la estrella, el cursor, la rayita de carga). */
+@media (prefers-reduced-motion: reduce){.orb .spin,.orb .glow,.esq-dice .cur,.carga::after,.carga-puntos i{animation:none}.drawer,.toast{transition:none}}
