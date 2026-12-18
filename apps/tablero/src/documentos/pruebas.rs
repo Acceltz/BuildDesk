@@ -1083,19 +1083,79 @@ fn sin_tiempo_no_se_leen_mas_hojas() {
     assert!(recortado && hojas.len() == 1);
 }
 
-/// Versión 3.8, revisión (n.º 547): un PDF chico que se descomprime en algo enorme no se abre (se cuenta lo
-/// descomprimido antes de dárselo a lopdf); uno normal, sí.
+/// Ceros con RunLengthDecode: cada 2 bytes, 128 ceros.
+fn ceros_run_length(cuantos: usize) -> Vec<u8> {
+    let mut v = Vec::with_capacity(cuantos / 64 + 2);
+    for _ in 0..cuantos.div_ceil(128) {
+        v.extend_from_slice(&[129, 0]);
+    }
+    v.push(128);
+    v
+}
+
+/// Un PDF de una página con su contenido y, si se da, una parte de objetos (`ObjStm`), las dos con
+/// RunLengthDecode; con la tabla de referencias bien hecha.
+fn pdf_run_length(contenido: &[u8], objetos: Option<&[u8]>) -> Vec<u8> {
+    let mut pdf = b"%PDF-1.5\n".to_vec();
+    let mut donde = Vec::new();
+    let mut obj = |pdf: &mut Vec<u8>, cuerpo: &[u8]| {
+        donde.push(pdf.len());
+        pdf.extend_from_slice(format!("{} 0 obj\n", donde.len()).as_bytes());
+        pdf.extend_from_slice(cuerpo);
+        pdf.extend_from_slice(b"\nendobj\n");
+    };
+    obj(&mut pdf, b"<< /Type /Catalog /Pages 2 0 R >>");
+    obj(&mut pdf, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    obj(
+        &mut pdf,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>",
+    );
+    let stream = |dic: &str, datos: &[u8]| {
+        let mut v = format!(
+            "<< {dic} /Length {} /Filter /RunLengthDecode >>\nstream\n",
+            datos.len()
+        )
+        .into_bytes();
+        v.extend_from_slice(datos);
+        v.extend_from_slice(b"\nendstream");
+        v
+    };
+    obj(&mut pdf, &stream("", contenido));
+    if let Some(o) = objetos {
+        obj(&mut pdf, &stream("/Type /ObjStm /N 1 /First 4", o));
+    }
+    let xref = pdf.len();
+    pdf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", donde.len() + 1).as_bytes());
+    for d in &donde {
+        pdf.extend_from_slice(format!("{d:010} 00000 n \n").as_bytes());
+    }
+    pdf.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            donde.len() + 1
+        )
+        .as_bytes(),
+    );
+    pdf
+}
+
+/// Versión 3.8, segunda revisión (n.º 559): el tope lo pone lopdf, con cualquier compresión. Un PDF chico con
+/// RunLengthDecode (que antes pasaba sin contarse) cuya parte de objetos se infla a 70 MB no se abre; si lo que se
+/// infla es el contenido de una página (40 MB), se abre pero esa página no da texto. Uno normal, sí.
 #[test]
 fn un_pdf_que_se_infla_no_se_abre() {
-    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
-    z.write_all(&vec![0u8; 4 * 1024 * 1024]).unwrap();
-    let comprimido = z.finish().unwrap();
-    assert!(comprimido.len() < 64 * 1024);
-    let mut pdf = b"%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n".to_vec();
-    pdf.extend_from_slice(&comprimido);
-    pdf.extend_from_slice(b"\nendstream\nendobj\n");
-    let e = leer::revisar_compresion(&pdf, 1024 * 1024).unwrap_err();
+    let normal = pdf_run_length(&ceros_run_length(1000), None);
+    let doc = leer::cargar_pdf(&normal).unwrap();
+    assert!(leer::texto_de_pagina(&doc, 1).is_ok());
+
+    let pagina = pdf_run_length(&ceros_run_length(40 * 1024 * 1024), None);
+    assert!(pagina.len() < 1024 * 1024);
+    let doc = leer::cargar_pdf(&pagina).unwrap();
+    assert!(leer::texto_de_pagina(&doc, 1).is_err());
+
+    let objetos = ceros_run_length(70 * 1024 * 1024);
+    let bomba = pdf_run_length(&ceros_run_length(10), Some(&objetos));
+    assert!(bomba.len() < 2 * 1024 * 1024);
+    let e = leer::cargar_pdf(&bomba).unwrap_err();
     assert!(e.contains("enorme"), "{e}");
-    assert!(leer::revisar_compresion(&pdf, 8 * 1024 * 1024).is_ok());
-    assert!(leer::revisar_compresion(b"%PDF-1.4 sin nada", 10).is_ok());
 }

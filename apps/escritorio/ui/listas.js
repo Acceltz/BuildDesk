@@ -266,7 +266,7 @@ function tablaFilas(v) {
       ${v.columnas.map((c) => `<td class="small">${esc(f.datos[c] || "")}</td>`).join("")}
       <td class="small faint" style="min-width:140px">${esc(f.origen)}</td>
       ${v.revisada ? `<td>${yaHay(f)}</td><td><select data-camino="${esc(f.id)}" ${enDuda(v, f) ? "disabled" : ""}>${["", "chat", "correo_existente", "correo", "whatsapp", "llamar"].filter((c) => c !== "whatsapp" || f.numero_whatsapp || (f.camino_propio && f.camino === "whatsapp")).map((c) => `<option value="${c}" ${(f.camino_propio ? f.camino : "") === c ? "selected" : ""}>${c ? esc(caminoNombre[c]) : `Automático: ${esc(caminoNombre[f.camino || "sin_camino"])}`}</option>`).join("")}</select>${destinoFila(f)}</td><td>${pillFila(v, f)}</td>` : ""}
-      <td style="white-space:nowrap"><button class="btn sm" data-editar="${esc(f.id)}">Corregir</button> <button class="btn sm" data-quitar="${esc(f.id)}">Quitar</button></td></tr>`).join("")}
+      <td style="white-space:nowrap"><button class="btn sm" data-editar="${esc(f.id)}">Corregir</button> <button class="btn sm" data-quitar="${esc(f.id)}" ${enDuda(v, f) ? "disabled title=\"Primero responda «¿Salió?» en Configuración → Envío\"" : ""}>Quitar</button></td></tr>`).join("")}
   </tbody></table>`;
 }
 

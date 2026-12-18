@@ -295,12 +295,12 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 38,
+            ultima, 39,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
              0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato, \
              0034 el agente de una lista, 0035 la cola de envío de las listas, \
-             0036 lo que Claude leyó de los archivos, 0037 la cola ante un contacto nuevo y de quién es cada resumen, 0038 listas desde documentos y «Sale desde»"
+             0036 lo que Claude leyó de los archivos, 0037 la cola ante un contacto nuevo y de quién es cada resumen, 0038 listas desde documentos y «Sale desde», 0039 la cola ante el WhatsApp mirado"
         );
         // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
         let (archivos, silenciado): (Option<String>, bool) =
@@ -628,6 +628,67 @@ mod pruebas {
             .execute(&pool)
             .await
             .unwrap();
+    }
+
+    /// Versión 3.8, segunda revisión (n.º 565): la 0039 sobre una base hasta la 0038. Anotar que un teléfono que ya
+    /// estaba en la fila tiene WhatsApp no cancela lo de la cola; anotar otro número, o cambiar el que había, sí.
+    #[tokio::test]
+    async fn la_0039_no_cancela_al_anotar_el_whatsapp_de_un_telefono_de_la_fila() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(38, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO listas (id, organizacion_id, nombre, etiqueta_id, modelo, columnas, caminos, creada)
+             VALUES ('l', ?1, 'Cotizaciones', 'e', 'cotizacion', '[]', '[]', 'x')",
+            "INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, estado, camino, mensaje, telefonos, creada)
+             VALUES ('f1', ?1, 'l', 'Ferretería', 'listo', 'whatsapp', 'Hola', '601 000 0001, +57 300 000-0001', 'x'),
+                    ('f2', ?1, 'l', 'Concretos', 'listo', 'whatsapp', 'Hola', '573000000002', 'x')",
+            "INSERT INTO envio_cola (id, organizacion_id, lista_id, fila_id, canal, destino, texto, estado, creado)
+             VALUES ('a', ?1, 'l', 'f1', 'whatsapp', '573000000001@s.whatsapp.net', 'Hola', 'en_cola', 'x'),
+                    ('c', ?1, 'l', 'f2', 'whatsapp', '573000000002@s.whatsapp.net', 'Hola', 'en_cola', 'x')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let estado = |id: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, String>("SELECT estado FROM envio_cola WHERE id = ?")
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap()
+            }
+        };
+        let cambiar = |sql: &'static str| {
+            let pool = pool.clone();
+            async move { sqlx::query(sql).execute(&pool).await.unwrap() }
+        };
+        // Se miró: el celular de la fila tiene WhatsApp (de nada a un número que ya estaba). No cancela.
+        cambiar("UPDATE lista_filas SET whatsapp = '573000000001' WHERE id = 'f1'").await;
+        assert_eq!(estado("a").await, "en_cola");
+        // Otro número que no estaba en los teléfonos, sí.
+        cambiar("UPDATE lista_filas SET whatsapp = '573000000077' WHERE id = 'f2'").await;
+        assert_eq!(estado("c").await, "cancelado");
+        // Cambiar el que ya había, también.
+        cambiar("UPDATE envio_cola SET estado = 'en_cola' WHERE id = 'a'").await;
+        cambiar("UPDATE lista_filas SET whatsapp = '573000000003' WHERE id = 'f1'").await;
+        assert_eq!(estado("a").await, "cancelado");
+        // Y que se miró y no tiene WhatsApp (queda vacío), también.
+        cambiar("UPDATE envio_cola SET estado = 'en_cola' WHERE id = 'c'").await;
+        cambiar("UPDATE lista_filas SET whatsapp = NULL WHERE id = 'f2'").await;
+        cambiar("UPDATE envio_cola SET estado = 'en_cola' WHERE id = 'c'").await;
+        cambiar("UPDATE lista_filas SET whatsapp = '' WHERE id = 'f2'").await;
+        assert_eq!(estado("c").await, "cancelado");
     }
 
     /// Versión 3.8 (n.º 535 y 549-551): la 0037 sobre una base hasta la 0036 con una lista en la cola y un resumen. Si

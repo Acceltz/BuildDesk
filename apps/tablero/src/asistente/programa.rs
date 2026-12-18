@@ -614,25 +614,7 @@ fn negado_con(
         .unwrap_or_default();
     // Las bases (y sus -wal y -shm) en datos, también las que se llamen distinto.
     fuera.push(format!("{}/*.db*", patron(datos)));
-    let externa = config.respaldo.copia_externa.trim();
-    if !externa.is_empty() {
-        // Versión 3.2: la carpeta de ahora y la de antes del nombre BuildDesk (si todavía no se le cambió).
-        for c in [
-            nucleo::respaldo::CARPETA_EXTERNA,
-            nucleo::respaldo::CARPETA_EXTERNA_VIEJA,
-        ] {
-            fuera.push(format!("{}/**", patron(&Path::new(externa).join(c))));
-        }
-    }
-    // shortcut (paso 4.5h): la carpeta del conector viejo, por traer (en la config) o ya traída (su marca), mientras
-    // siga en el PC; se quita junto con `whatsapp::conector_viejo`.
-    let conector = config.whatsapp.carpeta_conector.trim();
-    let traida = whatsapp::conector_viejo::carpeta_traida(datos);
-    for c in (!conector.is_empty())
-        .then(|| PathBuf::from(conector))
-        .into_iter()
-        .chain(traida)
-    {
+    for c in de_buildesk_fuera(datos, config) {
         fuera.push(format!("{}/**", patron(&c)));
     }
     let (privado, sin_escribir) = de_claude_y_de_windows(&|k| std::env::var_os(k));
@@ -656,6 +638,79 @@ fn negado_con(
         }
     }
     niega
+}
+
+/// Lo de BuildDesk que está fuera del programa: la copia externa de los respaldos (la de ahora y la de antes del
+/// nombre BuildDesk, versión 3.2) y, shortcut (paso 4.5h), la carpeta del conector viejo, por traer (en la config) o
+/// ya traída (su marca), mientras siga en el PC; se quita junto con `whatsapp::conector_viejo`.
+fn de_buildesk_fuera(datos: &Path, config: &Config) -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    let externa = config.respaldo.copia_externa.trim();
+    if !externa.is_empty() {
+        for c in [
+            nucleo::respaldo::CARPETA_EXTERNA,
+            nucleo::respaldo::CARPETA_EXTERNA_VIEJA,
+        ] {
+            v.push(Path::new(externa).join(c));
+        }
+    }
+    let conector = config.whatsapp.carpeta_conector.trim();
+    if !conector.is_empty() {
+        v.push(PathBuf::from(conector));
+    }
+    v.extend(whatsapp::conector_viejo::carpeta_traida(datos));
+    v
+}
+
+/// N.º 473: lo privado de la carpeta del usuario que ninguna conversación lee (las sesiones y ajustes de Claude
+/// Code, las llaves y claves de otros programas). (ruta, es carpeta).
+fn privado_del_usuario(entorno: &dyn Fn(&str) -> Option<OsString>) -> Vec<(PathBuf, bool)> {
+    let mut v = Vec::new();
+    if let Some(casa) = entorno("USERPROFILE").or_else(|| entorno("HOME")) {
+        let casa = Path::new(&casa);
+        v.push((casa.join(".claude"), true));
+        v.push((casa.join(".claude.json"), false));
+        for c in [".ssh", ".aws", ".azure"] {
+            v.push((casa.join(c), true));
+        }
+        v.push((casa.join(".config").join("gh"), true));
+        for f in [".git-credentials", ".npmrc", ".netrc"] {
+            v.push((casa.join(f), false));
+        }
+    }
+    if let Some(c) = entorno("CLAUDE_CONFIG_DIR").filter(|c| !c.is_empty()) {
+        v.push((PathBuf::from(c), true));
+    }
+    v
+}
+
+/// Versión 3.8 (n.º 557): lo que Claude no lee, como rutas (no como reglas de Claude Code), para quien copia
+/// archivos de parte de Claude (los documentos que el orquestador agrega a una lista): el programa, los datos, el
+/// código, lo de BuildDesk fuera del programa y lo privado del usuario. Además, ningún `*.builddesk`
+/// ([`se_puede_leer`]). `entorno` lee las variables (en las pruebas, unas falsas).
+pub fn no_se_leen(
+    programa: &Path,
+    datos: &Path,
+    config: &Config,
+    entorno: &dyn Fn(&str) -> Option<OsString>,
+) -> Vec<PathBuf> {
+    let mut v = vec![programa.to_path_buf(), datos.to_path_buf()];
+    v.extend(carpeta_del_codigo(programa));
+    v.extend(de_buildesk_fuera(datos, config));
+    v.extend(privado_del_usuario(entorno).into_iter().map(|(p, _)| p));
+    // Comparadas ya resueltas (como las rutas que se revisan); las que no existen no pueden tener nada.
+    v.into_iter()
+        .filter_map(|p| std::fs::canonicalize(p).ok())
+        .collect()
+}
+
+/// N.º 557: si una ruta ya resuelta (`canonicalize`) se puede leer: no está dentro de nada de [`no_se_leen`] y no es
+/// una copia completa de BuildDesk (`*.builddesk`, n.º 473: trae las claves y las sesiones de WhatsApp).
+pub fn se_puede_leer(prohibidas: &[PathBuf], ruta: &Path) -> bool {
+    let copia = ruta
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("builddesk"));
+    !copia && !prohibidas.iter().any(|p| ruta.starts_with(p))
 }
 
 /// Lo que «sin consola» no deja hacer por la puerta de atrás (versión 3.6, n.º 405): con Write o Edit, Claude podría
@@ -693,23 +748,14 @@ fn de_claude_y_de_windows(
     .map(|x| format!("//**/{x}"))
     .collect();
     // Versión 3.7 (n.º 473): las copias completas de BuildDesk (traen las claves y las sesiones de WhatsApp), en
-    // cualquier carpeta.
+    // cualquier carpeta; `~\.claude`, `CLAUDE_CONFIG_DIR` y las llaves y claves de otros programas.
     privado.push("//**/*.builddesk".into());
-    if let Some(casa) = entorno("USERPROFILE").or_else(|| entorno("HOME")) {
-        let casa = Path::new(&casa);
-        privado.push(format!("{}/**", patron(&casa.join(".claude"))));
-        privado.push(patron(&casa.join(".claude.json")));
-        // N.º 473: las llaves y claves de otros programas que viven en la carpeta del usuario.
-        for c in [".ssh", ".aws", ".azure"] {
-            privado.push(format!("{}/**", patron(&casa.join(c))));
-        }
-        privado.push(format!("{}/**", patron(&casa.join(".config").join("gh"))));
-        for f in [".git-credentials", ".npmrc", ".netrc"] {
-            privado.push(patron(&casa.join(f)));
-        }
-    }
-    if let Some(c) = entorno("CLAUDE_CONFIG_DIR").filter(|c| !c.is_empty()) {
-        privado.push(format!("{}/**", patron(Path::new(&c))));
+    for (p, carpeta) in privado_del_usuario(entorno) {
+        privado.push(if carpeta {
+            format!("{}/**", patron(&p))
+        } else {
+            patron(&p)
+        });
     }
     let inicio = Path::new("Microsoft")
         .join("Windows")
@@ -1030,12 +1076,20 @@ pub fn carpeta_para_escribir(programa: &Path, datos: &Path, carpeta: &str) -> Re
             carpeta.trim()
         );
     }
-    // Sin el «\\?\» que pone Windows al resolverla: así la ve el usuario y así la entiende Claude.
+    Ok(a_la_vista(ruta))
+}
+
+/// Una ruta resuelta sin el «\\?\» que pone Windows: así la ve el usuario y así la entiende Claude. Versión 3.8
+/// (n.º 563): una de red, `\\?\UNC\servidor\carpeta`, queda `\\servidor\carpeta` (sin «UNC\», que no es una ruta).
+pub fn a_la_vista(ruta: PathBuf) -> PathBuf {
     let texto = ruta.display().to_string();
-    Ok(texto
+    if let Some(red) = texto.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{red}"));
+    }
+    texto
         .strip_prefix(r"\\?\")
         .map(PathBuf::from)
-        .unwrap_or(ruta))
+        .unwrap_or(ruta)
 }
 
 /// Para las pruebas: si las reglas negadas de `ajustes` (`deny`) cierran `ruta` a la herramienta `h` (`Read` o
@@ -1096,6 +1150,21 @@ pub(crate) fn niega(ajustes: &Value, h: &str, ruta: &Path) -> bool {
 mod pruebas {
     use super::niega as niega_;
     use super::*;
+
+    /// Versión 3.8, segunda revisión (n.º 563): una ruta de red resuelta (`\\?\UNC\…`) se muestra como `\\servidor\…`; una
+    /// de disco, sin el `\\?\`.
+    #[test]
+    fn una_ruta_de_red_queda_como_la_escribe_el_usuario() {
+        assert_eq!(
+            a_la_vista(PathBuf::from(r"\\?\UNC\servidor\obras\cotizaciones")),
+            PathBuf::from(r"\\servidor\obras\cotizaciones")
+        );
+        assert_eq!(
+            a_la_vista(PathBuf::from(r"\\?\C:\Obras\cotizaciones")),
+            PathBuf::from(r"C:\Obras\cotizaciones")
+        );
+        assert_eq!(a_la_vista(PathBuf::from(r"D:\x")), PathBuf::from(r"D:\x"));
+    }
 
     #[test]
     fn las_rutas_de_windows_quedan_como_las_reglas_de_claude() {

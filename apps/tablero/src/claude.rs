@@ -637,20 +637,17 @@ async fn documentos_a_lista(
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .unwrap_or_default();
+    // N.º 557: nada de lo que Claude no lee (ni por la carpeta que nombró, ni por lo que hay adentro).
+    let config = Config::cargar(&ctx.carpeta.config())?;
+    let prohibidas =
+        asistente::programa::no_se_leen(&programa, raiz, &config, &|k| std::env::var_os(k));
     let rutas = documentos
         .iter()
         .take(docs::MAX_DEL_ORQUESTADOR)
-        .map(|r| docs::ruta_para_lista(&programa, raiz, r))
+        .map(|r| docs::ruta_para_lista(&programa, raiz, &prohibidas, r))
         .collect::<Result<Vec<_>>>()?;
-    let mut hecho = docs::agregar_archivos(
-        &ctx.pool,
-        raiz,
-        &ctx.org,
-        lista,
-        &rutas,
-        Some(docs::MAX_DEL_ORQUESTADOR),
-    )
-    .await?;
+    let mut hecho =
+        docs::agregar_archivos(&ctx.pool, raiz, &ctx.org, lista, &rutas, Some(&prohibidas)).await?;
     let de_chats =
         docs::agregar_de_chats_y_correos(&ctx.pool, raiz, &ctx.org, lista, archivos, correos)
             .await?;

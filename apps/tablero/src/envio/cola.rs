@@ -146,17 +146,55 @@ pub async fn sale_desde(
     if propios.len() < 2 {
         return Ok(Ok(propios.into_iter().next()));
     }
-    let escogido: Option<String> = sqlx::query_scalar(
+    Ok(match escogido(c, fila_id).await? {
+        Some(e) if propios.contains(&e) => Ok(Some(e)),
+        _ => Err("escoja en la lista desde qué número suyo sale («Sale desde»)"),
+    })
+}
+
+/// El «Sale desde» de la lista de esta fila.
+async fn escogido(c: &mut sqlx::SqliteConnection, fila_id: &str) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar(
         "SELECT l.sale_desde FROM lista_filas f JOIN listas l ON l.id = f.lista_id WHERE f.id = ?",
     )
     .bind(fila_id)
     .fetch_optional(&mut *c)
     .await?
-    .flatten();
-    Ok(match escogido {
-        Some(e) if propios.contains(&e) => Ok(Some(e)),
-        _ => Err("escoja en la lista desde qué número suyo sale («Sale desde»)"),
-    })
+    .flatten())
+}
+
+/// Versión 3.8, segunda revisión (n.º 561): desde qué número propio sale el WhatsApp de una fila a `jid`. Si el chat
+/// ya existe y es de uno de sus números, desde ese (un chat sale desde el número que está en él, no desde «Sale
+/// desde»); si es de varios, del escogido en «Sale desde» si es uno de ellos. Si el chat es nuevo, [`sale_desde`]
+/// (solo para el camino «WhatsApp a un número»; el de un chat que había lo resuelve el envío). Correo: `None`.
+async fn desde_de(
+    c: &mut sqlx::SqliteConnection,
+    org: &str,
+    f: &FilaLista,
+    canal: &str,
+    jid: &str,
+) -> Result<std::result::Result<Option<String>, &'static str>> {
+    if canal != "whatsapp" {
+        return Ok(Ok(None));
+    }
+    let duenos: Vec<String> = sqlx::query_scalar(
+        "SELECT numero FROM wa_chat_numeros WHERE organizacion_id = ? AND chat_jid = ? ORDER BY numero",
+    )
+    .bind(org)
+    .bind(jid)
+    .fetch_all(&mut *c)
+    .await?;
+    match duenos.as_slice() {
+        [uno] => Ok(Ok(Some(uno.clone()))),
+        [] if f.camino.as_deref() == Some("whatsapp") => sale_desde(c, org, &f.id).await,
+        [] => Ok(Ok(None)),
+        _ => Ok(match escogido(c, &f.id).await? {
+            Some(e) if duenos.contains(&e) => Ok(Some(e)),
+            _ => {
+                Err("en ese chat están varios de sus números: escoja en «Sale desde» uno de ellos")
+            }
+        }),
+    }
 }
 
 /// Cómo se le muestra al usuario un destino: «+573…» o la dirección de correo.
@@ -297,17 +335,14 @@ pub async fn encolar_lista(pool: &SqlitePool, config: &Config, lista_id: &str) -
                 continue;
             }
         };
-        // N.º 554: a un número nuevo se le escribe desde el número propio que se escogió en la lista.
-        let desde = if f.camino.as_deref() == Some("whatsapp") {
-            match sale_desde(&mut tx, org, &f.id).await? {
-                Ok(d) => d,
-                Err(porque) => {
-                    hecho.fuera.push((f.nombre.clone(), porque.to_string()));
-                    continue;
-                }
+        // N.º 554 y 561: a un chat que ya existe, desde el número que está en él; a uno nuevo, desde el número propio
+        // que se escogió en la lista.
+        let desde = match desde_de(&mut tx, org, &f, canal, &destino).await? {
+            Ok(d) => d,
+            Err(porque) => {
+                hecho.fuera.push((f.nombre.clone(), porque.to_string()));
+                continue;
             }
-        } else {
-            None
         };
         let cuenta_id = if canal == "correo" {
             match cuenta_para(&mut tx, org, &destino).await? {
@@ -619,10 +654,25 @@ pub struct Reales<'a> {
 
 impl Canales for Reales<'_> {
     async fn aviso_whatsapp(&self, jid: &str, desde: Option<&str>) -> Option<String> {
-        // Lo que no se sabe aquí (sin número, varios números) lo dice el envío mismo.
-        let numero = whatsapp::numeros::para_enviar(self.pool, self.org, jid, desde)
-            .await
-            .ok()?;
+        // Lo que no se sabe aquí (sin número, varios números) lo dice el envío mismo. N.º 566: solo se mira, sin
+        // anotar el chat como de un número (eso lo hace el envío, cuando sale).
+        let numero = match desde.map(str::trim).filter(|d| !d.is_empty()) {
+            Some(d) => d.to_string(),
+            None => {
+                let mut duenos = whatsapp::numeros::de_chat(self.pool, self.org, jid)
+                    .await
+                    .ok()?;
+                if duenos.is_empty() {
+                    duenos = numeros_propios(&mut *self.pool.acquire().await.ok()?, self.org)
+                        .await
+                        .ok()?;
+                }
+                match duenos.as_slice() {
+                    [uno] => uno.clone(),
+                    _ => return None,
+                }
+            }
+        };
         let cuentas = whatsapp::numeros::cuentas_de(self.pool, self.org, &numero)
             .await
             .ok()?;
@@ -789,10 +839,10 @@ pub async fn una_vuelta<C: Canales>(
             .bind(&t.fila_id)
             .fetch_optional(pool)
             .await?;
-    // N.º 554: a un número nuevo, desde el mismo número propio con que se puso en la cola.
-    let otro_desde = match &fila {
-        Some(f) if f.camino.as_deref() == Some("whatsapp") => {
-            sale_desde(&mut *pool.acquire().await?, org, &t.fila_id)
+    // N.º 554 y 561: sale desde el mismo número propio con que se puso en la cola (el del chat o el escogido).
+    let otro_desde = match fila.as_ref().map(|f| (f, destino_de(f))) {
+        Some((f, Ok((canal, destino, _)))) if canal == "whatsapp" => {
+            desde_de(&mut *pool.acquire().await?, org, f, canal, &destino)
                 .await?
                 .map_or(true, |d| d != t.desde)
         }

@@ -1446,13 +1446,21 @@ async fn aprobar_lo_visto_y_no_tocar_lo_que_quiza_salio() {
         .execute(&d.pool)
         .await
         .unwrap();
+    // N.º 558: tampoco quitarla, juntarla con otra ni borrar la lista.
     for e in [
         editar_mensaje(&d, &celular, "Otro").await.unwrap_err(),
         enviado_a_mano(&d, &celular).await.unwrap_err(),
         escoger_fila(&d, &celular, false).await.unwrap_err(),
+        quitar_fila(&d, &celular).await.unwrap_err(),
+        juntar_filas(&d, &id, &[aceros.clone(), celular.clone()])
+            .await
+            .unwrap_err(),
+        borrar_lista(&d, &id).await.unwrap_err(),
     ] {
         assert!(e.contains("¿Salió?"), "{e}");
     }
+    let l = ver_lista(&d, &id).await.unwrap();
+    assert!(l.filas.iter().any(|f| f.id == celular) && l.filas.iter().any(|f| f.id == aceros));
     let leer = |_: Pedido| std::future::ready(anyhow::Ok(json!({"mensajes": []})));
     poner_mensaje_base(&d, &id, "Ing.", "Buen día")
         .await
@@ -1462,6 +1470,27 @@ async fn aprobar_lo_visto_y_no_tocar_lo_que_quiza_salio() {
     assert_eq!(
         estado_de(&ver_lista(&d, &id).await.unwrap(), &celular),
         "listo"
+    );
+
+    // N.º 564: respondido «no salió», se pone otra vez en la cola; «ya lo envié a mano» la saca de la cola y deja la
+    // fila enviada, de una vez.
+    sqlx::query("UPDATE envio_cola SET estado = 'fallo' WHERE fila_id = ? AND estado = 'dudoso'")
+        .bind(&celular)
+        .execute(&d.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        super::super::cola::encolar_lista(&d, &id)
+            .await
+            .unwrap()
+            .puestas,
+        1
+    );
+    enviado_a_mano(&d, &celular).await.unwrap();
+    assert_eq!(estado_cola().await, "cancelado");
+    assert_eq!(
+        estado_de(&ver_lista(&d, &id).await.unwrap(), &celular),
+        "enviado"
     );
 }
 
@@ -1540,7 +1569,7 @@ async fn el_orquestador_arma_la_lista_desde_documentos() {
     // La carpeta de datos de BuildDesk (y lo que la tenga adentro) no se acepta.
     let (error, texto) =
         usar(json!({"lista": id, "documentos": [tmp.path().display().to_string()]})).await;
-    assert!(error && texto.contains("datos de BuildDesk"), "{texto}");
+    assert!(error && texto.contains("algo de BuildDesk"), "{texto}");
     let (error, texto) =
         usar(json!({"lista": id, "documentos": [tmp.path().join("listas").display().to_string()]}))
             .await;

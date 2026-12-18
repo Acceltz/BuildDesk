@@ -1062,3 +1062,82 @@ async fn con_dos_numeros_sale_desde_el_escogido() {
     assert!(error.unwrap().contains("número desde el que sale"));
     assert_eq!(p.whatsapps().len(), 2, "no salió desde el de antes");
 }
+
+/// Versión 3.8, segunda revisión (n.º 561 y 566): con dos números propios, un chat que ya existe sale desde el número
+/// que está en él, aunque «Sale desde» diga otro (el chat del camino «chat» y el de un número que ya tenía chat). Y
+/// mirar antes de mandar si el número está conectado no anota un chat nuevo como de ningún número.
+#[tokio::test]
+async fn un_chat_que_ya_existe_sale_desde_su_numero() {
+    let (tmp, pool, config, p) = base().await;
+    let org = config.organizacion.id.clone();
+    for sql in [
+        "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
+         VALUES ('n1', ?1, 'Obra', '573000000091', 'x'), ('n2', ?1, 'Oficina', '573000000092', 'x')",
+        "INSERT INTO wa_chat_numeros (organizacion_id, chat_jid, numero)
+         VALUES (?1, '573000000001@s.whatsapp.net', '573000000091'),
+                (?1, '573000000002@s.whatsapp.net', '573000000091')",
+        "UPDATE listas SET sale_desde = '573000000092' WHERE id = 'l1'",
+    ] {
+        sqlx::query(sql).bind(&org).execute(&pool).await.unwrap();
+    }
+    assert_eq!(
+        encolar_lista(&pool, &config, "l1").await.unwrap().puestas,
+        4
+    );
+    let desdes: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT fila_id, desde FROM envio_cola WHERE canal = 'whatsapp' ORDER BY fila_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let del_chat = Some("573000000091".to_string());
+    assert_eq!(
+        desdes,
+        [
+            ("f1".to_string(), del_chat.clone()),
+            ("f2".to_string(), del_chat.clone())
+        ]
+    );
+    let mut hora = a("2026-12-18T10:00:00");
+    for _ in 0..6 {
+        if p.whatsapps().len() == 2 {
+            break;
+        }
+        let v = una_vuelta(&pool, &config, &p, hora).await.unwrap();
+        hora += Duration::minutes(10);
+        assert!(matches!(v, Vuelta::Salio(_)), "{v:?}");
+    }
+    assert_eq!(
+        p.desdes.lock().unwrap().clone(),
+        [del_chat.clone(), del_chat]
+    );
+
+    // N.º 566: el aviso de antes de mandar solo mira.
+    let carpeta = Carpeta::en(tmp.path()).unwrap();
+    let panel = Panel::default();
+    let reales = Reales {
+        pool: &pool,
+        carpeta: &carpeta,
+        org: &org,
+        panel: &panel,
+    };
+    let nuevo = "573000000044@s.whatsapp.net";
+    for desde in [Some("573000000092"), None] {
+        let _ = reales.aviso_whatsapp(nuevo, desde).await;
+    }
+    sqlx::query("DELETE FROM wa_cuentas WHERE id = 'n1'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        reales.aviso_whatsapp(nuevo, None).await.is_some(),
+        "un solo número, sin conectar"
+    );
+    let anotados: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM wa_chat_numeros WHERE chat_jid = ?")
+            .bind(nuevo)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(anotados, 0);
+}

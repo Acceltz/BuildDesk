@@ -3729,3 +3729,58 @@ conector solo daba el nombre del archivo; los archivos están en `datos\`, que C
 
 556. *Versión 3.8.* **La lista muestra lo que hace el Claude principal con sus documentos.** Mientras la app lee lo
     que pidió, la sección 1 lo dice y «Leer» queda apagado; después muestra cómo le fue la última vez.
+
+557. *Versión 3.8, segunda revisión.* **El orquestador no copia a una lista lo que Claude no lee.** Antes solo se
+    miraba que la ruta no fuera de BuildDesk; pasaban la copia externa de los respaldos (la base entera), la carpeta
+    del conector viejo, `~\.claude` (con sus `tool-results`), `CLAUDE_CONFIG_DIR`, `.ssh` y lo demás de la n.º 473, y
+    el recorrido seguía enlaces y uniones de NTFS. Ahora `asistente::programa::no_se_leen` da esas carpetas como rutas
+    (sale de las mismas listas que las reglas de Claude: `de_buildesk_fuera` y `privado_del_usuario`), y
+    `se_puede_leer` se usa en la ruta que nombra el orquestador y en cada archivo hallado, ya resuelto
+    (`canonicalize`); ningún `*.builddesk`. Las carpetas se recorren con el tipo de cada entrada sin seguir enlaces ni
+    uniones (también desde la pantalla). Prueba con la copia de respaldo, `.claude`, `.ssh`, `CLAUDE_CONFIG_DIR`, un
+    `.builddesk` y una unión de NTFS que lleva a los datos.
+
+558. *Versión 3.8, segunda revisión.* **«Quitar», «Juntar» y «Borrar lista» respetan «¿Salió?».** Con un mensaje que
+    se está enviando o quedó en duda: «Quitar» queda apagado en la pantalla y la base no la quita (la condición va en
+    la misma orden); «Juntar» se niega si cualquiera de las filas está así; borrar la lista se niega si algo de ella
+    está «enviando» o «dudoso» y dice «primero responda ¿Salió?».
+
+559. *Versión 3.8, segunda revisión.* **El tope del PDF lo pone lopdf.** Corrige la nota de la n.º 547: lopdf 0.48 sí
+    deja poner tope. `cargar_pdf` abre con `load_mem_with_options` y `max_decompressed_size` de 64 MB por parte (las
+    de objetos y de referencias; en un PDF de verdad son de pocos MB), y el texto de cada página sale con
+    `extract_text_with_limit` (32 MB). Vale con cualquier compresión: la revisión a mano de antes solo contaba zlib
+    (RunLength y LZW pasaban) y cortaba en el primer «endstream»; se quitó. Sigue el tope de 300.000 objetos. Prueba
+    con un PDF con RunLengthDecode.
+
+560. *Versión 3.8, segunda revisión.* **Un segundo pedido de lectura no se pierde.** Cada pedido es distinto (la hora
+    y un id); la app lee con el pedido que vio y al terminar borra solo ese. Si el orquestador pidió otra vez mientras
+    tanto, queda para la vuelta siguiente.
+
+561. *Versión 3.8, segunda revisión.* **Un chat que ya existe sale desde su número.** Al poner en la cola y al revisar
+    antes de mandar, si el chat ya es de uno de sus números (`wa_chat_numeros`), sale desde ese, no desde «Sale
+    desde»; si es de varios, del escogido si es uno de ellos (si no, esa fila no entra y el aviso lo dice). «Sale
+    desde» queda para los chats nuevos.
+
+562. *Versión 3.8, segunda revisión.* **Tope al copiar documentos a una lista.** El espacio en el disco se mira antes
+    de cada copia (no solo al empezar); una llamada copia como mucho 2 GB en total; y lo que ya está en la lista no se
+    copia otra vez (el mismo nombre y tamaño, o el mismo contenido: la huella solo se saca si hay uno del mismo
+    tamaño). Vale para la pantalla y para el orquestador.
+
+563. *Versión 3.8, segunda revisión.* **Carpetas de red.** Una ruta de red resuelta por Windows
+    (`\\?\UNC\servidor\carpeta`) se muestra y se guarda como `\\servidor\carpeta`, en lo que agrega el orquestador y
+    en la carpeta que Claude puede escribir (`programa::a_la_vista`, una sola para las dos).
+
+564. *Versión 3.8, segunda revisión.* **Corregir el mensaje y «Ya lo envié a mano» de una vez.** La condición de
+    «¿Salió?» va también dentro del mismo `UPDATE` (nada se cuela entre mirar y cambiar). «Ya lo envié a mano» saca de
+    la cola lo que esperaba y deja la fila enviada en una sola transacción.
+
+565. *Versión 3.8, segunda revisión.* **El disparador de la 0037 ya no cancela de más (migración 0039).** Anotar en
+    `whatsapp` un número que ya estaba en los teléfonos de la fila (BuildDesk miró que tiene WhatsApp) no cambia a
+    quién sale, y ya no cancela lo de la cola. Cualquier otro cambio, sí (otro número, cambiar el que había, o que no
+    tiene WhatsApp). La 0039 reemplaza el disparador (la 0037 no se edita). La cola, antes de mandar, igual mira que
+    el destino sea el mismo.
+
+566. *Versión 3.8, segunda revisión.* **Mirar si el número está conectado no anota el chat.** Antes de mandar un
+    WhatsApp la cola mira si el número que lo manda está conectado; eso usaba `para_enviar`, que anotaba un chat nuevo
+    como de ese número aunque el mensaje no saliera. Ahora solo mira (el escogido, el del chat o el único vinculado);
+    el chat se anota cuando el mensaje sale.

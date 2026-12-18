@@ -579,6 +579,7 @@ async fn copiar(
         fecha,
     )
     .await
+    .map(|_| ())
     .map_err(texto)
 }
 
@@ -803,7 +804,7 @@ where
 {
     use tablero::listas::documentos as docs;
     let mut n = 0;
-    for id in docs::lecturas_pedidas(&d.pool, d.org())
+    for (id, pedido) in docs::lecturas_pedidas(&d.pool, d.org())
         .await
         .map_err(texto)?
     {
@@ -827,7 +828,7 @@ where
             ),
             Err(e) => format!("No se pudieron leer los documentos: {e}"),
         };
-        docs::lectura_hecha(&d.pool, &id, &resultado)
+        docs::lectura_hecha(&d.pool, &id, &pedido, &resultado)
             .await
             .map_err(texto)?;
         n += 1;
@@ -1067,12 +1068,25 @@ pub async fn guardar_fila(d: &Datos, lista: &str, fila_id: &str, c: Cambios) -> 
 }
 
 pub async fn quitar_fila(d: &Datos, fila_id: &str) -> R<()> {
-    sqlx::query("DELETE FROM lista_filas WHERE organizacion_id = ? AND id = ?")
-        .bind(d.org())
-        .bind(fila_id)
-        .execute(&d.pool)
-        .await
-        .map_err(texto)?;
+    // N.º 558: con un mensaje que quizá salió, primero «¿Salió?» (también en la misma orden).
+    sin_duda(d, fila_id).await?;
+    let n = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DELETE FROM lista_filas WHERE organizacion_id = ? AND id = ? AND {}",
+        tablero::envio::cola::SIN_DUDA
+    )))
+    .bind(d.org())
+    .bind(fila_id)
+    .execute(&d.pool)
+    .await
+    .map_err(texto)?
+    .rows_affected();
+    if n == 0
+        && tablero::envio::cola::en_duda(&d.pool, fila_id)
+            .await
+            .map_err(texto)?
+    {
+        return Err(tablero::envio::cola::EN_DUDA.into());
+    }
     Ok(())
 }
 
@@ -1080,6 +1094,10 @@ pub async fn quitar_fila(d: &Datos, fila_id: &str) -> R<()> {
 pub async fn juntar_filas(d: &Datos, lista: &str, ids: &[String]) -> R<String> {
     if ids.len() < 2 {
         return Err("Escoja al menos dos filas para juntar.".into());
+    }
+    // N.º 558: ninguna con un mensaje que quizá salió.
+    for id in ids {
+        sin_duda(d, id).await?;
     }
     let todas = filas(d, lista).await?;
     let mut escogidas = ids
@@ -1675,12 +1693,20 @@ pub async fn editar_mensaje(d: &Datos, fila_id: &str, texto_nuevo: &str) -> R<()
     if sin_enlaces(texto_nuevo) != sin_espacios_de_mas(texto_nuevo) {
         return Err("El mensaje no puede llevar enlaces ni direcciones web: quítelos.".into());
     }
-    sqlx::query("UPDATE lista_filas SET mensaje = ?, estado = 'por_revisar' WHERE id = ?")
-        .bind(Some(texto_nuevo.trim()).filter(|t| !t.is_empty()))
-        .bind(fila_id)
-        .execute(&d.pool)
-        .await
-        .map_err(texto)?;
+    // N.º 564: lo de «¿Salió?» también en la misma orden (nada se cuela entre mirar y cambiar).
+    let n = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE lista_filas SET mensaje = ?, estado = 'por_revisar' WHERE id = ? AND {}",
+        tablero::envio::cola::SIN_DUDA
+    )))
+    .bind(Some(texto_nuevo.trim()).filter(|t| !t.is_empty()))
+    .bind(fila_id)
+    .execute(&d.pool)
+    .await
+    .map_err(texto)?
+    .rows_affected();
+    if n == 0 {
+        return Err(tablero::envio::cola::EN_DUDA.into());
+    }
     Ok(())
 }
 
@@ -1762,20 +1788,30 @@ pub async fn enviado_a_mano(d: &Datos, fila_id: &str) -> R<()> {
         return Err("Primero apruebe el mensaje.".into());
     }
     sin_duda(d, fila_id).await?;
-    sqlx::query("UPDATE lista_filas SET estado = 'enviado', enviado = ? WHERE id = ?")
-        .bind(base::ahora())
-        .bind(fila_id)
-        .execute(&d.pool)
-        .await
-        .map_err(texto)?;
-    // Lo que esperaba en la cola ya no sale (se envió a mano).
+    // N.º 564: lo que esperaba en la cola ya no sale (se envió a mano) y la fila queda enviada, de una vez y solo si
+    // nada quedó en duda mientras tanto.
+    let mut tx = d.pool.begin().await.map_err(texto)?;
+    let n = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE lista_filas SET estado = 'enviado', enviado = ? WHERE id = ? AND estado = 'listo' AND {}",
+        tablero::envio::cola::SIN_DUDA
+    )))
+    .bind(base::ahora())
+    .bind(fila_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(texto)?
+    .rows_affected();
+    if n == 0 {
+        return Err(tablero::envio::cola::EN_DUDA.into());
+    }
     sqlx::query(
         "UPDATE envio_cola SET estado = 'cancelado', error = 'Se envió a mano.' WHERE fila_id = ? AND estado = 'en_cola'",
     )
     .bind(fila_id)
-    .execute(&d.pool)
+    .execute(&mut *tx)
     .await
     .map_err(texto)?;
+    tx.commit().await.map_err(texto)?;
     Ok(())
 }
 
@@ -1999,6 +2035,21 @@ pub async fn borrar_lista(d: &Datos, lista: &str) -> R<Borrada> {
 async fn borrar_lista_con(d: &Datos, lista: &str, dir_claude: Option<&Path>) -> R<Borrada> {
     let l = lista_fila(d, lista).await?;
     let _turno = Turno::tomar(&l.id)?;
+    // N.º 558: con un mensaje de la lista que se está enviando o quedó en duda, primero «¿Salió?».
+    let en_duda: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM envio_cola WHERE lista_id = ? AND estado IN ('enviando', 'dudoso'))",
+    )
+    .bind(&l.id)
+    .fetch_one(&d.pool)
+    .await
+    .map_err(texto)?;
+    if en_duda {
+        return Err(
+            "Un mensaje de esta lista se está enviando o quedó en duda: primero responda «¿Salió?» en \
+             Configuración → Envío."
+                .into(),
+        );
+    }
     nucleo::respaldo::antes_de_borrar(&d.pool, &d.carpeta, false)
         .await
         .map_err(|e| format!("{e}; no se borró nada"))?;

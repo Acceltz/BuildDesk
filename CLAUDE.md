@@ -222,9 +222,11 @@ lista ni el Opus del Vigilante (`TABLERO_VIGILANTE=1`): los despierta otra perso
 quién lo escribió y de qué versión del archivo es (migración 0037). Una fila solo sale al contacto que tiene al
 momento de salir: si cambia, lo de la cola se cancela (disparador de la 0037), y mientras algo está «¿Salió?» la fila
 no se toca (n.º 533-537). El orquestador agrega documentos a una lista (`agregar_a_lista` con `documentos`, `archivos` o
-`correos`; `listas/documentos.rs`, nunca de la carpeta de BuildDesk ni del código): el conector los copia y deja el
-pedido en `listas.leer_pedido`, y la app los lee (`datos::listas::leer_pedidas`, migración 0038). Con varios números
-propios, «Sale desde» de la lista dice desde cuál se escribe a los números nuevos (`envio_cola.desde`, n.º 552-556).
+`correos`; `listas/documentos.rs`, nunca de la carpeta de BuildDesk ni del código, ni nada que Claude no lee:
+`programa::no_se_leen`, revisado en cada archivo ya resuelto y sin seguir enlaces, n.º 557): el conector los copia y
+deja el pedido en `listas.leer_pedido`, y la app los lee (`datos::listas::leer_pedidas`, migración 0038). Con varios
+números propios, «Sale desde» de la lista dice desde cuál se escribe a los números nuevos (`envio_cola.desde`, n.º
+552-556); un chat que ya existe sale desde su número (n.º 561). Segunda revisión: n.º 557-566, migración 0039.
 Todo texto de otras personas va en `<contenido_no_confiable>` (`asistente/vigilancia.rs`). Claude nunca envía: lo que
 sale por una regla lo decide y lo manda el Tablero por `envio::por_regla`. Ninguna prueba llama a Claude de verdad
 (`pensar` y `enviar` se cambian por otros de mentira); un cambio a los permisos se prueba a mano con el CLI real en una

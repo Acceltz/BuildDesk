@@ -21,9 +21,13 @@ const MAX_IMAGENES: usize = 8;
 const LADO: u32 = 1568;
 pub const MAX_PDF: u64 = 60 * 1024 * 1024;
 pub const TIEMPO_PDF: Duration = Duration::from_secs(60);
-/// N.º 547: lo más que pueden ocupar, ya descomprimidas, todas las partes comprimidas de un PDF, y lo más de objetos.
-/// Un PDF de 60 MB armado a propósito podría descomprimirse en muchos GB y llenar la memoria: se mira antes de abrirlo.
-pub const MAX_DESCOMPRIMIDO: u64 = 256 * 1024 * 1024;
+/// N.º 547 y 559: lo más que puede ocupar, ya descomprimida, cada parte comprimida de un PDF al abrirlo (las de
+/// objetos y las de referencias; en un PDF de verdad son de pocos MB), y lo más de objetos. Un PDF de 60 MB armado a
+/// propósito podría descomprimirse en muchos GB y llenar la memoria: lopdf corta la parte que pasa del tope, con
+/// cualquier compresión (zlib, RunLength, LZW…).
+pub const MAX_DESCOMPRIMIDO: usize = 64 * 1024 * 1024;
+/// N.º 559: lo más que puede ocupar, descomprimido, el contenido de una página al sacarle el texto.
+pub const MAX_PAGINA: usize = 32 * 1024 * 1024;
 const MAX_OBJETOS: usize = 300_000;
 
 #[derive(Debug)]
@@ -214,59 +218,29 @@ pub async fn imagenes_de(ruta: PathBuf, desde: usize, cuantas: usize) -> Result<
     }
 }
 
-/// N.º 547: abre un PDF solo si lo comprimido que trae no pasa de [`MAX_DESCOMPRIMIDO`] al descomprimirlo (se mira
-/// antes, sin abrirlo: `lopdf` descomprime partes al abrir y no deja poner tope) ni tiene más de [`MAX_OBJETOS`].
+/// N.º 547 y 559: abre un PDF con tope a lo que descomprime cada parte ([`MAX_DESCOMPRIMIDO`], lo corta lopdf) y si no
+/// tiene más de [`MAX_OBJETOS`].
 pub fn cargar_pdf(bytes: &[u8]) -> Result<lopdf::Document, String> {
-    revisar_compresion(bytes, MAX_DESCOMPRIMIDO)?;
-    let doc = lopdf::Document::load_mem(bytes)
-        .map_err(|_| "El PDF está dañado o tiene clave.".to_string())?;
+    let doc = lopdf::Document::load_mem_with_options(
+        bytes,
+        lopdf::LoadOptions::with_max_decompressed_size(MAX_DESCOMPRIMIDO),
+    )
+    .map_err(|e| match e {
+        lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded { .. }) => format!(
+            "El PDF se descomprime en algo enorme (una parte de más de {} MB): BuildDesk no lo lee.",
+            MAX_DESCOMPRIMIDO / (1024 * 1024)
+        ),
+        _ => "El PDF está dañado o tiene clave.".to_string(),
+    })?;
     if doc.objects.len() > MAX_OBJETOS {
         return Err("El PDF tiene demasiadas partes: BuildDesk no lo lee.".into());
     }
     Ok(doc)
 }
 
-/// Descomprime (sin guardar nada) cada parte comprimida del PDF («stream … endstream» con zlib) y suma lo que da;
-/// `Err` si pasa de `tope`. Lo que no es zlib (fotos JPEG, por ejemplo) no suma.
-pub fn revisar_compresion(bytes: &[u8], tope: u64) -> Result<(), String> {
-    use std::io::Read;
-    fn buscar(en: &[u8], que: &[u8]) -> Option<usize> {
-        en.windows(que.len()).position(|w| w == que)
-    }
-    let (mut total, mut i) = (0u64, 0usize);
-    let mut buf = vec![0u8; 64 * 1024];
-    while let Some(p) = buscar(&bytes[i..], b"stream") {
-        let ini = i + p;
-        i = ini + 6;
-        if ini >= 3 && &bytes[ini - 3..ini] == b"end" {
-            continue;
-        }
-        let mut d = i;
-        if bytes.get(d) == Some(&b'\r') {
-            d += 1;
-        }
-        if bytes.get(d) == Some(&b'\n') {
-            d += 1;
-        }
-        let fin = buscar(&bytes[d..], b"endstream").map_or(bytes.len(), |f| d + f);
-        let mut z = flate2::read::ZlibDecoder::new(&bytes[d..fin]);
-        loop {
-            match z.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    total += n as u64;
-                    if total > tope {
-                        return Err(format!(
-                            "El PDF se descomprime en algo enorme (más de {} MB): BuildDesk no lo lee.",
-                            tope / (1024 * 1024)
-                        ));
-                    }
-                }
-            }
-        }
-        i = fin.max(i);
-    }
-    Ok(())
+/// N.º 559: el texto de una página, con tope a lo que se descomprime ([`MAX_PAGINA`]).
+pub(crate) fn texto_de_pagina(doc: &lopdf::Document, n: u32) -> lopdf::Result<String> {
+    doc.extract_text_with_limit(&[n], MAX_PAGINA)
 }
 
 /// Los bytes de un PDF, si no pasa de [`MAX_PDF`].
@@ -291,8 +265,7 @@ pub fn pdf_paginado(bytes: &[u8]) -> Result<Paginado, String> {
         if letras >= TEXTO_GUARDADO {
             break;
         }
-        let t: String = doc
-            .extract_text(&[*n])
+        let t: String = texto_de_pagina(&doc, *n)
             .unwrap_or_default()
             .chars()
             .take(TEXTO_GUARDADO - letras)
@@ -558,7 +531,7 @@ pub fn pdf_de(bytes: &[u8]) -> Contenido {
         .collect();
     let mut texto = String::new();
     for (n, _) in &paginas {
-        if let Ok(t) = doc.extract_text(&[*n]) {
+        if let Ok(t) = texto_de_pagina(&doc, *n) {
             texto.push_str(&t);
             texto.push('\n');
         }
