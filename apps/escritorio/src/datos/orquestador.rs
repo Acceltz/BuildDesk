@@ -524,8 +524,8 @@ pub struct PorCorreo {
 
 /// Los correos que preguntan de qué contrato son, uno por fila (del más nuevo al más viejo), con su cuenta y lo que
 /// Claude propuso para cada uno.
-/// `limite`: cuántos, a lo sumo (el Claude de la esquina pide solo el primero, n.º 657); `None`: hasta 1000.
-pub async fn por_correo(d: &Datos, limite: Option<u32>) -> R<Vec<PorCorreo>> {
+/// Hasta 1000.
+pub async fn por_correo(d: &Datos) -> R<Vec<PorCorreo>> {
     let (pool, org) = (&d.pool, d.org());
     let mut lista: Vec<PorCorreo> = sqlx::query_as(
         "SELECT c.id, c.fecha, LOWER(COALESCE(c.remitente, '')) AS remitente, c.remitente_nombre AS nombre, c.asunto,
@@ -534,10 +534,9 @@ pub async fn por_correo(d: &Datos, limite: Option<u32>) -> R<Vec<PorCorreo>> {
          JOIN claude_correos c ON c.organizacion_id = p.organizacion_id AND c.id = p.objeto_id
          WHERE p.organizacion_id = ? AND p.estado = 'abierta' AND p.tipo = 'contrato_de_correo'
            AND p.objeto_tipo = 'correo'
-         ORDER BY c.fecha DESC LIMIT ?",
+         ORDER BY c.fecha DESC LIMIT 1000",
     )
     .bind(org)
-    .bind(limite.unwrap_or(1000).min(1000))
     .fetch_all(pool)
     .await
     .map_err(|e| e.to_string())?;
@@ -632,7 +631,7 @@ pub fn guardar_modelos(d: &Datos, modelos: nucleo::config::Modelos) -> R<()> {
 /// cuántas). Devuelve (aceptadas, fallidas).
 pub async fn aceptar_todas(d: &Datos) -> R<(usize, usize)> {
     let mut hechas = (0, 0);
-    for c in por_correo(d, None).await? {
+    for c in por_correo(d).await? {
         // Primero el contrato, luego la etiqueta (al aceptar el contrato la pregunta queda respondida).
         for p in c.propuestas {
             match tablero::propuestas::aceptar(&d.pool, d.org(), &p.id).await {
@@ -900,7 +899,7 @@ mod pruebas {
     async fn por_clasificar_por_correo_con_su_cuenta() {
         let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
-        let l = por_correo(&d, None).await.unwrap();
+        let l = por_correo(&d).await.unwrap();
         assert_eq!(
             l.iter()
                 .map(|c| (c.id.as_str(), c.cuenta.as_deref().unwrap()))
@@ -934,7 +933,7 @@ mod pruebas {
         )
         .await
         .unwrap();
-        let l = por_correo(&d, None).await.unwrap();
+        let l = por_correo(&d).await.unwrap();
         assert_eq!(l[0].propuestas.len(), 2);
         // Uno solo.
         assert_eq!(
@@ -943,11 +942,7 @@ mod pruebas {
                 .unwrap(),
             1
         );
-        assert_eq!(por_correo(&d, None).await.unwrap().len(), 2);
-        // La esquina pide solo el primero (n.º 657): el más nuevo.
-        let uno = por_correo(&d, Some(1)).await.unwrap();
-        assert_eq!(uno.len(), 1);
-        assert_eq!(uno[0].id, por_correo(&d, None).await.unwrap()[0].id);
+        assert_eq!(por_correo(&d).await.unwrap().len(), 2);
         assert!(
             contrato_de_correo(&d, "b", Some("C999"), false)
                 .await
@@ -955,12 +950,12 @@ mod pruebas {
         );
         // «Aceptar todas»: el contrato y la etiqueta del de la cotización.
         assert_eq!(aceptar_todas(&d).await.unwrap(), (2, 0));
-        assert_eq!(por_correo(&d, None).await.unwrap().len(), 1);
+        assert_eq!(por_correo(&d).await.unwrap().len(), 1);
         // «y los próximos de esta persona»: queda la regla del remitente.
         contrato_de_correo(&d, "b", Some("C001"), true)
             .await
             .unwrap();
-        assert!(por_correo(&d, None).await.unwrap().is_empty());
+        assert!(por_correo(&d).await.unwrap().is_empty());
         let reglas: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM reglas WHERE tipo = 'remitente' AND valor = 'ing@entidad.example'",
         )

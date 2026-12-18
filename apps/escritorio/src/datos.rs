@@ -150,6 +150,10 @@ pub struct Inicio {
     pub propuestas: usize,
     /// El envío está prendido (paso 4.3d).
     pub envio: bool,
+    /// 0.4.1 (n.º 710, al quitar el Claude de la esquina): tarjetas del orquestador que esperan su «Sí» y mensajes
+    /// «¿Salió?» de la cola de envío, para que sigan a la vista (botón de Claude de arriba y línea «Envío»).
+    pub tarjetas: i64,
+    pub dudosos: i64,
 }
 
 #[derive(Serialize)]
@@ -214,6 +218,26 @@ pub async fn inicio(d: &Datos) -> R<Inicio> {
         preguntas: pendientes::cuantas(&d.pool, d.org()).await.map_err(texto)? as usize,
         propuestas: propuestas(d).await?.len(),
         envio: d.config.envio.prendido,
+        // Solo lee (los contadores corren seguido): las vencidas no cuentan, como en `acciones_pendientes`.
+        tarjetas: sqlx::query_scalar(
+            "SELECT COUNT(*) FROM claude_acciones
+             WHERE organizacion_id = ? AND estado = 'pendiente' AND resuelta IS NULL AND creada >= ?",
+        )
+        .bind(d.org())
+        .bind(
+            (chrono::Utc::now() - chrono::TimeDelta::hours(tablero::acciones::VENCE_HORAS))
+                .to_rfc3339(),
+        )
+        .fetch_one(&d.pool)
+        .await
+        .map_err(texto)?,
+        dudosos: sqlx::query_scalar(
+            "SELECT COUNT(*) FROM envio_cola WHERE organizacion_id = ? AND estado = 'dudoso'",
+        )
+        .bind(d.org())
+        .fetch_one(&d.pool)
+        .await
+        .map_err(texto)?,
     })
 }
 
@@ -1462,6 +1486,37 @@ mod pruebas {
         assert!(i.whatsapp.is_none(), "sin el motor, WhatsApp apagado");
         assert_eq!((i.contratos, i.preguntas), (0, 0));
         assert_eq!(i.ultimo_respaldo, None);
+        assert_eq!((i.tarjetas, i.dudosos), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn inicio_cuenta_las_tarjetas_y_los_que_no_se_sabe_si_salieron() {
+        // 0.4.1 (n.º 710): lo que decía el Claude de la esquina sigue a la vista con estos dos números.
+        let tmp = ::pruebas::carpeta();
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
+        let ahora = chrono::Utc::now().to_rfc3339();
+        for (id, creada) in [("a1", ahora.as_str()), ("a2", "2026-01-01T00:00:00Z")] {
+            sqlx::query(
+                "INSERT INTO claude_acciones (id, organizacion_id, tipo, datos, descripcion, creada)
+                 VALUES (?, ?, 'etiqueta_crear', '{}', 'Crear una etiqueta.', ?)",
+            )
+            .bind(id)
+            .bind(d.org())
+            .bind(creada)
+            .execute(&d.pool)
+            .await
+            .unwrap();
+        }
+        d.sql("INSERT INTO listas (id, organizacion_id, nombre, para_que, etiqueta_id, modelo, columnas, caminos, creada)
+                 VALUES ('l1', ?1, 'Cotizar', 'Precio', 'e', 'cotizacion', '[]', '[\"existente\"]', 'x');
+               INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, estado, creada)
+                 VALUES ('f1', ?1, 'l1', 'Proveedor', 'listo', 'x');
+               INSERT INTO envio_cola (id, organizacion_id, lista_id, fila_id, canal, destino, texto, estado, creado)
+                 VALUES ('v1', ?1, 'l1', 'f1', 'whatsapp', '573000000201@s.whatsapp.net', 'Hola', 'dudoso', 'x'),
+                        ('v2', ?1, 'l1', 'f1', 'whatsapp', '573000000201@s.whatsapp.net', 'Hola', 'en_cola', 'x')")
+            .await;
+        let i = inicio(&d).await.unwrap();
+        assert_eq!((i.tarjetas, i.dudosos), (1, 1), "la vieja ya venció");
     }
 
     #[tokio::test]

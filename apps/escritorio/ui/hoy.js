@@ -198,14 +198,13 @@ async function copiarBorradorHoy(p) {
 }
 
 // Lo que pide atención, junto en una tabla. Lo mismo que antes, con el diseño del prototipo.
-async function verHoy() {
+async function verHoy({ suave } = {}) {
   const [h, i, propuestas, deClaude] = await Promise.all([
     pedir("hoy_tabla"),
     estado.inicio || pedir("inicio"),
     pedir("propuestas").catch(() => []),
     pedir("claude_pendientes").catch(() => []),
   ]);
-  estado.hoyDatos = { h, propuestas, deClaude, cuando: Date.now() }; // n.º 657: la esquina (marco.js) los usa si son recientes
   estado.equipo = await pedir("equipo");
   await cargarNumeros();
   if (estado.vista !== "hoy") return; // el usuario ya se fue a otra sección
@@ -261,6 +260,10 @@ async function verHoy() {
     </div>`;
   if (estado.vista !== "hoy") return; // mientras se leía la base, el usuario se fue a otra sección
   const v = $("vista");
+  // 0.4.1 (n.º 711): llegó algo y Hoy se vería igual: no se repinta.
+  const firma = JSON.stringify([html, todas, h.a_cargo]);
+  if (suave && f.firma === firma && $("h-tabla")) return;
+  f.firma = firma;
   f.escogida = $("h-tabla")?.querySelector("tr.sel")?.dataset.clave; // n.º 654: al repintar (llegó algo) sigue escogida
   v.innerHTML = html;
   const tabla = { todas, conResp: h.a_cargo.length > 0 || todas.some((r) => r.resp) };

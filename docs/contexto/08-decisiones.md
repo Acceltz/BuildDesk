@@ -4682,3 +4682,46 @@ el usuario decidió (3.1-3.5 y 3.7 del informe). Sin migración.
     despierta a quien ya espera: con el equipo cargado, un turno que llegaba tarde esperaba para siempre. Ahora usa un
     `Semaphore` que empieza en 0 y la prueba da un permiso por turno en marcha; un permiso dado antes de tiempo no se
     pierde.
+
+### Versión 0.4.1: sin el Claude de la esquina, menú sin desplazarse y pantalla más liviana
+
+710. *Versión 0.4.1, pedido del usuario.* **Se quita el Claude de la esquina y el menú de la izquierda ya no se
+    desplaza.** El usuario: «la barra izquierda sigue desplazandose y se ve muy llena, quitemos esa barra de claude que
+    te pedí incluir». Reemplaza las n.º 614, 615, 616, 652, 657 y 661 (la esquina) y actualiza la 617 (el menú). Lo que
+    decía la esquina sigue a la vista en otro lado, nada queda solo en ella: los cambios que esperan su «Sí» son un
+    número rojo en «Continuar en Claude» (arriba; `inicio.tarjetas`, las acciones pendientes de las últimas 24 horas,
+    las mismas que vencen); los mensajes «¿Salió?» salen en la línea «Envío» del pie del menú, en rojo, y un clic lleva
+    a Sistema › Envío (`inicio.dudosos`); Por revisar sigue en el número de Hoy y su píldora; lo de hoy es Hoy mismo.
+    Ctrl K sigue en la barra de arriba. Se van con ella su tarjeta, `mensajeEsquina`, `programarEsquina` y sus relojes,
+    el observador que la llamaba al cambiar los contadores, la estrella animada y su CSS, `estado.hoyDatos` y el
+    `limite` de `clasificar_por_correo` (solo la esquina lo usaba). El menú: las secciones que andan van arriba y las
+    siete «En construcción» quedan juntas en un grupo plegable (`#nav-pronto`), cerrado al abrir BuildDesk y abierto
+    solo cuando la sección escogida es una de ellas. Probado por CDP: a 1366×720 (la ventana maximizada en una
+    pantalla de 1366×768) y a 1920×1000 el menú y `.nav-lista` caben sin barra (`scrollHeight` igual a
+    `clientHeight`: 720/720 y 516/516; 1000/1000 y 796/796), también con el grupo abierto.
+
+711. *Versión 0.4.1, pedido del usuario.* **La pantalla ya no trabaja cuando nadie la usa.** Medido en la 0.4.0
+    instalada: la pantalla (WebView2) gastaba casi un núcleo entero en reposo. Con `Performance.getMetrics` por CDP,
+    60 s quieta, la versión de antes (f8cc84a) hacía unas 55 recolocaciones de la página por segundo (LayoutCount
+    3291-4729 por minuto) en cualquier sección: TaskDuration 5,1-6,9 s por minuto (8-11 % de un núcleo). Las causas:
+    la rayita de carga de arriba, escondida con `opacity:0`, seguía moviéndose (`left` animado sin fin obliga a
+    recolocar la página en cada cuadro), y la estrella de la esquina giraba y brillaba sin parar. Ahora la rayita solo
+    se mueve mientras se ve (`.carga.on::after`) y con `transform`, que no recoloca nada. Además: con la ventana
+    minimizada «datos nuevos» no repinta (se junta y se pinta al volver, `visibilitychange`); Hoy y WhatsApp se
+    repintan «suave» (si lo que llegó no cambia lo que se ve no se toca la pantalla, y del chat abierto solo se
+    vuelven a pintar los mensajes si cambiaron, `refrescarMensajes`); el Vigilante de abajo (cada 2,5 s) y los
+    contadores solo escriben si cambió el texto (`ponerTexto`). Rust no cambia: el servicio manda «datos nuevos» solo
+    cuando trajo algo (`terminada` y `trajo_algo`). Medido igual antes (f8cc84a) y después, con datos inventados, 60 s
+    por caso; «+ datos» es con un «datos nuevos» cada 2 s (`TaskDuration` en s por minuto, % de un núcleo, LayoutCount):
+
+    | Dónde | Antes | Después |
+    |---|---|---|
+    | Hoy | 6,87 s · 11,5 % · 4729 | 0,04 s · 0,06 % · 0 |
+    | Hoy + datos | 5,97 s · 10,0 % · 3330 | 0,41 s · 0,7 % · 29 |
+    | Correo | 5,69 s · 9,5 % · 3291 | 0,03 s · 0,06 % · 0 |
+    | Correo + datos | 5,46 s · 9,1 % · 3291 | 0,13 s · 0,2 % · 0 |
+    | WhatsApp con un chat abierto | 5,08 s · 8,5 % · 3291 | 0,05 s · 0,08 % · 0 |
+    | WhatsApp + datos | 5,97 s · 9,9 % · 3495 | 0,30 s · 0,5 % · 29 |
+
+    Probado además por CDP: con «datos nuevos» y nada distinto, la lista de chats no se repinta; con un nombre de chat
+    cambiado en la base, sí, y el chat abierto sigue abierto.

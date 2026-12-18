@@ -127,12 +127,17 @@ El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de 
 - **Hoy y Contratos** (`ui/hoy.js`, `ui/contratos.js`, `ui/hoy.css`; van entre marco.js y app.js): Hoy es la tabla
   de pendientes (comando `hoy_tabla`, `src/datos/hoy.rs`), con Por revisar y Avisos a obra en píldoras; Contratos ›
   Registro sale de `registro_contratos` (`src/datos/registro.rs`) y cada fila abre su ficha en el panel `cajon`.
-- **El Claude de la esquina** (`mensajeEsquina`) arma su mensaje con lo que ya hay (las filas de Hoy, `filasHoy`) y
-  **nunca llama a Claude**; `programarEsquina()` lo pone al día a lo sumo cada 30 s, `programarEsquina(true)` enseguida.
+- **Sin Claude en el menú** (n.º 710, pedido del usuario): lo que decía el Claude de la esquina está en su sitio:
+  Por revisar en Hoy (número en el menú), las tarjetas que esperan el «Sí» en «Continuar en Claude» (número rojo,
+  `inicio.tarjetas`) y «¿Salió?» en la línea «Envío» (`inicio.dudosos`). Ctrl K sigue en la barra de arriba.
 - **El texto de otras personas** va siempre con `textContent` o `esc()`, nunca en `innerHTML` sin escapar.
 - **Un plazo se escribe con `restanPlazo(habiles, vence)`** (marco.js) en Hoy, Correo y la ficha del contrato (n.º 658).
-- **El menú no se desplaza** (pedido del usuario): solo `.nav-lista` (las secciones) se desplaza si la ventana es baja;
-  el pie (estados y Sistema) y la esquina quedan siempre a la vista.
+- **El menú no se desplaza** (pedido del usuario, n.º 710): cabe entero, sin barra, desde 1366×768. Las siete
+  secciones «En construcción» van en un grupo plegable al final (`#nav-pronto`, plegado al abrir; se abre solo si
+  la sección abierta es una de ellas); el pie (estados y Sistema) queda siempre a la vista.
+- **En reposo la pantalla no trabaja** (n.º 711): nada se anima sin fin si no se ve (la rayita `.carga` solo con
+  `.on`, y con `transform`, no `left`); un reloj o «datos nuevos» escribe solo lo que cambió (`ponerTexto`, Hoy y
+  WhatsApp con `{ suave: true }`) y nada se repinta con la ventana minimizada. Se mide con `Performance.getMetrics` por CDP.
 - **Correo** (`ui/correo.js`, comando `bandeja`): vistas de arriba, niveles P1-P4 con casillas y cuentas por contrato;
   su «Contrato» es el mismo filtro de arriba (`ponerContrato`).
 - **Sistema** (`ui/sistema.js`, la Configuración de antes) son 9 pestañas (`PESTANAS_SISTEMA`) que juntan las 12

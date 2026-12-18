@@ -217,7 +217,7 @@ function editorEtiquetas(caja, tipo, id, texto, alCambiar, hecho) {
 
 const vistas = { hoy: verHoy, correo: (...a) => verCorreo(...a), whatsapp: verWhatsapp, buscar: verBuscar, resumen: verResumen, contratos: verContratos, preguntas: verPreguntas, propuestas: verPropuestas, claude: (...a) => verClaude(...a) }; // verClaude: claude.js; verCorreo: correo.js; las de Sistema: sistema.js
 // Versión 0.4.0: el menú por secciones con sus pestañas internas, la barra de arriba (filtro «Contrato», paleta Ctrl K,
-// «Crear» y «Continuar en Claude») y el Claude de la esquina están en marco.js, y también `ir`.
+// «Crear» y «Continuar en Claude») están en marco.js, y también `ir`.
 construirMarco();
 
 const subtitulo = (t) => ($("subtitulo").textContent = t || "");
@@ -234,19 +234,25 @@ $("ayuda").addEventListener("click", () => verAtajos());
 
 // Abajo a la izquierda: cómo están el correo, WhatsApp y el envío. También los contadores del menú.
 const fasesCortas = { conectado: ["ok", "Conectado"], qr: ["medio", "Falta vincular"], desconectado: ["medio", "Reconectando"], desvinculado: ["mal", "Desvinculado"], reemplazado: ["mal", "Abierto en otro programa"], arrancando: ["azul", "Arrancando"], apagado: ["", "Apagado"] };
+// 0.4.1 (n.º 711): se escribe en la pantalla solo lo que cambió. Escribir lo mismo también cuesta: el navegador
+// recalcula estilos y el espejo de los contadores (marco.js) se vuelve a disparar.
+function ponerTexto(el, texto) {
+  if (el && el.textContent !== String(texto)) el.textContent = texto;
+}
 function linea(id, punto, texto, titulo) {
   const el = $(id);
-  el.querySelector(".punto").className = `punto ${punto}`;
-  el.lastElementChild.textContent = texto;
-  el.title = titulo || texto;
+  const p = el.querySelector(".punto");
+  if (p.className !== `punto ${punto}`) p.className = `punto ${punto}`;
+  ponerTexto(el.lastElementChild, texto);
+  if (el.title !== (titulo || texto)) el.title = titulo || texto;
 }
 async function pintarEstado() {
   const i = await pedir("inicio");
   estado.inicio = i;
   estado.cuentas = i.cuentas;
   estado.envio = i.envio;
-  $("b-propuestas").textContent = i.propuestas || "";
-  $("b-preguntas").textContent = i.preguntas || "";
+  ponerTexto($("b-propuestas"), i.propuestas || "");
+  ponerTexto($("b-preguntas"), i.preguntas || "");
   const malas = i.cuentas.filter((c) => c.estado === "error");
   const ultima = i.cuentas.map((c) => c.ultima_sincronizacion).filter(Boolean).sort().pop();
   if (!i.cuentas.length) linea("est-correo", "", "Sin cuentas");
@@ -259,15 +265,20 @@ async function pintarEstado() {
     const [punto, texto] = numeros.length ? fasesCortas[peor] || ["", peor || "—"] : ["medio", "Sin número"];
     linea("est-wa", punto, texto, numeros.map((m) => `${m.nombre}: ${(fasesMotor[m.fase] || ["", m.fase])[1]}`).join("\n") || "Agregue un número en Sistema › Cuentas › WhatsApp");
   }
-  linea("est-envio", i.envio ? "azul" : "", i.envio ? "Prendido" : "Apagado", i.envio ? "BuildDesk puede enviar en su nombre" : "No sale nada de BuildDesk (Sistema › Envío)");
+  // 0.4.1 (n.º 710): lo que decía el Claude de abajo a la izquierda (ya no está) sigue a la vista: las tarjetas que esperan su «Sí» en
+  // «Continuar en Claude» y los mensajes «¿Salió?» en la línea «Envío» (un clic lleva a Sistema › Envío).
+  ponerTexto($("b-tarjetas"), i.tarjetas || "");
+  $("b-tarjetas").title = i.tarjetas ? `${i.tarjetas} cambio(s) esperan su «Sí» en la conversación con Claude` : "";
+  if (i.dudosos) linea("est-envio", "mal", `${i.dudosos} ¿Salió?`, "No se sabe si salieron: dígalo en Sistema › Envío");
+  else linea("est-envio", i.envio ? "azul" : "", i.envio ? "Prendido" : "Apagado", i.envio ? "BuildDesk puede enviar en su nombre" : "No sale nada de BuildDesk (Sistema › Envío)");
   window.pintarSalud?.(); // vida.js: si el servicio se cayó, nada dice «Conectado»
-  programarEsquina(); // marco.js: el Claude de la esquina se pone al día con los contadores
 }
 const alDia = () => pintarEstado().catch(() => {});
 // Paso 4.5b: con un número desvinculado, la línea de WhatsApp lleva a arreglarlo.
 $("est-wa").addEventListener("click", () => {
   if (malos().length) irSistema("whatsapp");
 });
+$("est-envio").addEventListener("click", () => estado.inicio?.dudosos && irSistema("envio"));
 setInterval(alDia, 60000);
 
 // Atajos de teclado. Ctrl+número cambia de sección; en las listas, flechas (o J/K) y Enter.
@@ -384,18 +395,19 @@ tauri.event.listen("abrir-chat", ({ payload }) => {
 // minuto) se juntan en uno, y entre uno y otro hay un respiro para que la pantalla no se trabe.
 const llegados = new Set();
 let repintando = false;
-tauri.event.listen("datos-nuevos", async ({ payload }) => {
-  llegados.add(payload);
-  if (repintando) return;
+// 0.4.1 (n.º 711): con la ventana minimizada no se repinta nada (se junta y se pinta al volver), y el repintado de
+// Hoy y de WhatsApp es «suave»: si lo que llegó no cambia lo que se ve, no se toca la pantalla.
+async function alLlegar() {
+  if (repintando || document.visibilityState !== "visible") return;
   repintando = true;
   try {
-    while (llegados.size) {
+    while (llegados.size && document.visibilityState === "visible") {
       const de = new Set(llegados);
       llegados.clear();
       await alDia();
       if (!ocupado()) {
-        if (estado.vista === "hoy") await verHoy().catch(() => {});
-        else if (estado.vista === "whatsapp" && (de.has("whatsapp") || de.has("borrador"))) await verWhatsapp().catch(() => {});
+        if (estado.vista === "hoy") await verHoy({ suave: true }).catch(() => {});
+        else if (estado.vista === "whatsapp" && (de.has("whatsapp") || de.has("borrador"))) await verWhatsapp({ suave: true }).catch(() => {});
         else if (estado.vista === "propuestas" && de.has("borrador")) await verPropuestas().catch(() => {});
       }
       await new Promise((r) => setTimeout(r, 2000));
@@ -403,7 +415,12 @@ tauri.event.listen("datos-nuevos", async ({ payload }) => {
   } finally {
     repintando = false;
   }
+}
+tauri.event.listen("datos-nuevos", ({ payload }) => {
+  llegados.add(payload);
+  alLlegar();
 });
+document.addEventListener("visibilitychange", alLlegar);
 
 // ------------------------------------------------------------------ hoy
 
@@ -642,7 +659,7 @@ function formularioCorreo(f) {
 // contrato. Los personales y los sin decidir no tienen contrato y salen siempre (n.º 674).
 const deContrato = (c) => !estado.whatsapp.contrato || c.marca !== "trabajo" || c.contrato === estado.whatsapp.contrato;
 
-async function verWhatsapp() {
+async function verWhatsapp({ suave } = {}) {
   const w = estado.whatsapp;
   const i = estado.inicio || (await pedir("inicio"));
   if (estado.vista !== "whatsapp") return; // versión 3.6: el usuario ya se fue a otra sección
@@ -688,7 +705,7 @@ async function verWhatsapp() {
   subtitulo(`${lista.length} chat(s)${w.marca ? " " + { trabajo: "de trabajo", personal: "personales", sin_decidir: "sin decidir", propuestos: "propuestos como de trabajo" }[w.marca] : ""}`);
   const bajado = document.querySelector("#w-grilla .mlist")?.scrollTop || 0; // al llegar algo, la lista no salta arriba
   const marcas = [["trabajo", `Trabajo (${cuantos("trabajo", r.trabajo)})`], ["personal", `Personales (${cuantos("personal", r.personales)})`], ["sin_decidir", `Sin decidir (${cuantos("sin_decidir", r.sin_decidir)})`], ["propuestos", "Propuestos"], ["", "Todos"]];
-  $("vista").innerHTML = `
+  const html = `
     <div class="mail dos" id="w-grilla">
       <div class="mlist">
         <div class="chatcab">
@@ -707,6 +724,16 @@ async function verWhatsapp() {
       </div>
       <div id="w-panel">${vacio("whatsapp", "Escoja un chat", "Todos los chats se guardan; los de trabajo bajan solos sus fotos y archivos, los demás solo si usted los pide.")}</div>
     </div>`;
+  // 0.4.1 (n.º 711): llegó algo y la lista y la cabecera del chat abierto se verían igual: no se repinta nada; del
+  // chat abierto solo se vuelven a pintar los mensajes, y solo si cambiaron.
+  const abierto = lista.find((x) => x.id === w.sel);
+  const firma = html + JSON.stringify(abierto || null);
+  if (suave && w.firma === firma && $("w-grilla")) {
+    if (abierto && $("w-conv")) await refrescarMensajes(abierto);
+    return;
+  }
+  w.firma = firma;
+  $("vista").innerHTML = html;
   document.querySelectorAll(".seg button").forEach((x) =>
     x.addEventListener("click", () => {
       w.marca = x.dataset.marca;
@@ -844,6 +871,7 @@ async function abrirChat(c) {
     estado.whatsapp.hasta = null;
     const mensajes = await pedir("mensajes", { chat_id: c.id, hasta });
     await pintarMensajes(mensajes, c);
+    estado.whatsapp.firmaMensajes = hasta ? null : JSON.stringify(mensajes);
     if (hasta) {
       $("w-conv").insertAdjacentHTML("beforeend", `<div class="barra small muted">Hasta aquí, el mensaje que encontró el buscador. <button class="btn sm" id="w-ultimo">Ver lo más nuevo</button></div>`);
       $("w-ultimo").addEventListener("click", () => abrirChat(c));
@@ -852,6 +880,15 @@ async function abrirChat(c) {
   } catch (e) {
     $("w-conv").innerHTML = `<div class="error">${esc(e)}</div>`;
   }
+}
+
+// 0.4.1 (n.º 711): los mensajes del chat abierto, de nuevo solo si cambiaron (llegó algo a otro chat: nada que hacer).
+async function refrescarMensajes(c) {
+  const mensajes = await pedir("mensajes", { chat_id: c.id, hasta: null });
+  const firma = JSON.stringify(mensajes);
+  if (firma === estado.whatsapp.firmaMensajes || !$("w-conv") || estado.whatsapp.sel !== c.id) return;
+  await pintarMensajes(mensajes, c);
+  estado.whatsapp.firmaMensajes = firma;
 }
 
 // ---------------------------------------------------------------- Claude junto al chat (paso 4.4)

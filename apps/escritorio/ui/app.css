@@ -58,6 +58,13 @@ nav{background:var(--side);color:var(--side-text);display:flex;flex-direction:co
 .badge{min-width:20px;padding:0 6px;border-radius:10px;font-size:11px;font-weight:700;text-align:center;background:rgba(255,255,255,.16);color:#E4E7EC;line-height:18px}
 .badge.fuerte{background:#B42318;color:#fff}
 .badge:empty{display:none}
+.cuenta-roja{margin-left:6px;min-width:18px;padding:0 5px;border-radius:9px;background:#E5484D;color:#fff;font-size:11px;font-weight:700;line-height:17px;text-align:center} .cuenta-roja:empty{display:none}
+/* 0.4.1 (n.º 710): las siete secciones «En construcción» en un grupo plegable al final del menú, plegado al abrir. */
+.nav-pronto{flex:none;display:flex;flex-direction:column;gap:2px}
+.nav-pronto>summary{list-style:none;cursor:pointer}
+.nav-pronto>summary::-webkit-details-marker{display:none}
+.nav-pronto>summary::after{content:"›";margin-left:auto;transition:transform .15s} .nav-pronto[open]>summary::after{transform:rotate(90deg)}
+.nav-pronto[open]>summary{margin-bottom:2px}
 .navpie{margin-top:6px;padding:8px 0 0;display:flex;flex-direction:column;gap:3px;border-top:1px solid var(--side-line);flex:none}
 .navpie .estado-linea{padding:0 12px}
 .navpie .nav-item{margin-top:2px}
@@ -100,8 +107,11 @@ header{display:flex;align-items:center;gap:10px;padding:0 18px;background:var(--
 .subtabs .n:empty{display:none}
 .carga{position:absolute;left:0;right:0;top:55px;height:2px;overflow:hidden;opacity:0;transition:opacity .15s;z-index:5;pointer-events:none}
 .carga.on{opacity:1}
-.carga::after{content:"";position:absolute;top:0;bottom:0;width:30%;background:var(--accent);animation:carga 1s ease-in-out infinite}
-@keyframes carga{from{left:-30%}to{left:100%}}
+/* 0.4.1 (n.º 711): la rayita solo se mueve mientras se ve (escondida seguía moviéndose y la pantalla se redibujaba sin
+   parar), y con transform, que no obliga a volver a acomodar la página. */
+.carga::after{content:"";position:absolute;top:0;bottom:0;left:0;width:30%;background:var(--accent);transform:translateX(-100%)}
+.carga.on::after{animation:carga 1s ease-in-out infinite}
+@keyframes carga{from{transform:translateX(-100%)}to{transform:translateX(334%)}}
 .grow{flex:1}
 .vista{flex:1;overflow:auto;padding:16px 24px 40px;display:flex;flex-direction:column;min-height:0}
 .vista:has(.mail){overflow:hidden;padding:16px}
@@ -368,34 +378,10 @@ tr.clic{cursor:pointer} tr.clic:hover td{background:var(--hover)}
 .construccion p{margin:0}
 .construccion-ico{width:44px;height:44px;border-radius:12px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center}
 .construccion-ico .ico{width:22px;height:22px}
-/* El Claude de la esquina (del prototipo: claudeSide, orb y rayos) */
-.esquina{flex:none;height:220px;margin:8px 0 2px;padding:10px 10px 8px;border-radius:12px;background:linear-gradient(160deg,rgba(217,119,87,.20),rgba(255,255,255,.04));border:1px solid rgba(232,163,131,.35);cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:42px 68px 54px 16px;row-gap:6px;overflow:hidden}
-.esquina:hover{background:linear-gradient(160deg,rgba(217,119,87,.30),rgba(255,255,255,.06))}
-.esq-arriba{display:flex;align-items:center;gap:10px;min-width:0}
-.esq-saludo{font:600 15px/1.2 Georgia,"Times New Roman",serif;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.esq-dice{overflow-wrap:anywhere;font-size:12.5px;line-height:1.38;color:#E8D5CB;margin:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:rgba(232,163,131,.5) transparent}
-.esq-dice .cur{display:inline-block;width:2px;height:13px;background:#E8A383;margin-left:2px;vertical-align:-2px;animation:parpadeo 1s steps(2) infinite}
-@keyframes parpadeo{50%{opacity:0}}
-.esq-botones{display:flex;flex-wrap:wrap;align-content:flex-start;gap:5px;overflow:hidden}
-.esq-botones button{font-size:12px;line-height:1.2;border:1px solid rgba(232,163,131,.6);background:rgba(255,255,255,.08);color:#fff;border-radius:999px;padding:3px 9px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.esq-botones button:hover{background:rgba(255,255,255,.18)} .esq-botones button:disabled{opacity:.5}
-.esq-preguntar{font-size:11px;color:#C9B3A7;display:flex;align-items:center;gap:6px;white-space:nowrap;border:0;background:none;padding:0;text-align:left}
-.esq-preguntar:hover{color:#fff}
-.esq-cuenta{margin-left:auto}
-.esq-cuenta:not(:empty){background:#E5484D;color:#fff;border-radius:9px;padding:0 6px;font-weight:700}
-.orb{width:40px;height:40px;flex:none;position:relative;perspective:340px}
-.orb .spin{position:absolute;inset:0;transform-style:preserve-3d;animation:orbGira 5.5s cubic-bezier(.45,.05,.55,.95) infinite,orbTiembla .26s steps(2) infinite}
-.orb .lay{position:absolute;inset:0}
-.orb .lay svg{width:100%;height:100%;display:block}
-.orb .glow{position:absolute;inset:-8px;border-radius:50%;background:radial-gradient(circle,rgba(217,119,87,.38) 0%,rgba(217,119,87,0) 68%);animation:orbBrilla 2.8s ease-in-out infinite}
-@keyframes orbGira{0%{transform:rotateX(14deg) rotateY(0) rotateZ(0)}35%{transform:rotateX(-18deg) rotateY(160deg) rotateZ(25deg)}60%{transform:rotateX(10deg) rotateY(250deg) rotateZ(-12deg)}100%{transform:rotateX(14deg) rotateY(360deg) rotateZ(0)}}
-@keyframes orbTiembla{0%{translate:0 0}50%{translate:.6px -.5px}100%{translate:-.5px .5px}}
-@keyframes orbBrilla{0%,100%{opacity:.55;transform:scale(.9)}50%{opacity:1;transform:scale(1.08)}}
-@media (max-height:860px){.esquina{height:190px;grid-template-rows:38px 52px 50px 16px;margin-top:6px} .orb{width:34px;height:34px}}
-@media (max-width:1000px){.esquina{height:auto;grid-template-rows:auto;padding:6px;background:none;border-color:transparent;justify-items:center} .esq-saludo,.esq-dice,.esq-botones,.esq-preguntar,.navpie .estado-linea{display:none} .esq-arriba{justify-content:center}}
+@media (max-width:1000px){.navpie .estado-linea{display:none} .nav-pronto>summary::after{display:none}}
 /* La barra de arriba en ventanas angostas: lo largo se acorta, nada se sale. */
 @media (max-width:1400px){.buscador kbd{display:none}}
 @media (max-width:1250px){.filtro-contrato .rotulo{display:none} #seguir-claude .largo{display:none}}
 body.con-barra .filtro-contrato .rotulo,body.con-barra #seguir-claude .largo{display:none}
-/* «Reducir movimiento» de Windows: nada se mueve solo (la estrella, el cursor, la rayita de carga). */
-@media (prefers-reduced-motion: reduce){.orb .spin,.orb .glow,.esq-dice .cur,.carga::after,.carga-puntos i{animation:none}.drawer,.toast{transition:none}}
+/* «Reducir movimiento» de Windows: nada se mueve solo (la rayita de carga). */
+@media (prefers-reduced-motion: reduce){.carga::after,.carga-puntos i{animation:none}.drawer,.toast{transition:none}}

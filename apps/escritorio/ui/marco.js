@@ -2,8 +2,6 @@
 // - El menú lateral por secciones, cada una con sus pestañas internas (subrayadas, arriba de la vista).
 // - La barra de arriba: el filtro «Contrato», el buscador que abre la paleta (Ctrl K), «Crear» y «Continuar en Claude».
 // - La paleta: ir a una sección o pestaña, buscar en correos y chats, hacer algo o preguntarle a Claude (orquestador).
-// - El Claude de la esquina de abajo a la izquierda: un saludo y un mensaje armado con datos de BuildDesk (nunca llama
-//   a Claude ni gasta nada), con botones cuando es una pregunta.
 // Va ANTES de app.js: aquí solo se declara; app.js llama a construirMarco() donde antes armaba el menú. Usa lo de
 // app.js ($, esc, ico, I, estado, vistas, pedir, aviso, fallo, cargarContratos, cerrarCajon…) solo cuando se llama.
 //
@@ -74,36 +72,21 @@ function construirMarco() {
   const atajo = (s) => (SECCIONES_ATAJO.includes(s.id) ? ` (Ctrl+${SECCIONES_ATAJO.indexOf(s.id) + 1})` : s.id === "sistema" ? " (Ctrl+,)" : s.construccion ? " (en construcción)" : "");
   const boton = (s) =>
     `<button class="nav-item ${s.construccion ? "pronto" : ""}" data-seccion="${s.id}" title="${esc(s.nombre + atajo(s))}">${ico(s.icono)}<span class="nombre">${esc(s.nombre)}</span>${s.contador ? `<span class="badge ${s.fuerte ? "fuerte" : ""}" id="${s.contador}"></span>` : ""}</button>`;
-  // Pedido del usuario (0.4.0): el menú no se desplaza. Solo la lista de secciones, en medio, se desplaza si la
-  // ventana es muy baja; el pie (estados y Sistema) y el Claude de la esquina quedan siempre a la vista abajo.
+  // Pedido del usuario (0.4.0 y 0.4.1, n.º 710): el menú no se desplaza. Las secciones que funcionan arriba; las siete
+  // «En construcción» en un grupo plegable, plegado al abrir; el pie (estados y Sistema) siempre a la vista.
   $("nav").innerHTML = `
     <div class="brand"><i>B</i><span>BuildDesk<small>Correo y WhatsApp de obra</small></span></div>
-    <div class="nav-lista">${SECCIONES.filter((s) => s.id !== "sistema").map(boton).join("")}</div>
+    <div class="nav-lista">${SECCIONES.filter((s) => s.id !== "sistema" && !s.construccion).map(boton).join("")}
+      <details class="nav-pronto" id="nav-pronto"><summary class="nav-item pronto" title="Las secciones que todavía están en construcción">${ico("mas")}<span class="nombre">En construcción</span></summary>${SECCIONES.filter((s) => s.construccion).map(boton).join("")}</details></div>
     <div class="navpie" id="pie">
       <div class="estado-linea" id="est-correo"><span class="punto"></span><span>Correo</span><span></span></div>
       <div class="estado-linea" id="est-wa"><span class="punto"></span><span>WhatsApp</span><span></span></div>
       <div class="estado-linea" id="est-envio"><span class="punto"></span><span>Envío</span><span></span></div>
       ${boton(SECCIONES.find((s) => s.id === "sistema"))}
-    </div>
-    <div class="esquina" id="esquina" title="Preguntar a Claude (Ctrl K)">
-      <div class="esq-arriba">${estrella()}<div class="esq-saludo" id="esq-saludo">${esc(saludoHora())}</div></div>
-      <div class="esq-dice" id="esq-dice" aria-live="polite"></div>
-      <div class="esq-botones" id="esq-botones"></div>
-      <button class="esq-preguntar" id="esq-preguntar">Preguntar a Claude · Ctrl K<span class="esq-cuenta" id="esq-cuenta"></span></button>
     </div>`;
   document.querySelectorAll(".nav-item[data-seccion]").forEach((b) => b.addEventListener("click", () => irSeccion(b.dataset.seccion)));
-  $("esquina").addEventListener("click", (e) => !e.target.closest("button") && abrirPaleta(""));
-  $("esq-preguntar").addEventListener("click", () => abrirPaleta(""));
   // Las pestañas internas llevan el mismo número que su sección (por revisar, propuestas): se copia al cambiar.
-  const espejo = new MutationObserver((cambios) => {
-    copiarContadores();
-    // N.º 657: solo si el número cambió (cada vuelta de los contadores lo vuelve a escribir igual).
-    const preguntas = $("b-preguntas").textContent;
-    if (preguntas !== esquina.preguntas) {
-      esquina.preguntas = preguntas;
-      programarEsquina(true);
-    }
-  });
+  const espejo = new MutationObserver(copiarContadores);
   for (const s of SECCIONES) if (s.contador) espejo.observe($(s.contador), { childList: true, characterData: true, subtree: true });
 
   $("filtro-contrato").addEventListener("change", (e) => ponerContrato(e.target.value));
@@ -118,30 +101,6 @@ function construirMarco() {
   });
   document.addEventListener("click", (e) => !e.target.closest("#crear") && $("crear").classList.remove("abierto"));
   armarPaleta();
-}
-
-// Del prototipo: la estrella propia (12 rayos de largo distinto, puntas redondeadas; no es el logo de Anthropic), en
-// capas que giran. Con «reducir movimiento» de Windows se queda quieta (app.css).
-function rayos(color) {
-  let p = "";
-  for (let i = 0; i < 12; i++) {
-    const a = i * 30 + (i % 2 ? 8 : 0);
-    const largo = i % 3 === 0 ? 44 : i % 3 === 1 ? 36 : 40;
-    const ancho = i % 2 ? 7 : 8.5;
-    p += `<rect x="${50 - ancho / 2}" y="${50 - largo}" width="${ancho}" height="${largo}" rx="${ancho / 2}" fill="${color}" transform="rotate(${a} 50 50)"/>`;
-  }
-  return `<svg viewBox="0 0 100 100" aria-hidden="true">${p}<circle cx="50" cy="50" r="7" fill="${color}"/></svg>`;
-}
-function estrella(capas = 7) {
-  const tonos = ["#B85A35", "#C4693D", "#CC7450", "#D47F5C", "#DA8A68", "#E09774", "#E6A383"];
-  const capa = (i) => `<div class="lay" style="transform:translateZ(${((i - (capas - 1) / 2) * 2.2).toFixed(1)}px)">${rayos(tonos[Math.round((i * (tonos.length - 1)) / Math.max(1, capas - 1))])}</div>`;
-  return `<div class="orb"><div class="glow"></div><div class="spin">${Array.from({ length: capas }, (_, i) => capa(i)).join("")}</div></div>`;
-}
-
-// Sin nombre de persona (regla del usuario): solo la hora.
-function saludoHora() {
-  const h = new Date().getHours();
-  return h < 5 || h >= 19 ? "Buenas noches" : h < 12 ? "Buenos días" : "Buenas tardes";
 }
 
 // ------------------------------------------------------------------ ir a una vista
@@ -169,6 +128,7 @@ async function ir(vista) {
   if (s) marco.ultima[s.id] = vista;
   marco.recientes = [vista, ...marco.recientes.filter((v) => v !== vista)].slice(0, 6);
   document.querySelectorAll(".nav-item[data-seccion]").forEach((b) => b.classList.toggle("on", b.dataset.seccion === s?.id));
+  if (s?.construccion && $("nav-pronto")) $("nav-pronto").open = true; // la sección abierta se ve en el menú
   document.querySelector(".nav-lista .nav-item.on")?.scrollIntoView({ block: "nearest" }); // ventana baja: que se vea dónde está
   $("titulo").textContent = s ? s.nombre : VISTAS_SUELTAS[vista] || "";
   pintarPestanas(s, vista);
@@ -472,183 +432,6 @@ async function preguntarDesdePaleta(texto) {
   const charla = (f.charlas.principal ||= { mensajes: [], pensando: false });
   aLaCola(charla, texto, (t, ultima) => preguntarFijaUna("principal", charla, t, ultima, pantalla)); // claude.js
   repintarFija();
-}
-
-// ------------------------------------------------------------------ el Claude de la esquina
-
-// El mensaje sale de datos de BuildDesk y nunca llama a Claude. Lo primero que haya, en este orden: tarjetas de acción
-// que esperan su «Sí», correos de «Por revisar» (¿de qué contrato es?), mensajes «¿Salió?» de la cola de envío, y si
-// no hay nada, lo de hoy. Se pone al día con lo mismo que los contadores (pintarEstado en app.js), sin reloj propio.
-const esquina = { texto: "", botones: [], reloj: null, escribiendo: false, corriendo: false, otra: false, espera: null, cuando: 0, ultima: 0, preguntas: null };
-const sinMovimiento = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-// N.º 657: los contadores llaman esto en cada vuelta (cada 2 o 3 segundos con un grupo activo) y en cada sección. La
-// esquina se pone al día a lo sumo una vez cada 30 segundos; `ya`: enseguida (un clic en la esquina, algo contestado,
-// el número de Por revisar cambió). Si ya hay una puesta al día más pronto, se deja esa.
-const ESQUINA_CADA = 30000;
-function programarEsquina(ya) {
-  const ahora = Date.now();
-  const cuando = ahora + (ya ? 300 : Math.max(300, esquina.ultima + ESQUINA_CADA - ahora));
-  if (esquina.espera && esquina.cuando <= cuando) return;
-  clearTimeout(esquina.espera);
-  esquina.cuando = cuando;
-  esquina.espera = setTimeout(() => {
-    esquina.espera = null;
-    pintarEsquina();
-  }, cuando - ahora);
-}
-
-async function pintarEsquina() {
-  if (esquina.corriendo) return void (esquina.otra = true);
-  esquina.corriendo = true;
-  esquina.ultima = Date.now();
-  try {
-    do {
-      esquina.otra = false;
-      const m = await mensajeEsquina();
-      if (!$("esquina")) return;
-      $("esq-saludo").textContent = saludoHora();
-      $("esq-cuenta").textContent = m.cuenta || "";
-      $("esq-cuenta").title = m.cuenta ? `${m.cuenta} cosa(s) esperan su respuesta` : "";
-      escribirEsquina(m.texto, m.botones || []);
-    } while (esquina.otra);
-  } catch (e) {
-    console.warn("esquina:", e);
-  } finally {
-    esquina.corriendo = false;
-  }
-}
-
-async function mensajeEsquina() {
-  const acciones = await pedir("acciones_pendientes").catch(() => []);
-  // N.º 657: de Por revisar basta el primero; el número es el de la sección (lo trae `inicio`).
-  const sinClasificar = estado.inicio?.preguntas ? await pedir("clasificar_por_correo", { limite: 1 }).catch(() => []) : [];
-  const cola = await pedir("cola_vista").catch(() => null);
-  const dudosos = cola?.dudosos || [];
-  const cuenta = acciones.length + (estado.inicio?.preguntas || 0) + dudosos.length;
-  if (acciones.length) {
-    const n = acciones.length;
-    return {
-      cuenta,
-      texto: `Espero su permiso para ${n === 1 ? "un cambio" : `${n} cambios`} en BuildDesk. Nada se hace sin su «Sí».`,
-      botones: [{ texto: n === 1 ? "Ver la tarjeta" : "Ver las tarjetas", hacer: verTarjetas }],
-    };
-  }
-  if (sinClasificar.length) {
-    const c = sinClasificar[0];
-    const quien = c.nombre || c.remitente || "alguien";
-    const sugeridos = c.propuestas.filter((p) => p.tipo === "contrato" && estado.contratos.some((k) => k.codigo === p.valor)).map((p) => p.valor);
-    const opciones = sugeridos.length ? [...new Set(sugeridos)] : estado.contratos.length <= 3 ? estado.contratos.map((k) => k.codigo) : [];
-    const contestar = (codigo) => async () => {
-      try {
-        await pedir("clasificar_contrato", { id: c.id, codigo, aprender: false }); // lo mismo que Por revisar
-        aviso(codigo ? `Listo: ese correo quedó en ${codigo}.` : "Listo: ese correo queda sin contrato.");
-      } catch (e) {
-        return fallo(e); // n.º 661: los botones vuelven igual (pintarBotonesEsquina pone la esquina al día)
-      }
-      if (estado.vista === "preguntas") verPreguntas();
-      alDia();
-    };
-    return {
-      cuenta,
-      texto: `Llegó un correo de ${quien}: «${c.asunto || "sin asunto"}». ¿De qué contrato es?${sugeridos.length ? " Le sugiero:" : ""}`,
-      botones: [
-        ...opciones.slice(0, 3).map((k) => ({ texto: k, titulo: `Poner ${k} a este correo`, hacer: contestar(k) })),
-        { texto: "Ninguno", titulo: "No es de un contrato", hacer: contestar(null) },
-        { texto: opciones.length ? "Otro…" : "Escoger…", titulo: "Abrir Hoy › Por revisar", hacer: () => ir("preguntas") },
-      ],
-    };
-  }
-  if (dudosos.length) {
-    const l = dudosos[0];
-    const responder = (comando, listo) => async () => {
-      try {
-        await pedir(comando, { id: l.id }); // lo mismo que Sistema › Envío
-        aviso(listo);
-      } catch (e) {
-        fallo(e);
-      }
-      alDia();
-    };
-    return {
-      cuenta,
-      texto: `¿Salió el mensaje para ${l.nombre || "sin nombre"} (lista «${l.lista}»)? BuildDesk se cerró mientras salía. Mírelo en el chat o en Enviados.`,
-      botones: [
-        { texto: "Sí salió", hacer: responder("cola_marcar_enviado", "Listo: quedó como enviado.") },
-        { texto: "No salió", titulo: "Vuelve a la cola y sale otra vez en su turno", hacer: responder("cola_volver", "Volvió a la cola (al final).") },
-      ],
-    };
-  }
-  // Lo mismo que cuenta Hoy en «Todo» (hoy.js, filasHoy), de todos los contratos: urgente es lo vencido, lo de hoy o P1.
-  // N.º 657: si Hoy los trajo hace menos de 30 segundos (por ejemplo, el usuario está en Hoy), se usan esos.
-  const d = estado.hoyDatos && Date.now() - estado.hoyDatos.cuando < ESQUINA_CADA ? estado.hoyDatos : null;
-  const [h, propuestas, deClaude] = d
-    ? [d.h, d.propuestas, d.deClaude]
-    : await Promise.all([pedir("hoy_tabla").catch(() => null), pedir("propuestas").catch(() => []), pedir("claude_pendientes").catch(() => [])]);
-  if (!h) return { cuenta, texto: "" };
-  const filas = filasHoy(h, propuestas, deClaude);
-  const n = filas.length;
-  const urgentes = filas.filter((r) => (r.habiles != null && r.habiles <= 0) || r.prio === "P1").length;
-  if (!n) return { cuenta, texto: "Nada pendiente para hoy. Si necesita algo, pregúnteme con Ctrl K." };
-  return {
-    cuenta,
-    texto: `Hay ${n === 1 ? "una cosa" : `${n} cosas`} para hoy${urgentes ? `, ${urgentes === 1 ? "una urgente" : `${urgentes} urgentes`}` : ""}. ¿Empezamos por ahí?`,
-    botones: estado.vista === "hoy" ? [] : [{ texto: "Ver Hoy", hacer: () => ir("hoy") }],
-  };
-}
-
-async function verTarjetas() {
-  await seguirEnClaude();
-  $("cf-acciones")?.scrollIntoView({ block: "end" });
-}
-
-// El texto «se escribe» una sola vez, cuando cambia; si es el mismo, se queda quieto. Es texto (textContent): los
-// nombres y asuntos los escribió otra persona.
-function escribirEsquina(texto, botones) {
-  esquina.botones = botones;
-  const dice = $("esq-dice");
-  if (texto === esquina.texto) {
-    if (!esquina.escribiendo) pintarBotonesEsquina();
-    return;
-  }
-  esquina.texto = texto;
-  clearTimeout(esquina.reloj);
-  $("esq-botones").innerHTML = "";
-  if (sinMovimiento() || !texto) {
-    esquina.escribiendo = false;
-    dice.textContent = texto;
-    return pintarBotonesEsquina();
-  }
-  esquina.escribiendo = true;
-  let i = 0;
-  const paso = () => {
-    i += 2;
-    if (i >= texto.length) {
-      esquina.escribiendo = false;
-      dice.textContent = texto;
-      return pintarBotonesEsquina();
-    }
-    dice.textContent = texto.slice(0, i);
-    dice.insertAdjacentHTML("beforeend", '<span class="cur"></span>');
-    esquina.reloj = setTimeout(paso, 22);
-  };
-  paso();
-}
-
-function pintarBotonesEsquina() {
-  const caja = $("esq-botones");
-  caja.innerHTML = esquina.botones.map((b, n) => `<button data-esq="${n}" title="${esc(b.titulo || b.texto)}">${esc(b.texto)}</button>`).join("");
-  caja.querySelectorAll("[data-esq]").forEach((b) =>
-    b.addEventListener("click", (e) => {
-      e.stopPropagation();
-      caja.querySelectorAll("button").forEach((x) => (x.disabled = true));
-      // N.º 661: salga bien o mal, la esquina se pone al día enseguida (y sus botones vuelven a servir).
-      Promise.resolve()
-        .then(() => esquina.botones[b.dataset.esq]?.hacer())
-        .catch(fallo)
-        .finally(() => programarEsquina(true));
-    })
-  );
 }
 
 // Lo que falta para un plazo, con el color del prototipo; el mismo texto en Hoy, Correo y la ficha del contrato

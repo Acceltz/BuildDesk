@@ -252,37 +252,30 @@ fn todo_ir_lleva_a_una_vista_que_existe() {
     }
 }
 
-/// Versión 0.4.0: el Claude de la esquina muestra asuntos y nombres que escribió otra persona: el mensaje va con
-/// `textContent` (nunca como HTML) y los botones con `esc()`. Y nunca llama a Claude: arma el mensaje con lo que ya
-/// hay en BuildDesk.
+/// 0.4.1 (n.º 710, pedido del usuario): sin el Claude de la esquina; lo que mostraba sigue a la vista (Hoy › Por
+/// revisar, las tarjetas en «Continuar en Claude», «¿Salió?» en la línea «Envío»). Las secciones «En construcción» van
+/// en un grupo plegable al final del menú.
 #[test]
-fn el_claude_de_la_esquina_escapa_y_no_llama_a_claude() {
-    let js = ui("marco.js");
-    let funcion = |nombre: &str| {
-        let i = js.find(nombre).unwrap_or_else(|| panic!("falta {nombre}"));
-        &js[i..i + js[i..].find("\n}\n").unwrap()]
-    };
-    let escribir = funcion("function escribirEsquina(");
-    assert!(escribir.contains("dice.textContent = texto"));
-    assert!(!escribir.contains("innerHTML = texto") && !escribir.contains("${texto"));
-    let botones = funcion("function pintarBotonesEsquina(");
-    assert!(botones.contains("${esc(b.texto)}") && botones.contains("${esc(b.titulo || b.texto)}"));
-    let mensaje = funcion("async function mensajeEsquina(");
-    // Los comandos que despiertan a Claude (`claude_pendientes`, que solo lee la base como Hoy, sí se puede).
-    for comando in [
-        "claude_preguntar",
-        "claude_otra",
-        "claude_de_chat",
-        "clasificar_con_claude",
-        "orquestador_",
-        "agente_escribir",
-        "actualizar_resumen",
-    ] {
-        assert!(
-            !mensaje.contains(&format!("pedir(\"{comando}")),
-            "la esquina no llama a Claude ({comando}…)"
-        );
+fn sin_la_esquina_y_lo_suyo_sigue_a_la_vista() {
+    let todo: String = [
+        "marco.js",
+        "app.js",
+        "acciones.js",
+        "hoy.js",
+        "app.css",
+        "index.html",
+    ]
+    .iter()
+    .map(|a| ui(a))
+    .collect();
+    for viejo in ["esquina", "Esquina", "esq-", "hoyDatos"] {
+        assert!(!todo.contains(viejo), "queda «{viejo}»");
     }
+    let app = ui("app.js");
+    assert!(app.contains("ponerTexto($(\"b-tarjetas\"), i.tarjetas"));
+    assert!(app.contains("${i.dudosos} ¿Salió?"));
+    assert!(ui("index.html").contains("id=\"b-tarjetas\""));
+    assert!(ui("marco.js").contains("<details class=\"nav-pronto\" id=\"nav-pronto\">"));
 }
 
 /// Versión 0.4.0: Hoy (hoy.js) y Contratos (contratos.js) van entre marco.js y app.js (solo declaran: app.js pone
@@ -489,16 +482,6 @@ fn lo_arreglado_en_la_revision_de_la_040_sigue_arreglado() {
         }
     }
     assert!(flechas.is_empty(), "dice «Sistema →»: {flechas:#?}");
-    // N.º 657: la esquina se pone al día a lo sumo cada 30 segundos (salvo `ya`) y de Por revisar trae solo uno.
-    let programar = cuerpo(&marco, "function programarEsquina(");
-    assert!(programar.contains("ESQUINA_CADA") && programar.contains("esquina.ultima"));
-    assert!(marco.contains("const ESQUINA_CADA = 30000;"));
-    assert!(
-        cuerpo(&marco, "async function pintarEsquina(").contains("esquina.ultima = Date.now()")
-    );
-    let mensaje = cuerpo(&marco, "async function mensajeEsquina(");
-    assert!(mensaje.contains("pedir(\"clasificar_por_correo\", { limite: 1 })"));
-    assert!(mensaje.contains("estado.hoyDatos"));
     // N.º 658: un solo texto para lo que falta de un plazo (Hoy, Correo y la ficha) y una sola pastilla del lado.
     for (archivo, viejo) in [
         ("hoy.js", "function restanHabiles"),
@@ -521,9 +504,4 @@ fn lo_arreglado_en_la_revision_de_la_040_sigue_arreglado() {
     assert!(cuerpo(&marco, "function destinos(").contains("vistas[v] === verEnConstruccion"));
     let paleta = cuerpo(&marco, "function pintarPaleta(");
     assert!(paleta.contains("vaPrimero") && paleta.contains("grupo: \"En construcción\""));
-    // N.º 661: salga bien o mal lo de un botón de la esquina, la esquina se pone al día (y sus botones vuelven).
-    assert!(
-        cuerpo(&marco, "function pintarBotonesEsquina(")
-            .contains(".finally(() => programarEsquina(true))")
-    );
 }

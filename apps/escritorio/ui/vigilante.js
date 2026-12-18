@@ -13,13 +13,17 @@ $("pie").insertAdjacentHTML(
 );
 
 // La línea de la barra: «Vigilante: atento (N etiquetas)», «ninguna etiqueta prendida», «leyendo…» o «escribiendo…».
-async function pintarVigilante() {
+async function pintarVigilante(soloSiCambio) {
   let b;
   try {
     b = await pedir("vigilante_barra");
   } catch {
     return;
   }
+  // 0.4.1 (n.º 711): cada 2,5 s; si nada cambió, no se toca la pantalla.
+  const firma = JSON.stringify(b);
+  if (soloSiCambio && firma === pintarVigilante.firma) return;
+  pintarVigilante.firma = firma;
   const caja = $("est-vigilante");
   const texto = $("vigi-texto");
   const sw = $("vigi-sw");
@@ -66,7 +70,7 @@ $("vigi-sw").addEventListener("change", async (ev) => {
 });
 pintarVigilante();
 // Solo lee la base (no gasta consultas a Claude).
-setInterval(() => document.visibilityState === "visible" && pintarVigilante(), 2500);
+setInterval(() => document.visibilityState === "visible" && pintarVigilante(true), 2500);
 
 // Configuración → Claude: el interruptor general, el aviso de Windows y lo que hace.
 async function cardVigilante(caja) {
