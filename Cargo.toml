@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/nucleo", "crates/correo", "crates/whatsapp", "apps/tablero", "apps/escritorio", "crates/pruebas"]
+members = ["crates/nucleo", "crates/correo", "crates/whatsapp", "apps/tablero", "apps/escritorio", "crates/pruebas", "apps/instalar"]
 # Copias de librerías de afuera con algún cambio (no son parte del Tablero: no se revisan con fmt ni clippy).
 exclude = ["vendor"]
 
@@ -85,6 +85,8 @@ argon2 = "0.6.0"
 # --- fin 0.4.2 clave
 # 0.4.2 actualizar (paso 4.9): la firma de las versiones que BuildDesk se baja de GitHub (Ed25519, solo verificar).
 ed25519-dalek = { version = "2.2", default-features = false, features = ["std", "fast"] }
+# 0.4.3 instalador: el ícono y el manifiesto de BuildDesk-instalar.exe (ya la usaba tauri-build por dentro).
+embed-resource = "3.0.12"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

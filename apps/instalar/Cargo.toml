@@ -1,0 +1,27 @@
+[package]
+name = "instalar"
+description = "BuildDesk-instalar.exe: instala BuildDesk para el usuario de Windows (sin administrador) y lo desinstala sin borrar sus datos"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "BuildDesk-instalar"
+path = "src/main.rs"
+
+[build-dependencies]
+# El ícono de BuildDesk y el manifiesto (sin pedir administrador; los cuadros de Windows modernos) dentro del .exe.
+embed-resource.workspace = true
+
+[dependencies]
+# Dónde quedan los datos: la misma regla de la app (`nucleo::carpeta::ruta_de_datos`).
+nucleo.workspace = true
+# Los programas vienen en el zip de la versión, pegado al final del instalador (`tools/publicar.py`).
+zip.workspace = true
+windows = { workspace = true, features = ["Win32_UI_Controls", "Win32_System_Com_Urlmon"] }
+
+[dev-dependencies]
+pruebas.workspace = true
+
+[lints]
+workspace = true

@@ -4,7 +4,8 @@
 //!
 //! whisper.cpp va dentro del programa (librería whisper-rs, en un hilo aparte de poca prioridad); lo único de afuera
 //! es el modelo, que no viene en el repositorio (pesa 574 MB): `instalar.cmd` lo copia a `whisper\` junto al
-//! programa. Si no está, no se transcribe nada y Sistema lo dice. Las notas de voz de WhatsApp (Ogg Opus) se
+//! programa y, desde la 0.4.3, si no está ahí la app lo baja sola a `datos\whisper` ([`ubicar`]). Si no está, no se
+//! transcribe nada (los audios esperan) y Sistema lo dice. Las notas de voz de WhatsApp (Ogg Opus) se
 //! decodifican aquí mismo con librerías de Rust ([`opus_a_muestras`]).
 
 use std::future::Future;
@@ -69,13 +70,23 @@ pub struct Whisper {
     pub modelo: PathBuf,
 }
 
-/// `whisper\` junto al programa (o la carpeta de `TABLERO_WHISPER`). `None`: el modelo no está.
-pub fn ubicar() -> Option<Whisper> {
-    let carpeta = match std::env::var_os(VARIABLE) {
-        Some(c) => PathBuf::from(c),
-        None => std::env::current_exe().ok()?.parent()?.join("whisper"),
-    };
-    en(&carpeta)
+/// La carpeta de `TABLERO_WHISPER` si viene; si no, `whisper\` junto al programa (la de `instalar.cmd` y las copias de
+/// antes) y, si ahí no está, `datos\whisper` (0.4.3 instalador: adonde lo baja la app sola, [`carpeta_bajada`]).
+/// `None`: el modelo no está.
+pub fn ubicar(datos: &Path) -> Option<Whisper> {
+    if let Some(c) = std::env::var_os(VARIABLE) {
+        return en(Path::new(&c));
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().and_then(|p| en(&p.join("whisper"))))
+        .or_else(|| en(&carpeta_bajada(datos)))
+}
+
+/// 0.4.3 instalador: adonde baja la app el modelo (`datos\whisper`): en la carpeta de datos, para que actualizar o
+/// desinstalar el programa no lo borre.
+pub fn carpeta_bajada(datos: &Path) -> PathBuf {
+    datos.join("whisper")
 }
 
 /// El modelo en esa carpeta: [`MODELO`] si está, si no otro archivo `ggml-*.bin` (para probar con otro).
@@ -125,7 +136,9 @@ impl Turno {
             return;
         }
         self.mirado = Some(Instant::now());
-        let Some(w) = ubicar() else { return };
+        let Some(w) = ubicar(carpeta.raiz()) else {
+            return;
+        };
         let (pool, carpeta, org) = (pool.clone(), carpeta.clone(), org.to_string());
         let (parar, en_curso) = (self.parar.clone(), self.en_curso.clone());
         self.tarea = Some(tokio::spawn(async move {
@@ -589,7 +602,11 @@ mod pruebas {
     #[test]
     #[ignore = "usa el modelo de Whisper del PC; se corre a mano"]
     fn whisper_de_verdad() {
-        let w = ubicar().expect("falta TABLERO_WHISPER con el modelo");
+        assert!(
+            std::env::var_os(VARIABLE).is_some(),
+            "falta TABLERO_WHISPER"
+        );
+        let w = ubicar(Path::new("")).expect("falta TABLERO_WHISPER con el modelo");
         let audio = std::env::var_os("TABLERO_AUDIO_PRUEBA").expect("falta TABLERO_AUDIO_PRUEBA");
         let inicio = Instant::now();
         let motor = Motor::cargar(&w.modelo, Arc::default()).unwrap();
@@ -627,6 +644,20 @@ mod pruebas {
         std::fs::write(tmp.path().join("ggml-base.bin"), b"").unwrap();
         std::fs::write(tmp.path().join(MODELO), b"").unwrap();
         assert!(en(tmp.path()).unwrap().modelo.ends_with(MODELO));
+    }
+
+    /// 0.4.3 instalador: sin el modelo junto al programa, se usa el que la app bajó a `datos\whisper`.
+    #[test]
+    fn sin_modelo_al_lado_se_usa_el_bajado_a_datos() {
+        if std::env::var_os(VARIABLE).is_some() {
+            return; // probando a mano con otro modelo
+        }
+        let tmp = ::pruebas::carpeta();
+        assert!(ubicar(tmp.path()).is_none());
+        let dir = carpeta_bajada(tmp.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(MODELO), b"").unwrap();
+        assert_eq!(ubicar(tmp.path()).unwrap().modelo, dir.join(MODELO));
     }
 
     async fn base_con_audios(tmp: &Path) -> (SqlitePool, Carpeta) {
