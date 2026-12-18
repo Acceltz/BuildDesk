@@ -249,8 +249,9 @@ pub async fn remitentes_con_nombre(
     Ok(suyos)
 }
 
-/// Minúsculas y sin tildes (como `remove_diacritics` del buscador, para el español).
-fn plano(t: &str) -> String {
+/// Minúsculas y sin tildes (como `remove_diacritics` del buscador, para el español). También para comparar nombres
+/// (las acciones del orquestador, n.º 594).
+pub fn plano(t: &str) -> String {
     t.to_lowercase()
         .chars()
         .map(|c| match c {

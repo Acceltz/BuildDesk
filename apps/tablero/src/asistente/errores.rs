@@ -15,6 +15,8 @@ pub enum Tipo {
     SinInternet,
     NoEntendida,
     Tardo,
+    /// N.º 596: la conversación ya no le cabe a Claude («prompt is too long»).
+    MuyLarga,
     /// Claude dijo que no pudo, sin decir algo que se reconozca.
     NoPudo,
     /// No es un error de Claude (un texto de BuildDesk): se muestra tal cual.
@@ -45,6 +47,9 @@ impl Tipo {
             }
             Tipo::Tardo => {
                 "Claude se demoró demasiado y se canceló; intente otra vez. Si se repite, pida algo más corto."
+            }
+            Tipo::MuyLarga => {
+                "La conversación ya es muy larga para Claude. Use «Archivar y empezar otra»."
             }
             Tipo::NoPudo => "Claude no pudo contestar esta vez; intente otra vez en un rato.",
             Tipo::Otro => return None,
@@ -105,6 +110,19 @@ pub fn tipo(detalle: &str) -> Tipo {
         "could not resolve",
     ]) {
         Tipo::SinInternet
+    } else if hay(&[
+        "prompt is too long",
+        "prompt too long",
+        "input is too long",
+        "context window",
+        "context length",
+        "context_length_exceeded",
+        "maximum context",
+        "conversation is too long",
+        "conversation too long",
+        "too many tokens",
+    ]) {
+        Tipo::MuyLarga
     } else if hay(&["tardó demasiado", "timed out", "timeout"]) {
         Tipo::Tardo
     } else if hay(&[
@@ -213,6 +231,15 @@ mod pruebas {
             (
                 "missing field `resumen` at line 1 column 2",
                 Tipo::NoEntendida,
+            ),
+            ("Claude no pudo: Prompt is too long", Tipo::MuyLarga),
+            (
+                "Claude no pudo: API Error: 400 input length and `max_tokens` exceed context limit; the context window is 200000",
+                Tipo::MuyLarga,
+            ),
+            (
+                "Claude Code no contestó bien: This conversation is too long to continue",
+                Tipo::MuyLarga,
             ),
             ("Claude no pudo: algo raro", Tipo::NoPudo),
             ("se detuvo", Tipo::Otro),

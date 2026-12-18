@@ -163,11 +163,17 @@ pub async fn responder(d: &Datos, id: &str, si: bool) -> R<Accion> {
         return Err("Esa acción ya se respondió o venció.".into());
     }
     let datos = datos_de(&f)?;
-    // Lo que decía la tarjeta queda guardado tal cual (para «Hecho por Claude»).
-    let descripcion = describir(d, &f.tipo, &datos)
-        .await
-        .map(|x| x.descripcion)
-        .unwrap_or_else(|e| format!("({e})"));
+    // Lo que decía la tarjeta queda guardado tal cual (para «Hecho por Claude»). N.º 592: la de borrar un chat o un
+    // correo nunca guarda su nombre ni su asunto, sea cual sea la respuesta («Sí», «No», si falla o si se corta).
+    let que = cadena(&datos, "que").unwrap_or_default();
+    let descripcion = if f.tipo == "borrar" && matches!(que, "chat" | "correo") {
+        format!("Borrar un {que} de BuildDesk.")
+    } else {
+        describir(d, &f.tipo, &datos)
+            .await
+            .map(|x| x.descripcion)
+            .unwrap_or_else(|e| format!("({e})"))
+    };
     let ahora = nucleo::base::ahora();
     if !si {
         tomar(
@@ -184,16 +190,13 @@ pub async fn responder(d: &Datos, id: &str, si: bool) -> R<Accion> {
     // Se toma primero (dos clics seguidos: solo uno la hace); queda «pendiente» con `resuelta` mientras se hace.
     tomar(d, id, "pendiente", &ahora, &descripcion, None).await?;
     let (estado, resultado, deshacer) = match ejecutar(d, &f.tipo, &datos).await {
-        Ok((r, x)) => ("hecha", r, x.map(|v| v.to_string())),
+        Ok((r, Some(mut x))) => {
+            // N.º 593: cómo quedó, para que «Deshacer» no pise lo que el usuario cambie después.
+            x["despues"] = foto(d, &f.tipo, &x).await.unwrap_or(Value::Null);
+            ("hecha", r, Some(x.to_string()))
+        }
+        Ok((r, None)) => ("hecha", r, None),
         Err(e) => ("fallo", format!("No se pudo: {e}"), None),
-    };
-    // Lo borrado no deja su nombre (ni el del chat ni el asunto) en «Hecho por Claude».
-    let que = cadena(&datos, "que").unwrap_or_default();
-    let descripcion = if f.tipo == "borrar" && estado == "hecha" && matches!(que, "chat" | "correo")
-    {
-        format!("Borrar un {que} de BuildDesk.")
-    } else {
-        descripcion
     };
     sqlx::query(
         "UPDATE claude_acciones SET estado = ?, resultado = ?, deshacer = ?, descripcion = ?, avisada = 0
@@ -238,12 +241,15 @@ async fn tomar(
     Ok(())
 }
 
-/// «Sí a todas»: las pendientes, en el orden en que Claude las pidió. Cada una por su lado (si una falla, las demás
-/// siguen).
-pub async fn responder_todas(d: &Datos) -> R<Vec<Accion>> {
+/// «Sí a todas»: las tarjetas que el usuario tenía en la pantalla (`ids`, en ese orden), nunca una que llegó
+/// después (n.º 588). Cada una por su lado (si una falla, las demás siguen).
+pub async fn responder_todas(d: &Datos, ids: &[String]) -> R<Vec<Accion>> {
     let mut hechas = Vec::new();
-    for a in pendientes(d).await? {
-        if let Ok(x) = responder(d, &a.id, true).await {
+    for (i, id) in ids.iter().enumerate() {
+        if ids[..i].contains(id) {
+            continue;
+        }
+        if let Ok(x) = responder(d, id, true).await {
             hechas.push(x);
         }
     }
@@ -270,7 +276,25 @@ pub async fn deshacer(d: &Datos, id: &str) -> R<Accion> {
         return Err("Esta acción ya se deshizo.".into());
     }
     let atras: Value = serde_json::from_str(x).map_err(texto)?;
-    match volver(d, &f.tipo, &atras).await {
+    // N.º 593: si después el usuario lo cambió, no se pisa: se le dice dónde cambiarlo a mano.
+    let cambio_despues = match atras.get("despues").filter(|v| !v.is_null()) {
+        Some(antes) => match foto(d, &f.tipo, &atras).await {
+            Ok(ahora) => &ahora != antes,
+            Err(_) => true,
+        },
+        None => false,
+    };
+    let hecho = if cambio_despues {
+        Err(format!(
+            "Eso cambió después; cámbielo a mano en {}.",
+            donde(&f.tipo)
+        ))
+    } else {
+        volver(d, &f.tipo, &atras)
+            .await
+            .map_err(|e| format!("No se pudo deshacer: {e}"))
+    };
+    match hecho {
         Ok(()) => {
             sqlx::query(
                 "UPDATE claude_acciones SET estado = 'deshecha', avisada = 0,
@@ -293,7 +317,7 @@ pub async fn deshacer(d: &Datos, id: &str) -> R<Accion> {
                 .execute(&d.pool)
                 .await
                 .map_err(texto)?;
-            Err(format!("No se pudo deshacer: {e}"))
+            Err(e)
         }
     }
 }
@@ -358,6 +382,19 @@ fn plural(n: usize, uno: &str, varios: &str) -> String {
     }
 }
 
+/// N.º 597: un nombre que escribió otra persona (chat, asunto, etiqueta) sin saltos de línea ni otros caracteres de
+/// control, que en la tarjeta podrían hacerlo pasar por otro renglón.
+fn limpio(t: &str) -> String {
+    t.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+/// Todos los nombres en renglones (n.º 590: cuando la acción le da más acceso a Claude, sin cortar).
+fn renglones_todos(nombres: &[String]) -> String {
+    nombres.iter().map(|n| format!("\n• {n}")).collect()
+}
+
 /// Los nombres en renglones (hasta 8; luego «y N más»).
 fn renglones(nombres: &[String]) -> String {
     let mut t: String = nombres.iter().take(8).map(|n| format!("\n• {n}")).collect();
@@ -376,7 +413,7 @@ async fn nombre_chat(d: &Datos, id: &str) -> R<String> {
     .fetch_optional(&d.pool)
     .await
     .map_err(texto)?
-    .map(|n| format!("«{n}»"))
+    .map(|n| format!("«{}»", limpio(&n)))
     .ok_or_else(|| "uno de esos chats ya no está".into())
 }
 
@@ -403,9 +440,11 @@ async fn nombres_correos(d: &Datos, correos: &[String]) -> R<Vec<String>> {
         v.push(format!(
             "«{}»{}",
             asunto
+                .map(|a| limpio(&a))
                 .filter(|a| !a.trim().is_empty())
                 .unwrap_or_else(|| "(sin asunto)".into()),
-            de.map(|x| format!(" de {x}")).unwrap_or_default()
+            de.map(|x| format!(" de {}", limpio(&x)))
+                .unwrap_or_default()
         ));
     }
     Ok(v)
@@ -421,7 +460,40 @@ async fn nombre_etiqueta(d: &Datos, id: &str) -> R<String> {
     .fetch_optional(&d.pool)
     .await
     .map_err(texto)?
+    .map(|n| limpio(&n))
     .ok_or_else(|| "esa etiqueta ya no está".into())
+}
+
+/// Si una etiqueta tiene su Claude o su Vigilante prendido (los dos leen sus chats y correos de trabajo).
+async fn con_claude(d: &Datos, etiqueta: &str) -> R<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM claude_etiquetas_activas WHERE organizacion_id = ?1 AND etiqueta_id = ?2)
+             OR EXISTS (SELECT 1 FROM claude_vigilante_activas WHERE organizacion_id = ?1 AND etiqueta_id = ?2)",
+    )
+    .bind(d.org())
+    .bind(etiqueta)
+    .fetch_one(&d.pool)
+    .await
+    .map_err(texto)
+}
+
+/// Los chats (de `chats`) que Claude hoy no lee, por nombre.
+async fn que_no_lee(d: &Datos, chats: &[String]) -> R<Vec<String>> {
+    let mut v = Vec::new();
+    for c in chats {
+        let lee: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM claude_chats WHERE organizacion_id = ? AND id = ?)",
+        )
+        .bind(d.org())
+        .bind(c)
+        .fetch_one(&d.pool)
+        .await
+        .map_err(texto)?;
+        if !lee {
+            v.push(nombre_chat(d, c).await?);
+        }
+    }
+    Ok(v)
 }
 
 fn objetos_en_palabras(chats: usize, correos: usize) -> String {
@@ -499,7 +571,7 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
     let lee_mas = |t: &str| Some(format!("Esto deja que Claude lea {t}."));
     Ok(match tipo {
         "etiqueta_crear" => {
-            let n = cadena(x, "nombre").unwrap_or_default();
+            let n = limpio(cadena(x, "nombre").unwrap_or_default());
             dicho(match cadena(x, "madre_id") {
                 Some(m) => format!(
                     "Crear la subetiqueta «{n}» dentro de «{}».",
@@ -511,37 +583,39 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
         "etiqueta_renombrar" => dicho(format!(
             "Cambiarle el nombre a la etiqueta «{}» por «{}».",
             nombre_etiqueta(d, cadena(x, "etiqueta_id").unwrap_or_default()).await?,
-            cadena(x, "nombre").unwrap_or_default()
+            limpio(cadena(x, "nombre").unwrap_or_default())
         )),
         "etiqueta_mover" => {
             let e = nombre_etiqueta(d, cadena(x, "etiqueta_id").unwrap_or_default()).await?;
-            dicho(match cadena(x, "madre_id") {
-                Some(m) => format!(
-                    "Poner la etiqueta «{e}» dentro de «{}», como subetiqueta.",
-                    nombre_etiqueta(d, m).await?
-                ),
-                None => format!("Dejar «{e}» como etiqueta de primer nivel."),
-            })
+            match cadena(x, "madre_id") {
+                Some(m) => {
+                    let madre = nombre_etiqueta(d, m).await?;
+                    Dicho {
+                        descripcion: format!(
+                            "Poner la etiqueta «{e}» dentro de «{madre}», como subetiqueta."
+                        ),
+                        // N.º 589: el Claude o el Vigilante de la madre pasan a leer lo de esta etiqueta.
+                        aviso: con_claude(d, m).await?.then(|| {
+                            format!(
+                                "«{madre}» tiene su Claude o su Vigilante: esto deja que lean los chats y correos de «{e}» \
+                                 (los de trabajo)."
+                            )
+                        }),
+                        borra: false,
+                    }
+                }
+                None => dicho(format!("Dejar «{e}» como etiqueta de primer nivel.")),
+            }
         }
         "etiquetar" => {
             let poner = x["poner"].as_bool().unwrap_or(true);
             let (chats, correos) = (ids(x, "chats"), ids(x, "correos"));
             let (nombre, con_claude) = match cadena(x, "etiqueta_id") {
-                Some(e) => {
-                    let claude: bool = sqlx::query_scalar(
-                        "SELECT EXISTS (SELECT 1 FROM claude_etiquetas_activas WHERE etiqueta_id = ?1)
-                             OR EXISTS (SELECT 1 FROM claude_vigilante_activas WHERE etiqueta_id = ?1)",
-                    )
-                    .bind(e)
-                    .fetch_one(&d.pool)
-                    .await
-                    .map_err(texto)?;
-                    (nombre_etiqueta(d, e).await?, claude)
-                }
+                Some(e) => (nombre_etiqueta(d, e).await?, con_claude(d, e).await?),
                 None => (
                     format!(
                         "{}» (nueva: se crea{}",
-                        x["nueva"]["nombre"].as_str().unwrap_or_default(),
+                        limpio(x["nueva"]["nombre"].as_str().unwrap_or_default()),
                         match x["nueva"]["madre_id"].as_str() {
                             Some(m) => format!(" dentro de «{}»)", nombre_etiqueta(d, m).await?),
                             None => ")".into(),
@@ -565,7 +639,11 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
                     if poner { "Poner" } else { "Quitar" },
                     if poner { "a" } else { "de" },
                     objetos_en_palabras(chats.len(), correos.len()),
-                    renglones(&nombres)
+                    if poner && con_claude {
+                        renglones_todos(&nombres)
+                    } else {
+                        renglones(&nombres)
+                    }
                 ),
                 aviso: (poner && con_claude)
                     .then(|| "Esa etiqueta tiene su Claude o su Vigilante: esto deja que lean estos chats y correos (los de trabajo).".to_string()),
@@ -594,44 +672,62 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
         "chats" => {
             let chats = ids(x, "chats");
             let cambio = cadena(x, "cambio").unwrap_or_default();
-            // ¿Alguno no lo lee Claude hoy? (marcarlo de trabajo o dejarlo leer le da más acceso)
-            let mut no_lee = 0;
-            for c in &chats {
-                let lee: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT 1 FROM claude_chats WHERE organizacion_id = ? AND id = ?)",
-                )
-                .bind(d.org())
-                .bind(c)
-                .fetch_one(&d.pool)
-                .await
-                .map_err(texto)?;
-                no_lee += usize::from(!lee);
-            }
+            // Los que Claude hoy no lee (marcarlos de trabajo o dejarlos leer le da más acceso): n.º 590, en el
+            // aviso van todos, sin cortar.
+            let no_lee = if matches!(cambio, "trabajo" | "claude_lee") {
+                que_no_lee(d, &chats).await?
+            } else {
+                Vec::new()
+            };
+            let hoy_no = |t: &str| {
+                (!no_lee.is_empty()).then(|| {
+                    format!(
+                        "{t} Hoy Claude no lee {}:{}",
+                        if no_lee.len() == 1 { "este" } else { "estos" },
+                        renglones_todos(&no_lee)
+                    )
+                })
+            };
             let (que, aviso) = match cambio {
                 "trabajo" => (
                     match cadena(x, "contrato") {
                         Some(c) => format!("Marcar como de trabajo (contrato {c})"),
                         None => "Marcar como de trabajo".to_string(),
                     },
-                    (no_lee > 0).then(|| {
-                        "Esto deja que Claude lea estos chats (sus mensajes y archivos) y sus archivos se bajan solos."
-                            .to_string()
-                    }),
+                    hoy_no(
+                        "Esto deja que Claude lea estos chats (sus mensajes y archivos) y sus archivos se bajan solos.",
+                    ),
                 ),
                 "personal" => (
                     "Marcar como personales".to_string(),
-                    Some("Claude deja de leerlos (salvo que tengan «Claude puede leer este chat»).".to_string()),
+                    Some(
+                        "Claude deja de leerlos (salvo que tengan «Claude puede leer este chat»)."
+                            .to_string(),
+                    ),
                 ),
-                "sin_decidir" => ("Pasar a «Sin decidir» (quitar la etiqueta Personal)".to_string(), None),
+                "sin_decidir" => (
+                    "Pasar a «Sin decidir» (quitar la etiqueta Personal)".to_string(),
+                    None,
+                ),
                 "avisos_cada_mensaje" => ("Avisarme de cada mensaje en".to_string(), None),
-                "avisos_como_configuracion" => ("Avisos como en Configuración en".to_string(), None),
+                "avisos_como_configuracion" => {
+                    ("Avisos como en Configuración en".to_string(), None)
+                }
                 "silenciar" => ("Silenciar los avisos de".to_string(), None),
                 "archivos_siempre" => ("Bajar solos siempre los archivos de".to_string(), None),
-                "archivos_a_pedido" => ("Bajar los archivos solo cuando los pida en".to_string(), None),
-                "archivos_como_configuracion" => ("Archivos como en Configuración en".to_string(), None),
+                "archivos_a_pedido" => (
+                    "Bajar los archivos solo cuando los pida en".to_string(),
+                    None,
+                ),
+                "archivos_como_configuracion" => {
+                    ("Archivos como en Configuración en".to_string(), None)
+                }
                 "claude_lee" => (
                     "Dejar que Claude lea".to_string(),
-                    lee_mas("todos los mensajes y archivos de estos chats, aunque no sean de trabajo"),
+                    hoy_no(
+                        "Esto deja que Claude lea todos los mensajes y archivos de estos chats, aunque no sean de \
+                         trabajo.",
+                    ),
                 ),
                 "claude_no_lee" => ("Que Claude ya no lea".to_string(), None),
                 "terminado" => ("Marcar «Terminado» en lo de hoy".to_string(), None),
@@ -652,13 +748,25 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
             let e = nombre_etiqueta(d, cadena(x, "etiqueta_id").unwrap_or_default()).await?;
             let carpeta = cadena(x, "carpeta").unwrap_or_default();
             match cadena(x, "cambio").unwrap_or_default() {
-                "vigilante_prender" => Dicho {
-                    descripcion: format!("Prender el Vigilante en la etiqueta «{e}»."),
-                    aviso: lee_mas(&format!(
-                        "cada mensaje nuevo de los chats de «{e}» y le deje borradores (nunca envía)"
-                    )),
-                    borra: false,
-                },
+                "vigilante_prender" => {
+                    // N.º 589: el de una madre cubre también sus subetiquetas.
+                    let subs: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM etiquetas WHERE organizacion_id = ? AND madre_id = ?)",
+                    )
+                    .bind(d.org())
+                    .bind(cadena(x, "etiqueta_id").unwrap_or_default())
+                    .fetch_one(&d.pool)
+                    .await
+                    .map_err(texto)?;
+                    Dicho {
+                        descripcion: format!("Prender el Vigilante en la etiqueta «{e}»."),
+                        aviso: lee_mas(&format!(
+                            "cada mensaje nuevo de los chats de «{e}»{} y le deje borradores (nunca envía)",
+                            if subs { " y de sus subetiquetas" } else { "" }
+                        )),
+                        borra: false,
+                    }
+                }
                 "vigilante_apagar" => dicho(format!("Apagar el Vigilante de la etiqueta «{e}».")),
                 "carpeta_agregar" => Dicho {
                     descripcion: format!(
@@ -776,7 +884,8 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
                     .ok_or_else(|| "esa lista ya no está".to_string())?;
                     (
                         format!(
-                            "Borrar la lista «{nombre}» con {} y {} copiados (y su agente). Los chats y correos se quedan.",
+                            "Borrar la lista «{}» con {} y {} copiados (y su agente). Los chats y correos se quedan.",
+                            limpio(&nombre),
                             plural(filas as usize, "fila", "filas"),
                             plural(documentos as usize, "documento", "documentos")
                         ),
@@ -1305,6 +1414,137 @@ fn poner_modelo(d: &Datos, c: &nucleo::config::Config, uso: &str, valor: &str) -
     super::orquestador::guardar_modelos(d, serde_json::from_value(m).map_err(texto)?)
 }
 
+/// N.º 593: cómo está ahora lo que tocó una acción (lo que dice su `deshacer`). Se saca al hacerla y otra vez al
+/// deshacerla: si no es igual, el usuario lo cambió después y «Deshacer» no lo pisa. Las etiquetas puestas o
+/// quitadas no la usan: se deshace solo lo que sigue igual, uno por uno (`volver`).
+async fn foto(d: &Datos, tipo: &str, x: &Value) -> R<Value> {
+    let org = d.org();
+    let e = cadena(x, "etiqueta_id").unwrap_or_default();
+    let antes = x["antes"].as_array().cloned().unwrap_or_default();
+    let cambio = cadena(x, "cambio").unwrap_or_default();
+    Ok(match tipo {
+        "etiqueta_renombrar" | "etiqueta_mover" => {
+            let (nombre, madre): (String, Option<String>) = sqlx::query_as(
+                "SELECT nombre, madre_id FROM etiquetas WHERE organizacion_id = ? AND id = ?",
+            )
+            .bind(org)
+            .bind(e)
+            .fetch_optional(&d.pool)
+            .await
+            .map_err(texto)?
+            .ok_or("esa etiqueta ya no está")?;
+            if tipo == "etiqueta_mover" {
+                json!(madre)
+            } else {
+                json!(nombre)
+            }
+        }
+        "correos" => {
+            let mut v = Vec::new();
+            for a in antes {
+                let id = cadena(&a, "id").unwrap_or_default();
+                let (estado, contrato): (String, Option<String>) = sqlx::query_as(
+                    "SELECT c.estado, k.codigo FROM correos c LEFT JOIN contratos k ON k.id = c.contrato_id
+                     WHERE c.organizacion_id = ? AND c.id = ?",
+                )
+                .bind(org)
+                .bind(id)
+                .fetch_optional(&d.pool)
+                .await
+                .map_err(texto)?
+                .ok_or("uno de esos correos ya no está")?;
+                v.push(match cambio {
+                    "hecho" | "no_hecho" => json!(estado == "hecho"),
+                    "contrato" => json!(contrato),
+                    _ => json!(
+                        tablero::asistente::pendientes::esperando::marca(
+                            &d.pool, org, "correo", id
+                        )
+                        .await
+                        .map_err(texto)?
+                        .map(|m| m.0)
+                    ),
+                });
+            }
+            json!(v)
+        }
+        "chats" => {
+            let mut v = Vec::new();
+            for a in antes {
+                let id = cadena(&a, "id").unwrap_or_default();
+                let c = chat(d, id).await?;
+                v.push(match cambio {
+                    "trabajo" | "personal" | "sin_decidir" => json!([c.tipo(), c.contrato]),
+                    "avisos_cada_mensaje" | "avisos_como_configuracion" | "silenciar" => {
+                        json!([c.vigilado, c.silenciado])
+                    }
+                    "archivos_siempre" | "archivos_a_pedido" | "archivos_como_configuracion" => {
+                        json!(c.archivos)
+                    }
+                    "claude_lee" | "claude_no_lee" => json!(c.claude_lee),
+                    _ => json!(
+                        tablero::asistente::pendientes::esperando::marca(
+                            &d.pool, org, "wa_chat", id
+                        )
+                        .await
+                        .map_err(texto)?
+                        .map(|m| m.0)
+                    ),
+                });
+            }
+            json!(v)
+        }
+        "etiqueta_claude" => {
+            let hay: bool = if cambio.starts_with("vigilante") {
+                sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM claude_vigilante_etiquetas WHERE organizacion_id = ? AND etiqueta_id = ?)",
+                )
+                .bind(org)
+                .bind(e)
+                .fetch_one(&d.pool)
+                .await
+            } else {
+                sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM claude_etiqueta_carpetas WHERE organizacion_id = ? AND etiqueta_id = ?
+                                      AND ruta = ?)",
+                )
+                .bind(org)
+                .bind(e)
+                .bind(cadena(x, "carpeta").unwrap_or_default())
+                .fetch_one(&d.pool)
+                .await
+            }
+            .map_err(texto)?;
+            json!(hay)
+        }
+        "ajuste" => {
+            let c = config_ahora(d)?;
+            match cadena(x, "ajuste").unwrap_or_default() {
+                "modelo" => json!(modelo_de(
+                    &c.claude.modelos,
+                    cadena(x, "uso").unwrap_or_default()
+                )),
+                "avisos_whatsapp" => json!(c.avisos.whatsapp),
+                "avisos_correo" => json!(c.avisos.correo),
+                "bajar_archivos" => json!(c.whatsapp.bajar_archivos),
+                _ => serde_json::to_value(&c.envio.cola).map_err(texto)?,
+            }
+        }
+        _ => Value::Null,
+    })
+}
+
+/// Dónde se cambia a mano lo que tocó una acción.
+fn donde(tipo: &str) -> &'static str {
+    match tipo {
+        "correos" => "el correo (en Correo o en «Hoy»)",
+        "chats" => "el menú del chat (clic derecho en WhatsApp)",
+        "etiqueta_claude" => "Configuración → Claude",
+        "ajuste" => "Configuración",
+        _ => "Configuración → Etiquetas",
+    }
+}
+
 /// «Deshacer»: vuelve a como estaba con las mismas funciones.
 async fn volver(d: &Datos, tipo: &str, x: &Value) -> R<()> {
     match tipo {
@@ -1329,7 +1569,10 @@ async fn volver(d: &Datos, tipo: &str, x: &Value) -> R<()> {
             let poner = x["poner"].as_bool().unwrap_or(false);
             for (lista, tipo) in [(ids(x, "chats"), "wa_chat"), (ids(x, "correos"), "correo")] {
                 for id in lista {
-                    super::etiquetar(d, e, tipo, &id, poner).await?;
+                    // Solo lo que sigue como lo dejó la acción (n.º 593).
+                    if tiene_etiqueta(d, e, tipo, &id).await? != poner {
+                        super::etiquetar(d, e, tipo, &id, poner).await?;
+                    }
                 }
             }
             Ok(())
@@ -1823,9 +2066,25 @@ mod pruebas {
         )
         .await;
         // La que ya no se puede describir queda «fallo» sin mostrarse.
-        assert_eq!(pendientes(&d).await.unwrap().len(), 2);
-        let hechas = responder_todas(&d).await.unwrap();
+        let vistas: Vec<String> = pendientes(&d)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(vistas.len(), 2);
+        // N.º 588: una que llega después de pintar las tarjetas no entra en «Sí a todas».
+        let tarde = pedida(
+            &d,
+            "borrar",
+            json!({"que": "chat", "id": "f3", "tipo": "todos", "meses": 0}),
+            &[],
+        )
+        .await;
+        let hechas = responder_todas(&d, &vistas).await.unwrap();
         assert_eq!(hechas.len(), 2);
+        assert_eq!(una(&d, &tarde).await.unwrap().estado, "pendiente");
+        assert_eq!(pendientes(&d).await.unwrap().len(), 1);
         assert!(hechas.iter().all(|a| a.estado == "hecha"));
         let (silencio, vigila): (bool, bool) = sqlx::query_as(
             "SELECT (SELECT silenciado FROM wa_chats WHERE id = 'f1'), (SELECT vigilado FROM wa_chats WHERE id = 'f2')",
@@ -1835,5 +2094,196 @@ mod pruebas {
         .unwrap();
         assert!(silencio && vigila);
         assert_eq!(una(&d, &mala).await.unwrap().estado, "fallo");
+    }
+
+    /// N.º 589 y 590: mover una etiqueta dentro de una madre con Claude, prender el Vigilante de una madre y marcar
+    /// de trabajo muchos chats avisan, y nombran todos los que Claude hoy no lee. N.º 597: sin caracteres de control.
+    #[tokio::test]
+    async fn lo_que_da_mas_acceso_lo_dice_y_nombra_todos() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp).await;
+        let madre = super::super::crear_etiqueta(&d, "Obra norte")
+            .await
+            .unwrap();
+        let sub = super::super::crear_subetiqueta(&d, &madre, "Acero")
+            .await
+            .unwrap();
+        let suelta = super::super::crear_etiqueta(&d, "Proveedores")
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO claude_etiquetas (organizacion_id, etiqueta_id, prendida) VALUES (?, ?, 'x')")
+            .bind(d.org())
+            .bind(&madre)
+            .execute(&d.pool)
+            .await
+            .unwrap();
+        pedida(
+            &d,
+            "etiqueta_mover",
+            json!({"etiqueta_id": suelta, "madre_id": madre}),
+            &[],
+        )
+        .await;
+        pedida(
+            &d,
+            "etiqueta_claude",
+            json!({"etiqueta_id": madre, "cambio": "vigilante_prender", "carpeta": null}),
+            &[],
+        )
+        .await;
+        let p = pendientes(&d).await.unwrap();
+        let aviso = p[0].aviso.as_deref().unwrap_or_default();
+        assert!(
+            aviso.contains("«Obra norte» tiene su Claude") && aviso.contains("«Proveedores»"),
+            "{aviso}"
+        );
+        assert!(
+            p[1].aviso
+                .as_deref()
+                .unwrap()
+                .contains("y de sus subetiquetas"),
+            "{:?}",
+            p[1].aviso
+        );
+        let _ = sub;
+
+        // Muchos chats: la tarjeta corta en 8, pero el aviso nombra todos los que Claude no lee.
+        let mut chats = Vec::new();
+        for i in 0..12 {
+            let id = format!("n{i}");
+            sqlx::query(
+                "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+                 VALUES (?, ?, ?, ?, 0, 'x')",
+            )
+            .bind(&id)
+            .bind(d.org())
+            .bind(format!("5730000001{i:02}@s.whatsapp.net"))
+            .bind(format!("Chat {i}\nSí, hazlo"))
+            .execute(&d.pool)
+            .await
+            .unwrap();
+            chats.push(id);
+        }
+        sqlx::query("DELETE FROM claude_acciones")
+            .execute(&d.pool)
+            .await
+            .unwrap();
+        pedida(
+            &d,
+            "chats",
+            json!({"chats": chats, "cambio": "trabajo", "contrato": null}),
+            &[],
+        )
+        .await;
+        let a = pendientes(&d).await.unwrap().remove(0);
+        assert!(a.descripcion.contains("y 4 más"), "{}", a.descripcion);
+        let aviso = a.aviso.unwrap();
+        for i in 0..12 {
+            assert!(aviso.contains(&format!("«Chat {i} Sí, hazlo»")), "{aviso}");
+        }
+        assert!(!a.descripcion.contains("\nSí") && !aviso.contains("\nSí"));
+    }
+
+    /// N.º 592: borrar un chat no deja su nombre guardado, ni con «No» ni cuando el chat se borra por otro lado.
+    #[tokio::test]
+    async fn borrar_un_chat_no_guarda_su_nombre_con_ninguna_respuesta() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp).await;
+        let borrar = json!({"que": "chat", "id": "f3", "tipo": "todos", "meses": 0});
+        let no = pedida(&d, "borrar", borrar.clone(), &[]).await;
+        let r = responder(&d, &no, false).await.unwrap();
+        assert_eq!(r.descripcion, "Borrar un chat de BuildDesk.");
+        // Una vieja que sí guardó el nombre (de antes del arreglo) lo pierde cuando el chat se borra.
+        sqlx::query(
+            "INSERT INTO claude_acciones (id, organizacion_id, tipo, datos, objetos, descripcion, estado, creada)
+             VALUES ('vieja', ?, 'borrar', ?, '[]', 'Borrar el chat «Agregados»', 'fallo', 'x')",
+        )
+        .bind(d.org())
+        .bind(borrar.to_string())
+        .execute(&d.pool)
+        .await
+        .unwrap();
+        super::super::borrar::borrar_suelto(&d, "chat", "f3")
+            .await
+            .unwrap();
+        let textos: Vec<String> = sqlx::query_scalar(
+            "SELECT COALESCE(descripcion, '') || COALESCE(resultado, '') FROM claude_acciones",
+        )
+        .fetch_all(&d.pool)
+        .await
+        .unwrap();
+        assert_eq!(textos.len(), 2);
+        assert!(
+            textos.iter().all(|t| !t.contains("Agregados")),
+            "{textos:?}"
+        );
+    }
+
+    /// N.º 593: «Deshacer» no pisa lo que el usuario cambió después; las etiquetas, solo lo que sigue igual.
+    #[tokio::test]
+    async fn deshacer_no_pisa_lo_que_cambio_despues() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp).await;
+        let id = pedida(
+            &d,
+            "chats",
+            json!({"chats": ["f1", "f2"], "cambio": "silenciar"}),
+            &["wa_chat:f1", "wa_chat:f2"],
+        )
+        .await;
+        responder(&d, &id, true).await.unwrap();
+        super::super::avisos::silenciar(&d, "f2", false)
+            .await
+            .unwrap();
+        let e = deshacer(&d, &id).await.unwrap_err();
+        assert!(
+            e.starts_with("Eso cambió después; cámbielo a mano en el menú del chat"),
+            "{e}"
+        );
+        // Nada se tocó y se puede intentar otra vez.
+        let silenciado: bool =
+            sqlx::query_scalar("SELECT silenciado FROM wa_chats WHERE id = 'f1'")
+                .fetch_one(&d.pool)
+                .await
+                .unwrap();
+        assert!(silenciado);
+        assert!(una(&d, &id).await.unwrap().deshacer.is_some());
+
+        // Un ajuste que el usuario cambió después en Configuración.
+        let id = pedida(
+            &d,
+            "ajuste",
+            json!({"ajuste": "modelo", "uso": "resumen", "valor": "haiku"}),
+            &[],
+        )
+        .await;
+        responder(&d, &id, true).await.unwrap();
+        let c = config_ahora(&d).unwrap();
+        poner_modelo(&d, &c, "resumen", "opus").unwrap();
+        assert!(
+            deshacer(&d, &id)
+                .await
+                .unwrap_err()
+                .contains("Configuración")
+        );
+        assert_eq!(config_ahora(&d).unwrap().claude.modelos.resumen, "opus");
+
+        // Etiquetas: la que el usuario ya quitó a mano no se vuelve a tocar; la otra sí se deshace.
+        let et = super::super::crear_etiqueta(&d, "Proveedores")
+            .await
+            .unwrap();
+        let id = pedida(
+            &d,
+            "etiquetar",
+            json!({"etiqueta_id": et, "poner": true, "chats": ["f1", "f2"]}),
+            &["wa_chat:f1", "wa_chat:f2"],
+        )
+        .await;
+        responder(&d, &id, true).await.unwrap();
+        super::super::etiquetar(&d, &et, "wa_chat", "f1", false)
+            .await
+            .unwrap();
+        assert_eq!(deshacer(&d, &id).await.unwrap().estado, "deshecha");
+        assert!(etiquetado(&d).await.is_empty());
     }
 }

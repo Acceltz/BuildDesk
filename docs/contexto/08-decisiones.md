@@ -3819,7 +3819,8 @@ hace, o sea así como funciona Claude normalmente».
     nombre no es de uno solo, el conector solo dice cuántos coinciden, nunca cuáles, y lo que le contesta no lleva
     nombres de chats ni asuntos: no se abre una puerta a lo personal. Los correos van por id. Que Claude pueda pedir
     cambios sobre un chat personal que el usuario le nombra (por ejemplo, borrarlo) lo decidió el usuario el
-    2026-12-17 («Sí, déjelo»): siempre con tarjeta y su «sí», y con varios que coinciden solo dice cuántos.
+    2026-12-17 («Sí, déjelo»): siempre con tarjeta y su «sí», y con varios que coinciden solo dice cuántos. (Al día: desde
+    la n.º 591, uno que Claude no lee solo por su nombre exacto o su número, y sin decir cuántos coinciden.)
 
 571. *Versión 3.9.* **Enviar queda fuera.** Ni enviar mensajes ni el interruptor del envío están en estas
     herramientas: es lo más delicado y ya tiene su camino (borradores con «Enviar» y la cola de las listas, con su
@@ -3935,3 +3936,74 @@ hace, o sea así como funciona Claude normalmente».
     acción `borrar` con `archivos_de_chat` arma el mismo `Filtro` que la pantalla, ahora con `etiqueta_id: None` (solo
     ese chat), y acepta también 12 meses, como la tarjeta nueva de Espacio. No se agregó «borrar lo viejo de una
     etiqueta» como acción del orquestador: no se pidió y la tarjeta de Espacio ya lo hace con su confirmación.
+
+### Versión 3.9: revisión antes de cerrar
+
+588. *Versión 3.9, revisión.* **«Sí a todas» solo responde las tarjetas que el usuario ve.** Antes volvía a leer las
+    pendientes en el momento del clic: una tarjeta que llegaba después de pintar (Claude sigue trabajando) se aprobaba
+    sin verla, y si era de borrar, sin el segundo toque. Ahora la pantalla manda los ids de las tarjetas pintadas
+    (`acciones_responder_todas { ids }`) y solo esas se responden; el segundo toque se decide con esas mismas. Una que
+    llegó después queda esperando su propia respuesta. Prueba:
+    `si_a_todas_hace_cada_una_y_la_que_falla_no_frena_las_demas`.
+
+589. *Versión 3.9, revisión.* **Mover una etiqueta o prender el Vigilante de una madre avisa que da más acceso.**
+    Poner una etiqueta dentro de una madre que tiene su Claude o su Vigilante hace que esos lean lo de la etiqueta
+    movida: la tarjeta lo dice (««Madre» tiene su Claude o su Vigilante: esto deja que lean…», como la n.º 572).
+    Prender el Vigilante en una madre dice que cubre también sus subetiquetas. Prueba:
+    `lo_que_da_mas_acceso_lo_dice_y_nombra_todos`.
+
+590. *Versión 3.9, revisión.* **Lo que da más acceso nombra todos los chats, sin cortar.** La tarjeta corta en 8
+    nombres («y N más»), pero cuando la acción deja que Claude lea más (marcar de trabajo, «Claude puede leer este
+    chat»), el aviso nombra todos los chats que Claude hoy no lee; y al poner una etiqueta con Claude o Vigilante se
+    listan todos los chats y correos. Así el usuario ve cada chat que se abre antes de decir que sí.
+
+591. *Versión 3.9, revisión.* **Un chat que Claude no lee solo se nombra con su nombre exacto o su número (corrige la
+    n.º 570).** El usuario aprobó (2026-12-17) que se nombren chats personales, pero no que se puedan adivinar: con
+    «contiene» Claude podía probar pedazos («Primo», «Doctora»…) y contar cuántos había. Ahora, entre los chats que
+    Claude lee, vale el nombre exacto y, si no hay, uno que lo contiene; entre los demás, solo el nombre exacto (sin
+    importar mayúsculas ni tildes) o el número exacto. Si no hay uno solo, la respuesta es siempre la misma («no
+    encontré uno solo con ese nombre exacto»), haya cero o varios: no se puede contar. Las instrucciones del
+    orquestador lo dicen. Prueba en `apps/tablero/tests/claude.rs`.
+
+592. *Versión 3.9, revisión.* **Borrar un chat o un correo nunca guarda su nombre.** La tarjeta muestra el nombre (o
+    el asunto) mientras espera, pero al responder se guarda siempre «Borrar un chat de BuildDesk.» (o «un correo»),
+    sea «Sí», «No», que falle o que se corte a mitad. Y `borrar::aplicar`, al borrar un chat o un correo, cambia por
+    ese texto las acciones de borrar que apuntan a él (`json_extract(datos, '$.id')`). Prueba:
+    `borrar_un_chat_no_guarda_su_nombre_con_ninguna_respuesta`.
+
+593. *Versión 3.9, revisión.* **«Deshacer» no pisa lo que el usuario cambió después.** Al hacer una acción se guarda
+    también cómo quedó cada cosa (`despues`, dentro de `deshacer`; `datos::acciones::foto`). Al deshacer se mira otra
+    vez: si ya no está así, no se toca nada y dice «Eso cambió después; cámbielo a mano en …» (el menú del chat, el
+    correo, Configuración → Etiquetas, → Claude o Configuración), y «Deshacer» sigue disponible. Las etiquetas puestas
+    o quitadas se deshacen una por una, solo las que siguen como las dejó la acción. Prueba:
+    `deshacer_no_pisa_lo_que_cambio_despues`.
+
+594. *Versión 3.9, revisión.* **Mayúsculas y tildes al comparar nombres.** SQLite solo pasa a minúsculas lo que no
+    tiene tilde («É» quedaba «É»). Los nombres de chats, etiquetas y listas en las acciones se comparan en Rust con
+    `nucleo::busqueda::plano` (minúsculas y sin tildes), también para reconocer la etiqueta Personal.
+
+595. *Versión 3.9, revisión.* **Claude sabe si una acción cambió mientras contestaba.** `avisadas` marca una acción
+    como contada solo si sigue en el estado que se le contó (`UPDATE … WHERE id = ? AND estado = ?`). Si el usuario la
+    deshace mientras Claude contesta, en la pregunta siguiente se le cuenta que se deshizo.
+
+596. *Versión 3.9, revisión.* **«La conversación ya es muy larga».** `asistente::errores` reconoce «prompt is too
+    long» y los mensajes de contexto o conversación demasiado larga, y le dice al usuario: «La conversación ya es muy
+    larga para Claude. Use «Archivar y empezar otra».».
+
+597. *Versión 3.9, revisión.* **Nada de saltos de línea en los nombres de la tarjeta.** Un nombre de chat, un asunto,
+    un remitente, una etiqueta o una lista que escribió otra persona puede traer saltos de línea o tabuladores para
+    parecer otro renglón de la tarjeta («• Sí, hazlo»). Al describir se cambian todos los caracteres de control por un
+    espacio; el nombre de una etiqueta nueva o renombrada que pide Claude con alguno se rechaza.
+
+598. *Versión 3.9, revisión.* **Las tarjetas se ven al abrir la sección Claude.** Lo pendiente según el Claude
+    principal llega después de pintar la conversación y la empujaba hacia abajo: las tarjetas quedaban medio debajo
+    del borde. Si la conversación estaba abajo, sigue abajo cuando termina de cargar.
+
+599. *Versión 3.9, revisión.* **Borrar una lista por nombre con dos del mismo nombre.** La acción buscaba la lista por
+    nombre y tomaba la primera. Ahora, si hay varias con ese nombre (sin importar mayúsculas ni tildes), dice «hay
+    varias listas con ese nombre: use el id».
+
+600. *Versión 3.9, revisión.* **La prueba del cable ya no depende del tiempo.**
+    `busca_reintenta_conecta_y_entrega_el_celular` a veces fallaba: el aviso «el celular no responde» duraba una sola
+    vuelta (20 ms) y la prueba no siempre alcanzaba a verlo. Ahora el intento que conecta espera a que la prueba lo
+    haya visto; mientras, cada intento se vence igual y el aviso sigue.

@@ -84,7 +84,8 @@ async function pintarAcciones(caja, preguntar) {
   if (todas) {
     const hacer = async () => {
       try {
-        const hechas = await pedir("acciones_responder_todas");
+        // Solo las que el usuario ve: una que llegó después de pintar se queda esperando (n.º 588).
+        const hechas = await pedir("acciones_responder_todas", { ids: lista.map((a) => a.id) });
         if (hechas.length) tandaAcciones.si = true;
         const mal = hechas.filter((x) => x.estado === "fallo").length;
         if (mal) fallo(`${mal} no se pudieron hacer: mírelas en «Hecho por Claude».`);

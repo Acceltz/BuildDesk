@@ -513,9 +513,14 @@ async function pintarPendientes(caja, volver) {
     if (p.tipo !== "borrador" || !valor(p.propuesta)) return abrir;
     return `${abrir}<button class="btn sm" data-copiar-borrador="${esc(p.propuesta)}">Copiar</button>${envio ? `<button class="btn sm primary" data-enviar-borrador="${esc(p.propuesta)}" data-chat="${esc(p.id)}">Enviar</button>` : ""}`;
   };
+  // N.º 598: lo pendiente llega después de pintar la conversación y la empuja hacia abajo; si estaba abajo (donde
+  // quedan las tarjetas de las acciones), sigue abajo.
+  const conv = caja.closest(".cl-cuerpo");
+  const abajo = conv && conv.scrollTop + conv.clientHeight >= conv.scrollHeight - 40;
   caja.innerHTML = `<div class="card mb"><h2 style="margin-top:0">Lo pendiente según el Claude principal</h2>
     ${lista.map((p) => `<div class="plazo" style="gap:8px"><span class="grow small">${p.titulo ? `<b>${esc(p.titulo)}</b> · ` : ""}${esc(p.texto)}${p.fecha ? ` <span class="faint">· ${esc(hace(p.fecha))}</span>` : ""}</span>${boton(p)}</div>`).join("")}
     <p class="small faint" style="margin-bottom:0">Lo arma BuildDesk con lo que Claude puede leer (nunca lo Personal). Para que Claude le ayude con algo, pregúntele en la sección Claude.</p></div>`;
+  if (abajo) conv.scrollTop = conv.scrollHeight;
   caja.querySelectorAll("[data-copiar-borrador]").forEach((b) =>
     b.addEventListener("click", async () => {
       try {

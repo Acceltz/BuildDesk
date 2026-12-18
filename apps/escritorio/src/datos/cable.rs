@@ -269,7 +269,7 @@ fn celular_de(p: &Puesto) -> R<Box<dyn Celular>> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     async fn esperar(p: &Puesto, hasta: impl Fn(&EstadoCable) -> bool) -> EstadoCable {
         for _ in 0..1000 {
@@ -292,11 +292,16 @@ mod pruebas {
         assert_eq!(estado_de(&p).fase, "quieto");
         assert!(celular_de(&p).err().unwrap().contains("Conecte primero"));
         // 1.ª no hay celular; 2.ª un corte del USB (cambió el modo del cable); 3.ª el celular no contesta (se vence el
-        // plazo); 4.ª pregunta y conecta.
+        // plazo); desde la 4.ª, pregunta y conecta cuando la prueba ya vio «no responde» (n.º 600: antes ese aviso
+        // duraba solo una vuelta, 20 ms, y la prueba a veces no alcanzaba a verlo; mientras espera, cada intento se
+        // vence igual y el aviso sigue).
         let veces = Arc::new(AtomicUsize::new(0));
+        let seguir = Arc::new(AtomicBool::new(false));
         let v = veces.clone();
+        let s = seguir.clone();
         let e = buscar_con(&p, move |fase| {
             let n = v.fetch_add(1, Ordering::SeqCst);
+            let s = s.clone();
             async move {
                 fase(Fase::Buscando);
                 match n {
@@ -306,7 +311,11 @@ mod pruebas {
                         fase(Fase::Esperando);
                         std::future::pending::<()>().await;
                     }
-                    _ => {}
+                    _ => {
+                        while !s.load(Ordering::SeqCst) {
+                            tokio::time::sleep(Duration::from_millis(5)).await;
+                        }
+                    }
                 }
                 fase(Fase::Esperando);
                 fase(Fase::Conectado {
@@ -321,8 +330,9 @@ mod pruebas {
             e.fase, "buscando",
             "vencido el plazo, sigue buscando y lo dice"
         );
+        seguir.store(true, Ordering::SeqCst);
         let e = esperar(&p, |e| e.copia.is_some()).await;
-        assert_eq!(veces.load(Ordering::SeqCst), 4);
+        assert!(veces.load(Ordering::SeqCst) >= 4);
         assert_eq!(
             (e.fase, e.modelo.as_deref(), e.error),
             ("conectado", Some("Celular de prueba"), None)

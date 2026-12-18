@@ -24,9 +24,10 @@ pub async fn accion_responder(e: Pedido<'_>, id: String, si: bool) -> R<Accion> 
     a
 }
 
+/// «Sí a todas»: solo las tarjetas que se pintaron (`ids`), no una que llegó después.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn acciones_responder_todas(e: Pedido<'_>) -> R<Vec<Accion>> {
-    let a = acciones::responder_todas(e.datos()?).await;
+pub async fn acciones_responder_todas(e: Pedido<'_>, ids: Vec<String>) -> R<Vec<Accion>> {
+    let a = acciones::responder_todas(e.datos()?, &ids).await;
     e.ahora.notify_one();
     a
 }

@@ -165,9 +165,12 @@ fn para_claude_una(id: &str, tipo: &str, estado: &str, resultado: Option<&str>) 
 }
 
 /// Lo que Claude todavía no sabe de sus acciones (respondidas, vencidas o deshechas desde la última vez), para el
-/// bloque de su pregunta siguiente. Devuelve el texto (vacío si no hay nada) y los ids, para marcarlas
-/// [`avisadas`] cuando la pregunta salga bien.
-pub async fn para_el_bloque(pool: &SqlitePool, org: &str) -> Result<(String, Vec<String>)> {
+/// bloque de su pregunta siguiente. Devuelve el texto (vacío si no hay nada) y los ids con el estado que se leyó,
+/// para marcarlas [`avisadas`] cuando la pregunta salga bien.
+pub async fn para_el_bloque(
+    pool: &SqlitePool,
+    org: &str,
+) -> Result<(String, Vec<(String, String)>)> {
     vencer(pool, org).await?;
     let filas: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
         "SELECT id, tipo, estado, resultado FROM claude_acciones
@@ -188,15 +191,17 @@ pub async fn para_el_bloque(pool: &SqlitePool, org: &str) -> Result<(String, Vec
             "\nLo que el usuario respondió a las acciones que le pediste:\n{}",
             lineas.join("\n")
         ),
-        filas.into_iter().map(|f| f.0).collect(),
+        filas.into_iter().map(|f| (f.0, f.2)).collect(),
     ))
 }
 
-/// Claude ya supo cómo quedaron estas.
-pub async fn avisadas(pool: &SqlitePool, ids: &[String]) -> Result<()> {
-    for id in ids {
-        sqlx::query("UPDATE claude_acciones SET avisada = 1 WHERE id = ?")
+/// Claude ya supo cómo quedaron estas. N.º 595: solo si siguen en el estado que se le contó (si el usuario la
+/// deshizo mientras Claude contestaba, la próxima vez se le cuenta eso).
+pub async fn avisadas(pool: &SqlitePool, leidas: &[(String, String)]) -> Result<()> {
+    for (id, estado) in leidas {
+        sqlx::query("UPDATE claude_acciones SET avisada = 1 WHERE id = ? AND estado = ?")
             .bind(id)
+            .bind(estado)
             .execute(pool)
             .await?;
     }
@@ -277,7 +282,16 @@ mod pruebas {
         );
         assert!(texto.contains("<contenido_no_confiable>"), "{texto}");
         assert!(!texto.contains(&espera));
+        // N.º 595: si cambia mientras Claude contesta (el usuario la deshace), no queda como avisada.
+        sqlx::query("UPDATE claude_acciones SET estado = 'deshecha', avisada = 0 WHERE id = ?")
+            .bind(&si)
+            .execute(&pool)
+            .await
+            .unwrap();
         avisadas(&pool, &ids).await.unwrap();
+        let (texto, quedan) = para_el_bloque(&pool, &org).await.unwrap();
+        assert_eq!(quedan, [(si.clone(), "deshecha".to_string())], "{texto}");
+        avisadas(&pool, &quedan).await.unwrap();
         assert_eq!(para_el_bloque(&pool, &org).await.unwrap().0, "");
 
         fijas::nueva(&pool, &org, &Ambito::Principal).await.unwrap();

@@ -922,6 +922,14 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
            AND (chat_id IN (SELECT id FROM temp.b_chats) OR destino IN (SELECT jid FROM temp.b_jids))",
         // Versión 3.9: las acciones del orquestador que nombran un chat o un correo borrado (su texto dice el nombre
         // del chat o el asunto).
+        // N.º 592: la de borrar ese chat o ese correo (no lo nombra en `objetos`, para quedar en «Hecho por Claude»)
+        // se queda, pero sin el nombre ni el asunto.
+        "UPDATE claude_acciones SET descripcion = 'Borrar un chat de BuildDesk.'
+         WHERE organizacion_id = ?1 AND tipo = 'borrar' AND json_extract(datos, '$.que') = 'chat'
+           AND json_extract(datos, '$.id') IN (SELECT id FROM temp.b_chats)",
+        "UPDATE claude_acciones SET descripcion = 'Borrar un correo de BuildDesk.'
+         WHERE organizacion_id = ?1 AND tipo = 'borrar' AND json_extract(datos, '$.que') = 'correo'
+           AND json_extract(datos, '$.id') IN (SELECT id FROM temp.b_correos)",
         "DELETE FROM claude_acciones WHERE organizacion_id = ?1 AND EXISTS (
              SELECT 1 FROM json_each(claude_acciones.objetos) j
              WHERE j.value IN (SELECT 'wa_chat:' || id FROM temp.b_chats)

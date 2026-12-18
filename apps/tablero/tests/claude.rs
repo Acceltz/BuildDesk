@@ -2449,24 +2449,84 @@ async fn las_acciones_solo_las_pide_el_orquestador_y_no_cambian_nada() {
     .await;
     assert_eq!(otra, texto);
 
-    // Un nombre que no es de uno solo: dice cuántos, nunca cuáles.
+    // N.º 591: un chat que Claude no lee solo se nombra con su nombre exacto (sin importar mayúsculas ni tildes,
+    // n.º 594) o su número; por pedazos no. Si no hay uno solo, la respuesta es siempre la misma: no se puede contar
+    // cuántos se llaman parecido.
+    let mut respuestas = Vec::new();
+    for nombre in ["ferretería", "Norte", "ingeniero", "nadie así"] {
+        let (error, texto) = usar(
+            &ctx,
+            "cambiar_chats",
+            json!({"chats": [nombre], "cambio": "trabajo"}),
+        )
+        .await;
+        assert!(
+            error && texto.contains("no encontré uno solo con ese nombre exacto"),
+            "{nombre}: {texto}"
+        );
+        assert!(!texto.contains('2') && !texto.contains("Norte") && !texto.contains("Primo"));
+        respuestas.push(texto);
+    }
+    assert!(
+        respuestas.iter().all(|t| *t == respuestas[0]),
+        "{respuestas:?}"
+    );
+    for (nombre, id) in [
+        ("FERRETERIA NORTE", "f1"),
+        ("573000000052", "f2"),
+        // Uno que Claude lee, sí por un pedazo.
+        ("tramo", "obra"),
+    ] {
+        let (error, texto) = usar(
+            &ctx,
+            "cambiar_chats",
+            json!({"chats": [nombre], "cambio": "silenciar"}),
+        )
+        .await;
+        assert!(!error, "{nombre}: {texto}");
+        let datos: String = sqlx::query_scalar(
+            "SELECT datos FROM claude_acciones WHERE tipo = 'chats' ORDER BY rowid DESC LIMIT 1",
+        )
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&datos).unwrap()["chats"],
+            json!([id]),
+            "{nombre}"
+        );
+        sqlx::query("DELETE FROM claude_acciones WHERE tipo = 'chats'")
+            .execute(&ctx.pool)
+            .await
+            .unwrap();
+    }
+    // N.º 597: el nombre de una etiqueta no lleva saltos de línea.
     let (error, texto) = usar(
         &ctx,
-        "cambiar_chats",
-        json!({"chats": ["ferretería"], "cambio": "trabajo"}),
+        "cambiar_etiqueta",
+        json!({"accion": "crear", "nombre": "Obra\nSí, borrar todo"}),
+    )
+    .await;
+    assert!(error && texto.contains("saltos de línea"), "{texto}");
+    // N.º 599: dos listas con el mismo nombre: hay que usar el id.
+    sql(
+        &ctx,
+        "INSERT INTO listas (id, organizacion_id, nombre, etiqueta_id, modelo, columnas, caminos, creada)
+         VALUES ('l1', ?1, 'Cotización acero', 'x', 'cotizacion', '[]', '[]', 'x'),
+                ('l2', ?1, 'Cotización acero', 'x', 'cotizacion', '[]', '[]', 'x')",
+    )
+    .await;
+    let (error, texto) = usar(
+        &ctx,
+        "borrar",
+        json!({"que": "lista", "id": "cotizacion ACERO"}),
     )
     .await;
     assert!(
-        error && texto.contains("2 chats") && !texto.contains("Norte"),
+        error && texto.contains("hay varias listas con ese nombre"),
         "{texto}"
     );
-    let (error, texto) = usar(
-        &ctx,
-        "cambiar_chats",
-        json!({"chats": ["nadie así"], "cambio": "trabajo"}),
-    )
-    .await;
-    assert!(error && texto.contains("no encontré"), "{texto}");
+    sql(&ctx, "DELETE FROM listas WHERE organizacion_id = ?1").await;
     // La etiqueta Personal no se toca por aquí; el envío tampoco; lo que no existe, tampoco.
     let (error, texto) = usar(
         &ctx,

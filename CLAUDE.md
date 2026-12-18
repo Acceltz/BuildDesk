@@ -230,7 +230,7 @@ no se toca (n.º 533-537). El orquestador agrega documentos a una lista (`agrega
 deja el pedido en `listas.leer_pedido`, y la app los lee (`datos::listas::leer_pedidas`, migración 0038). Con varios
 números propios, «Sale desde» de la lista dice desde cuál se escribe a los números nuevos (`envio_cola.desde`, n.º
 552-556); un chat que ya existe sale desde su número (n.º 561). Segunda revisión: n.º 557-566, migración 0039.
-Versión 3.9 (n.º 567-587): el orquestador **cambia BuildDesk con el «sí» del usuario** (`claude/acciones.rs`, solo con
+Versión 3.9 (n.º 567-600): el orquestador **cambia BuildDesk con el «sí» del usuario** (`claude/acciones.rs`, solo con
 `TABLERO_ORQUESTADOR`): etiquetas, marcas de correos y chats, avisos, archivos, «Claude puede leer este chat», el
 Vigilante y las carpetas de una etiqueta, ajustes y borrar. Cada herramienta solo revisa y deja una acción pendiente
 (`acciones::dejar`, migración 0040, `claude_acciones`); la app la muestra como tarjeta con «Sí, hazlo» y «No» y solo con
