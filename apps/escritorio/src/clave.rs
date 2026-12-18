@@ -234,11 +234,7 @@ pub async fn estado(d: &Datos, abierta: bool) -> R<Estado> {
         error: None,
         hay_clave,
         abierta,
-        espera: segundos(falta(
-            f.fallidos,
-            f.ultimo_fallo.as_deref(),
-            Utc::now(),
-        )),
+        espera: segundos(falta(f.fallidos, f.ultimo_fallo.as_deref(), Utc::now())),
         preguntar: abierta && !hay_clave && !f.preguntada,
     })
 }
@@ -509,8 +505,16 @@ mod pruebas {
     #[test]
     fn todo_comando_registrado_pasa_por_la_revision_de_la_clave() {
         let main = include_str!("main.rs");
-        assert_eq!(main.matches(".invoke_handler(").count(), 1, "un solo invoke_handler");
-        assert_eq!(main.matches("generate_handler!").count(), 1, "una sola lista de comandos");
+        assert_eq!(
+            main.matches(".invoke_handler(").count(),
+            1,
+            "un solo invoke_handler"
+        );
+        assert_eq!(
+            main.matches("generate_handler!").count(),
+            1,
+            "una sola lista de comandos"
+        );
         assert!(
             main.contains(".invoke_handler(con_clave(tauri::generate_handler!["),
             "la lista de comandos va dentro de con_clave"
@@ -534,7 +538,10 @@ mod pruebas {
             }
         }
         sin_clave.sort_unstable();
-        assert_eq!(sin_clave, ["clave_abrir", "clave_con_windows", "clave_estado"]);
+        assert_eq!(
+            sin_clave,
+            ["clave_abrir", "clave_con_windows", "clave_estado"]
+        );
         // Y los tres viven en comandos_clave.rs (ninguno da ni cambia otros datos).
         for c in SIN_CLAVE {
             assert!(
@@ -552,7 +559,12 @@ mod pruebas {
             ("BuildDesk", "Llegó algo nuevo", None)
         );
         assert_eq!(
-            aviso(false, "Comité de obra", "Ana: llegó el concreto", Some(foto)),
+            aviso(
+                false,
+                "Comité de obra",
+                "Ana: llegó el concreto",
+                Some(foto)
+            ),
             ("Comité de obra", "Ana: llegó el concreto", Some(foto))
         );
     }
@@ -579,10 +591,7 @@ mod pruebas {
         assert!(!al_abrir(&d).await.unwrap(), "con clave, la pide");
         assert!(estado(&d, false).await.unwrap().hay_clave);
         probar(&d, "puente-2026").await.unwrap();
-        assert_eq!(
-            probar(&d, "otra").await.unwrap_err(),
-            "Esa no es la clave."
-        );
+        assert_eq!(probar(&d, "otra").await.unwrap_err(), "Esa no es la clave.");
 
         // Cambiarla pide la de ahora.
         assert!(poner(&d, "via-rural", None, false).await.is_err());
@@ -600,11 +609,12 @@ mod pruebas {
         let e = estado(&d, true).await.unwrap();
         assert!(!e.hay_clave && !e.preguntar, "ya se preguntó");
 
-        let anotado: Vec<String> =
-            sqlx::query_scalar("SELECT accion FROM auditoria WHERE accion LIKE 'clave_%' ORDER BY rowid")
-                .fetch_all(&d.pool)
-                .await
-                .unwrap();
+        let anotado: Vec<String> = sqlx::query_scalar(
+            "SELECT accion FROM auditoria WHERE accion LIKE 'clave_%' ORDER BY rowid",
+        )
+        .fetch_all(&d.pool)
+        .await
+        .unwrap();
         assert_eq!(anotado, ["clave_puesta", "clave_cambiada", "clave_quitada"]);
     }
 
@@ -614,10 +624,7 @@ mod pruebas {
         let d = datos(&tmp).await;
         poner(&d, "puente-2026", None, false).await.unwrap();
         for _ in 0..4 {
-            assert_eq!(
-                probar(&d, "mala").await.unwrap_err(),
-                "Esa no es la clave."
-            );
+            assert_eq!(probar(&d, "mala").await.unwrap_err(), "Esa no es la clave.");
         }
         assert!(
             probar(&d, "mala")

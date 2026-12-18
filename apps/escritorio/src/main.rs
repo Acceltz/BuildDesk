@@ -128,11 +128,12 @@ async fn arrancar(app: AppHandle) {
     if let Err(error) = &hecho {
         vida::anotar(&format!("No se pudo abrir la carpeta: {error}"));
     }
-    let _ = e.datos.set(hecho);
-    // 0.4.2 clave: sin clave (o al reabrirse solo con ella escrita) la pantalla abre sin pedirla.
-    if let Some(Ok(d)) = e.datos.get() {
+    // 0.4.2 clave: sin clave (o al reabrirse solo con ella escrita) la pantalla abre sin pedirla. Antes de dejar los
+    // datos a la vista, para que la pantalla de la clave nunca vea «hay datos pero falta la clave» sin clave puesta.
+    if let Ok(d) = &hecho {
         comandos_clave::al_abrir(&app, d).await;
     }
+    let _ = e.datos.set(hecho);
     let _ = app.emit("listo", ());
 }
 
@@ -183,7 +184,10 @@ fn arrancar_con(
 // --- 0.4.2 clave (paso 4.8)
 /// Las fotos de WhatsApp y de los correos se muestran directo de su carpeta; la pantalla no puede leer nada más (ni
 /// la base ni las claves). 0.4.2: solo con la clave escrita (o sin clave), para que sin ella no se vea ninguna foto.
-pub(crate) fn permitir_archivos(app: &AppHandle, d: &Datos) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn permitir_archivos(
+    app: &AppHandle,
+    d: &Datos,
+) -> Result<(), Box<dyn std::error::Error>> {
     for carpeta in [
         d.carpeta.raiz().join("whatsapp").join("medios"),
         d.carpeta.raiz().join("adjuntos"),

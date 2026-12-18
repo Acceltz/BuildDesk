@@ -4,15 +4,17 @@
 
 use tauri::{AppHandle, Manager};
 
+use crate::Pedido;
 use crate::clave::{self, Estado};
 use crate::datos::{Datos, R};
-use crate::Pedido;
 
 /// La clave quedó escrita (o Windows confirmó): la pantalla de siempre puede abrir y ver las fotos y adjuntos.
 fn abrir_pantalla(app: &AppHandle, d: &Datos) {
     clave::marcar_abierta();
     if let Err(e) = crate::permitir_archivos(app, d) {
-        tracing::error!("Clave: no se pudieron abrir las carpetas de fotos y adjuntos a la pantalla: {e}");
+        tracing::error!(
+            "Clave: no se pudieron abrir las carpetas de fotos y adjuntos a la pantalla: {e}"
+        );
     }
 }
 
@@ -75,7 +77,13 @@ pub async fn clave_poner(e: Pedido<'_>, nueva: String, actual: Option<String>) -
         actual.map(zeroize::Zeroizing::new),
     );
     let recuperada = clave::tomar_recuperada();
-    let r = clave::poner(e.datos()?, &nueva, actual.as_deref().map(|a| a.as_str()), recuperada).await;
+    let r = clave::poner(
+        e.datos()?,
+        &nueva,
+        actual.as_deref().map(|a| a.as_str()),
+        recuperada,
+    )
+    .await;
     if r.is_err() && recuperada {
         // No se gastó: vale para intentar otra vez.
         clave::marcar_recuperada();
@@ -87,7 +95,12 @@ pub async fn clave_poner(e: Pedido<'_>, nueva: String, actual: Option<String>) -
 pub async fn clave_quitar(e: Pedido<'_>, actual: Option<String>) -> R<()> {
     let actual = actual.map(zeroize::Zeroizing::new);
     let recuperada = clave::tomar_recuperada();
-    let r = clave::quitar(e.datos()?, actual.as_deref().map(|a| a.as_str()), recuperada).await;
+    let r = clave::quitar(
+        e.datos()?,
+        actual.as_deref().map(|a| a.as_str()),
+        recuperada,
+    )
+    .await;
     if r.is_err() && recuperada {
         clave::marcar_recuperada();
     }

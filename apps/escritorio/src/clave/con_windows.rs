@@ -17,8 +17,8 @@ use windows::Security::Credentials::UI::{
 };
 use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, HANDLE, HWND};
 use windows::Win32::Security::Credentials::{
-    CRED_PACK_FLAGS, CREDUI_INFOW, CREDUIWIN_ENUMERATE_CURRENT_USER, CredUIPromptForWindowsCredentialsW,
-    CredUnPackAuthenticationBufferW,
+    CRED_PACK_FLAGS, CREDUI_INFOW, CREDUIWIN_ENUMERATE_CURRENT_USER,
+    CredUIPromptForWindowsCredentialsW, CredUnPackAuthenticationBufferW,
 };
 use windows::Win32::Security::{
     GetLengthSid, GetTokenInformation, LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT,
@@ -46,7 +46,9 @@ impl super::ConWindows for DeVerdad {
             Ok(Some(si)) => Ok(si),
             Ok(None) => con_la_clave_de_windows(ventana),
             Err(e) => {
-                tracing::warn!("Clave: Windows Hello no respondió ({e}); se usa la clave de Windows.");
+                tracing::warn!(
+                    "Clave: Windows Hello no respondió ({e}); se usa la clave de Windows."
+                );
                 con_la_clave_de_windows(ventana)
             }
         }
@@ -59,8 +61,7 @@ fn con_hello(ventana: HWND) -> windows::core::Result<Option<bool>> {
     if hay != UserConsentVerifierAvailability::Available {
         return Ok(None);
     }
-    let interop =
-        windows::core::factory::<UserConsentVerifier, IUserConsentVerifierInterop>()?;
+    let interop = windows::core::factory::<UserConsentVerifier, IUserConsentVerifierInterop>()?;
     // SAFETY: la ventana es la de BuildDesk (viva mientras está abierta) y el texto vive durante la llamada.
     let pedido: windows::Foundation::IAsyncOperation<UserConsentVerificationResult> =
         unsafe { interop.RequestVerificationForWindowAsync(ventana, &HSTRING::from(PARA_QUE)) }?;
@@ -107,7 +108,9 @@ fn con_la_clave_de_windows(ventana: HWND) -> R<bool> {
         return Ok(false);
     }
     if r != 0 || salida.is_null() {
-        return Err(format!("Windows no pudo mostrar el cuadro de su clave (código {r})."));
+        return Err(format!(
+            "Windows no pudo mostrar el cuadro de su clave (código {r})."
+        ));
     }
     let mut usuario = vec![0u16; 514];
     let mut dominio = vec![0u16; 338];
