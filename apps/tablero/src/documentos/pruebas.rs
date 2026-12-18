@@ -363,6 +363,84 @@ fn un_zip_se_lista_y_se_abre_lo_de_adentro() {
     }
 }
 
+/// Versión 0.3.9 (n.º 180): un PDF de adentro de un .zip se saca a la carpeta que se le da (en la app,
+/// `datos\temporal\visor-zip`) para verlo; lo sacado antes se borra; con topes contra un .zip armado para llenar el
+/// disco y nombres que se salen del .zip.
+#[test]
+fn un_pdf_de_un_zip_se_saca_a_la_carpeta_temporal_con_topes() {
+    let tmp = ::pruebas::carpeta();
+    let carpeta = tmp.path().join("temporal").join("visor-zip");
+    let zip_ruta = tmp.path().join("entrega.zip");
+    let pdf = b"%PDF-1.4 acta de prueba";
+    std::fs::write(
+        &zip_ruta,
+        zip_de(&[
+            ("actas/Acta 7.pdf", pdf),
+            ("video.mp4", b"video de mentira"),
+            ("../fuera.pdf", b"%PDF-no"),
+            ("notas.txt", b"se ve sin sacar"),
+        ]),
+    )
+    .unwrap();
+    // En la lista: el PDF y el video se sacan; el texto se ve desde la memoria; lo de afuera no sale.
+    let Documento::Lista { archivos, .. } =
+        ver_bytes(&std::fs::read(&zip_ruta).unwrap(), "entrega.zip", false)
+    else {
+        panic!("se esperaba la lista")
+    };
+    let lista: Vec<(&str, bool, bool)> = archivos
+        .iter()
+        .map(|a| (a.nombre.as_str(), a.se_ve, a.sacar))
+        .collect();
+    assert_eq!(
+        lista,
+        [
+            ("actas/Acta 7.pdf", false, true),
+            ("video.mp4", false, true),
+            ("notas.txt", true, false)
+        ]
+    );
+
+    let primero = sacar_de_zip(&zip_ruta, "actas/Acta 7.pdf", &carpeta).unwrap();
+    assert!(primero.starts_with(&carpeta));
+    assert_eq!(primero.file_name().unwrap(), "Acta 7.pdf");
+    assert_eq!(std::fs::read(&primero).unwrap(), pdf);
+    // Sacar otro borra lo de antes: no se acumula.
+    let segundo = sacar_de_zip(&zip_ruta, "video.mp4", &carpeta).unwrap();
+    assert!(segundo.is_file() && !primero.exists());
+    assert_eq!(std::fs::read_dir(&carpeta).unwrap().count(), 1);
+
+    for malo in [
+        "../fuera.pdf",
+        "no-esta.pdf",
+        "notas.txt",
+        "C:/Windows/acta.pdf",
+        "/actas/Acta 7.pdf",
+    ] {
+        assert!(sacar_de_zip(&zip_ruta, malo, &carpeta).is_err(), "{malo}");
+    }
+    assert!(!tmp.path().join("fuera.pdf").exists());
+
+    let topes = |archivo, entradas, total| Topes {
+        archivo,
+        entradas,
+        total,
+    };
+    let carpeta2 = tmp.path().join("otra");
+    // Un archivo más grande que el tope.
+    let e = sacar_con(&zip_ruta, "actas/Acta 7.pdf", &carpeta2, topes(10, 100, 1000)).unwrap_err();
+    assert!(e.contains("muy grande"), "{e}");
+    // Demasiados archivos adentro, o demasiado en total.
+    let e = sacar_con(&zip_ruta, "actas/Acta 7.pdf", &carpeta2, topes(1000, 3, 1000)).unwrap_err();
+    assert!(e.contains("demasiados"), "{e}");
+    let e = sacar_con(&zip_ruta, "actas/Acta 7.pdf", &carpeta2, topes(1000, 100, 40)).unwrap_err();
+    assert!(e.contains("demasiado grande"), "{e}");
+    assert!(!carpeta2.exists(), "con un tope no se escribe nada");
+    // Un .zip dañado.
+    std::fs::write(tmp.path().join("roto.zip"), b"PK no es un zip").unwrap();
+    assert!(sacar_de_zip(&tmp.path().join("roto.zip"), "a.pdf", &carpeta).is_err());
+}
+
 /// Un .doc de Word 97 armado a mano: el flujo WordDocument con su FIB y el texto, y la tabla de pedazos en 0Table.
 fn doc_prueba(texto: &str) -> Vec<u8> {
     let bytes: Vec<u8> = texto.chars().map(|c| c as u32 as u8).collect();

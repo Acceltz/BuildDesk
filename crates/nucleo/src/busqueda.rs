@@ -88,7 +88,7 @@ pub fn consulta_fts_de(
 /// los números de fila por fecha y se toman los `limite` más recientes; el pedazo de texto resaltado se calcula
 /// después, solo para esos. La fecha sale de `busqueda_filas` (migración 0020), sin leer el texto de cada fila
 /// encontrada (antes, de 1,5 s a más de 40 s con una palabra común); una fila que no esté allí se lee aparte. Los
-/// mensajes de WhatsApp muestran el nombre de hoy de su chat.
+/// mensajes de WhatsApp muestran el nombre de hoy de su chat y, si cambió, el de hoy de quien lo escribió (0.3.9).
 pub async fn buscar(
     pool: &SqlitePool,
     org: &str,
@@ -131,8 +131,43 @@ pub async fn buscar_de(
         .await?;
     }
     let resto = (limite - lista.len() as i64).max(1);
-    let mut mensajes: Vec<Hallazgo> = sqlx::query_as(
-        "SELECT b.tipo, b.objeto_id, m.chat_id, b.fecha, b.quien,
+    let mut mensajes = mensajes_de(pool, org, &consulta, resto).await?;
+    // Versión 0.3.9 (n.º 421): el buscador guarda quién escribió como era el día que llegó el mensaje. Lo que entró
+    // con el código raro de WhatsApp (LID) no tiene el nombre que la persona tiene hoy: se buscan también los
+    // mensajes de los remitentes cuyo nombre de hoy tiene todas las palabras buscadas.
+    if quien.is_none_or(|q| q.trim().is_empty()) {
+        let suyos = remitentes_con_nombre(pool, org, texto).await?;
+        if let Some((primero, otros)) = suyos.split_first()
+            && let Some(de_ellos) = consulta_fts_de("", Some(primero), otros, false)
+        {
+            let ya: std::collections::HashSet<(String, String)> = mensajes
+                .iter()
+                .map(|m| (m.tipo.clone(), m.objeto_id.clone()))
+                .collect();
+            let mas = mensajes_de(pool, org, &de_ellos, resto).await?;
+            mensajes.extend(
+                mas.into_iter()
+                    .filter(|m| !ya.contains(&(m.tipo.clone(), m.objeto_id.clone()))),
+            );
+            mensajes.sort_by(|a, b| b.fecha.cmp(&a.fecha));
+            mensajes.truncate(resto as usize);
+        }
+    }
+    lista.append(&mut mensajes);
+    Ok(lista)
+}
+
+/// Lo más reciente que encuentra `consulta` (de FTS5), hasta `limite`. Ver [`buscar`].
+async fn mensajes_de(
+    pool: &SqlitePool,
+    org: &str,
+    consulta: &str,
+    limite: i64,
+) -> Resultado<Vec<Hallazgo>> {
+    Ok(sqlx::query_as(
+        "SELECT b.tipo, b.objeto_id, m.chat_id, b.fecha,
+                CASE WHEN m.remitente_nombre IS NOT NULL AND INSTR(b.quien, m.remitente_nombre) = 0
+                     THEN m.remitente_nombre ELSE b.quien END AS quien,
                 CASE WHEN b.tipo = 'wa' THEN COALESCE(w.nombre, w.canal_id, b.titulo) ELSE b.titulo END AS titulo,
                 snippet(busqueda, 6, char(1), char(2), '…', 16) AS fragmento
          FROM (SELECT h.r AS fila,
@@ -147,13 +182,75 @@ pub async fn buscar_de(
          WHERE busqueda MATCH ?1
          ORDER BY b.fecha DESC",
     )
-    .bind(&consulta)
+    .bind(consulta)
     .bind(org)
-    .bind(resto)
+    .bind(limite)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// Cuántos remitentes se buscan por su nombre de hoy, como mucho (una consulta del buscador no debe crecer sin fin).
+const MAX_REMITENTES: usize = 50;
+
+/// N.º 421: los remitentes de WhatsApp (su número o su código, como quedaron en el buscador) cuyo nombre de hoy
+/// (`wa_mensajes.remitente_nombre`, que `whatsapp::contactos::poner_remitentes` tiene al día) tiene cada palabra de
+/// `texto` como comienzo de alguna de sus palabras, sin importar tildes ni mayúsculas (como el buscador). Lee el
+/// índice `wa_mensajes_personas`, no los mensajes.
+pub async fn remitentes_con_nombre(
+    pool: &SqlitePool,
+    org: &str,
+    texto: &str,
+) -> Resultado<Vec<String>> {
+    let buscadas: Vec<String> = texto
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|p| !p.is_empty())
+        .map(plano)
+        .collect();
+    if buscadas.is_empty() {
+        return Ok(Vec::new());
+    }
+    let filas: Vec<(String, String)> = sqlx::query_as(
+        "SELECT remitente, remitente_nombre FROM wa_mensajes
+         WHERE organizacion_id = ? AND mio = 0 AND remitente_nombre IS NOT NULL AND remitente <> ''
+         GROUP BY remitente, remitente_nombre",
+    )
+    .bind(org)
     .fetch_all(pool)
     .await?;
-    lista.append(&mut mensajes);
-    Ok(lista)
+    let mut suyos: Vec<String> = Vec::new();
+    for (remitente, nombre) in filas {
+        let palabras: Vec<String> = nombre
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|p| !p.is_empty())
+            .map(plano)
+            .collect();
+        let cabe = buscadas
+            .iter()
+            .all(|b| palabras.iter().any(|p| p.starts_with(b.as_str())));
+        if cabe && !suyos.contains(&remitente) {
+            suyos.push(remitente);
+            if suyos.len() >= MAX_REMITENTES {
+                break;
+            }
+        }
+    }
+    Ok(suyos)
+}
+
+/// Minúsculas y sin tildes (como `remove_diacritics` del buscador, para el español).
+fn plano(t: &str) -> String {
+    t.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            otro => otro,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -228,5 +325,54 @@ mod pruebas {
             .unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(buscar(&pool, ORG, "\"", None, 50).await.unwrap().len(), 0);
+    }
+
+    /// Versión 0.3.9 (n.º 421): lo que entró con el código raro (LID), antes de saber el nombre, se encuentra por el
+    /// nombre de hoy de esa persona, sin tildes ni mayúsculas, y sale con ese nombre; otra persona no.
+    #[tokio::test]
+    async fn el_nombre_de_hoy_encuentra_lo_que_entro_con_el_lid() {
+        let tmp = ::pruebas::carpeta();
+        let pool = base::abrir(&tmp.path().join("tablero.db")).await.unwrap();
+        base::asegurar_organizacion(
+            &pool,
+            &Organizacion {
+                id: ORG.into(),
+                nombre: "Prueba".into(),
+            },
+        )
+        .await
+        .unwrap();
+        for sql in [
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado) VALUES ('w1', ?1, 'g@g.us', 'Obra', 1, '2026-12-01')",
+            // Entró con el LID y sin nombre (así quedó en el buscador).
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha, texto, tipo, creado) VALUES ('m1', ?1, 'w1', 'M1', '99000000000001', 'Contacto de WhatsApp (…0001)', 0, '2026-12-02T00:00:00Z', 'Mañana llega el concreto', 'texto', '2026-12-02')",
+            // Otra persona, con otro nombre.
+            "INSERT INTO wa_mensajes (id, organizacion_id, chat_id, canal_id, remitente, remitente_nombre, mio, fecha, texto, tipo, creado) VALUES ('m2', ?1, 'w1', 'M2', '573000000044', 'Pedro Gómez', 0, '2026-12-03T00:00:00Z', 'Listo', 'texto', '2026-12-03')",
+            // Después se supo su nombre (lo que hace `poner_remitentes`).
+            "UPDATE wa_mensajes SET remitente_nombre = 'Ángela Pérez' WHERE remitente = '99000000000001'",
+        ] {
+            sqlx::query(sql).bind(ORG).execute(&pool).await.unwrap();
+        }
+        for buscado in ["angela", "Ángela pér", "PEREZ"] {
+            let r = buscar(&pool, ORG, buscado, None, 50).await.unwrap();
+            assert_eq!(r.len(), 1, "{buscado}: {r:?}");
+            assert_eq!(r[0].objeto_id, "m1");
+            assert_eq!(r[0].quien, "Ángela Pérez");
+        }
+        // Una palabra que no está en su nombre ni en el texto no trae nada.
+        assert!(
+            buscar(&pool, ORG, "angela gomez", None, 50)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        // Lo de siempre sigue igual: el texto y el nombre que ya estaba en el buscador.
+        assert_eq!(
+            buscar(&pool, ORG, "concreto", None, 50).await.unwrap()[0].objeto_id,
+            "m1"
+        );
+        let r = buscar(&pool, ORG, "pedro", None, 50).await.unwrap();
+        assert_eq!((r.len(), r[0].objeto_id.as_str()), (1, "m2"));
+        assert_eq!(r[0].quien, "573000000044 Pedro Gómez");
     }
 }

@@ -24,8 +24,13 @@ pub fn archivo_visible(d: &Datos, relativa: &str) -> R<PathBuf> {
         .join(relativa)
         .canonicalize()
         .map_err(|_| format!("no se encontró el archivo {relativa}"))?;
-    let permitida = [raiz.join("adjuntos"), raiz.join("whatsapp").join("medios")]
-        .iter()
+    // Versión 0.3.9: también lo sacado de un .zip para verlo (`datos\temporal\visor-zip`).
+    let permitida = [
+        raiz.join("adjuntos"),
+        raiz.join("whatsapp").join("medios"),
+        super::documentos::carpeta_zip(d),
+    ]
+    .iter()
         .filter_map(|c| c.canonicalize().ok())
         .any(|c| real.starts_with(c));
     let con_extension = |e: &str| real.extension().is_some_and(|x| x.eq_ignore_ascii_case(e));

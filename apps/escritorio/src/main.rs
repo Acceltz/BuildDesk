@@ -152,6 +152,10 @@ fn arrancar_con(
     std::fs::create_dir_all(&exportes)?;
     app.asset_protocol_scope()
         .allow_directory(exportes, false)?;
+    // Versión 0.3.9: lo sacado de un .zip para verlo (PDF, video, audio), en `datos\temporal\visor-zip`.
+    let zip = escritor.carpeta.temporal().join("visor-zip");
+    std::fs::create_dir_all(&zip)?;
+    app.asset_protocol_scope().allow_directory(zip, true)?;
     let datos = Datos {
         carpeta: escritor.carpeta.clone(),
         config: escritor.config.clone(),
@@ -437,6 +441,7 @@ fn main() {
             comandos_celular::celular_cerrar,
             comandos_documentos::ver_documento,
             comandos_documentos::ver_en_zip,
+            comandos_documentos::sacar_de_zip,
             comandos_cable::cable_buscar,
             comandos_cable::cable_estado,
             comandos_cable::cable_soltar,

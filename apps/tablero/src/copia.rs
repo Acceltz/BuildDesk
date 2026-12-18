@@ -198,7 +198,8 @@ fn va_con_los_archivos(rel: &str) -> bool {
     {
         return false;
     }
-    // Versión 3.3 (n.º 392): las fotos de perfil no van; se vuelven a bajar solas.
+    // Versión 3.3 (n.º 392): las fotos de perfil no van; se vuelven a bajar solas. `.conector-viejo`: la copia que
+    // hacía del conector viejo (borrado en la 0.3.9) por si quedó en el PC de alguien; no va.
     if rel == "whatsapp/motor"
         || rel.starts_with("whatsapp/motor/")
         || rel.starts_with("whatsapp/.conector-viejo")

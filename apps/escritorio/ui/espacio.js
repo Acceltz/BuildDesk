@@ -28,7 +28,7 @@ document.addEventListener("click", (ev) => {
 
 async function confEspacio() {
   $("conf").innerHTML = `<div class="empty">Midiendo la carpeta…</div>`;
-  const [e, wa, d, porChat] = await Promise.all([pedir("espacio"), pedir("espacio_whatsapp").catch(() => []), pedir("disco").catch(() => null), pedir("archivos_por_chat").catch(() => null)]);
+  const [e, wa, d, porChat, etiquetas] = await Promise.all([pedir("espacio"), pedir("espacio_whatsapp").catch(() => []), pedir("disco").catch(() => null), pedir("archivos_por_chat").catch(() => null), pedir("etiquetas").catch(() => [])]);
   const partes = [["Correos (.eml)", e.correos], ["Adjuntos del correo", e.adjuntos], ["Fotos y archivos de WhatsApp", e.whatsapp], ["Base de datos", e.base], ["Respaldos", e.respaldos], ["Registros", e.registro]];
   const total = partes.reduce((n, [, v]) => n + v, 0);
   const mayor = Math.max(1, ...partes.map(([, v]) => v));
@@ -44,8 +44,23 @@ async function confEspacio() {
     </div>
     ${wa.length ? `<div class="card mb"><h2>WhatsApp, por tipo</h2><table><tbody>${wa.map((t) => fila(esc(t.tipo), t.bytes, mayorWa, esc(`${t.archivos.toLocaleString("es-CO")} archivo(s)`))).join("")}</tbody></table></div>` : ""}
     ${tarjetaPorChat(porChat)}
+    ${tarjetaPorEtiqueta(etiquetas)}
     <div class="info">Para ocupar menos: un archivo que llega repetido (el mismo formato en varios correos, la misma foto reenviada a varios grupos) se guarda una sola vez. De los chats que no son de trabajo se guardan los mensajes, pero sus fotos y archivos se bajan solo si usted los pide (eso se cambia en Configuración → WhatsApp y en el menú de cada chat). Para liberar espacio puede borrar un chat o un correo (botón «Borrar» al abrirlo; el espacio se libera la próxima vez que abra BuildDesk), o una cuenta o un número entero (en Cuentas de correo y en WhatsApp). Antes de borrar se guarda una copia de la base: necesita espacio para ella. Los respaldos viejos también se pueden borrar. <button class="btn sm" data-ir-conf="respaldos">Ir a Respaldos</button></div>`;
   $("conf").querySelectorAll("[data-borrar-archivos]").forEach((b) => b.addEventListener("click", () => borrarArchivosChat(porChat.chats.find((c) => c.chat_id === b.dataset.borrarArchivos))));
+  $("be-borrar")?.addEventListener("click", () => {
+    const et = etiquetas.find((x) => x.id === $("be-etiqueta").value);
+    if (et) borrarArchivosChat({ etiqueta_id: et.id, nombre: et.ruta || et.nombre });
+  });
+}
+
+// Versión 0.3.9 (n.º 106): «Borrar lo viejo» de una etiqueta: los archivos viejos de sus chats de WhatsApp (y de sus
+// subetiquetas), con la misma confirmación de «Borrar archivos de este chat». Solo archivos, nunca mensajes.
+function tarjetaPorEtiqueta(etiquetas) {
+  const conChats = (etiquetas || []).filter((x) => x.chats > 0);
+  if (!conChats.length) return "";
+  const opciones = conChats.map((x) => `<option value="${esc(x.id)}">${esc(x.ruta || x.nombre)}</option>`).join("");
+  return `<div class="card mb"><h2>Borrar lo viejo de una etiqueta</h2><p class="small muted">Los archivos viejos de los chats de WhatsApp de una etiqueta (y de sus subetiquetas). Se quita solo el archivo: el mensaje se queda en el chat con «Bajar de nuevo».</p>
+    <div class="row"><select id="be-etiqueta" style="min-width:220px">${opciones}</select><button class="btn sm" id="be-borrar">Borrar archivos viejos de esta etiqueta…</button></div></div>`;
 }
 
 // Versión 3.7: cuánto ocupa cada chat en archivos (pedido del usuario: «al momento de ver el almacenamiento que me deje
@@ -60,22 +75,24 @@ function tarjetaPorChat(p) {
   return `<div class="card mb"><h2>WhatsApp, por chat</h2><p class="small muted">Los archivos guardados de cada chat, de mayor a menor. Al borrar se quita solo el archivo: el mensaje se queda en el chat con «Bajar de nuevo». Los que están en varios chats a la vez no se borran mientras otro chat los tenga.</p><table class="por-chat"><tbody>${filas}${compartidos}</tbody></table></div>`;
 }
 
+// `c`: un chat de «Ver qué ocupa» o, desde la 0.3.9, una etiqueta ({ etiqueta_id, nombre }).
 async function borrarArchivosChat(c) {
   if (!c) return;
+  const deEtiqueta = !!c.etiqueta_id;
   cajon(
-    "Borrar archivos de este chat",
-    `<p><b>${esc(c.nombre)}</b>: ${esc(tamanoGrande(c.bytes))} en ${esc(c.archivos.toLocaleString("es-CO"))} archivo(s).</p>
+    deEtiqueta ? "Borrar archivos viejos de esta etiqueta" : "Borrar archivos de este chat",
+    `<p><b>${esc(c.nombre)}</b>${deEtiqueta ? " (sus chats de WhatsApp y los de sus subetiquetas)" : `: ${esc(tamanoGrande(c.bytes))} en ${esc(c.archivos.toLocaleString("es-CO"))} archivo(s)`}.</p>
      <div class="campos">
        <label for="ba-tipo">Qué</label>
        <select id="ba-tipo"><option value="todos">Todos los archivos</option><option value="fotos">Solo fotos</option><option value="videos">Solo videos</option><option value="audios">Solo audios</option><option value="documentos">Solo documentos</option></select>
        <label for="ba-meses">De cuándo</label>
-       <select id="ba-meses"><option value="0">De cualquier fecha</option><option value="1">De hace más de 1 mes</option><option value="3">De hace más de 3 meses</option><option value="6">De hace más de 6 meses</option></select>
+       <select id="ba-meses">${deEtiqueta ? "" : `<option value="0">De cualquier fecha</option>`}<option value="1">De hace más de 1 mes</option><option value="3" ${deEtiqueta ? "selected" : ""}>De hace más de 3 meses</option><option value="6">De hace más de 6 meses</option><option value="12">De hace más de 12 meses</option></select>
      </div>
      <p id="ba-cuanto" class="mt">Midiendo…</p>
      <div class="nota mb">Los mensajes se quedan, con el botón «Bajar de nuevo». Los audios que ya se pasaron a texto conservan su texto. Pero WhatsApp va borrando sus copias con el tiempo: lo viejo puede que ya no se pueda volver a bajar (entonces sale «Pedir a quien lo envió»). Un archivo que también está en otro chat o en un correo no se borra.</div>
      <div class="row"><span class="grow"></span><button class="btn" id="ba-cancelar">Cancelar</button><button class="btn peligro" id="ba-borrar" disabled>Borrar</button></div>`
   );
-  const filtro = () => ({ chat_id: c.chat_id, tipo: $("ba-tipo").value, meses: Number($("ba-meses").value) });
+  const filtro = () => ({ chat_id: c.chat_id || "", etiqueta_id: c.etiqueta_id || null, tipo: $("ba-tipo").value, meses: Number($("ba-meses").value) });
   const medir = async () => {
     const f = filtro();
     $("ba-borrar").disabled = true;

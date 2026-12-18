@@ -16,7 +16,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -105,6 +105,9 @@ pub struct EnZip {
     pub tamano: u64,
     /// Se puede ver aquí mismo (con `ver_en_zip`).
     pub se_ve: bool,
+    /// Versión 0.3.9 (n.º 180): un PDF, video o audio, que el visor muestra desde un archivo: se saca a
+    /// `datos\temporal` con [`sacar_de_zip`] y se ve con el visor de siempre.
+    pub sacar: bool,
 }
 
 fn no_se_puede(razon: impl Into<String>) -> Documento {
@@ -524,16 +527,142 @@ fn lista_zip(bytes: &[u8]) -> Result<Documento, String> {
             && (sabe(&ext)
                 || tipo_imagen(&ext).is_some()
                 || matches!(ext.as_str(), "txt" | "csv" | "log"));
+        let sacar = !se_ve && tamano <= MAX_SACAR && !e.encrypted() && se_saca(&ext);
         archivos.push(EnZip {
             nombre,
             tamano,
             se_ve,
+            sacar,
         });
     }
     Ok(Documento::Lista {
         archivos,
         recortado,
     })
+}
+
+/// Versión 0.3.9 (n.º 180): lo que el visor muestra desde un archivo en disco (el visor de PDF de Edge, el
+/// reproductor de video y de audio) y que, dentro de un .zip, hay que sacar antes. La misma lista que `claseArchivo`
+/// de `ui/visor.js`.
+pub fn se_saca(ext: &str) -> bool {
+    matches!(
+        ext,
+        "pdf"
+            | "mp4"
+            | "m4v"
+            | "webm"
+            | "mov"
+            | "3gp"
+            | "ogg"
+            | "oga"
+            | "opus"
+            | "mp3"
+            | "m4a"
+            | "aac"
+            | "wav"
+            | "weba"
+    )
+}
+
+/// Lo más grande que se saca de un .zip para verlo (un video de obra cabe; más, «Abrir con Windows»).
+pub const MAX_SACAR: u64 = 200 * 1024 * 1024;
+/// Topes contra un .zip armado para llenar el disco («zip bomba»): cuántos archivos puede traer y cuánto pueden
+/// sumar descomprimidos, según dice el propio .zip, para sacar algo de él.
+const MAX_ENTRADAS: usize = 10_000;
+const MAX_TOTAL: u64 = 4 * 1024 * 1024 * 1024;
+
+/// Versión 0.3.9 (n.º 180): saca un archivo de un .zip guardado (un PDF, video o audio: [`se_saca`]) a `carpeta`
+/// (en la app, `datos\temporal\visor-zip`, nunca la carpeta temporal de Windows), para verlo con el visor de
+/// siempre. Antes vacía `carpeta` (lo sacado para ver antes ya no hace falta), así lo sacado no se acumula. Topes:
+/// nombres que se salen del .zip (`..`, absolutos, con unidad), más de [`MAX_ENTRADAS`] archivos o de [`MAX_TOTAL`]
+/// en total, o un archivo de más de [`MAX_SACAR`] (también si dice pesar menos y al descomprimirlo crece). Devuelve
+/// la ruta del archivo sacado. Lee y escribe: va en un hilo aparte.
+pub fn sacar_de_zip(zip_ruta: &Path, interno: &str, carpeta: &Path) -> Result<PathBuf, String> {
+    sacar_con(
+        zip_ruta,
+        interno,
+        carpeta,
+        Topes {
+            archivo: MAX_SACAR,
+            entradas: MAX_ENTRADAS,
+            total: MAX_TOTAL,
+        },
+    )
+}
+
+/// Los topes de [`sacar_de_zip`] (las pruebas usan unos pequeños).
+struct Topes {
+    archivo: u64,
+    entradas: usize,
+    total: u64,
+}
+
+fn sacar_con(
+    zip_ruta: &Path,
+    interno: &str,
+    carpeta: &Path,
+    t: Topes,
+) -> Result<PathBuf, String> {
+    let no_esta = || "Ese archivo no está en el .zip.".to_string();
+    let grande = || "Ese archivo es muy grande para verlo aquí: ábralo con Windows.".to_string();
+    if !nombre_sano(interno) {
+        return Err(no_esta());
+    }
+    let ext = extension(interno);
+    if !se_saca(&ext) {
+        return Err("Ese archivo se ve sin sacarlo del .zip.".into());
+    }
+    let archivo =
+        std::fs::File::open(zip_ruta).map_err(|_| "No se pudo abrir el .zip.".to_string())?;
+    let mut zip = zip::ZipArchive::new(std::io::BufReader::new(archivo)).map_err(danado)?;
+    if zip.len() > t.entradas {
+        return Err("Este .zip trae demasiados archivos para abrirlo aquí: ábralo con Windows.".into());
+    }
+    let mut total: u64 = 0;
+    for i in 0..zip.len() {
+        if let Ok(e) = zip.by_index_raw(i) {
+            total = total.saturating_add(e.size());
+        }
+    }
+    if total > t.total {
+        return Err("Este .zip es demasiado grande por dentro para abrirlo aquí: ábralo con Windows.".into());
+    }
+    let mut e = zip.by_name(interno).map_err(|_| no_esta())?;
+    if e.is_dir() {
+        return Err(no_esta());
+    }
+    if e.encrypted() {
+        return Err("Ese archivo tiene clave: ábralo con Windows.".into());
+    }
+    if e.size() > t.archivo {
+        return Err(grande());
+    }
+    // Lo sacado antes ya no se usa; lo que esté abierto en otro programa se queda (lo borra la limpieza diaria).
+    if let Ok(viejos) = std::fs::read_dir(carpeta) {
+        for v in viejos.flatten() {
+            let _ = std::fs::remove_dir_all(v.path());
+        }
+    }
+    let dir = carpeta.join(uuid::Uuid::new_v4().simple().to_string()[..12].to_string());
+    std::fs::create_dir_all(&dir).map_err(|_| "No se pudo preparar la carpeta temporal.".to_string())?;
+    let solo = interno.rsplit(['/', '\\']).next().unwrap_or(interno);
+    let destino = dir.join(nucleo::carpeta::nombre_seguro(solo, &format!("archivo.{ext}")));
+    let hecho = (|| {
+        let mut salida = std::fs::File::create(&destino).map_err(|_| "No se pudo sacar el archivo.".to_string())?;
+        let copiado =
+            std::io::copy(&mut (&mut e).take(t.archivo + 1), &mut salida).map_err(danado)?;
+        if copiado > t.archivo {
+            return Err(grande());
+        }
+        Ok(())
+    })();
+    if let Err(razon) = hecho {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(razon);
+    }
+    // Lo mandó otra persona: con la marca de internet, por si después se abre con Windows.
+    nucleo::carpeta::marcar_de_internet(&destino);
+    Ok(destino)
 }
 
 fn abrir_de_zip(bytes: &[u8], interno: &str) -> Documento {
