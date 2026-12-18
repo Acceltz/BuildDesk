@@ -2,8 +2,8 @@
 
 Para leer cuentas de Microsoft 365 (Outlook de empresa) la app necesita un **identificador de aplicación**
 («client_id») que se saca registrando la app en Microsoft Entra. Se hace una vez y sirve para todas las
-cuentas de la organización. No tiene costo. Sin esto, `tablero correo agregar` con tipo Microsoft dice que
-falta el client_id; Gmail y hosting funcionan sin esto.
+cuentas de la organización. No tiene costo. Sin esto, agregar una cuenta de tipo Microsoft dice que falta el
+client_id; Gmail y hosting funcionan sin esto.
 
 Quien lo hace: un administrador del Microsoft 365 de la empresa (o el usuario, si lo es).
 
@@ -11,7 +11,7 @@ Quien lo hace: un administrador del Microsoft 365 de la empresa (o el usuario, s
 
 1. Entrar a <https://entra.microsoft.com> con la cuenta de administrador.
 2. **Aplicaciones → Registros de aplicaciones → Nuevo registro.**
-   - Nombre: `Tablero de obras` (cualquiera; es lo que verá cada persona al iniciar sesión).
+   - Nombre: `BuildDesk` (cualquiera; es lo que verá cada persona al iniciar sesión).
    - Tipos de cuenta: **«Solo cuentas de este directorio organizativo»** (una sola empresa). Si las cuentas
      son de varias empresas, escoger «Cuentas de cualquier directorio organizativo».
    - URI de redirección: dejarla vacía.
@@ -24,11 +24,12 @@ Quien lo hace: un administrador del Microsoft 365 de la empresa (o el usuario, s
    - `Mail.Read` (leer el correo; **no** permite enviar ni borrar),
    - `User.Read` (saber con qué cuenta se inició sesión),
    - `offline_access` (seguir leyendo sin volver a iniciar sesión cada hora).
-   - `Mail.Send` (enviar, paso 4.3d: solo se usa si el usuario prende el envío en Configuración → Envío; una
+   - `Mail.Send` (enviar, paso 4.3d: solo se usa si el usuario prende el envío en Sistema › Envío; una
      cuenta lo da, una vez, con «Autorizar envío» en esa misma pantalla).
 
    Luego **«Conceder consentimiento de administrador»** para que cada persona no tenga que aceptarlo.
-6. Abrir `config.toml` (en la carpeta de datos) y llenar:
+6. En BuildDesk, **Sistema › Cuentas › General**, poner el «Id. de aplicación (cliente)» y escoger el tipo de
+   cuentas. O, con la app cerrada, abrir `config.toml` (en la carpeta de datos) y llenar:
 
    ```toml
    [correo.microsoft]
@@ -38,20 +39,22 @@ Quien lo hace: un administrador del Microsoft 365 de la empresa (o el usuario, s
 
 ## Agregar una cuenta
 
-Con el servicio cerrado:
+En BuildDesk: **Sistema › Cuentas › Correo › «Agregar cuenta»**, tipo «Microsoft 365 (Outlook)». O desde la
+consola, con la app cerrada:
 
 ```powershell
-tablero correo agregar --direccion persona@empresa.com --tipo microsoft
+programa\builddesk-consola.exe correo agregar --direccion persona@empresa.com --tipo microsoft
 ```
 
-La consola muestra una dirección (`https://microsoft.com/devicelogin`) y un código. Se abre esa dirección en
-cualquier navegador, se escribe el código y se inicia sesión **con esa misma cuenta**. La app revisa que la
+Sale una dirección (`https://microsoft.com/devicelogin`) y un código. Se abre esa dirección en cualquier
+navegador, se escribe el código y se inicia sesión **con esa misma cuenta**. La app revisa que la
 cuenta sea la correcta y guarda, cifrado con DPAPI en `claves\`, solo el permiso para seguir leyendo (nunca la
 contraseña).
 
 ## Si deja de funcionar
 
-`tablero correo cuentas` muestra el error. «Microsoft no renovó el acceso … hay que volver a agregar la cuenta» pasa si cambiaron la
+Sistema › Cuentas › Correo muestra el error de cada cuenta (también
+`programa\builddesk-consola.exe correo cuentas`). «Microsoft no renovó el acceso …» pasa si cambiaron la
 contraseña de la cuenta, si un administrador revocó el acceso o si la cuenta lleva unos 90 días sin leerse
-(la app cerrada todo ese tiempo). Se arregla borrando la cuenta y volviendo a agregarla (en el paso 4 habrá un
-botón para esto; por ahora, pedírselo a Claude).
+(la app cerrada todo ese tiempo). Se arregla con «Volver a conectar» en esa cuenta: se inicia sesión otra vez
+con un código y los correos guardados se quedan.

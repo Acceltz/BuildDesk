@@ -10,10 +10,6 @@ cargo build --release -p escritorio -p tablero || exit /b 1
 if not exist programa mkdir programa
 copy /y target\release\BuildDesk.exe programa\ >nul || (echo No se pudo copiar: la app sigue abierta? & exit /b 1)
 copy /y target\release\builddesk-consola.exe programa\ >nul || (echo No se pudo copiar builddesk-consola.exe: cierre Claude Desktop y Claude Code, y vuelva a correrlo & exit /b 1)
-rem Version 0.3.2: el programa se llama BuildDesk. Se quitan solo los dos programas con el nombre de antes (los datos
-rem no se tocan). Si alguno sigue abierto (la app vieja, o Claude con el conector viejo), se avisa y se sigue.
-for %%f in (tablero-app.exe tablero.exe) do if exist "programa\%%f" del /q "programa\%%f" 2>nul
-for %%f in (tablero-app.exe tablero.exe) do if exist "programa\%%f" echo Aviso: no se pudo borrar programa\%%f ^(esta abierto^): cierre la app vieja y Claude, y borrelo a mano
 rem Whisper (audios a texto, paso 4.5f): el programa ya lo trae por dentro; solo falta el modelo, que no va en el
 rem repositorio por su tamano. Se copia de local\whisper si esta (y solo si cambio).
 if exist "%~dp0local\whisper\ggml-*.bin" (
