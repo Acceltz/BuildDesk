@@ -934,6 +934,12 @@ async fn aplicar(c: &mut SqliteConnection, org: &str, que: Que<'_>, todo: bool) 
         // Versión 3.8: lo que esperaba (o ya salió) en la cola de envío hacia esos chats.
         "DELETE FROM envio_cola WHERE organizacion_id = ?1 AND canal = 'whatsapp'
            AND (chat_id IN (SELECT id FROM temp.b_chats) OR destino IN (SELECT jid FROM temp.b_jids))",
+        // Versión 3.9: las acciones del orquestador que nombran un chat o un correo borrado (su texto dice el nombre
+        // del chat o el asunto).
+        "DELETE FROM claude_acciones WHERE organizacion_id = ?1 AND EXISTS (
+             SELECT 1 FROM json_each(claude_acciones.objetos) j
+             WHERE j.value IN (SELECT 'wa_chat:' || id FROM temp.b_chats)
+                OR j.value IN (SELECT 'correo:' || id FROM temp.b_correos))",
         "DELETE FROM wa_chats WHERE id IN (SELECT id FROM temp.b_chats)",
     ] {
         sqlx::query(sql).bind(org).execute(&mut *c).await?;

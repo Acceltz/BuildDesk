@@ -452,6 +452,10 @@ async fn whatsapp_de_prueba(b: &Banco, c: &mut Falso) {
          VALUES (?1, '573000000051@s.whatsapp.net', 'Responde que mañana', 'x')",
         "INSERT INTO propuestas (id, organizacion_id, objeto_tipo, objeto_id, tipo, valor, creada)
          SELECT 'pw', ?1, 'wa_chat', id, 'respuesta', 'Listo', 'x' FROM wa_chats WHERE canal_id = '573000000051@s.whatsapp.net'",
+        // Versión 3.9: una acción del orquestador por chat (su texto dice el nombre del chat).
+        "INSERT INTO claude_acciones (id, organizacion_id, tipo, datos, objetos, descripcion, estado, creada)
+         SELECT 'ca-' || id, ?1, 'chats', json_object('chats', json_array(id)), json_array('wa_chat:' || id),
+                'Silenciar ' || canal_id, 'hecha', 'x' FROM wa_chats",
     ] {
         b.sql(sql).await;
     }
@@ -1214,6 +1218,10 @@ async fn borrar_una_cuenta_de_correo_no_deja_nada_y_la_otra_queda_igual() {
         // Versión 3.7: «Mostrar siempre las imágenes de este remitente».
         "INSERT OR IGNORE INTO correo_imagenes_permitidas (organizacion_id, remitente, desde)
          SELECT DISTINCT ?1, LOWER(remitente), 'x' FROM correos WHERE remitente IS NOT NULL",
+        // Versión 3.9: una acción del orquestador por correo (su texto dice el remitente).
+        "INSERT INTO claude_acciones (id, organizacion_id, tipo, datos, objetos, descripcion, estado, creada)
+         SELECT 'ca-' || id, ?1, 'correos', json_object('correos', json_array(id)), json_array('correo:' || id),
+                'Hecho en el correo de ' || LOWER(remitente), 'hecha', 'x' FROM correos",
     ] {
         b.sql(sql).await;
     }

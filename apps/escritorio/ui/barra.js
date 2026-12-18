@@ -87,12 +87,14 @@ async function pintarBarraOrquestador(caja) {
       ${charla.mensajes.slice(-40).map(burbuja).join("")}
       ${charla.pensando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span class="cl-paso">${esc(charla.paso || "Claude está leyendo…")}</span></div>` : ""}
       ${colaHtml(charla)}
+      <div id="bc-acciones"></div>
     </div>
     <div class="cl-escribir">
       <textarea id="bc-texto" rows="2" placeholder="${charla.pensando ? "Escriba otra: queda en cola" : "Pregúntele a Claude (Enter envía)"}">${esc(charla.escrito || "")}</textarea>
       <button class="btn primary" id="bc-enviar" title="${charla.pensando ? "Poner en cola" : "Preguntar"}">${ico("enviar")}</button>
     </div></div>`;
   engancharCola(caja, charla, pintarBarra);
+  pintarAcciones($("bc-acciones"), preguntarDesdeBarra);
   const conv = $("bc-conv");
   conv.scrollTop = conv.scrollHeight;
   $("bc-cerrar").addEventListener("click", alternarBarra);

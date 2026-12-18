@@ -70,3 +70,25 @@ fn el_aviso_del_respaldo_dice_lo_que_pasa_en_cada_caso() {
         "el aviso de antes lo decía siempre"
     );
 }
+
+/// Versión 3.9: las tarjetas de las acciones del orquestador y «Hecho por Claude» llevan nombres de chats y asuntos
+/// que escribió otra persona: todo va por `esc()`, nunca suelto en el HTML.
+#[test]
+fn las_acciones_escapan_todo_lo_que_muestran() {
+    let js = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("ui")
+            .join("acciones.js"),
+    )
+    .unwrap();
+    for campo in ["descripcion", "aviso", "resultado", "id"] {
+        assert!(
+            !js.contains(&format!("${{a.{campo}}}")),
+            "a.{campo} sin esc() en acciones.js"
+        );
+        assert!(
+            js.contains(&format!("esc(a.{campo})")),
+            "falta esc(a.{campo})"
+        );
+    }
+}

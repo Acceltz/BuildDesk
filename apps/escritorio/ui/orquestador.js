@@ -35,7 +35,8 @@ function listaConversaciones(l, sel) {
     .map(([g, titulo]) => {
       const suyos = l.items.filter((i) => i.grupo === g);
       if (!suyos.length) return g === "agentes" ? `<h3 class="small" style="margin:14px 12px 4px">${titulo}</h3><p class="small faint" style="margin:0 12px 6px">Cuando le pida al orquestador varias cosas, despliega un agente para cada persona o tarea y aparece aquí.</p>` : "";
-      return `${titulo ? `<h3 class="small" style="margin:14px 12px 4px">${titulo}</h3>` : ""}${suyos.map(item).join("")}`;
+      // Versión 3.9: «Hecho por Claude» (acciones.js), debajo del orquestador.
+      return `${titulo ? `<h3 class="small" style="margin:14px 12px 4px">${titulo}</h3>` : ""}${suyos.map(item).join("")}${g === "orquestador" ? itemHecho(sel) : ""}`;
     })
     .join("");
 }

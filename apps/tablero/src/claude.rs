@@ -18,6 +18,8 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::{asistente, propuestas};
 
+/// Versión 3.9: lo que el orquestador cambia en BuildDesk con el «sí» del usuario (`ajustes`, `acciones`, `etiquetar`…).
+pub mod acciones;
 /// Versión 3.8: los archivos de los chats (`archivos_del_chat`, `leer_archivo`, `anotar_archivo`).
 pub mod archivos;
 
@@ -400,6 +402,8 @@ pub async fn responder(ctx: &Contexto, pedido: &Value) -> Option<Value> {
                 todas.extend(de_la_lista());
             } else if ctx.orquestador {
                 todas.extend(del_orquestador());
+                // Versión 3.9: solo el orquestador pide cambios (con el «sí» del usuario).
+                todas.extend(acciones::herramientas());
             }
             json!({"tools": todas})
         }
@@ -408,6 +412,10 @@ pub async fn responder(ctx: &Contexto, pedido: &Value) -> Option<Value> {
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             let hecho = if archivos::es_suya(nombre) {
                 archivos::llamar(ctx, nombre, &args).await
+            } else if acciones::es_suya(nombre) {
+                acciones::llamar(ctx, nombre, &args)
+                    .await
+                    .map(|texto| vec![json!({"type": "text", "text": texto})])
             } else {
                 llamar(ctx, nombre, &args)
                     .await
@@ -821,7 +829,7 @@ async fn revisar(ctx: &Contexto, nombre: &str) -> Result<Config> {
     } else if DE_LA_LISTA.contains(&nombre) {
         bail!("no hay una herramienta «{nombre}»: solo la tiene el agente de una lista");
     }
-    if DEL_ORQUESTADOR.contains(&nombre) && !ctx.orquestador {
+    if (DEL_ORQUESTADOR.contains(&nombre) || acciones::es_suya(nombre)) && !ctx.orquestador {
         bail!("no hay una herramienta «{nombre}»: solo la tiene el Claude principal");
     }
     if let Some(e) = &ctx.etiqueta {

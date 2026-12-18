@@ -2358,3 +2358,197 @@ async fn el_orquestador_agrega_archivos_de_chats_a_una_lista() {
     let (_, texto) = usar(&ctx, "listas", json!({})).await;
     assert!(texto.contains("\"por_leer\": 2"), "{texto}");
 }
+
+/// Versión 3.9: las acciones (cambiar BuildDesk con el «sí» del usuario) solo las tiene el orquestador, y ninguna
+/// cambia nada: queda pendiente con lo que se pidió, y Claude recibe «espere su respuesta».
+#[tokio::test]
+async fn las_acciones_solo_las_pide_el_orquestador_y_no_cambian_nada() {
+    let tmp = ::pruebas::carpeta();
+    let mut ctx = banco(tmp.path(), true).await;
+    sql(
+        &ctx,
+        "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+         VALUES ('f1', ?1, '573000000051@s.whatsapp.net', 'Ferretería Norte', 0, 'x'),
+                ('f2', ?1, '573000000052@s.whatsapp.net', 'Ferretería Sur', 0, 'x')",
+    )
+    .await;
+    let acciones = [
+        "ajustes",
+        "acciones",
+        "cambiar_etiqueta",
+        "etiquetar",
+        "cambiar_correos",
+        "cambiar_chats",
+        "cambiar_etiqueta_claude",
+        "cambiar_ajuste",
+        "borrar",
+    ];
+    // Ni el Claude de una etiqueta, ni el de una lista, ni el Vigilante, ni un agente: solo el orquestador.
+    for h in acciones {
+        assert!(!nombres(&ctx).await.contains(&h.to_string()), "{h}");
+        let (error, texto) = usar(&ctx, h, json!({})).await;
+        assert!(
+            error && texto.contains("solo la tiene el Claude principal"),
+            "{h}: {texto}"
+        );
+    }
+    ctx.vigilante = true;
+    let (error, _) = usar(
+        &ctx,
+        "etiquetar",
+        json!({"etiqueta": "X", "poner": true, "chats": ["obra"]}),
+    )
+    .await;
+    assert!(error);
+    ctx.vigilante = false;
+
+    ctx.orquestador = true;
+    let todas = nombres(&ctx).await;
+    for h in acciones {
+        assert!(todas.contains(&h.to_string()), "{h}");
+    }
+    let (error, texto) = usar(
+        &ctx,
+        "etiquetar",
+        json!({"etiqueta": "Proveedores", "poner": true, "chats": ["Ferretería Norte", "573000000052"], "correos": ["trabajo"]}),
+    )
+    .await;
+    assert!(!error && texto.contains("Todavía NO está hecho"), "{texto}");
+    // A Claude no se le devuelven nombres de chats (pueden ser personales).
+    assert!(
+        !texto.contains("Norte") && !texto.contains("Sur"),
+        "{texto}"
+    );
+    let (tipo, datos, objetos, estado): (String, String, String, String) =
+        sqlx::query_as("SELECT tipo, datos, objetos, estado FROM claude_acciones")
+            .fetch_one(&ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!((tipo.as_str(), estado.as_str()), ("etiquetar", "pendiente"));
+    let datos: Value = serde_json::from_str(&datos).unwrap();
+    assert_eq!(datos["chats"], json!(["f1", "f2"]));
+    assert_eq!(datos["nueva"]["nombre"], "Proveedores");
+    assert_eq!(
+        serde_json::from_str::<Value>(&objetos).unwrap(),
+        json!(["wa_chat:f1", "wa_chat:f2", "correo:trabajo"])
+    );
+    // Nada cambió: ni la etiqueta nueva ni lo etiquetado.
+    let (etiquetas, etiquetados): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM etiquetas), (SELECT COUNT(*) FROM etiquetados)",
+    )
+    .fetch_one(&ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!((etiquetas, etiquetados), (1, 2));
+    // Lo mismo dos veces es la misma acción.
+    let (_, otra) = usar(
+        &ctx,
+        "etiquetar",
+        json!({"etiqueta": "Proveedores", "poner": true, "chats": ["Ferretería Norte", "573000000052"], "correos": ["trabajo"]}),
+    )
+    .await;
+    assert_eq!(otra, texto);
+
+    // Un nombre que no es de uno solo: dice cuántos, nunca cuáles.
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_chats",
+        json!({"chats": ["ferretería"], "cambio": "trabajo"}),
+    )
+    .await;
+    assert!(
+        error && texto.contains("2 chats") && !texto.contains("Norte"),
+        "{texto}"
+    );
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_chats",
+        json!({"chats": ["nadie así"], "cambio": "trabajo"}),
+    )
+    .await;
+    assert!(error && texto.contains("no encontré"), "{texto}");
+    // La etiqueta Personal no se toca por aquí; el envío tampoco; lo que no existe, tampoco.
+    let (error, texto) = usar(
+        &ctx,
+        "etiquetar",
+        json!({"etiqueta": "Personal", "poner": true, "chats": ["obra"]}),
+    )
+    .await;
+    assert!(error && texto.contains("cambiar_chats"), "{texto}");
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_ajuste",
+        json!({"ajuste": "envio", "valor": "si"}),
+    )
+    .await;
+    assert!(
+        error && texto.contains("el envío no se cambia aquí"),
+        "{texto}"
+    );
+    let (error, _) = usar(
+        &ctx,
+        "cambiar_correos",
+        json!({"correos": ["no-existe"], "cambio": "hecho"}),
+    )
+    .await;
+    assert!(error);
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_ajuste",
+        json!({"ajuste": "horario_envio", "horario": {"semana": ["17:00", "08:00"], "sabado": [], "domingo": [],
+                                                     "espera_minima": 2, "espera_maxima": 5}}),
+    )
+    .await;
+    assert!(error, "{texto}");
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_etiqueta_claude",
+        json!({"etiqueta": "Proveedores", "cambio": "carpeta_agregar", "carpeta": tmp.path().display().to_string()}),
+    )
+    .await;
+    assert!(error && texto.contains("no hay una etiqueta"), "{texto}");
+
+    // Las demás quedan pendientes, sin cambiar nada.
+    for (h, args) in [
+        (
+            "cambiar_correos",
+            json!({"correos": ["trabajo"], "cambio": "contrato", "contrato": "C001"}),
+        ),
+        (
+            "cambiar_chats",
+            json!({"chats": ["Familia"], "cambio": "claude_lee"}),
+        ),
+        (
+            "cambiar_ajuste",
+            json!({"ajuste": "modelo", "uso": "resumen", "valor": "haiku"}),
+        ),
+        ("borrar", json!({"que": "chat", "id": "Ferretería Sur"})),
+        (
+            "cambiar_etiqueta",
+            json!({"accion": "crear", "nombre": "Obra norte"}),
+        ),
+    ] {
+        let (error, texto) = usar(&ctx, h, args).await;
+        assert!(!error, "{h}: {texto}");
+    }
+    let (pendientes, contrato, lee): (i64, Option<String>, bool) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM claude_acciones WHERE estado = 'pendiente'),
+                (SELECT contrato_id FROM correos WHERE id = 'trabajo'),
+                (SELECT claude_lee FROM wa_chats WHERE id = 'familia')",
+    )
+    .fetch_one(&ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!((pendientes, contrato, lee), (6, None, false));
+    let config = Config::cargar(&ctx.carpeta.config()).unwrap();
+    assert_eq!(config.claude.modelos.resumen, "");
+    let (_, lista) = usar(&ctx, "acciones", json!({})).await;
+    assert!(lista.contains("esperando"), "{lista}");
+    let (_, ajustes) = usar(&ctx, "ajustes", json!({})).await;
+    let ajustes: Value = serde_json::from_str(&ajustes).unwrap();
+    assert_eq!(ajustes["acciones_esperando"], 6);
+    assert!(
+        ajustes["etiquetas"].as_array().unwrap().is_empty(),
+        "{ajustes}"
+    );
+}
