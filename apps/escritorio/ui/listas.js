@@ -182,7 +182,8 @@ async function verLista(id) {
       ${v.archivos.length ? `<table><thead><tr><th>Archivo</th><th>De dónde</th><th>Fecha</th><th>Leído</th></tr></thead><tbody>
         ${v.archivos.map((a) => `<tr><td>${esc(a.nombre)}</td><td class="small">${esc(a.de_donde)}</td><td class="small">${esc(a.fecha || "")}</td><td>${a.error ? `<span class="pill MAL" title="${esc(a.error)}">No se pudo</span> <span class="small">${esc(a.error)}</span>` : a.leido ? `<span class="pill OK">Sí</span>` : `<span class="pill GRIS">Falta</span>`}</td></tr>`).join("")}
       </tbody></table>` : ""}
-      <div class="row mt"><span class="grow"></span><button class="btn primary" id="l-leer" ${v.sin_leer && !v.trabajando ? "" : "disabled"}>Leer ${v.sin_leer} documento(s) con Claude</button></div>
+      ${v.leyendo ? `<div class="info mt">El Claude principal agregó documentos: BuildDesk los está leyendo. Las personas y empresas que traigan aparecen en la tabla, por revisar.</div>` : v.leer_resultado ? `<p class="small muted mt">Última lectura pedida por el Claude principal: ${esc(v.leer_resultado)}</p>` : ""}
+      <div class="row mt"><span class="grow"></span><button class="btn primary" id="l-leer" ${v.sin_leer && !v.trabajando && !v.leyendo ? "" : "disabled"}>Leer ${v.sin_leer} documento(s) con Claude</button></div>
     </div>
 
     <div class="card mb"><h2>2. La tabla (${activas.length} de ${v.filas.length} para escribirles)</h2>
@@ -269,6 +270,21 @@ function tablaFilas(v) {
   </tbody></table>`;
 }
 
+// Versión 3.8 (n.º 554 y 555): a los números nuevos (sin chat) se les escribe desde un número suyo: con uno solo, ese;
+// con varios, el que escoja aquí antes de «Enviar poco a poco». Y el aviso de escribirle a muchos números nuevos.
+function saleDesde(v) {
+  const nuevos = v.filas.filter((f) => f.camino === "whatsapp" && !["descartado", "respondio"].includes(f.estado)).length;
+  if (!nuevos) return "";
+  const n = (x) => `+${esc(x)}`;
+  const cual = !v.numeros_propios.length
+    ? `<span class="pill MAL">No hay ningún número suyo vinculado</span> <span class="small">(Configuración → WhatsApp)</span>`
+    : v.numeros_propios.length === 1
+      ? `<b>${n(v.numeros_propios[0])}</b>`
+      : `<select id="l-sale-desde"><option value="">Escoja desde cuál…</option>${v.numeros_propios.map((x) => `<option value="${esc(x)}" ${v.sale_desde === x ? "selected" : ""}>${n(x)}</option>`).join("")}</select>${v.sale_desde ? "" : ` <span class="pill MAL">Escójalo antes de enviar</span>`}`;
+  return `<div class="row wrap mt"><span class="small">A ${nuevos === 1 ? "un número nuevo" : `${nuevos} números nuevos`} (sin chat) se les escribe desde:</span> ${cual}</div>
+    <p class="small muted">Escribirle a muchos números nuevos el mismo día puede hacer que WhatsApp bloquee el número; la cola los espacia. El primer mensaje dice quién escribe y por qué (va en «Quién escribe»).</p>`;
+}
+
 // N.º 533: el número o la dirección exacta a la que sale su mensaje (o que no hay a dónde).
 function destinoFila(f) {
   if (!f.camino || f.camino === "llamar") return "";
@@ -327,6 +343,7 @@ function seccionesRevisada(v) {
       <label class="small mt">Mensaje base (Claude lo adapta a cada uno: su nombre, de dónde salió su contacto y lo de su fila). Sin enlaces.</label>
       <textarea id="l-base" rows="5" style="width:100%">${esc(v.mensaje_base)}</textarea>
       <div class="row wrap mt"><button class="btn" id="l-guardar-base">Guardar</button><button class="btn" id="l-base-claude" ${v.trabajando ? "disabled" : ""}>Pedirle el mensaje base a Claude</button><span class="grow"></span><button class="btn primary" id="l-adaptar" ${v.trabajando ? "disabled" : ""}>Que Claude adapte cada mensaje</button></div>
+      ${saleDesde(v)}
       ${conMensaje.length ? `<div class="row mt"><span class="small muted grow">${envioApagado ? "El envío está apagado: lo que ponga en la cola espera hasta que se prenda. También puede copiar cada mensaje, enviarlo a mano y tocar «Ya lo envié»." : "«Enviar poco a poco» manda los aprobados de a uno, con pausas y en horario. También puede copiar cada mensaje y enviarlo a mano."}${enCola ? ` <a href="#" id="l-ver-cola">${enCola} en la cola: ver cómo va</a>` : ""}</span><button class="btn" id="l-aprobar-todos">Aprobar todos</button><button class="btn primary" id="l-poco-a-poco" data-faltan="${porEncolar}" ${porEncolar ? "" : "disabled"} title="${porEncolar ? `Pone en la cola ${porEncolar === 1 ? "el aprobado" : `los ${porEncolar} aprobados`}` : "No hay mensajes aprobados que falten por poner en la cola"}">${ico("enviar")}Enviar poco a poco</button></div>
         ${conMensaje.map((f) => `<div class="card mt" style="padding:10px 12px"><div class="row"><b class="grow">${esc(f.nombre)}</b><span class="small muted">${esc(caminoNombre[f.camino || "sin_camino"])}${f.destino ? `: <b>${esc(f.destino)}</b>` : ""}</span>${f.camino && f.camino !== "llamar" && !f.destino ? `<span class="pill MAL" title="Corrija el teléfono o el correo, o escoja otro camino">Sin a dónde enviarlo</span>` : ""}${pillFila(v, f)}</div>
           <textarea data-mensaje="${esc(f.id)}" rows="4" style="width:100%;margin-top:6px" ${["enviado", "respondio"].includes(f.estado) || enDuda(v, f) ? "disabled" : ""}>${esc(f.mensaje)}</textarea>
@@ -408,6 +425,9 @@ function eventosRevisada(v) {
       pedirParaLista(b, "aprobar_lista", { id, vistos: { [fila]: texto } }, (r) => (r.aprobados ? "Aprobado." : "Ese mensaje cambió mientras lo miraba: revíselo."));
     })
   );
+  $("l-sale-desde")?.addEventListener("change", (e) => {
+    if (e.target.value) pedirParaLista(null, "sale_desde_lista", { id, numero: e.target.value }, () => `Los números nuevos se escriben desde +${e.target.value}.`);
+  });
   document.querySelectorAll("[data-ver-cola]").forEach((a) =>
     a.addEventListener("click", (e) => {
       e.preventDefault();

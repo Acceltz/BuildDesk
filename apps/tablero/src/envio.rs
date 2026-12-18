@@ -105,6 +105,7 @@ pub async fn por_cola<S: Salida>(
     salida: &S,
     jid: &str,
     texto: &str,
+    desde: Option<&str>,
 ) -> Result<Salio> {
     permitido(config)?;
     if !config.whatsapp.motor {
@@ -113,7 +114,7 @@ pub async fn por_cola<S: Salida>(
     if texto.chars().count() > LARGO_MAXIMO {
         bail!("El mensaje es muy largo (hasta {LARGO_MAXIMO} letras).");
     }
-    let s = salida.texto(jid, texto, None).await?;
+    let s = salida.texto(jid, texto, desde).await?;
     anotar(
         pool,
         &config.organizacion.id,

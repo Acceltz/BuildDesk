@@ -993,14 +993,10 @@ fn carpeta_del_codigo(programa: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// Revisa una carpeta que el usuario quiere dejar escribir a Claude: debe existir y no puede ser, contener ni estar
-/// dentro del código, del programa ni de los datos del Tablero. Devuelve la ruta completa.
-pub fn carpeta_para_escribir(programa: &Path, datos: &Path, carpeta: &str) -> Result<PathBuf> {
-    let ruta = std::fs::canonicalize(carpeta.trim())
-        .with_context(|| format!("No encontré la carpeta «{}».", carpeta.trim()))?;
-    if !ruta.is_dir() {
-        bail!("«{}» no es una carpeta.", carpeta.trim());
-    }
+/// Que una ruta ya resuelta (`canonicalize`) no sea, no tenga adentro ni esté dentro del programa, de los datos ni
+/// del código de BuildDesk. La usan las carpetas que Claude puede escribir y, desde la 3.8 (n.º 552), las carpetas y
+/// archivos que el orquestador agrega a una lista.
+pub fn fuera_de_buildesk(programa: &Path, datos: &Path, ruta: &Path) -> Result<()> {
     let prohibidas = [
         Some(programa.to_path_buf()),
         Some(datos.to_path_buf()),
@@ -1010,12 +1006,29 @@ pub fn carpeta_para_escribir(programa: &Path, datos: &Path, carpeta: &str) -> Re
         let Ok(prohibida) = std::fs::canonicalize(&prohibida) else {
             continue;
         };
-        if ruta.starts_with(&prohibida) || prohibida.starts_with(&ruta) {
+        if ruta.starts_with(&prohibida) || prohibida.starts_with(ruta) {
             bail!(
-                "Claude no puede escribir en «{}»: es o tiene adentro el programa, el código o los datos de BuildDesk.",
-                carpeta.trim()
+                "«{}» es o tiene adentro el programa, el código o los datos de BuildDesk",
+                ruta.display()
             );
         }
+    }
+    Ok(())
+}
+
+/// Revisa una carpeta que el usuario quiere dejar escribir a Claude: debe existir y no puede ser, contener ni estar
+/// dentro del código, del programa ni de los datos del Tablero. Devuelve la ruta completa.
+pub fn carpeta_para_escribir(programa: &Path, datos: &Path, carpeta: &str) -> Result<PathBuf> {
+    let ruta = std::fs::canonicalize(carpeta.trim())
+        .with_context(|| format!("No encontré la carpeta «{}».", carpeta.trim()))?;
+    if !ruta.is_dir() {
+        bail!("«{}» no es una carpeta.", carpeta.trim());
+    }
+    if fuera_de_buildesk(programa, datos, &ruta).is_err() {
+        bail!(
+            "Claude no puede escribir en «{}»: es o tiene adentro el programa, el código o los datos de BuildDesk.",
+            carpeta.trim()
+        );
     }
     // Sin el «\\?\» que pone Windows al resolverla: así la ve el usuario y así la entiende Claude.
     let texto = ruta.display().to_string();

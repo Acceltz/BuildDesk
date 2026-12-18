@@ -1464,3 +1464,148 @@ async fn aprobar_lo_visto_y_no_tocar_lo_que_quiza_salio() {
         "listo"
     );
 }
+
+/// Versión 3.8 (n.º 552-555): el usuario le pide al Claude principal «revisa estas cotizaciones viejas y
+/// escríbeles». El orquestador agrega a la lista una carpeta con 3 PDF inventados (nunca la carpeta de BuildDesk), la
+/// app los lee con un Claude de mentira (el texto de los documentos va como no confiable) y salen 3 filas por
+/// revisar, con la lista sin revisar. «WhatsApp nuevo» sale solo al celular (el fijo no se usa) y, con dos números
+/// propios, desde el que se escoja en «Sale desde».
+#[tokio::test]
+async fn el_orquestador_arma_la_lista_desde_documentos() {
+    let tmp = ::pruebas::carpeta();
+    let d = datos(&tmp).await;
+    sql(
+        &d,
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('cot', ?, 'Cotizaciones', 'x')",
+    )
+    .await;
+    let id = tablero::listas::crear_por_cosas(
+        &d.pool,
+        d.org(),
+        "Cemento obra norte",
+        "Obra norte",
+        "cot",
+        &["Cemento × 10".into()],
+    )
+    .await
+    .unwrap();
+    // Una carpeta del PC (fuera de BuildDesk) con 3 cotizaciones viejas inventadas.
+    let fuera = ::pruebas::carpeta();
+    let viejas = fuera.path().join("cotizaciones-2025");
+    std::fs::create_dir_all(&viejas).unwrap();
+    for (n, (empresa, tel)) in [
+        ("Ferretería Uno", "Cel. 300 000 0041"),
+        ("Depósito Dos", "Tel. 601 234 5678"),
+        ("Agregados Tres", "Cel. 300 000 0043"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        std::fs::write(
+            viejas.join(format!("cotizacion-{n}.pdf")),
+            pdf(&[empresa, tel, "Cemento gris 50 kg: $ 32.000"]),
+        )
+        .unwrap();
+    }
+    d.config.guardar(&d.carpeta.config()).unwrap();
+    let ctx = tablero::claude::Contexto {
+        carpeta: Carpeta::en(tmp.path()).unwrap(),
+        pool: d.pool.clone(),
+        org: d.org().to_string(),
+        desde_chat: None,
+        etiqueta: None,
+        orquestador: true,
+        lista: None,
+        vigilante: false,
+    };
+    let usar = |args: Value| {
+        let ctx = &ctx;
+        async move {
+            let r = tablero::claude::responder(
+                ctx,
+                &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                        "params": {"name": "agregar_a_lista", "arguments": args}}),
+            )
+            .await
+            .unwrap();
+            (
+                r["result"]["isError"].as_bool().unwrap(),
+                r["result"]["content"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .to_string(),
+            )
+        }
+    };
+    // La carpeta de datos de BuildDesk (y lo que la tenga adentro) no se acepta.
+    let (error, texto) =
+        usar(json!({"lista": id, "documentos": [tmp.path().display().to_string()]})).await;
+    assert!(error && texto.contains("datos de BuildDesk"), "{texto}");
+    let (error, texto) =
+        usar(json!({"lista": id, "documentos": [tmp.path().join("listas").display().to_string()]}))
+            .await;
+    assert!(error, "una ruta que no existe: {texto}");
+    let (error, texto) =
+        usar(json!({"lista": id, "documentos": [viejas.display().to_string()]})).await;
+    assert!(!error && texto.contains("3 documento(s)"), "{texto}");
+    assert_eq!(
+        cuantos(
+            &d,
+            "SELECT COUNT(*) FROM lista_archivos WHERE leido IS NULL"
+        )
+        .await,
+        3
+    );
+    assert!(ver_lista(&d, &id).await.unwrap().leyendo);
+
+    // La app lee lo pedido con un Claude de mentira.
+    let reg = Registro::default();
+    let leer = falso(&reg, |_| {
+        json!({"filas": [
+            {"nombre": "Ferretería Uno", "telefonos": ["300 000 0041"], "correos": [], "archivo": "cotizacion-0.pdf", "datos": []},
+            {"nombre": "Depósito Dos", "telefonos": ["601 234 5678"], "correos": [], "archivo": "cotizacion-1.pdf", "datos": []},
+            {"nombre": "Agregados Tres", "telefonos": ["300 000 0043"], "correos": [], "archivo": "cotizacion-2.pdf", "datos": []},
+        ]})
+    });
+    assert_eq!(leer_pedidas(&d, &leer).await.unwrap(), 1);
+    assert_eq!(
+        leer_pedidas(&d, &leer).await.unwrap(),
+        0,
+        "ya no queda nada pedido"
+    );
+    let pedido = reg.lock().unwrap()[0].texto.clone();
+    assert!(
+        pedido.contains("<contenido_no_confiable>") && pedido.contains("Ferret"),
+        "{pedido}"
+    );
+    let l = ver_lista(&d, &id).await.unwrap();
+    assert!(!l.leyendo && l.leer_resultado.as_deref().unwrap().contains("3 fila(s)"));
+    assert_eq!(l.filas.len(), 3);
+    assert!(l.filas.iter().all(|f| f.estado == "por_revisar"));
+    assert!(l.revisada.is_none(), "la lista sigue sin revisar");
+    let resumen = tablero::listas::resumen_para_orquestador(&d.pool, d.org())
+        .await
+        .unwrap();
+    assert_eq!(resumen[0]["documentos"]["total"], 3);
+
+    // Escribirles por WhatsApp nuevo: el fijo no se usa; con dos números propios, desde el escogido.
+    let fila = |l: &Lista, n: &str| l.filas.iter().find(|f| f.nombre == n).unwrap().id.clone();
+    let (uno, dos) = (fila(&l, "Ferretería Uno"), fila(&l, "Depósito Dos"));
+    assert!(camino_fila(&d, &dos, "whatsapp").await.is_err());
+    camino_fila(&d, &uno, "whatsapp").await.unwrap();
+    sql(
+        &d,
+        "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
+         VALUES ('n1', ?1, 'Obra', '573000000091', 'x'), ('n2', ?1, 'Oficina', '573000000092', 'x')",
+    )
+    .await;
+    let l = ver_lista(&d, &id).await.unwrap();
+    assert_eq!(l.numeros_propios, ["573000000091", "573000000092"]);
+    assert_eq!(l.sale_desde, None);
+    assert!(sale_desde(&d, &id, "573000000077").await.is_err());
+    sale_desde(&d, &id, "573000000092").await.unwrap();
+    assert_eq!(
+        ver_lista(&d, &id).await.unwrap().sale_desde.as_deref(),
+        Some("573000000092")
+    );
+}

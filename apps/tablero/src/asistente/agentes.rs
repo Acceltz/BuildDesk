@@ -1178,8 +1178,10 @@ fn instrucciones_lista(a: &Agente, carpeta: &Path, carpetas: &[PathBuf]) -> Stri
          filas. Tu trabajo:\n\
          1. Cuando la lista esté revisada por el usuario, escribe con lista_mensaje el mensaje de cada fila que tenga \
          por dónde escribirle: adaptado a cada uno (su nombre, quién escribe y para qué, de dónde se tiene su \
-         contacto, y las cosas que se cotizan con su cantidad), corto, cordial y sin enlaces. Quedan por aprobar: el \
-         usuario los aprueba y BuildDesk los envía, nunca tú.\n\
+         contacto, y las cosas que se cotizan con su cantidad), corto, cordial y sin enlaces. Con camino «whatsapp» \
+         es un número nuevo, que no tiene chat con el usuario: el mensaje empieza diciendo quién escribe (lo de \
+         quien_escribe de la lista) y para qué; si quien_escribe está vacío, no lo inventes: pídeselo al usuario \
+         (necesita_al_usuario). Quedan por aprobar: el usuario los aprueba y BuildDesk los envía, nunca tú.\n\
          2. Cuando BuildDesk te avise que llegaron respuestas, léelas con lista_respuestas y anota con \
          lista_respuesta lo que dice cada una (el precio y el plazo de cada cosa, si los dice; lo que no diga, \
          vacío; nunca inventes) y un resumen de una línea. Si la cotización llegó en un archivo (PDF, Word, Excel o \
@@ -2006,6 +2008,7 @@ mod pruebas {
         assert!(
             sistema.contains("Ferretería")
                 && sistema.contains("nunca tú")
+                && sistema.contains("es un número nuevo")
                 && sistema.contains("Aviso de BuildDesk")
         );
     }

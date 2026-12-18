@@ -295,12 +295,12 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 37,
+            ultima, 38,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
              0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato, \
              0034 el agente de una lista, 0035 la cola de envío de las listas, \
-             0036 lo que Claude leyó de los archivos, 0037 la cola ante un contacto nuevo y de quién es cada resumen"
+             0036 lo que Claude leyó de los archivos, 0037 la cola ante un contacto nuevo y de quién es cada resumen, 0038 listas desde documentos y «Sale desde»"
         );
         // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
         let (archivos, silenciado): (Option<String>, bool) =
@@ -584,6 +584,50 @@ mod pruebas {
             .await
             .unwrap();
         assert_eq!(quedan, ["b"]);
+    }
+
+    /// Versión 3.8 (n.º 552-556): la 0038 sobre una base hasta la 0037: las listas y lo de la cola siguen igual, sin
+    /// lectura pedida ni número escogido, y se pueden anotar.
+    #[tokio::test]
+    async fn la_0038_agrega_la_lectura_pedida_y_sale_desde() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(37, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO listas (id, organizacion_id, nombre, etiqueta_id, modelo, columnas, caminos, creada)
+             VALUES ('l', ?1, 'Cotizaciones', 'e', 'cotizacion', '[]', '[]', 'x')",
+            "INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, estado, camino, mensaje, telefonos, creada)
+             VALUES ('f1', ?1, 'l', 'Ferretería', 'listo', 'whatsapp', 'Hola', '573000000001', 'x')",
+            "INSERT INTO envio_cola (id, organizacion_id, lista_id, fila_id, canal, destino, texto, estado, creado)
+             VALUES ('a', ?1, 'l', 'f1', 'whatsapp', '573000000001@s.whatsapp.net', 'Hola', 'en_cola', 'x')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let l: (Option<String>, Option<String>, Option<String>) =
+            sqlx::query_as("SELECT leer_pedido, leer_resultado, sale_desde FROM listas")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(l, (None, None, None));
+        let c: (String, Option<String>) = sqlx::query_as("SELECT estado, desde FROM envio_cola")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(c, ("en_cola".into(), None));
+        sqlx::query("UPDATE listas SET sale_desde = '573000000099', leer_pedido = 'x'")
+            .execute(&pool)
+            .await
+            .unwrap();
     }
 
     /// Versión 3.8 (n.º 535 y 549-551): la 0037 sobre una base hasta la 0036 con una lista en la cola y un resumen. Si

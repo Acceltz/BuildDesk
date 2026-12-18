@@ -3688,3 +3688,44 @@ conector solo daba el nombre del archivo; los archivos están en `datos\`, que C
     conversaciones del usuario, el orquestador y los agentes que él despliega. Cada resumen guarda quién lo escribió
     (`claude_archivos.resumido_por`, migración 0037) y `archivos_del_chat`/`leer_archivo` lo muestran
     (`resumen_de`); los de antes dicen «no se sabe».
+
+552. *Versión 3.8.* **El Claude principal arma una lista desde documentos.** Pedido del usuario: «que yo le pueda
+    pedir a Claude que revise una serie de PDF o cotizaciones antiguas y le escriba a números que no están en mi lista
+    de contactos». Ya se podía desde la sección Listas («Agregar carpetas…», «Que Claude busque en adjuntos», «Leer»);
+    ahora también desde el orquestador: `agregar_a_lista` acepta `documentos` (carpetas o archivos del PC que nombró
+    el usuario), `archivos` (ids de `archivos_del_chat`) y `correos` (ids de correos: se toman sus adjuntos), siempre
+    por las vistas de lo que Claude puede leer. Solo la tiene el conector del orquestador.
+    - Copiar los documentos a la lista se pasó tal cual de la pantalla a la librería (`tablero::listas::documentos`),
+      para que lo usen la pantalla y el conector sin repetirlo. Las rutas del PC deben existir y no pueden ser, tener
+      adentro ni estar dentro del programa, de los datos ni del código de BuildDesk
+      (`asistente::programa::fuera_de_buildesk`, la misma revisión de las carpetas que Claude puede escribir). Tope:
+      200 documentos de una vez (de una carpeta muy grande se miran hasta 20.000 entradas), con los tamaños de
+      siempre (60 MB cada uno, 500 por lista).
+    - Leerlos sigue siendo `leer_documentos` de la pantalla (el conector nunca llama a Claude): el conector deja el
+      pedido en `listas.leer_pedido` (migración 0038) y la app lo mira cada 5 s (`leer_pedidas`); cómo le fue queda en
+      `listas.leer_resultado`, que el orquestador ve con `listas` («documentos»). Una lista en la que Claude ya está
+      trabajando se deja para la vuelta siguiente. Solo corre con la app abierta, que es donde vive el orquestador.
+    - Lo que sale queda por revisar y la lista sin revisar; el texto de los documentos va en
+      `<contenido_no_confiable>`, como al tocar «Leer».
+
+553. *Versión 3.8.* **«WhatsApp nuevo» de punta a punta.** Revisado con el arreglo del n.º 533: un número que sale de
+    un documento solo se usa si se comprobó que tiene WhatsApp o es un celular de Colombia (573…); un fijo nunca. El
+    primer mensaje a un número nuevo dice quién escribe y para qué: ya lo pedían el mensaje base y «Que Claude adapte»
+    (de dónde se tiene su contacto es obligatorio); las instrucciones del agente de la lista ahora lo dicen aparte
+    para el camino «whatsapp» y, si «Quién escribe» está vacío, que se lo pida al usuario en vez de inventarlo.
+
+554. *Versión 3.8.* **«Sale desde» en la lista.** Con varios números propios vinculados, un chat nuevo no salía
+    («este chat todavía no es de ninguno de sus números»). Ahora la lista tiene «Sale desde» (`listas.sale_desde`,
+    migración 0038): con un número, es ese; con varios, el usuario lo escoge en la lista (sección 4) antes de «Enviar
+    poco a poco», y sin escogerlo esas filas no entran en la cola (el aviso lo dice). La cola guarda desde cuál iba a
+    salir cada uno (`envio_cola.desde`) y lo pasa al motor; si el usuario lo cambia con algo esperando, eso no sale
+    («Se cambió el número desde el que sale; vuelva a enviar.»). En el motor, `numeros::para_enviar` acepta para un
+    chat nuevo cualquier número propio vinculado, y el chat queda de ese número. El chat que ya existía sigue saliendo
+    por su número.
+
+555. *Versión 3.8.* **Aviso al escribirle a números nuevos.** En la lista, junto a «Sale desde»: «Escribir a muchos
+    números nuevos el mismo día puede hacer que WhatsApp bloquee el número; la cola los espacia.» Sin tope por día
+    (n.º 499: el usuario pidió solo el horario y la espera al azar).
+
+556. *Versión 3.8.* **La lista muestra lo que hace el Claude principal con sus documentos.** Mientras la app lee lo
+    que pidió, la sección 1 lo dice y «Leer» queda apagado; después muestra cómo le fue la última vez.

@@ -14,6 +14,8 @@ use sqlx::FromRow;
 
 use crate::asistente::{no_confiable, nombre_seguro};
 
+pub mod documentos;
+
 /// Días hábiles sin respuesta para proponer recordatorio.
 pub const DIAS_RECORDATORIO: i64 = 3;
 /// Lo más de cosas que se cotizan en una lista «por cosas» (cada una lleva precio y plazo en el cuadro).
@@ -954,9 +956,15 @@ pub async fn resumen_para_orquestador(pool: &SqlitePool, org: &str) -> Result<Ve
         agente: Option<String>,
         agente_estado: Option<String>,
         agente_resumen: Option<String>,
+        documentos: i64,
+        por_leer: i64,
+        leer_pedido: Option<String>,
+        leer_resultado: Option<String>,
     }
     let ls: Vec<Corta> = sqlx::query_as(
-        "SELECT l.id, l.nombre, l.para_que, l.revisada, l.por_cosas, l.columnas, l.creada,
+        "SELECT l.id, l.nombre, l.para_que, l.revisada, l.por_cosas, l.columnas, l.creada, l.leer_pedido, l.leer_resultado,
+                (SELECT COUNT(*) FROM lista_archivos d WHERE d.lista_id = l.id) AS documentos,
+                (SELECT COUNT(*) FROM lista_archivos d WHERE d.lista_id = l.id AND d.leido IS NULL) AS por_leer,
                 (SELECT COUNT(*) FROM lista_filas f WHERE f.lista_id = l.id AND f.estado = 'por_revisar') AS por_revisar,
                 (SELECT COUNT(*) FROM lista_filas f WHERE f.lista_id = l.id AND f.estado = 'listo') AS listo,
                 (SELECT COUNT(*) FROM lista_filas f WHERE f.lista_id = l.id AND f.estado = 'enviado') AS enviado,
@@ -982,6 +990,13 @@ pub async fn resumen_para_orquestador(pool: &SqlitePool, org: &str) -> Result<Ve
                 "cosas_que_se_cotizan": l.por_cosas.then_some(columnas),
                 "filas": {"por_aprobar": l.por_revisar, "aprobadas_para_enviar": l.listo, "enviadas_sin_respuesta": l.enviado,
                           "respondieron": l.respondio, "descartadas": l.descartado},
+                // N.º 552: los documentos que se le agregaron y cómo le fue a la lectura.
+                "documentos": (l.documentos > 0).then(|| json!({
+                    "total": l.documentos,
+                    "por_leer": l.por_leer,
+                    "leyendo": l.leer_pedido.is_some(),
+                    "ultima_lectura": l.leer_resultado,
+                })),
                 "agente": l.agente.map(|id| json!({
                     "id": id,
                     "estado": l.agente_estado,

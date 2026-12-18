@@ -100,6 +100,21 @@ pub async fn para_enviar(
         if duenos.iter().any(|d| d == e) {
             return Ok(e.to_string());
         }
+        // Versión 3.8 (n.º 554): un chat nuevo (de ninguno de sus números) sale desde el número que escogió el
+        // usuario, si está vinculado; desde ahí el chat queda de ese número.
+        if duenos.is_empty() {
+            let vinculado: Option<String> = sqlx::query_scalar(
+                "SELECT numero FROM wa_cuentas WHERE organizacion_id = ? AND numero = ? LIMIT 1",
+            )
+            .bind(org)
+            .bind(e)
+            .fetch_optional(pool)
+            .await?;
+            if vinculado.is_some() {
+                anotar(pool, org, chat, e).await?;
+                return Ok(e.to_string());
+            }
+        }
         return Err(Error::Canal(
             "ese número no está en este chat: escoja otro".into(),
         ));
@@ -278,6 +293,39 @@ mod pruebas {
         .unwrap();
         let numero = para_enviar(&pool, &org, viejo, None).await.unwrap();
         assert_eq!(cuentas_de(&pool, &org, &numero).await.unwrap(), ["c2"]);
+    }
+
+    /// Versión 3.8 (n.º 554): con dos números vinculados, un chat nuevo sale desde el escogido (y queda de ese
+    /// número); sin escoger no se sabe; un número que no está vinculado no sirve.
+    #[tokio::test]
+    async fn un_chat_nuevo_sale_desde_el_numero_escogido() {
+        let (_tmp, pool, org) = banco().await;
+        sqlx::query(
+            "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
+             VALUES ('c1', ?1, 'Obra', '573000000002', 'x'), ('c2', ?1, 'Oficina', '573000000003', 'x')",
+        )
+        .bind(&org)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let nuevo = "573000000009@s.whatsapp.net";
+        assert!(para_enviar(&pool, &org, nuevo, None).await.is_err());
+        assert!(
+            para_enviar(&pool, &org, nuevo, Some("573000000077"))
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            para_enviar(&pool, &org, nuevo, Some("573000000003"))
+                .await
+                .unwrap(),
+            "573000000003"
+        );
+        assert_eq!(de_chat(&pool, &org, nuevo).await.unwrap(), ["573000000003"]);
+        assert_eq!(
+            para_enviar(&pool, &org, nuevo, None).await.unwrap(),
+            "573000000003"
+        );
     }
 
     /// La migración 0013 deja cada chat guardado con su número, sin perder nada.

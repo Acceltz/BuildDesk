@@ -46,9 +46,6 @@ use super::{Datos, R, texto};
 
 pub use leer::sirve;
 
-/// Lo más de documentos por lista.
-const MAX_ARCHIVOS: i64 = 500;
-const MAX_ARCHIVO: u64 = 60 * 1024 * 1024;
 /// Por cada consulta a Claude: lo más de letras de documentos, de imágenes y de filas.
 const TANDA_TEXTO: usize = 120_000;
 const TANDA_IMAGENES: usize = 10;
@@ -156,6 +153,9 @@ struct ListaFila {
     revisada: Option<String>,
     creada: String,
     por_cosas: bool,
+    sale_desde: Option<String>,
+    leer_pedido: Option<String>,
+    leer_resultado: Option<String>,
 }
 
 impl ListaFila {
@@ -170,7 +170,7 @@ impl ListaFila {
 async fn lista_fila(d: &Datos, id: &str) -> R<ListaFila> {
     sqlx::query_as(
         "SELECT id, nombre, para_que, etiqueta_id, modelo, columnas, caminos, quien_escribe, mensaje_base,
-                propuesta, revisada, creada, por_cosas
+                propuesta, revisada, creada, por_cosas, sale_desde, leer_pedido, leer_resultado
          FROM listas WHERE organizacion_id = ? AND id = ?",
     )
     .bind(d.org())
@@ -306,6 +306,14 @@ pub struct Lista {
     pub por_cosas: bool,
     /// Versión 3.8: su agente, si tiene.
     pub agente: Option<AgenteDeLista>,
+    /// Versión 3.8 (n.º 554): los números propios vinculados y desde cuál se les escribe a los números nuevos (con
+    /// uno solo, ese).
+    pub numeros_propios: Vec<String>,
+    pub sale_desde: Option<String>,
+    /// Versión 3.8 (n.º 552): el Claude principal pidió leer sus documentos y todavía no se han leído; y cómo le fue
+    /// la última vez.
+    pub leyendo: bool,
+    pub leer_resultado: Option<String>,
 }
 
 /// Versión 3.8: el agente de una lista, como lo ve la pantalla. El resumen lo escribió un Claude que leyó a los
@@ -491,9 +499,23 @@ pub async fn ver_lista(d: &Datos, id: &str) -> R<Lista> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .contains(id);
+    let numeros_propios = tablero::envio::cola::numeros_propios(
+        &mut *d.pool.acquire().await.map_err(texto)?,
+        d.org(),
+    )
+    .await
+    .map_err(texto)?;
+    let sale_desde = match numeros_propios.as_slice() {
+        [uno] => Some(uno.clone()),
+        _ => l.sale_desde.clone().filter(|n| numeros_propios.contains(n)),
+    };
     Ok(Lista {
         por_cosas: l.por_cosas,
         agente,
+        numeros_propios,
+        sale_desde,
+        leyendo: l.leer_pedido.is_some(),
+        leer_resultado: l.leer_resultado.clone(),
         columnas: l.columnas(),
         caminos: l.caminos(),
         campos_respuesta: campos_respuesta(&l.modelo, l.por_cosas, &l.columnas()),
@@ -518,81 +540,23 @@ pub async fn ver_lista(d: &Datos, id: &str) -> R<Lista> {
 
 // ---------------------------------------------------------------- documentos
 
-#[derive(Debug, Serialize, Default, PartialEq)]
-pub struct Agregados {
-    pub copiados: usize,
-    /// Archivos que no se leen (otras extensiones), muy grandes o que pasan el tope.
-    pub saltados: usize,
-}
+pub use tablero::listas::documentos::Agregados;
+use tablero::listas::documentos::dentro;
 
 /// Copia a la lista los documentos de estas carpetas (con sus subcarpetas) o archivos. La lista no depende de la
-/// carpeta original.
+/// carpeta original. Desde la 3.8 (n.º 552) lo hace `tablero::listas::documentos`, que usa también el orquestador.
 pub async fn agregar_archivos(d: &Datos, lista: &str, rutas: &[PathBuf]) -> R<Agregados> {
     let l = lista_fila(d, lista).await?;
-    let ya: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM lista_archivos WHERE lista_id = ?")
-        .bind(&l.id)
-        .fetch_one(&d.pool)
-        .await
-        .map_err(texto)?;
-    let mut hallados: Vec<(PathBuf, String)> = Vec::new();
-    for r in rutas {
-        if r.is_dir() {
-            let carpeta = r
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| r.display().to_string());
-            let mut pendientes = vec![r.clone()];
-            while let Some(dir) = pendientes.pop() {
-                for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                    let p = e.path();
-                    if p.is_dir() {
-                        pendientes.push(p);
-                    } else {
-                        hallados.push((p, format!("la carpeta «{carpeta}»")));
-                    }
-                }
-            }
-        } else if r.is_file() {
-            hallados.push((r.clone(), "un archivo escogido".into()));
-        } else {
-            return Err(format!("No se encontró {}.", r.display()));
-        }
-    }
-    hallados.sort();
-    if nucleo::disco::poco_para_bajar(d.carpeta.raiz()) {
-        return Err(
-            "Queda muy poco espacio en el disco: libere espacio antes de agregar documentos."
-                .into(),
-        );
-    }
-    let mut hecho = Agregados::default();
-    for (p, de_donde) in hallados {
-        let nombre = p
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_string();
-        let tamano = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(u64::MAX);
-        if !sirve(&nombre)
-            || nombre.starts_with("~$")
-            || tamano > MAX_ARCHIVO
-            || ya + hecho.copiados as i64 >= MAX_ARCHIVOS
-        {
-            hecho.saltados += 1;
-            continue;
-        }
-        let fecha = std::fs::metadata(&p)
-            .and_then(|m| m.modified())
-            .ok()
-            .map(|t| {
-                chrono::DateTime::<chrono::Utc>::from(t)
-                    .format("%Y-%m-%d")
-                    .to_string()
-            });
-        copiar(d, &l.id, &p, &nombre, &de_donde, fecha.as_deref()).await?;
-        hecho.copiados += 1;
-    }
-    Ok(hecho)
+    tablero::listas::documentos::agregar_archivos(
+        &d.pool,
+        d.carpeta.raiz(),
+        d.org(),
+        &l.id,
+        rutas,
+        None,
+    )
+    .await
+    .map_err(texto)
 }
 
 /// Copia un archivo a `listas\<lista>\` y lo anota.
@@ -604,38 +568,18 @@ async fn copiar(
     de_donde: &str,
     fecha: Option<&str>,
 ) -> R<()> {
-    let id = uuid();
-    let relativa = format!(
-        "listas/{lista}/{}-{}",
-        &id[..8],
-        nucleo::carpeta::nombre_seguro(nombre, "archivo")
-    );
-    let destino = d.carpeta.raiz().join(&relativa);
-    if let Some(p) = destino.parent() {
-        std::fs::create_dir_all(p).map_err(texto)?;
-    }
-    std::fs::copy(origen, &destino).map_err(|e| format!("No se pudo copiar «{nombre}»: {e}"))?;
-    // n.º 434: viene de un correo o de un chat (lo mandó otra persona).
-    nucleo::carpeta::marcar_de_internet(&destino);
-    let r = sqlx::query(
-        "INSERT INTO lista_archivos (id, organizacion_id, lista_id, nombre, ruta, de_donde, fecha, creado)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    tablero::listas::documentos::copiar(
+        &d.pool,
+        d.carpeta.raiz(),
+        d.org(),
+        lista,
+        origen,
+        nombre,
+        de_donde,
+        fecha,
     )
-    .bind(&id)
-    .bind(d.org())
-    .bind(lista)
-    .bind(nombre)
-    .bind(&relativa)
-    .bind(de_donde)
-    .bind(fecha)
-    .bind(base::ahora())
-    .execute(&d.pool)
-    .await;
-    if let Err(e) = r {
-        let _ = std::fs::remove_file(&destino);
-        return Err(texto(e));
-    }
-    Ok(())
+    .await
+    .map_err(texto)
 }
 
 /// Un adjunto de un correo o un chat de trabajo que Claude puede escoger.
@@ -788,14 +732,6 @@ fn dia(fecha: &Option<String>) -> Option<String> {
     fecha.as_deref().map(|f| f.chars().take(10).collect())
 }
 
-/// Una ruta de la base dentro de la carpeta de datos (nada de «..» ni rutas completas).
-fn dentro(raiz: &Path, ruta: &str) -> Option<PathBuf> {
-    let p = Path::new(ruta);
-    p.components()
-        .all(|c| matches!(c, std::path::Component::Normal(_)))
-        .then(|| raiz.join(p))
-}
-
 /// Lo que sale de la tabla y lo de cada documento, para Claude.
 fn esquema_leer() -> &'static str {
     r#"{"type":"object","properties":{"filas":{"type":"array","items":{"type":"object","properties":{"nombre":{"type":"string"},"contacto":{"type":"string"},"telefonos":{"type":"array","items":{"type":"string"}},"correos":{"type":"array","items":{"type":"string"}},"archivo":{"type":"string"},"datos":{"type":"array","items":{"type":"object","properties":{"columna":{"type":"string"},"valor":{"type":"string"}},"required":["columna","valor"]}},"dudoso":{"type":"string"}},"required":["nombre","telefonos","correos","archivo","datos"]}},"propuesta":{"type":"string"}},"required":["filas"]}"#
@@ -854,6 +790,49 @@ where
         }
     }
     Ok(hecho)
+}
+
+/// Versión 3.8 (n.º 552): lee los documentos de las listas en que el orquestador lo pidió (`agregar_a_lista` con
+/// documentos; el conector no llama a Claude). Lo que sale queda «por revisar» y la lista sin revisar, como al tocar
+/// «Leer» en la pantalla; cómo le fue queda en `listas.leer_resultado` para el orquestador. Una lista en la que Claude
+/// ya está trabajando se deja para la próxima vuelta. Devuelve cuántas leyó.
+pub async fn leer_pedidas<P, F>(d: &Datos, pensar: &P) -> R<usize>
+where
+    P: Fn(Pedido) -> F,
+    F: Future<Output = anyhow::Result<Value>>,
+{
+    use tablero::listas::documentos as docs;
+    let mut n = 0;
+    for id in docs::lecturas_pedidas(&d.pool, d.org())
+        .await
+        .map_err(texto)?
+    {
+        if TRABAJANDO
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&id)
+        {
+            continue;
+        }
+        let resultado = match leer_documentos(d, &id, pensar).await {
+            Ok(l) => format!(
+                "Se leyeron {} documento(s): {} fila(s) nuevas, por revisar{}.",
+                l.archivos,
+                l.filas_nuevas,
+                if l.con_error > 0 {
+                    format!(" ({} no se pudieron leer)", l.con_error)
+                } else {
+                    String::new()
+                }
+            ),
+            Err(e) => format!("No se pudieron leer los documentos: {e}"),
+        };
+        docs::lectura_hecha(&d.pool, &id, &resultado)
+            .await
+            .map_err(texto)?;
+        n += 1;
+    }
+    Ok(n)
 }
 
 async fn leer_tanda<P, F>(
@@ -1711,6 +1690,28 @@ pub struct Aprobado {
     pub aprobados: u64,
     /// Los que cambiaron (el agente, Claude u otra ventana) mientras el usuario los miraba: no se aprobaron.
     pub cambiaron: u64,
+}
+
+/// Versión 3.8 (n.º 554): desde qué número propio se les escribe a los números nuevos de la lista (con varios
+/// vinculados). Lo que esperaba en la cola con otro número no sale (lo mira la cola antes de mandar).
+pub async fn sale_desde(d: &Datos, lista: &str, numero: &str) -> R<()> {
+    let l = lista_fila(d, lista).await?;
+    let propios = tablero::envio::cola::numeros_propios(
+        &mut *d.pool.acquire().await.map_err(texto)?,
+        d.org(),
+    )
+    .await
+    .map_err(texto)?;
+    if !propios.iter().any(|p| p == numero) {
+        return Err("Ese número no está vinculado: mire Configuración → WhatsApp.".into());
+    }
+    sqlx::query("UPDATE listas SET sale_desde = ? WHERE id = ?")
+        .bind(numero)
+        .bind(&l.id)
+        .execute(&d.pool)
+        .await
+        .map_err(texto)?;
+    Ok(())
 }
 
 /// N.º 536: aprueba los mensajes que el usuario vio, `{fila: el texto que se le mostró}` (uno, o todos los que estaban

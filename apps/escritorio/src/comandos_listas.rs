@@ -22,6 +22,13 @@ fn claude(
     move |p| Box::pin(pensar(cwd.clone(), escogido.clone(), modelo.clone(), p))
 }
 
+/// Versión 3.8 (n.º 552): lee lo que el orquestador pidió leer (la app lo mira cada pocos segundos).
+pub async fn leer_lo_pedido(d: &Datos) {
+    if let Err(e) = l::leer_pedidas(d, &claude(d)).await {
+        tracing::warn!("Listas: no se pudo leer lo que pidió el Claude principal: {e}");
+    }
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub fn modelos_lista() -> Vec<Modelo> {
     l::modelos()
@@ -78,6 +85,12 @@ pub async fn agregar_a_lista(e: Estado<'_>, id: String, carpetas: bool) -> R<Agr
         return Ok(Agregados::default());
     }
     l::agregar_archivos(d, &id, &rutas).await
+}
+
+/// Versión 3.8 (n.º 554): «Sale desde» de la lista.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn sale_desde_lista(e: Estado<'_>, id: String, numero: String) -> R<()> {
+    l::sale_desde(e.datos()?, &id, &numero).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

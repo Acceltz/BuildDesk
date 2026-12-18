@@ -2310,3 +2310,51 @@ async fn lista_respuestas_salta_lo_anotado_y_dice_si_hay_mas() {
     assert_eq!(v.len(), 1);
     assert_eq!(v[0]["fila"], "r00");
 }
+
+/// Versión 3.8 (n.º 552): el orquestador agrega a una lista los archivos de un chat (los que están en el PC y se
+/// leen; el que no se bajó se salta) y deja pedido que se lean. Sin documentos ni personas, lo dice.
+#[tokio::test]
+async fn el_orquestador_agrega_archivos_de_chats_a_una_lista() {
+    let tmp = ::pruebas::carpeta();
+    let mut ctx = banco(tmp.path(), true).await;
+    con_archivos(&ctx).await;
+    ctx.orquestador = true;
+    sql(
+        &ctx,
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('cot', ?1, 'Cotizaciones', 'x')",
+    )
+    .await;
+    let lista = tablero::listas::crear_por_cosas(
+        &ctx.pool,
+        &ctx.org,
+        "Cemento",
+        "Obra norte",
+        "cot",
+        &["Cemento".into()],
+    )
+    .await
+    .unwrap();
+    let (error, texto) = usar(&ctx, "agregar_a_lista", json!({"lista": lista})).await;
+    assert!(error && texto.contains("documentos"), "{texto}");
+    let (error, texto) = usar(
+        &ctx,
+        "agregar_a_lista",
+        json!({"lista": lista, "archivos": ["acta", "foto", "falta", "bautizo"]}),
+    )
+    .await;
+    assert!(!error, "{texto}");
+    assert!(
+        texto.contains("2 documento(s)") && texto.contains("2 saltados"),
+        "el que no se bajó y el del chat que Claude no lee se saltan: {texto}"
+    );
+    let (pedido, copiados): (Option<String>, i64) = sqlx::query_as(
+        "SELECT l.leer_pedido, (SELECT COUNT(*) FROM lista_archivos a WHERE a.lista_id = l.id) FROM listas l",
+    )
+    .fetch_one(&ctx.pool)
+    .await
+    .unwrap();
+    assert!(pedido.is_some());
+    assert_eq!(copiados, 2);
+    let (_, texto) = usar(&ctx, "listas", json!({})).await;
+    assert!(texto.contains("\"por_leer\": 2"), "{texto}");
+}

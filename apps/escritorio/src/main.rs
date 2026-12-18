@@ -169,6 +169,15 @@ fn arrancar_con(
             tracing::warn!("Claude: no se pudieron poner al día los ajustes de sus carpetas: {e}");
         }
     });
+    // Versión 3.8 (n.º 552): los documentos que el Claude principal agregó a una lista se leen aquí (el conector no
+    // llama a Claude).
+    let para_listas = datos.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            comandos_listas::leer_lo_pedido(&para_listas).await;
+        }
+    });
     lanzar(app, e, escritor, &datos);
     Ok(datos)
 }
@@ -488,6 +497,7 @@ fn main() {
             comandos_orquestador::clasificar_con_claude,
             comandos_orquestador::clasificar_aceptar_todas,
             comandos_listas::modelos_lista,
+            comandos_listas::sale_desde_lista,
             comandos_listas::listas,
             comandos_listas::crear_lista,
             comandos_listas::ver_lista,

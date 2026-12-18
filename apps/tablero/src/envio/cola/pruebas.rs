@@ -76,14 +76,23 @@ struct Prueba {
     salida: ConFallas,
     correos: Mutex<Vec<(String, Borrador)>>,
     aviso: Mutex<Option<String>>,
+    /// Desde qué número propio salió cada WhatsApp (n.º 554).
+    desdes: Mutex<Vec<Option<String>>>,
 }
 
 impl Canales for Prueba {
-    async fn aviso_whatsapp(&self, _: &str) -> Option<String> {
+    async fn aviso_whatsapp(&self, _: &str, _: Option<&str>) -> Option<String> {
         self.aviso.lock().unwrap().clone()
     }
-    async fn whatsapp(&self, config: &Config, jid: &str, texto: &str) -> Result<()> {
-        super::super::por_cola(&self.pool, config, &self.salida, jid, texto).await?;
+    async fn whatsapp(
+        &self,
+        config: &Config,
+        jid: &str,
+        texto: &str,
+        desde: Option<&str>,
+    ) -> Result<()> {
+        super::super::por_cola(&self.pool, config, &self.salida, jid, texto, desde).await?;
+        self.desdes.lock().unwrap().push(desde.map(String::from));
         Ok(())
     }
     async fn correo(&self, config: &Config, cuenta_id: &str, b: &Borrador) -> Result<()> {
@@ -162,6 +171,7 @@ async fn base() -> (::pruebas::Temporal, SqlitePool, Config, Prueba) {
         salida: ConFallas::default(),
         correos: Mutex::new(Vec::new()),
         aviso: Mutex::new(None),
+        desdes: Mutex::new(Vec::new()),
     };
     (tmp, pool, config, p)
 }
@@ -413,7 +423,7 @@ async fn con_el_envio_apagado_o_fuera_de_horario_no_sale_nada() {
     assert_eq!(v.faltan, 4);
     assert_eq!(v.proximo, None, "apagado no hay hora estimada");
     // El camino de la cola por WhatsApp tampoco deja salir nada con el interruptor apagado.
-    let e = super::super::por_cola(&pool, &config, &p.salida, CHAT, "x")
+    let e = super::super::por_cola(&pool, &config, &p.salida, CHAT, "x", None)
         .await
         .unwrap_err();
     assert!(e.to_string().contains("apagado"), "{e}");
@@ -524,11 +534,11 @@ async fn tres_fallos_seguidos_frenan_la_cola() {
     // El tercero es un correo que falla.
     struct CorreoMalo<'a>(&'a Prueba);
     impl Canales for CorreoMalo<'_> {
-        async fn aviso_whatsapp(&self, j: &str) -> Option<String> {
-            self.0.aviso_whatsapp(j).await
+        async fn aviso_whatsapp(&self, j: &str, d: Option<&str>) -> Option<String> {
+            self.0.aviso_whatsapp(j, d).await
         }
-        async fn whatsapp(&self, c: &Config, j: &str, t: &str) -> Result<()> {
-            self.0.whatsapp(c, j, t).await
+        async fn whatsapp(&self, c: &Config, j: &str, t: &str, d: Option<&str>) -> Result<()> {
+            self.0.whatsapp(c, j, t, d).await
         }
         async fn correo(&self, _: &Config, _: &str, _: &Borrador) -> Result<()> {
             bail!("el servidor de correo no contestó")
@@ -918,11 +928,11 @@ async fn un_correo_sin_respuesta_del_servidor_queda_en_duda() {
     encolar_lista(&pool, &config, "l1").await.unwrap();
     struct SinRespuesta<'a>(&'a Prueba);
     impl Canales for SinRespuesta<'_> {
-        async fn aviso_whatsapp(&self, j: &str) -> Option<String> {
-            self.0.aviso_whatsapp(j).await
+        async fn aviso_whatsapp(&self, j: &str, d: Option<&str>) -> Option<String> {
+            self.0.aviso_whatsapp(j, d).await
         }
-        async fn whatsapp(&self, c: &Config, j: &str, t: &str) -> Result<()> {
-            self.0.whatsapp(c, j, t).await
+        async fn whatsapp(&self, c: &Config, j: &str, t: &str, d: Option<&str>) -> Result<()> {
+            self.0.whatsapp(c, j, t, d).await
         }
         async fn correo(&self, _: &Config, _: &str, _: &Borrador) -> Result<()> {
             bail!(
@@ -952,4 +962,103 @@ async fn dos_toques_seguidos_no_ponen_dos_veces() {
         .await
         .unwrap();
     assert_eq!(n, 4);
+}
+
+/// N.º 554: con dos números propios vinculados, un número nuevo no entra en la cola hasta escoger en la lista
+/// «Sale desde»; después sale desde ese. Si el usuario lo cambia, lo que esperaba con el de antes no sale. El chat que
+/// ya existía sale por su número (sin «Sale desde»).
+#[tokio::test]
+async fn con_dos_numeros_sale_desde_el_escogido() {
+    let (_tmp, pool, config, p) = base().await;
+    let org = config.organizacion.id.clone();
+    sqlx::query(
+        "INSERT INTO wa_cuentas (id, organizacion_id, nombre, numero, creada)
+         VALUES ('n1', ?1, 'Obra', '573000000091', 'x'), ('n2', ?1, 'Oficina', '573000000092', 'x')",
+    )
+    .bind(&org)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let r = encolar_lista(&pool, &config, "l1").await.unwrap();
+    assert_eq!(r.puestas, 3, "f1 (chat), f3 y f4 (correo)");
+    assert_eq!(
+        r.fuera,
+        [
+            (
+                "Ferretería Sur".to_string(),
+                "escoja en la lista desde qué número suyo sale («Sale desde»)".to_string()
+            ),
+            (
+                "Sin WhatsApp".to_string(),
+                "su camino es llamar".to_string()
+            )
+        ]
+    );
+    let propios = numeros_propios(&mut pool.acquire().await.unwrap(), &org)
+        .await
+        .unwrap();
+    assert_eq!(propios, ["573000000091", "573000000092"]);
+    sqlx::query("UPDATE listas SET sale_desde = '573000000092' WHERE id = 'l1'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        encolar_lista(&pool, &config, "l1").await.unwrap().puestas,
+        1
+    );
+    let desde: Option<String> =
+        sqlx::query_scalar("SELECT desde FROM envio_cola WHERE fila_id = 'f2'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(desde.as_deref(), Some("573000000092"));
+    let desde_chat: Option<String> =
+        sqlx::query_scalar("SELECT desde FROM envio_cola WHERE fila_id = 'f1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        desde_chat, None,
+        "el chat que ya existía sale por su número"
+    );
+    // Sale f1 (chat) y luego f2 desde el escogido.
+    let mut hora = a("2026-12-18T10:00:00");
+    for _ in 0..4 {
+        let v = una_vuelta(&pool, &config, &p, hora).await.unwrap();
+        hora += Duration::minutes(10);
+        if p.whatsapps().len() == 2 {
+            break;
+        }
+        assert!(matches!(v, Vuelta::Salio(_)), "{v:?}");
+    }
+    assert_eq!(
+        p.desdes.lock().unwrap().clone(),
+        [None, Some("573000000092".to_string())]
+    );
+    // Cambió «Sale desde» con algo esperando: no sale desde el de antes.
+    sqlx::query("UPDATE listas SET sale_desde = '573000000091' WHERE id = 'l2'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        encolar_lista(&pool, &config, "l2").await.unwrap().puestas,
+        1
+    );
+    sqlx::query("UPDATE listas SET sale_desde = '573000000092' WHERE id = 'l2'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let v = una_vuelta(&pool, &config, &p, hora + Duration::minutes(30))
+        .await
+        .unwrap();
+    assert!(matches!(v, Vuelta::Cancelado(_)), "{v:?}");
+    let (e, error): (String, Option<String>) = sqlx::query_as(
+        "SELECT estado, error FROM envio_cola WHERE fila_id = 'g1' ORDER BY creado DESC, rowid DESC LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(e, "cancelado");
+    assert!(error.unwrap().contains("número desde el que sale"));
+    assert_eq!(p.whatsapps().len(), 2, "no salió desde el de antes");
 }

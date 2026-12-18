@@ -6,6 +6,8 @@
 //! usuario lo prenda en Configuración → Claude (`[claude] leer`), que se mira en cada llamada. 08-decisiones,
 //! n.º 117-120.
 
+use std::path::Path;
+
 use anyhow::{Result, bail};
 use nucleo::base::SqlitePool;
 use nucleo::busqueda::consulta_fts;
@@ -578,7 +580,12 @@ fn del_orquestador() -> Vec<Value> {
             "agregar_a_lista",
             "Agrega filas (proveedores) a una lista: de unos chats de personas (ids de la herramienta chats), de unos \
              contactos que dio el usuario (nombre y su teléfono o correo) o de todos los de una etiqueta. Las \
-             repetidas se juntan. La lista vuelve a quedar sin revisar.",
+             repetidas se juntan. La lista vuelve a quedar sin revisar. También de documentos (cotizaciones viejas, \
+             hojas de vida, listados en PDF, Word o Excel): carpetas o archivos del PC que el usuario nombró \
+             («documentos»), archivos de chats («archivos», ids de archivos_del_chat) o los adjuntos de unos correos \
+             («correos», ids de correos). Se copian a la lista (hasta 200 de una vez) y BuildDesk los lee aparte: las \
+             personas y empresas que traigan quedan como filas por revisar en unos minutos (mírelo con listas, en \
+             «documentos»). Así se le puede escribir a números que no están en los contactos.",
             json!({
                 "lista": texto("El id de la lista."),
                 "chats": {"type": "array", "items": {"type": "string"}, "description": "Opcional: ids de chats de una persona."},
@@ -587,6 +594,10 @@ fn del_orquestador() -> Vec<Value> {
                     "telefono": {"type": "string"}, "correo": {"type": "string"}}, "required": ["nombre"]},
                               "description": "Opcional: personas o empresas que dio el usuario."},
                 "etiqueta": texto("Opcional: el id o el nombre de una etiqueta: todos sus chats y quienes le escriben por correo."),
+                "documentos": {"type": "array", "items": {"type": "string"},
+                               "description": "Opcional: rutas completas de carpetas (con sus subcarpetas) o archivos del PC que nombró el usuario. No pueden ser de la carpeta de BuildDesk ni de su código."},
+                "archivos": {"type": "array", "items": {"type": "string"}, "description": "Opcional: ids de archivos de chats (archivos_del_chat)."},
+                "correos": {"type": "array", "items": {"type": "string"}, "description": "Opcional: ids de correos: se toman sus adjuntos."},
             }),
             &["lista"],
         ),
@@ -608,6 +619,64 @@ fn del_orquestador() -> Vec<Value> {
             &[],
         ),
     ]
+}
+
+/// Versión 3.8 (n.º 552): copia a la lista los documentos que nombró el orquestador y deja pedido que la app los
+/// lea. Las rutas del PC deben existir y no ser de BuildDesk (`listas::documentos::ruta_para_lista`); hasta
+/// [`crate::listas::documentos::MAX_DEL_ORQUESTADOR`] documentos de una vez.
+async fn documentos_a_lista(
+    ctx: &Contexto,
+    lista: &str,
+    documentos: &[String],
+    archivos: &[String],
+    correos: &[String],
+) -> Result<String> {
+    use crate::listas::documentos as docs;
+    let raiz = ctx.carpeta.raiz();
+    let programa = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .unwrap_or_default();
+    let rutas = documentos
+        .iter()
+        .take(docs::MAX_DEL_ORQUESTADOR)
+        .map(|r| docs::ruta_para_lista(&programa, raiz, r))
+        .collect::<Result<Vec<_>>>()?;
+    let mut hecho = docs::agregar_archivos(
+        &ctx.pool,
+        raiz,
+        &ctx.org,
+        lista,
+        &rutas,
+        Some(docs::MAX_DEL_ORQUESTADOR),
+    )
+    .await?;
+    let de_chats =
+        docs::agregar_de_chats_y_correos(&ctx.pool, raiz, &ctx.org, lista, archivos, correos)
+            .await?;
+    hecho.copiados += de_chats.copiados;
+    hecho.saltados += de_chats.saltados;
+    if hecho.copiados == 0 {
+        bail!(
+            "ningún documento sirvió ({} saltados: solo PDF, Word, Excel, PowerPoint, texto y fotos, de hasta 60 MB, y \
+             que estén en el PC)",
+            hecho.saltados
+        );
+    }
+    docs::pedir_lectura(&ctx.pool, &ctx.org, lista).await?;
+    Ok(format!(
+        "{} documento(s) copiados a la lista{}. BuildDesk los lee en unos minutos: las personas y empresas que traigan \
+         quedan como filas por revisar (mírelo con listas).",
+        hecho.copiados,
+        if hecho.saltados > 0 {
+            format!(
+                " ({} saltados: no se leen, muy grandes, no están en el PC o pasan el tope)",
+                hecho.saltados
+            )
+        } else {
+            String::new()
+        }
+    ))
 }
 
 /// Versión 3.8: las herramientas propias del agente de una lista (su conector va tapado a esa lista).
@@ -1128,14 +1197,28 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
                 let e = asistente::agentes::etiqueta_de(pool, org, e).await?;
                 nuevas.extend(crate::listas::de_etiqueta(pool, org, &e).await?);
             }
-            if nuevas.is_empty() {
-                bail!("diga a quiénes: chats, contactos o una etiqueta");
+            // Versión 3.8 (n.º 552): documentos del PC, de chats o de correos.
+            let lista_de = |campo: &str| -> Vec<String> {
+                args.get(campo)
+                    .and_then(Value::as_array)
+                    .map(|l| l.iter().filter_map(Value::as_str).map(String::from).collect())
+                    .unwrap_or_default()
+            };
+            let (documentos, archivos, correos) = (lista_de("documentos"), lista_de("archivos"), lista_de("correos"));
+            if nuevas.is_empty() && documentos.is_empty() && archivos.is_empty() && correos.is_empty() {
+                bail!("diga a quiénes: chats, contactos, una etiqueta o documentos");
             }
-            let n = crate::listas::guardar_nuevas(pool, org, lista, nuevas).await?;
-            return Ok(format!(
-                "{n} filas nuevas (las repetidas se juntaron). La lista quedó sin revisar: el usuario la revisa en la \
-                 sección Listas."
-            ));
+            let mut dicho = Vec::new();
+            if !nuevas.is_empty() {
+                let n = crate::listas::guardar_nuevas(pool, org, lista, nuevas).await?;
+                dicho.push(format!("{n} filas nuevas (las repetidas se juntaron)."));
+            }
+            if !documentos.is_empty() || !archivos.is_empty() || !correos.is_empty() {
+                let copiados = documentos_a_lista(ctx, lista, &documentos, &archivos, &correos).await?;
+                dicho.push(copiados);
+            }
+            dicho.push("La lista quedó sin revisar: el usuario la revisa en la sección Listas.".into());
+            return Ok(dicho.join(" "));
         }
         "listas" => match cadena(args, "lista") {
             Some(l) => vec![crate::listas::para_claude(pool, org, l).await?],

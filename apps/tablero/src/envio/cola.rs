@@ -124,6 +124,41 @@ fn destino_de(
     }
 }
 
+/// Versión 3.8 (n.º 554): los números propios vinculados (solo dígitos), para «Sale desde».
+pub async fn numeros_propios(c: &mut sqlx::SqliteConnection, org: &str) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT numero FROM wa_cuentas WHERE organizacion_id = ? AND numero IS NOT NULL ORDER BY numero",
+    )
+    .bind(org)
+    .fetch_all(c)
+    .await?)
+}
+
+/// Versión 3.8 (n.º 554): desde qué número propio se le escribe a un número nuevo de la lista de esta fila. Con uno
+/// solo vinculado, ese; con varios, el de «Sale desde» de la lista (si sigue vinculado); sin ninguno, `None` (el
+/// envío dirá que no hay número). `Err` con el porqué si hay varios y no se escogió.
+pub async fn sale_desde(
+    c: &mut sqlx::SqliteConnection,
+    org: &str,
+    fila_id: &str,
+) -> Result<std::result::Result<Option<String>, &'static str>> {
+    let propios = numeros_propios(&mut *c, org).await?;
+    if propios.len() < 2 {
+        return Ok(Ok(propios.into_iter().next()));
+    }
+    let escogido: Option<String> = sqlx::query_scalar(
+        "SELECT l.sale_desde FROM lista_filas f JOIN listas l ON l.id = f.lista_id WHERE f.id = ?",
+    )
+    .bind(fila_id)
+    .fetch_optional(&mut *c)
+    .await?
+    .flatten();
+    Ok(match escogido {
+        Some(e) if propios.contains(&e) => Ok(Some(e)),
+        _ => Err("escoja en la lista desde qué número suyo sale («Sale desde»)"),
+    })
+}
+
 /// Cómo se le muestra al usuario un destino: «+573…» o la dirección de correo.
 pub fn a_la_vista(canal: &str, destino: &str) -> String {
     if canal == "correo" {
@@ -262,6 +297,18 @@ pub async fn encolar_lista(pool: &SqlitePool, config: &Config, lista_id: &str) -
                 continue;
             }
         };
+        // N.º 554: a un número nuevo se le escribe desde el número propio que se escogió en la lista.
+        let desde = if f.camino.as_deref() == Some("whatsapp") {
+            match sale_desde(&mut tx, org, &f.id).await? {
+                Ok(d) => d,
+                Err(porque) => {
+                    hecho.fuera.push((f.nombre.clone(), porque.to_string()));
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
         let cuenta_id = if canal == "correo" {
             match cuenta_para(&mut tx, org, &destino).await? {
                 Some(c) => Some(c),
@@ -278,8 +325,8 @@ pub async fn encolar_lista(pool: &SqlitePool, config: &Config, lista_id: &str) -
         };
         sqlx::query(
             "INSERT INTO envio_cola (id, organizacion_id, origen, lista_id, fila_id, canal, destino, chat_id,
-                                     cuenta_id, nombre, asunto, texto, creado)
-             VALUES (?, ?, 'lista', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                     cuenta_id, nombre, asunto, texto, creado, desde)
+             VALUES (?, ?, 'lista', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(uuid::Uuid::new_v4().to_string())
         .bind(org)
@@ -293,6 +340,7 @@ pub async fn encolar_lista(pool: &SqlitePool, config: &Config, lista_id: &str) -
         .bind((canal == "correo").then_some(asunto.as_str()))
         .bind(f.mensaje.as_deref().unwrap_or_default().trim())
         .bind(&ahora)
+        .bind(&desde)
         .execute(&mut *tx)
         .await?;
         hecho.puestas += 1;
@@ -540,12 +588,18 @@ pub async fn soltar_enviando(pool: &SqlitePool, org: &str) -> Result<u64> {
 pub trait Canales: Sync {
     /// Antes de mandar un WhatsApp: si el número que lo mandaría avisa algo raro (desconectado, con la sesión cerrada
     /// o reemplazado), el motivo para frenar.
-    fn aviso_whatsapp(&self, jid: &str) -> impl Future<Output = Option<String>> + Send;
+    /// `desde`: el número propio desde el que sale (n.º 554; `None`: el del chat o el único).
+    fn aviso_whatsapp(
+        &self,
+        jid: &str,
+        desde: Option<&str>,
+    ) -> impl Future<Output = Option<String>> + Send;
     fn whatsapp(
         &self,
         config: &Config,
         jid: &str,
         texto: &str,
+        desde: Option<&str>,
     ) -> impl Future<Output = Result<()>> + Send;
     fn correo(
         &self,
@@ -564,9 +618,9 @@ pub struct Reales<'a> {
 }
 
 impl Canales for Reales<'_> {
-    async fn aviso_whatsapp(&self, jid: &str) -> Option<String> {
+    async fn aviso_whatsapp(&self, jid: &str, desde: Option<&str>) -> Option<String> {
         // Lo que no se sabe aquí (sin número, varios números) lo dice el envío mismo.
-        let numero = whatsapp::numeros::para_enviar(self.pool, self.org, jid, None)
+        let numero = whatsapp::numeros::para_enviar(self.pool, self.org, jid, desde)
             .await
             .ok()?;
         let cuentas = whatsapp::numeros::cuentas_de(self.pool, self.org, &numero)
@@ -592,13 +646,19 @@ impl Canales for Reales<'_> {
         }
     }
 
-    async fn whatsapp(&self, config: &Config, jid: &str, texto: &str) -> Result<()> {
+    async fn whatsapp(
+        &self,
+        config: &Config,
+        jid: &str,
+        texto: &str,
+        desde: Option<&str>,
+    ) -> Result<()> {
         let salida = PorMotor {
             pool: self.pool,
             org: self.org,
             panel: self.panel,
         };
-        super::por_cola(self.pool, config, &salida, jid, texto).await?;
+        super::por_cola(self.pool, config, &salida, jid, texto, desde).await?;
         Ok(())
     }
 
@@ -683,6 +743,7 @@ struct Turno {
     cuenta_id: Option<String>,
     asunto: Option<String>,
     texto: String,
+    desde: Option<String>,
 }
 
 /// Una vuelta de la cola a la hora `ahora` (con la zona del PC): si toca, manda UN mensaje.
@@ -700,7 +761,7 @@ pub async fn una_vuelta<C: Canales>(
         return Ok(Vuelta::EnPausa);
     }
     let turno: Option<Turno> = sqlx::query_as(
-        "SELECT id, fila_id, canal, destino, cuenta_id, asunto, texto FROM envio_cola
+        "SELECT id, fila_id, canal, destino, cuenta_id, asunto, texto, desde FROM envio_cola
          WHERE organizacion_id = ? AND estado = 'en_cola' ORDER BY creado, rowid LIMIT 1",
     )
     .bind(org)
@@ -728,6 +789,15 @@ pub async fn una_vuelta<C: Canales>(
             .bind(&t.fila_id)
             .fetch_optional(pool)
             .await?;
+    // N.º 554: a un número nuevo, desde el mismo número propio con que se puso en la cola.
+    let otro_desde = match &fila {
+        Some(f) if f.camino.as_deref() == Some("whatsapp") => {
+            sale_desde(&mut *pool.acquire().await?, org, &t.fila_id)
+                .await?
+                .map_or(true, |d| d != t.desde)
+        }
+        _ => false,
+    };
     let cancelar = match &fila {
         None => Some("No salió: la fila se quitó de la lista."),
         Some(f)
@@ -745,6 +815,10 @@ pub async fn una_vuelta<C: Canales>(
         {
             Some("Se cambió el contacto; vuelva a enviar.")
         }
+        Some(_) if otro_desde => {
+            // N.º 554: el usuario cambió «Sale desde» en la lista.
+            Some("Se cambió el número desde el que sale; vuelva a enviar.")
+        }
         Some(_) => None,
     };
     let (Some(f), None) = (fila, cancelar) else {
@@ -756,7 +830,7 @@ pub async fn una_vuelta<C: Canales>(
         return Ok(Vuelta::Cancelado(t.id));
     };
     if t.canal == "whatsapp"
-        && let Some(motivo) = canales.aviso_whatsapp(&t.destino).await
+        && let Some(motivo) = canales.aviso_whatsapp(&t.destino, t.desde.as_deref()).await
     {
         frenar(pool, org, &motivo).await?;
         return Ok(Vuelta::Frenada(motivo));
@@ -788,7 +862,11 @@ pub async fn una_vuelta<C: Canales>(
         return Ok(Vuelta::Vacia);
     }
     let r = match t.canal.as_str() {
-        "whatsapp" => canales.whatsapp(config, &t.destino, &t.texto).await,
+        "whatsapp" => {
+            canales
+                .whatsapp(config, &t.destino, &t.texto, t.desde.as_deref())
+                .await
+        }
         _ => {
             let b = Borrador {
                 para: t.destino.clone(),
