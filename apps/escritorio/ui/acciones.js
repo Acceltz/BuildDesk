@@ -74,7 +74,7 @@ async function pintarAcciones(caja, preguntar) {
     const a = lista.find((x) => x.id === id);
     t.querySelector("[data-acc-no]").addEventListener("click", () => responder(id, false));
     const si = t.querySelector("[data-acc-si]");
-    if (a.borra) conConfirmacion(si, `Sí, borrar. ${a.descripcion}`, () => responder(id, true));
+    if (a.borra) conConfirmacion(si, "Sí, borrar lo que dice la tarjeta: no se puede deshacer", () => responder(id, true));
     else si.addEventListener("click", () => responder(id, true));
   });
   const todas = $(`acc-todas-${caja.id}`);
