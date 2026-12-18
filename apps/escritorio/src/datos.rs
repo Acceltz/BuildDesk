@@ -1512,8 +1512,8 @@ mod pruebas {
                INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, estado, creada)
                  VALUES ('f1', ?1, 'l1', 'Proveedor', 'listo', 'x');
                INSERT INTO envio_cola (id, organizacion_id, lista_id, fila_id, canal, destino, texto, estado, creado)
-                 VALUES ('v1', ?1, 'l1', 'f1', 'whatsapp', '573000000201@s.whatsapp.net', 'Hola', 'dudoso', 'x'),
-                        ('v2', ?1, 'l1', 'f1', 'whatsapp', '573000000201@s.whatsapp.net', 'Hola', 'en_cola', 'x')")
+                 VALUES ('v1', ?1, 'l1', 'f1', 'whatsapp', '573000000021@s.whatsapp.net', 'Hola', 'dudoso', 'x'),
+                        ('v2', ?1, 'l1', 'f1', 'whatsapp', '573000000021@s.whatsapp.net', 'Hola', 'en_cola', 'x')")
             .await;
         let i = inicio(&d).await.unwrap();
         assert_eq!((i.tarjetas, i.dudosos), (1, 1), "la vieja ya venció");
