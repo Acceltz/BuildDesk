@@ -412,15 +412,12 @@ impl Default for Microsoft {
     }
 }
 
-/// WhatsApp va por el motor propio del Tablero (paso 4.2, 08-decisiones). Una config vieja con `url_conector` se
-/// sigue leyendo (esa línea se ignora y desaparece la próxima vez que se guarde).
+/// WhatsApp va por el motor propio del Tablero (paso 4.2, 08-decisiones). Una config vieja con `url_conector` o
+/// `carpeta_conector` (las del conector viejo, ya borrado en la 0.3.9) se sigue leyendo: esas líneas se ignoran y
+/// desaparecen la próxima vez que se guarde.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Whatsapp {
-    /// shortcut: la carpeta `store` del conector viejo (whatsapp-mcp), solo para traer una vez lo que le faltaba al
-    /// Tablero (paso 4.5h, `whatsapp::conector_viejo`); al terminar queda vacía y la línea sale del archivo. Se borra
-    /// cuando el usuario quite las carpetas del conector, después del piloto.
-    pub carpeta_conector: String,
     /// El motor propio del Tablero (vinculado con QR desde la app). Apagado: WhatsApp apagado.
     pub motor: bool,
     /// Versión 3.7: «Bajar archivos solos» (viene prendido). Prendido: los archivos de los chats de trabajo se bajan
@@ -431,7 +428,6 @@ pub struct Whatsapp {
 impl Default for Whatsapp {
     fn default() -> Self {
         Self {
-            carpeta_conector: String::new(),
             motor: false,
             bajar_archivos: true,
         }
@@ -692,7 +688,7 @@ motor = {motor}
 # true (así viene): los archivos (fotos, audios, videos, documentos) de los chats de trabajo se bajan solos.
 # false: no se baja ninguno solo; cada mensaje muestra «Bajar». Cada chat puede tener su propia opción.
 bajar_archivos = {bajar_archivos}
-{conector_viejo}
+
 [claude]
 # true: Claude puede leer lo de trabajo (correos sin la etiqueta Personal y chats de trabajo) y dejar propuestas
 # que usted acepta en la app. Nada se envía.
@@ -753,7 +749,6 @@ correo = {avisos_correo}
             p2 = lista_toml(&self.correo.palabras_p2),
             client_id = toml::Value::String(self.correo.microsoft.client_id.clone()),
             inquilino = toml::Value::String(self.correo.microsoft.inquilino.clone()),
-            conector_viejo = conector_viejo(&self.whatsapp.carpeta_conector),
             motor = self.whatsapp.motor,
             claude_leer = self.claude.leer,
             claude_programa = toml::Value::String(self.claude.programa.clone()),
@@ -779,18 +774,6 @@ correo = {avisos_correo}
             avisos_correo = toml::Value::String(self.avisos.correo.clone()),
         )
     }
-}
-
-/// shortcut (paso 4.5h): la línea del conector viejo, solo mientras falte traer lo suyo; vacía, no se escribe.
-fn conector_viejo(carpeta: &str) -> String {
-    if carpeta.trim().is_empty() {
-        return String::new();
-    }
-    format!(
-        "# El conector viejo de WhatsApp: al abrir BuildDesk se trae una vez lo que falte y esta línea se quita \
-         sola.\ncarpeta_conector = {}\n",
-        toml::Value::String(carpeta.to_string())
-    )
 }
 
 fn lista_toml(palabras: &[String]) -> String {
@@ -1033,16 +1016,16 @@ mod pruebas {
         let tmp = ::pruebas::carpeta();
         let ruta = tmp.path().join("config.toml");
         let mut config = Config::de_fabrica();
-        config.whatsapp.carpeta_conector = r#"C:\Usuarios\Prueba "x"\store"#.into();
+        config.claude.programa = r#"C:\Usuarios\Prueba "x"\claude.exe"#.into();
         config.visor.pdf_con_windows = true;
         fs::write(&ruta, config.a_texto()).unwrap();
         assert_eq!(Config::cargar(&ruta).unwrap(), config);
     }
 
-    /// Paso 4.5h: una config de antes, con las dos líneas del conector, se lee bien; al guardarla sin la carpeta (lo
-    /// que hace el servicio cuando ya trajo lo del conector viejo) ninguna de las dos queda en el archivo.
+    /// Versión 0.3.9: una config de antes, con las dos líneas del conector viejo (ya borrado), se lee sin error; al
+    /// guardarla ninguna de las dos queda en el archivo.
     #[test]
-    fn la_config_vieja_del_conector_se_lee_y_al_guardarla_sin_carpeta_ya_no_las_tiene() {
+    fn la_config_vieja_del_conector_se_lee_y_al_guardarla_ya_no_las_tiene() {
         let tmp = ::pruebas::carpeta();
         let ruta = tmp.path().join("config.toml");
         fs::write(
@@ -1052,15 +1035,8 @@ mod pruebas {
              url_conector = \"http://127.0.0.1:8080/api\"\nmotor = true\n",
         )
         .unwrap();
-        let mut config = Config::cargar(&ruta).unwrap();
+        let config = Config::cargar(&ruta).unwrap();
         assert!(config.whatsapp.motor);
-        assert!(config.whatsapp.carpeta_conector.ends_with(r"\store"));
-        // Mientras falte traerlo, la carpeta se conserva al guardar.
-        config.guardar(&ruta).unwrap();
-        assert_eq!(Config::cargar(&ruta).unwrap(), config);
-        let texto = fs::read_to_string(&ruta).unwrap();
-        assert!(texto.contains("carpeta_conector") && !texto.contains("url_conector"));
-        config.whatsapp.carpeta_conector.clear();
         config.guardar(&ruta).unwrap();
         let texto = fs::read_to_string(&ruta).unwrap();
         assert!(

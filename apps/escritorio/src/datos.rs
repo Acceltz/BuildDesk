@@ -36,7 +36,6 @@ pub mod celular;
 pub mod claude;
 /// Versión 3.8: la cola de envío de las listas (paso 4.7e).
 pub mod cola;
-pub mod conector_viejo;
 pub mod copia;
 pub mod correo_html;
 pub mod documentos;

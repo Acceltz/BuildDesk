@@ -168,8 +168,23 @@ pub async fn correr(
 
 /// Como [`correr`], y además se cierra Claude Code apenas llegue la señal `parar` (versión 3.7: «Detener» un agente).
 /// Lo cierra quien lo abrió, con su propio manejador (`kill_on_drop`), nunca por su número de proceso: un número
-/// viejo podía ser ya de otro programa (n.º 471).
+/// viejo podía ser ya de otro programa (n.º 471). Versión 0.3.9: si falla, el error sale en palabras simples
+/// (`super::errores`) y el detalle va al registro.
 pub async fn correr_con_parar(
+    p: &Programa,
+    cwd: &Path,
+    args: &[String],
+    entrada: &str,
+    espera: Duration,
+    paso: &(dyn Fn(String) + Send + Sync),
+    parar: Option<&tokio::sync::Notify>,
+) -> Result<Value> {
+    correr_y_esperar(p, cwd, args, entrada, espera, paso, parar)
+        .await
+        .map_err(super::errores::simple)
+}
+
+async fn correr_y_esperar(
     p: &Programa,
     cwd: &Path,
     args: &[String],
@@ -571,7 +586,7 @@ fn menos(c: char) -> String {
 /// (la carpeta de trabajo de la conversación); en `datos\claude-fijas`, `claude-agentes`… también las de las otras
 /// conversaciones, también las que se creen después (n.º 470). Versión 3.7 (n.º 466): el repositorio entero (el código, `.git`, `local`, `.worktrees`, `.claude`,
 /// `tools`…) tampoco se escribe; leerlo sí, menos el programa y los datos. Fuera del programa se niega solo lo que es de BuildDesk o de Claude Code: la copia externa de los
-/// respaldos (la base entera), la carpeta del conector viejo (su sesión de WhatsApp) y `~\.claude` (la sesión de
+/// respaldos (la base entera) y `~\.claude` (la sesión de
 /// Claude Code y sus ajustes). Claude no puede cambiar los ajustes de su propia carpeta. Versión 3.6 (n.º 405): ni
 /// escribir lo que se saltaría el «sin consola» ([`de_claude_y_de_windows`]).
 fn negado(programa: &Path, datos: &Path, config: &Config, propia: Option<&Path>) -> Vec<String> {
@@ -614,7 +629,7 @@ fn negado_con(
         .unwrap_or_default();
     // Las bases (y sus -wal y -shm) en datos, también las que se llamen distinto.
     fuera.push(format!("{}/*.db*", patron(datos)));
-    for c in de_buildesk_fuera(datos, config) {
+    for c in de_buildesk_fuera(config) {
         fuera.push(format!("{}/**", patron(&c)));
     }
     let (privado, sin_escribir) = de_claude_y_de_windows(&|k| std::env::var_os(k));
@@ -641,9 +656,8 @@ fn negado_con(
 }
 
 /// Lo de BuildDesk que está fuera del programa: la copia externa de los respaldos (la de ahora y la de antes del
-/// nombre BuildDesk, versión 3.2) y, shortcut (paso 4.5h), la carpeta del conector viejo, por traer (en la config) o
-/// ya traída (su marca), mientras siga en el PC; se quita junto con `whatsapp::conector_viejo`.
-fn de_buildesk_fuera(datos: &Path, config: &Config) -> Vec<PathBuf> {
+/// nombre BuildDesk, versión 3.2).
+fn de_buildesk_fuera(config: &Config) -> Vec<PathBuf> {
     let mut v = Vec::new();
     let externa = config.respaldo.copia_externa.trim();
     if !externa.is_empty() {
@@ -654,11 +668,6 @@ fn de_buildesk_fuera(datos: &Path, config: &Config) -> Vec<PathBuf> {
             v.push(Path::new(externa).join(c));
         }
     }
-    let conector = config.whatsapp.carpeta_conector.trim();
-    if !conector.is_empty() {
-        v.push(PathBuf::from(conector));
-    }
-    v.extend(whatsapp::conector_viejo::carpeta_traida(datos));
     v
 }
 
@@ -696,7 +705,7 @@ pub fn no_se_leen(
 ) -> Vec<PathBuf> {
     let mut v = vec![programa.to_path_buf(), datos.to_path_buf()];
     v.extend(carpeta_del_codigo(programa));
-    v.extend(de_buildesk_fuera(datos, config));
+    v.extend(de_buildesk_fuera(config));
     v.extend(privado_del_usuario(entorno).into_iter().map(|(p, _)| p));
     // Comparadas ya resueltas (como las rutas que se revisan); las que no existen no pueden tener nada.
     v.into_iter()
@@ -1308,7 +1317,6 @@ mod pruebas {
         let codigo = programa.parent().unwrap().to_path_buf();
         let mut config = Config::de_fabrica();
         config.respaldo.copia_externa = r"E:\USB".into();
-        config.whatsapp.carpeta_conector = r"C:\conector\store".into();
         let v = permisos_fija(
             &programa,
             &datos,
@@ -1369,7 +1377,6 @@ mod pruebas {
             // Fuera del programa, solo lo de BuildDesk y de Claude Code.
             "Read(//e/USB/BuildDesk/**)".to_string(),
             "Read(//e/USB/Tablero/**)".to_string(),
-            "Read(//c/conector/store/**)".to_string(),
         ] {
             assert!(niega.contains(&regla), "falta {regla} en {niega:#?}");
         }
@@ -1470,15 +1477,6 @@ mod pruebas {
         assert!(v.contains(&format!("Read({}/**)", patron(&p2))));
         assert!(v.contains(&format!("Read({}/claves/**)", patron(&d2))));
         assert!(!v.contains(&format!("Read({}/**)", patron(&d2))));
-        // Paso 4.5h: ya traído lo del conector viejo, su carpeta sale de la config pero sigue prohibida (su marca).
-        std::fs::create_dir_all(d2.join("whatsapp")).unwrap();
-        std::fs::write(
-            d2.join("whatsapp").join("conector-viejo.toml"),
-            "carpeta = 'C:\\conector\\store'\nfecha = 'x'\nmensajes = 0\narchivos = 0\nchats_saltados = 0\n",
-        )
-        .unwrap();
-        let v = permisos(&p2, &d2, &Config::de_fabrica());
-        assert!(v.to_string().contains("Read(//c/conector/store/**)"), "{v}");
     }
 
     /// N.º 405: la carpeta Inicio de Windows (la del usuario y la de todos), `~\.claude.json` y `CLAUDE_CONFIG_DIR`

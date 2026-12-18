@@ -29,7 +29,7 @@ programa\datos\
   correo\<cuenta>\<AAAA-MM>\  correo original (.eml)           (paso 2)
   adjuntos\<cuenta>\<AAAA-MM>\                                 (paso 2)
   whatsapp\medios\<chat>\<AAAA-MM>\  fotos, audios y documentos de los chats de trabajo (paso 3)
-  whatsapp\conector-viejo.toml  marca de que ya se trajo lo que faltaba del conector viejo (paso 4.5h)
+  whatsapp\conector-viejo.toml  marca del conector viejo (paso 4.5h); ya no se usa desde la 0.3.9 y se puede borrar
   exportes\                   lo exportado a CSV (correo, WhatsApp o todo junto, 4.6f), los PDF de un chat (4.7a)
                               y los cuadros de las listas (4.7d)
   listas\<lista>\             copia de los documentos de cada lista (paso 4.7d)
@@ -77,7 +77,7 @@ programa\datos\
 | 4.5e+ | Visor de documentos de oficina: Word, Excel, PowerPoint, .zip, .doc/.ppt viejos, .rtf, .eml y fotos de iPhone, dentro del mismo visor | Hecho en la versión 2 (2026-12-16, n.º 177-194), espera revisión del usuario |
 | 4.5f | Whisper: audios de trabajo a texto en este PC (whisper.cpp dentro del programa; solo el modelo en `programa\whisper\`); Claude también lee ese texto | Hecho en la versión 2 (2026-12-16, n.º 165, 170-176), espera revisión del usuario |
 | 4.5g | Piloto real: su número y sus cuentas de correo (empezó con el envío apagado); empieza tras 4.5c y cierra antes de 4.6 | En curso; lo hace el usuario |
-| 4.5h | Quitar el conector viejo de WhatsApp (`whatsapp-mcp`, su bandeja, el borrador, el módulo `conector`) y su dispositivo vinculado del celular | Hecho en la versión 3 (2026-12-16, n.º 300-305, 333), espera revisión del usuario. La carpeta `whatsapp-mcp` ya se llevó a la papelera. Falta: que el usuario quite «Claude PC» del celular y, después del piloto, borrar el código del conector viejo (`conector_viejo.rs` y lo que lo llama; ver «Atajos conocidos») |
+| 4.5h | Quitar el conector viejo de WhatsApp (`whatsapp-mcp`, su bandeja, el borrador, el módulo `conector`) y su dispositivo vinculado del celular | Hecho (versión 3, 2026-12-16, n.º 300-305, 333; el código del conector viejo se borró en la 0.3.9); falta que el usuario quite «Claude PC» del celular |
 | 4.5i | Restablecer o borrar una cuenta de correo, un número de WhatsApp o correos y chats sueltos, con lo de Claude de ellos (n.º 155) | Hecho en la versión 2 (2026-12-16, n.º 232-246); en la versión 3.1 quedan dos botones por cuenta («Volver a vincular» o «Volver a conectar», y «Borrar»), borrar sin reiniciar y borrar todo de verdad (n.º 355-362), espera revisión del usuario |
 | 4.5j | Claude principal (lo pendiente en todo), un Claude por etiqueta, «Abrir en terminal» y verlas desde Claude Desktop (n.º 299); sin tope diario desde la versión 3.4 (n.º 397). En el plan, en `08-decisiones.md` y en los comentarios del código figura también como 4.5i (había dos 4.5i) | Hecho en la versión 3 (2026-12-16, n.º 323-328, 334-336, 339), espera revisión del usuario. Verlas desde Claude Desktop: falta comprobarlo el usuario (n.º 328) |
 | 4.6a | Espacio en disco y velocidad (búsqueda, renombrar chats, respaldo grande) antes de traer años de historial | Hecho en la versión 2 (2026-12-16, n.º 247-260), espera revisión del usuario |
@@ -145,10 +145,6 @@ Lo que el código deja a propósito más simple de lo ideal, marcado con `shortc
 
 | Dónde | Qué límite tiene | Cuándo arreglarlo |
 |---|---|---|
-| `crates/whatsapp/src/conector_viejo.rs` | Trae una vez lo que le faltaba del conector viejo; sigue en el programa aunque ya no haga falta | Después del piloto (4.5g), cuando el usuario quite «Claude PC» del celular: se borra con todo lo que lo llama (filas siguientes, el servicio y el permiso de Claude) |
-| `crates/nucleo/src/config.rs` (`carpeta_conector`) | Campo de config.toml solo para el conector viejo | Junto con `conector_viejo.rs` |
-| `apps/escritorio/src/datos/conector_viejo.rs` y `comandos_conector_viejo.rs` | El aviso de «Hoy» sobre el conector viejo y su comando | Junto con `conector_viejo.rs` |
-| `apps/escritorio/ui/conector_viejo.js` | La pantalla de ese aviso | Junto con `conector_viejo.rs` |
 | `crates/whatsapp/src/chats.rs` (`PEDIDO_A_MANO`) | Lo pedido a mano se marca con una fecha vieja en `proximo` (sin columna propia); si ese pedido falla, la marca se pierde (n.º 478) | Con la próxima migración que toque `wa_chats`: una columna propia |
 | `apps/tablero/src/asistente/pendientes/esperando.rs` (`Propios`) | La base no guarda las menciones de los grupos: se buscan «@número» y «@LID» en el texto; un LID propio que nunca se vio no se reconoce | Si se pierden menciones al usuario en grupos: guardar las menciones al recibir el mensaje |
 | `crates/nucleo/src/etiquetas.rs` (reglas por dominio en enviados) | En los correos enviados el dominio se busca con «contiene» (`familia.example` también toca `familia.example.co`) | Si una regla etiqueta de más: comparar el dominio exacto |

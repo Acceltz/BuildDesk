@@ -705,8 +705,9 @@ where
             guardar(pool, org, fila).await
         }
         Err(e) => {
-            let error = format!("{e:#}");
-            error!("No se pudo hacer el resumen del día: {error}");
+            // Versión 0.3.9: en pantalla, en palabras simples; el detalle, al registro.
+            let error = super::errores::en_palabras(&e);
+            error!("No se pudo hacer el resumen del día: {e:#}");
             fila.estado = "fallo";
             fila.error = Some(&error);
             guardar(pool, org, fila).await
@@ -1523,7 +1524,8 @@ mod pruebas {
             .unwrap();
             let r = ver(&pool, &config, None).await.unwrap().resumen.unwrap();
             assert_eq!(r.estado, "fallo");
-            assert!(r.error.unwrap().contains("forma pedida"));
+            let error = r.error.unwrap();
+            assert!(error.contains("no entendió") && !error.contains("line"), "{error}");
             assert!(r.puntos.is_empty());
         }
         // Claude no está o no contesta: también queda como fallo, con el porqué.
@@ -1534,7 +1536,7 @@ mod pruebas {
         .unwrap();
         let r = ver(&pool, &config, None).await.unwrap().resumen.unwrap();
         assert_eq!((r.estado.as_str(), r.como.as_str()), ("fallo", "solo"));
-        assert!(r.error.unwrap().contains("No encontré Claude Code"));
+        assert!(r.error.unwrap().contains("no encuentra Claude Code"));
         // Un estado que no existe no entra en la base (migración 0017).
         assert!(
             sqlx::query(
@@ -1588,7 +1590,7 @@ mod pruebas {
         .unwrap();
         let v = ver(&pool, &config, None).await.unwrap();
         assert_eq!(v.resumen.unwrap().resumen.as_deref(), Some("Actualizado."));
-        assert!(v.fallo_despues.unwrap().contains("tardó demasiado"));
+        assert!(v.fallo_despues.unwrap().contains("se demoró demasiado"));
         assert!(
             ver(&pool, &config, Some("2020-01-01"))
                 .await

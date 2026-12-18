@@ -8,13 +8,11 @@
 //! - [`sincronizar`]: trae lo nuevo de los chats y lo guarda. No sabe qué canal es.
 //!
 //! Cambiar de canal = escribir otro `impl Canal`. Desde aquí solo envía `motor::enviar` (lo llama `tablero::envio`).
-//! El conector viejo (whatsapp-mcp) ya no se lee: [`conector_viejo`] trae una sola vez lo que le faltaba al Tablero.
 
 pub mod cable;
 pub mod celular;
 pub mod chats;
 pub mod cifrado;
-pub mod conector_viejo;
 pub mod contactos;
 pub mod copia;
 pub mod cuentas;

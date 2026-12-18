@@ -70,7 +70,7 @@ crates/whatsapp   paso 3: trait Canal; chats.rs (marcas); sincronizar.rs
                   motor/historial.rs el año de historial de 4.6b; motor/salida.rs stickers, editar, borrar y
                   reaccionar de 4.6e; versión 3.3: motor/nombres.rs la agenda y motor/fotos.rs las fotos de perfil) y cuentas.rs (los números);
                   contactos.rs (3.3: el nombre de cada chat de persona, por número propio); juntar.rs (sin repetir lo que llega por caminos
-                  distintos); conector_viejo.rs (4.5h: trae una vez lo que faltaba del conector viejo); paso 4.6d:
+                  distintos); paso 4.6d:
                   celular.rs (trait Celular: la carpeta copiada a mano), cable.rs (el celular por cable, ADB con
                   rsadb dentro del programa), cifrado.rs y copia.rs (abrir la copia crypt15 y traer sus chats)
 apps/tablero      ejecutable de consola builddesk-consola.exe (servicio, estado, contrato, correo, whatsapp, regla, preguntas, mcp, exportar) y
@@ -91,7 +91,7 @@ apps/tablero      ejecutable de consola builddesk-consola.exe (servicio, estado,
                   traído de la app) y claude/archivos.rs (Claude lee los archivos de los chats)
 apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras está abierta; ui/ es la pantalla
                   (HTML/CSS/JS sin npm); src/datos.rs lo que pide la pantalla (probado), con un archivo por tema en
-                  src/datos/ (cable, celular, claude, listas, stickers, historial, conector_viejo…) y sus comandos en
+                  src/datos/ (cable, celular, claude, listas, stickers, historial…) y sus comandos en
                   src/comandos_<tema>.rs; src/main.rs la ventana; src/avisos.rs el aviso de Windows (desde la 3.7,
                   src/avisar.rs decide cuándo sale: lo nuevo de otra persona); versión 3.1: ui/botones.js (botones de tamaño fijo y confirmar), ui/menu.js (menú del
                   clic derecho), ui/copia.js con src/datos/copia.rs y src/comandos_copia.rs (copia completa)
@@ -126,10 +126,9 @@ decisión 398: arregla el «error 400» al enviar a grupos); se vuelve a crates.
 2026-12-17: en crates.io la última sigue siendo la 0.8.0).
 Para otro canal: escribir otro `impl Canal` (chats, mensajes desde una fecha, archivo de un mensaje). `chats.rs`,
 `sincronizar.rs`, la base y los comandos no cambian; las pruebas de `tests/sincronizar.rs` usan un canal en memoria.
-El conector viejo (whatsapp-mcp) ya no se lee (paso 4.5h): `conector_viejo.rs` solo trae una vez lo que le faltaba
-al Tablero al arrancar el servicio (copia su `messages.db`, nunca escribe en su carpeta). La carpeta `whatsapp-mcp` ya
-está en la papelera; falta que el usuario quite «Claude PC» del celular, y después del piloto se borra
-`conector_viejo.rs` con lo que lo llama (ver «Atajos conocidos» en el Léame). El motor: presencia
+El conector viejo (whatsapp-mcp) ya no existe (paso 4.5h): lo que trajo a la base se queda (`wa_mensajes.origen`), y
+su código se borró en la versión 0.3.9; un `config.toml` viejo con `carpeta_conector` abre igual (la línea se ignora).
+Falta solo que el usuario quite «Claude PC» del celular. El motor: presencia
 manual; solo envía por `motor::enviar`, que se llama desde `tablero::envio`. Sus sesiones (`datos\whatsapp\motor\*.db`) guardan llaves: nunca a pruebas ni al
 repositorio. Para probar la ventana con el motor, solo mirar el QR; nunca vincular un número real en una prueba.
 
@@ -163,7 +162,7 @@ total de archivos menos la carpeta del programa** (decisión 403): Read, Glob, G
 y el conector en cualquier carpeta del PC, sin consola (Bash, PowerShell negados), con `dontAsk` y los permisos de
 `programa::permisos_fija`. Se niega toda la carpeta del programa con `datos` (base, claves, WhatsApp, respaldos,
 config.toml…) salvo la carpeta propia de cada una (`datos\claude-fijas\<conversación>`), y fuera solo la copia externa
-de respaldos, la carpeta del conector viejo y `~\.claude`. Desde la 3.7 (n.º 466) el repositorio entero (código,
+de respaldos y `~\.claude`. Desde la 3.7 (n.º 466) el repositorio entero (código,
 `.git`, `local`, `.worktrees`, `.claude`…) se lee pero no se escribe, en todas las conversaciones. Desde la 3.6
 (n.º 405) «sin consola» tampoco tiene puerta de atrás: Write/Edit negados en `~\.claude.json`, `CLAUDE_CONFIG_DIR`,
 las carpetas de Inicio de Windows, todo `CLAUDE.md`, `CLAUDE.local.md`, `.mcp.json`, `.claude\` y los perfiles de

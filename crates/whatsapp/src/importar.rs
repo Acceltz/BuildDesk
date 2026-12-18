@@ -847,21 +847,6 @@ pub(crate) async fn limpiar_cortadas(d: &Destino<'_>, medios: &Path) {
     }
 }
 
-/// Paso 4.5h: los archivos del conector viejo (`pedidos`: nombres de archivo dentro de `carpeta`), puestos como los de
-/// una exportación descomprimida. `paso` debe empezar con «.importando-» (lo de una vuelta cortada se quita con
-/// [`limpiar_cortadas`]) y se usa con [`IMPORTANDO`] tomado.
-pub(crate) async fn poner_de_carpeta(
-    d: &Destino<'_>,
-    carpeta: &Path,
-    paso: &Path,
-    canal_id: &str,
-    entrantes: &mut [Entrante],
-    pedidos: &[(usize, String)],
-) -> Result<Vec<String>, (Vec<String>, Error)> {
-    let fuente = Fuente::Carpeta(carpeta.to_path_buf());
-    poner_archivos(d, &fuente, paso, canal_id, entrantes, pedidos).await
-}
-
 /// Saca del .zip (o de la carpeta) los archivos que nombra el chat y los pone en `whatsapp\medios\<chat>\<AAAA-MM>\`
 /// como los de los chats de trabajo; uno igual a otro ya guardado (misma huella) no se copia otra vez. Devuelve las
 /// rutas que puso (para quitar las que no queden ligadas); con error, también las que alcanzó a poner.

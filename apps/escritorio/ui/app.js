@@ -512,7 +512,7 @@ async function verHoy() {
   const html = `
     ${nadaQueHacer ? `<div class="info mb">Para empezar, agregue una cuenta de correo o vincule WhatsApp en <b>Configuración</b>. <button class="btn sm primary" id="h-empezar">Ir a Configuración</button></div>` : ""}
     ${malas.length ? `<div class="error mb row" style="white-space:normal">${ico("alerta")}<span class="grow">${malas.length === 1 ? "Una cuenta de correo no se pudo leer" : `${malas.length} cuentas de correo no se pudieron leer`}: ${malas.map((c) => `<b title="${esc(c.ultimo_error || "")}">${esc(c.direccion)}</b>`).join(", ")}. Lo nuevo de esas cuentas no está llegando.</span><button class="btn sm" data-ir-conf="cuentas">Ver el error</button></div>` : ""}
-    ${avisoNumeros()}${await avisoEspacio()}${await avisoConectorViejo()}
+    ${avisoNumeros()}${await avisoEspacio()}
     <div class="kpis">
       ${tile("P1", cuenta.P1, "Urgentes", "var(--p1)", "alerta")}
       ${tile("P2", cuenta.P2, "Piden algo", "var(--p2)", "correo")}

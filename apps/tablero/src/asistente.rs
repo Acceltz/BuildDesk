@@ -17,6 +17,7 @@ pub mod agentes;
 pub mod carpetas;
 pub mod clasificar;
 pub mod consultas;
+pub mod errores;
 pub mod fijas;
 pub mod listas;
 mod nota;
@@ -668,16 +669,19 @@ pub async fn decidir_con_claude(
         &|_| {},
     )
     .await?;
-    Ok(serde_json::from_value(salida_json(&r)?)?)
+    serde_json::from_value(salida_json(&r)?)
+        .context("Claude no contestó con la forma pedida")
+        .map_err(errores::simple)
 }
 
 /// El JSON que contestó Claude con `--json-schema`: en `structured_output` o, si no, como texto en `result`. Lo usan
-/// las reglas y el resumen del día.
+/// las reglas y el resumen del día. Si no se entiende, el error va en palabras simples (`errores`, 0.3.9).
 fn salida_json(r: &Value) -> Result<Value> {
     match &r["structured_output"] {
         Value::Object(_) => Ok(r["structured_output"].clone()),
         _ => serde_json::from_str(r["result"].as_str().unwrap_or_default())
-            .context("Claude no contestó con la forma pedida"),
+            .context("Claude no contestó con la forma pedida")
+            .map_err(errores::simple),
     }
 }
 

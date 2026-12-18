@@ -107,7 +107,10 @@ where
         .await
         .map_err(|e| format!("{e:#}"))?;
     tracing::info!("Listas: una consulta a Claude ({})", p.tarea);
-    pensar(p).await.map_err(|e| format!("{e:#}"))
+    // Versión 0.3.9: si Claude falla, en palabras simples (el detalle va al registro).
+    pensar(p)
+        .await
+        .map_err(|e| tablero::asistente::errores::en_palabras(&e))
 }
 
 /// Una lista con Claude trabajando en ella no se toca desde otro lado (ni se lee dos veces, ni se borra a medias).

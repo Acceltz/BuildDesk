@@ -15,7 +15,6 @@ mod comandos_cada_chat;
 mod comandos_celular;
 mod comandos_claude;
 mod comandos_cola;
-mod comandos_conector_viejo;
 mod comandos_copia;
 mod comandos_correo;
 mod comandos_documentos;
@@ -438,8 +437,6 @@ fn main() {
             comandos_celular::celular_cerrar,
             comandos_documentos::ver_documento,
             comandos_documentos::ver_en_zip,
-            comandos_conector_viejo::aviso_conector_viejo,
-            comandos_conector_viejo::conector_viejo_visto,
             comandos_cable::cable_buscar,
             comandos_cable::cable_estado,
             comandos_cable::cable_soltar,

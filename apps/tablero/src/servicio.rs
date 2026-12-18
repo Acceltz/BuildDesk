@@ -71,15 +71,6 @@ pub async fn correr(
     if let Err(e) = crate::borrar::borrar_archivos(&s.pool, &s.carpeta, &org).await {
         error!("No se pudieron borrar archivos pendientes: {e:#}");
     }
-    // Paso 4.5h: lo que faltaba del conector viejo de WhatsApp, una sola vez (antes de que arranque el motor).
-    tokio::select! {
-        _ = whatsapp::conector_viejo(&s.pool, &s.carpeta, &org) => {}
-        senal = &mut cierre => {
-            info!("Cerrando ({senal}) mientras arrancaba");
-            return terminar(&s, &org, senal).await;
-        }
-    }
-
     let config = Arc::new(s.config.clone());
     let mut correos = correo::Turnos::default();
     let mut chats = whatsapp::Turnos::default();
