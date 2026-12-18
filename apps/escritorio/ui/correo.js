@@ -242,7 +242,7 @@ async function abrirCorreo(x, op = {}) {
         <dl>
           <dt>Nivel</dt><dd>${x.prioridad ? `${nivelCorreo(x.prioridad)}${razon(x.prioridad_razon)}` : `<span class="faint">Enviado: no lleva nivel</span>`}</dd>
           <dt>Contrato</dt><dd>${x.contrato ? `<b>${esc(x.contrato)}</b>${k ? ` ${esc(k.nombre)}` : ""}${razon(x.contrato_razon)}` : `<span class="faint">${x.pregunta ? "Falta decir de qué contrato es" : "Ninguno"}</span>`}</dd>
-          ${x.vence ? `<dt>Plazo</dt><dd>${restanPlazo(x.habiles, x.vence)} <span class="faint">· ${esc(new Date(x.vence + "T00:00:00").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" }))}. Calculado en días hábiles: revíselo.</span></dd>` : ""}
+          ${x.vence ? `<dt>Plazo</dt><dd>${restanPlazo(x.habiles, x.vence)} <span class="faint">· ${esc(diaLargo(x.vence))}. Calculado en días hábiles: revíselo.</span></dd>` : ""}
         </dl>
       </div>
       <div class="campos">

@@ -1,6 +1,6 @@
 // Paso 4.5i y versión 3.1: «Borrar» una cuenta de correo, un número de WhatsApp, un correo o un chat. Primero dice
 // qué y cuánto se borra; una cuenta o un número piden escribir su nombre. Antes de borrar se hace un respaldo
-// («Antes de borrar», en Configuración → Respaldos). La app no se reinicia: el servicio para solo lo de esa cuenta.
+// («Antes de borrar», en Sistema › Respaldos). La app no se reinicia: el servicio para solo lo de esa cuenta.
 // Los botones llevan data-borrar-que (cuenta_correo, numero, correo o chat) y data-borrar-id.
 
 const plural = (n, uno, varios) => `${n.toLocaleString("es-CO")} ${n === 1 ? uno : varios}`;
@@ -118,7 +118,7 @@ document.addEventListener("click", (ev) => {
             await ir("whatsapp");
           }
         : async () => {
-            // Una cuenta o un número: se vuelve a pintar donde está (Configuración), con todo al día.
+            // Una cuenta o un número: se vuelve a pintar donde está (Sistema), con todo al día.
             estado.inicio = null;
             estado.numerosWa = null;
             await ir(estado.vista);
@@ -126,7 +126,7 @@ document.addEventListener("click", (ev) => {
   pedirBorrar(tipo, b.dataset.borrarId, despues);
 });
 
-// El botón «Borrar» de una cuenta o un número, para Configuración.
+// El botón «Borrar» de una cuenta o un número, para Sistema.
 function botonBorrar(tipo, id) {
   return `<button class="btn sm" data-borrar-que="${tipo}" data-borrar-id="${esc(id)}" title="Borra ${tipo === "numero" ? "el número" : "la cuenta"} y todo lo suyo, también lo de Claude">Borrar</button>`;
 }

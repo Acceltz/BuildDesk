@@ -243,7 +243,7 @@ function audioDeChat(m, chat) {
       : m.transcripcion_estado === "fallo"
         ? `<div class="transcripcion faint">No se pudo pasar a texto.</div>`
         : // La misma regla de la fila de Whisper (claude_chats): de trabajo y sin la etiqueta Personal.
-          chat.marca === "trabajo" && !nombresEtiquetas(chat.etiquetas).some((n) => n.toLowerCase() === "personal")
+          chat.marca === "trabajo" && !nombresEtiquetas(chat.etiquetas).some(esPersonal)
           ? `<div class="transcripcion faint">Pendiente de pasar a texto.</div>`
           : "";
   return `<audio controls preload="metadata" data-sonido="${esc(m.ruta)}" title="${esc(m.adjunto)}"></audio>${debajo}`;
@@ -267,7 +267,7 @@ async function cargarSonidos(el) {
   );
 }
 
-// Configuración → Audios a texto.
+// Sistema › Audios a texto.
 async function confAudios() {
   const [a, c] = await Promise.all([pedir("audios_a_texto"), pedir("config")]);
   const fuera = !!c.visor?.pdf_con_windows;
@@ -298,9 +298,9 @@ async function confAudios() {
       <p class="small faint mt">Un audio de un minuto tarda más o menos un minuto. Los que no se pudieron pasar (un archivo dañado, por ejemplo) no se vuelven a intentar solos.</p>
     </div>`;
   $("vi-pdf").addEventListener("change", async (ev) => {
-    c.visor = { ...(c.visor || {}), pdf_con_windows: ev.target.checked };
+    const si = ev.target.checked;
     try {
-      await pedir("guardar_config", { config: c });
+      await guardarConfig((x) => (x.visor = { ...(x.visor || {}), pdf_con_windows: si })); // app.js
     } catch (e) {
       ev.target.checked = !ev.target.checked;
       fallo(e);

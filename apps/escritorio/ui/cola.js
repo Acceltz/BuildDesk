@@ -1,4 +1,4 @@
-// Versión 3.8 (paso 4.7e): «Envío poco a poco», la cola de envío de las listas, en Configuración → Envío. Pedido del
+// Versión 3.8 (paso 4.7e): «Envío poco a poco», la cola de envío de las listas, en Sistema › Envío. Pedido del
 // usuario: los sugeridos (horario y espera al azar) pero «solo la limitación de horario, la cantidad de chats no».
 // - Cómo va la cola: cuántos faltan, el próximo y a qué hora, «Pausar», «Seguir» y «Cancelar lo que falta».
 // - Lo que quedó en duda (BuildDesk se cerró mientras salía): «Sí salió» o «Volver a la cola».
@@ -39,11 +39,11 @@ function colaCuando(iso) {
   const manana = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + 1);
   if (f.toDateString() === hoy.toDateString()) return `hoy a las ${hora}`;
   if (f.toDateString() === manana.toDateString()) return `mañana a las ${hora}`;
-  return `el ${f.toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" })} a las ${hora}`;
+  return `el ${diaLargo(iso)} a las ${hora}`;
 }
 const colaQuien = (l) => `<b>${esc(l.nombre || "Sin nombre")}</b> <span class="small muted">· ${esc(l.lista)} · por ${colaCanal(l.canal)} (${esc(l.canal === "correo" ? l.destino : "+" + l.destino.split("@")[0])})</span>`;
 
-// Lo que cambia solo (cómo va la cola): se pone al día cada 10 segundos mientras se ve Configuración → Envío.
+// Lo que cambia solo (cómo va la cola): se pone al día cada 10 segundos mientras se ve Sistema › Envío.
 async function colaEstado(caja) {
   const v = await pedir("cola_vista");
   const primero = v.siguen[0];
@@ -107,6 +107,10 @@ async function colaEstado(caja) {
 }
 
 // El horario: se escribe una vez (no se borra lo que el usuario está escribiendo cuando se pone al día lo de arriba).
+// La espera más larga entre dos mensajes, en minutos: la misma de Rust (nucleo::config::ESPERA_MAXIMA), que la vuelve
+// a revisar al guardar. Aquí solo para decirlo antes en palabras.
+const COLA_ESPERA_TOPE = 240;
+
 function colaHorario(caja, h) {
   const dias = [
     ["semana", "Lunes a viernes"],
@@ -118,7 +122,7 @@ function colaHorario(caja, h) {
     <p class="small muted">La hora de este computador. Deje las dos horas vacías para que ese día no salga nada.</p>
     <div class="cola-horario">
       ${dias.map(([k, t]) => `<span>${t}</span><span class="small">de</span><input type="time" data-cola-desde="${k}" value="${esc(h[k][0] || "")}"><span class="small">a <input type="time" data-cola-hasta="${k}" value="${esc(h[k][1] || "")}"></span>`).join("")}
-      <span>Espera entre mensajes</span><span class="small">de</span><input type="number" min="1" max="240" id="cola-min" value="${h.espera_minima}"><span class="small">a <input type="number" min="1" max="240" id="cola-max" value="${h.espera_maxima}"> minutos, al azar</span>
+      <span>Espera entre mensajes</span><span class="small">de</span><input type="number" min="1" max="${COLA_ESPERA_TOPE}" id="cola-min" value="${h.espera_minima}"><span class="small">a <input type="number" min="1" max="${COLA_ESPERA_TOPE}" id="cola-max" value="${h.espera_maxima}"> minutos, al azar</span>
     </div>
     <p class="small muted">WhatsApp no dice cuántos mensajes son seguros: muchos chats nuevos seguidos, mensajes casi iguales o que alguien lo reporte pueden hacer que suspendan el número. El horario y la espera al azar ayudan a que se vea como una persona escribiendo. Si WhatsApp da una señal rara, la cola se frena sola.</p>
     <div class="row mt"><span class="grow"></span><button class="btn primary" id="cola-guardar">Guardar horario</button></div>`;
@@ -140,8 +144,8 @@ function colaHorario(caja, h) {
       const [a, b] = horario[k];
       if (horario[k].length && (!a || !b || a >= b)) return aviso(`${t}: ponga las dos horas, la primera antes que la segunda (o deje las dos vacías).`, true);
     }
-    if (!(horario.espera_minima >= 1 && horario.espera_minima <= horario.espera_maxima && horario.espera_maxima <= 240)) {
-      return aviso("La espera va de 1 a 240 minutos, y el primer número no puede ser mayor que el segundo.", true);
+    if (!(horario.espera_minima >= 1 && horario.espera_minima <= horario.espera_maxima && horario.espera_maxima <= COLA_ESPERA_TOPE)) {
+      return aviso(`La espera va de 1 a ${COLA_ESPERA_TOPE} minutos, y el primer número no puede ser mayor que el segundo.`, true);
     }
     boton.disabled = true;
     try {
@@ -157,7 +161,7 @@ function colaHorario(caja, h) {
   });
 }
 
-// La tarjeta entera, dentro de `caja` (Configuración → Envío la pide al final).
+// La tarjeta entera, dentro de `caja` (Sistema › Envío la pide al final).
 window.colaEnvio = async function colaEnvio(caja) {
   if (!caja) return;
   caja.innerHTML = `<div class="card mt" style="max-width:760px"><div id="cola-estado"></div><div id="cola-horario" class="mt"></div></div>`;

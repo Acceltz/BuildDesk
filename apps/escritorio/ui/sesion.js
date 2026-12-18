@@ -1,4 +1,4 @@
-// «Volver a conectar» en Configuración → Cuentas de correo (paso 4.4b, punto 3, y versión 3.1): la contraseña nueva
+// «Volver a conectar» en Sistema › Cuentas de correo (paso 4.4b, punto 3, y versión 3.1): la contraseña nueva
 // o el código de Microsoft, sin borrar la cuenta ni los correos. Usa lo de app.js (pedir, esc, $, abrir, fallo, aviso).
 "use strict";
 

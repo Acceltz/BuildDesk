@@ -1,5 +1,5 @@
 // Pasos 4.5a y 4.5b: los números propios de WhatsApp. Cada chat dice de qué número es (con filtro por número),
-// un número desvinculado avisa con su botón para arreglarlo, y en Configuración se vuelve a vincular sin quitarlo.
+// un número desvinculado avisa con su botón para arreglarlo, y en Sistema se vuelve a vincular sin quitarlo.
 // Usa lo de app.js (pedir, esc, estado…), que se carga después; todo esto se llama ya con la pantalla armada.
 
 // Los números del motor (nombre, teléfono, cómo van). Vacío si el motor está apagado.
@@ -50,12 +50,11 @@ function avisoNumeros() {
     .join("");
 }
 
-// «Volver a vincular» o «Volver a conectar»: se pide y se va a Configuración → WhatsApp, donde sale el QR.
+// «Volver a vincular» o «Volver a conectar»: se pide y se va a Sistema › WhatsApp, donde sale el QR.
 async function arreglarNumero(id, borrar) {
   try {
     await pedir("reiniciar_numero", { id, borrar });
-    estado.conf = "whatsapp";
-    await ir("configuracion");
+    await irSistema("whatsapp");
     alDia();
   } catch (e) {
     fallo(e);
@@ -86,7 +85,7 @@ function pasosVinculo(m) {
   return `<ol class="small pasos">${pasos.map(([t, ahora, hecho]) => `<li style="${hecho ? "color:var(--ok, #2E7D32)" : ahora ? "font-weight:600" : "opacity:.6"}">${hecho ? "✓ " : ""}${esc(t)}</li>`).join("")}</ol>`;
 }
 
-// Los dos botones de cada número en Configuración (versión 3.1): «Volver a vincular» (sesión nueva con un código
+// Los dos botones de cada número en Sistema (versión 3.1): «Volver a vincular» (sesión nueva con un código
 // nuevo; los chats se quedan) y «Borrar» (borrar.js).
 function botonesNumero(m) {
   return `<button class="btn sm ${m.fase === "desvinculado" || m.fase === "reemplazado" ? "primary" : ""}" data-revincular="${esc(m.id)}" title="Cierra la sesión de este número en BuildDesk y muestra un código nuevo para leer con el celular. Los chats y mensajes se quedan.">Volver a vincular</button>${botonBorrar("numero", m.id)}`;

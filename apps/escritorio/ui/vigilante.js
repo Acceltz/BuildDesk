@@ -1,7 +1,7 @@
 // Versión 3.4: el Vigilante de Claude. Lee cada mensaje nuevo de los chats con una etiqueta que tenga el Vigilante
 // prendido y, cuando hace falta responder, deja un borrador (nunca envía). Aquí: su línea en la barra de abajo a la
-// izquierda (siempre visible, con el interruptor general), su tarjeta en Configuración → Claude y los interruptores
-// de cada etiqueta en Configuración → Etiquetas. Va después de app.js y claude.js (usa sus funciones).
+// izquierda (siempre visible, con el interruptor general), su tarjeta en Sistema › Claude y los interruptores
+// de cada etiqueta en Sistema › Etiquetas. Va después de app.js y claude.js (usa sus funciones).
 "use strict";
 
 $("pie").insertAdjacentHTML(
@@ -51,7 +51,7 @@ window.pintarVigilante = pintarVigilante;
 $("vigi-texto").addEventListener("click", () => {
   const a = $("vigi-texto").dataset.enlace;
   if (a === "claude") ir("claude");
-  else if (a === "conf") ((estado.conf = "claude"), ir("configuracion"));
+  else if (a === "conf") irSistema("claude");
 });
 $("vigi-sw").addEventListener("change", async (ev) => {
   const prendido = ev.target.checked;
@@ -101,7 +101,7 @@ async function cardVigilante(caja) {
 }
 window.cardVigilante = cardVigilante;
 
-// Configuración → Etiquetas: en cada etiqueta, «Claude para esta etiqueta» y «Vigilante» (Personal no tiene).
+// Sistema › Etiquetas: en cada etiqueta, «Claude para esta etiqueta» y «Vigilante» (Personal no tiene).
 // Versión 3.5: las subetiquetas con su Claude (que va con el de la madre) y las carpetas de referencia de cada una.
 window.interruptoresEtiquetas = async (volver) => {
   let s;

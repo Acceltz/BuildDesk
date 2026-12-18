@@ -31,20 +31,22 @@ const SECCIONES = [
   { id: "licitaciones", nombre: "Licitaciones", icono: "licitaciones", construccion: ["SECOP II", "Procesos", "Recursos y capacidad"] },
   { id: "talento", nombre: "Talento humano", icono: "talento", construccion: ["Personal", "Seguridad social"] },
   { id: "administracion", nombre: "Administración", icono: "configuracion", construccion: ["Equipos y compras", "Documentos y carpetas", "Cuentas de correo"] },
-  { id: "sistema", nombre: "Sistema", icono: "sistema", pestanas: [["configuracion", "Configuración"]] },
+  { id: "sistema", nombre: "Sistema", icono: "sistema", pestanas: [] }, // sus pestañas las pone sistema.js
 ];
 // Las pestañas «En construcción»: la primera es la sección («obra») y las demás «obra-2», «obra-3»…
 for (const s of SECCIONES) if (s.construccion) s.pestanas = s.construccion.map((n, k) => [k ? `${s.id}-${k + 1}` : s.id, n]);
 
 // Nombres de antes o de la paleta que llevan a una vista de ahora (como VIEWALIAS del prototipo). Los de siempre
-// («preguntas», «listas», «resumen», «propuestas», «configuracion», «buscar») ya son vistas: no hace falta nada.
-const ALIAS_VISTA = { sistema: "configuracion", config: "configuracion", revisar: "preguntas", "por-revisar": "preguntas", personas: "resumen", chats: "whatsapp", orquestador: "claude" };
+// («preguntas», «listas», «resumen», «propuestas», «buscar») ya son vistas: no hace falta nada. «configuracion»,
+// «sistema» y «config» los pone sistema.js (llevan a la pestaña de la parte que dice estado.conf).
+const ALIAS_VISTA = { revisar: "preguntas", "por-revisar": "preguntas", personas: "resumen", chats: "whatsapp", orquestador: "claude" };
 // Vistas que no están en el menú: se abren desde la paleta o un enlace.
 const VISTAS_SUELTAS = { buscar: "Buscar en todo" };
 // Atajos Ctrl+1…: las secciones que funcionan (las «En construcción» no tienen). Ctrl+, es Sistema.
 const SECCIONES_ATAJO = ["hoy", "correo", "whatsapp", "contratos", "claude"];
 // Las vistas que hacen caso al filtro «Contrato» (las demás muestran todo y la miga lo dice).
-const vistasConContrato = new Set(["hoy", "correo", "contratos"]);
+// WhatsApp › Chats: verWhatsapp (app.js) deja solo los chats de ese contrato.
+const vistasConContrato = new Set(["hoy", "correo", "contratos", "whatsapp"]);
 
 const seccionDe = (vista) => SECCIONES.find((s) => s.pestanas.some(([v]) => v === vista));
 const marco = { ultima: {}, recientes: [] };
@@ -290,8 +292,7 @@ const opcionesCrear = [
   {
     texto: "Etiqueta",
     hacer: async () => {
-      estado.conf = "etiquetas";
-      await ir("configuracion");
+      await irSistema("etiquetas"); // sistema.js
       $("e-nueva")?.focus();
     },
   },
@@ -656,7 +657,7 @@ function pintarBotonesEsquina() {
 function restanPlazo(habiles, vence) {
   const dia = String(vence || "").slice(0, 10);
   const dias = dia ? diasHasta(dia) : null;
-  const titulo = dia ? ` title="Plazo: ${esc(new Date(dia + "T00:00:00").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" }))}${habiles == null ? "" : " (días hábiles)"}"` : "";
+  const titulo = dia ? ` title="Plazo: ${esc(diaLargo(dia))}${habiles == null ? "" : " (días hábiles)"}"` : "";
   const n = habiles;
   if (n == null) return dia ? `<span class="st ${dias <= 0 ? "bad" : "warn"}"${titulo}>${esc(textoPlazo(dias))}</span>` : `<span class="faint">—</span>`;
   if (n < 0) return `<span class="st bad"${titulo}>vencido (${-n} d háb.)</span>`;

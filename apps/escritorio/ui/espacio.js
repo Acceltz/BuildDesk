@@ -1,29 +1,24 @@
-// Paso 4.6a: cuánto ocupa cada cosa (Configuración → Espacio) y el aviso de «Hoy» cuando queda poco en el disco.
-
-const tamanoGrande = (n) => (n == null ? "—" : n === 0 ? "0" : n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : tamano(n));
+// Paso 4.6a: cuánto ocupa cada cosa (Sistema › Espacio) y el aviso de «Hoy» cuando queda poco en el disco.
 
 // Para «Hoy»: nada si hay espacio.
 async function avisoEspacio() {
   const d = await pedir("disco").catch(() => null);
   if (!d || !d.aviso) return "";
   const texto = d.parado
-    ? `Queda muy poco espacio en el disco de los datos (${tamanoGrande(d.libre)} libres): se detuvieron las descargas de fotos, archivos y correos. Los mensajes de WhatsApp se siguen guardando; lo demás sigue solo cuando haya espacio.`
-    : `Queda poco espacio en el disco de los datos (${tamanoGrande(d.libre)} libres). Si baja de 2 GB, las descargas de fotos, archivos y correos se detienen solas.`;
+    ? `Queda muy poco espacio en el disco de los datos (${tamano(d.libre)} libres): se detuvieron las descargas de fotos, archivos y correos. Los mensajes de WhatsApp se siguen guardando; lo demás sigue solo cuando haya espacio.`
+    : `Queda poco espacio en el disco de los datos (${tamano(d.libre)} libres). Si baja de 2 GB, las descargas de fotos, archivos y correos se detienen solas.`;
   return `<div class="error mb row" style="white-space:normal">${ico("alerta")}<span class="grow">${esc(texto)}</span><button class="btn sm" id="ir-espacio">Ver qué ocupa</button><button class="btn sm" data-ir-conf="respaldos">Respaldos</button></div>`;
 }
 
 document.addEventListener("click", (ev) => {
   const a = ev.target.closest("[data-ir-conf]");
   if (a) {
-    // Configuración → Respaldos (para borrar respaldos viejos y liberar espacio).
-    estado.conf = a.dataset.irConf;
+    // Sistema › Respaldos (para borrar respaldos viejos y liberar espacio).
     cerrarCajon();
-    ir("configuracion");
+    irSistema(a.dataset.irConf);
     return;
   }
-  if (!ev.target.closest("#ir-espacio")) return;
-  estado.conf = "espacio";
-  ir("configuracion");
+  if (ev.target.closest("#ir-espacio")) irSistema("espacio");
 });
 
 async function confEspacio() {
@@ -32,13 +27,13 @@ async function confEspacio() {
   const partes = [["Correos (.eml)", e.correos], ["Adjuntos del correo", e.adjuntos], ["Fotos y archivos de WhatsApp", e.whatsapp], ["Base de datos", e.base], ["Respaldos", e.respaldos], ["Registros", e.registro]];
   const total = partes.reduce((n, [, v]) => n + v, 0);
   const mayor = Math.max(1, ...partes.map(([, v]) => v));
-  const fila = (n, v, max, extra = "") => `<tr><td style="width:220px">${n}</td><td style="width:90px">${tamanoGrande(v)}</td><td><div class="barra" style="width:${Math.round((100 * v) / max)}%"></div></td><td class="small faint">${extra}</td></tr>`;
+  const fila = (n, v, max, extra = "") => `<tr><td style="width:220px">${n}</td><td style="width:90px">${tamano(v)}</td><td><div class="barra" style="width:${Math.round((100 * v) / max)}%"></div></td><td class="small faint">${extra}</td></tr>`;
   const mayorWa = Math.max(1, ...wa.map((t) => t.bytes));
   const disco = d && d.libre != null
-    ? `<p class="${d.aviso ? "" : "muted"}">${d.aviso ? ico("alerta") : ""} En el disco de los datos quedan <b>${tamanoGrande(d.libre)}</b> libres de ${tamanoGrande(d.total)}.${d.parado ? " Las descargas de fotos, archivos y correos están detenidas hasta que haya más de 2 GB libres." : d.aviso ? " Con menos de 2 GB libres las descargas se detienen solas." : ""}</p>`
+    ? `<p class="${d.aviso ? "" : "muted"}">${d.aviso ? ico("alerta") : ""} En el disco de los datos quedan <b>${tamano(d.libre)}</b> libres de ${tamano(d.total)}.${d.parado ? " Las descargas de fotos, archivos y correos están detenidas hasta que haya más de 2 GB libres." : d.aviso ? " Con menos de 2 GB libres las descargas se detienen solas." : ""}</p>`
     : "";
   $("conf").innerHTML = `
-    <div class="card mb"><h2>Total: ${tamanoGrande(total)}</h2>
+    <div class="card mb"><h2>Total: ${tamano(total)}</h2>
       ${disco}
       <table><tbody>${partes.map(([n, v]) => fila(esc(n), v, mayor)).join("")}</tbody></table>
     </div>
@@ -69,7 +64,7 @@ function tarjetaPorChat(p) {
   if (!p || (!p.chats.length && !p.compartidos_archivos)) return "";
   const mayor = Math.max(1, ...p.chats.map((c) => c.bytes), p.compartidos_bytes);
   const fila = (nombre, bytes, archivos, ultima) =>
-    `<tr><td style="width:220px"><span style="display:block;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(nombre)}">${esc(nombre)}</span></td><td style="width:90px">${tamanoGrande(bytes)}</td><td style="width:28%"><div class="barra" style="width:${Math.round((100 * bytes) / mayor)}%"></div></td><td class="small faint" style="white-space:nowrap">${esc(archivos.toLocaleString("es-CO"))} archivo(s)</td><td style="text-align:right">${ultima}</td></tr>`;
+    `<tr><td style="width:220px"><span style="display:block;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(nombre)}">${esc(nombre)}</span></td><td style="width:90px">${tamano(bytes)}</td><td style="width:28%"><div class="barra" style="width:${Math.round((100 * bytes) / mayor)}%"></div></td><td class="small faint" style="white-space:nowrap">${esc(archivos.toLocaleString("es-CO"))} archivo(s)</td><td style="text-align:right">${ultima}</td></tr>`;
   const filas = p.chats.map((c) => fila(c.nombre, c.bytes, c.archivos, `<button class="btn sm" data-borrar-archivos="${esc(c.chat_id)}">Borrar archivos de este chat</button>`)).join("");
   const compartidos = p.compartidos_archivos ? fila("En varios chats a la vez", p.compartidos_bytes, p.compartidos_archivos, `<span class="small faint">Se guardan una sola vez</span>`) : "";
   return `<div class="card mb"><h2>WhatsApp, por chat</h2><p class="small muted">Los archivos guardados de cada chat, de mayor a menor. Al borrar se quita solo el archivo: el mensaje se queda en el chat con «Bajar de nuevo». Los que están en varios chats a la vez no se borran mientras otro chat los tenga.</p><table class="por-chat"><tbody>${filas}${compartidos}</tbody></table></div>`;
@@ -81,7 +76,7 @@ async function borrarArchivosChat(c) {
   const deEtiqueta = !!c.etiqueta_id;
   cajon(
     deEtiqueta ? "Borrar archivos viejos de esta etiqueta" : "Borrar archivos de este chat",
-    `<p><b>${esc(c.nombre)}</b>${deEtiqueta ? " (sus chats de WhatsApp y los de sus subetiquetas)" : `: ${esc(tamanoGrande(c.bytes))} en ${esc(c.archivos.toLocaleString("es-CO"))} archivo(s)`}.</p>
+    `<p><b>${esc(c.nombre)}</b>${deEtiqueta ? " (sus chats de WhatsApp y los de sus subetiquetas)" : `: ${esc(tamano(c.bytes))} en ${esc(c.archivos.toLocaleString("es-CO"))} archivo(s)`}.</p>
      <div class="campos">
        <label for="ba-tipo">Qué</label>
        <select id="ba-tipo"><option value="todos">Todos los archivos</option><option value="fotos">Solo fotos</option><option value="videos">Solo videos</option><option value="audios">Solo audios</option><option value="documentos">Solo documentos</option></select>
@@ -101,7 +96,7 @@ async function borrarArchivosChat(c) {
       const r = await pedir("archivos_cuanto_libera", { filtro: f });
       if (JSON.stringify(f) !== JSON.stringify(filtro())) return; // cambió mientras medía
       $("ba-cuanto").innerHTML = r.archivos
-        ? `Se liberan <b>${esc(tamanoGrande(r.bytes))}</b> (${esc(r.archivos.toLocaleString("es-CO"))} archivo(s), en ${esc(r.mensajes.toLocaleString("es-CO"))} mensaje(s)).`
+        ? `Se liberan <b>${esc(tamano(r.bytes))}</b> (${esc(r.archivos.toLocaleString("es-CO"))} archivo(s), en ${esc(r.mensajes.toLocaleString("es-CO"))} mensaje(s)).`
         : "No hay archivos para borrar con esos filtros.";
       $("ba-borrar").disabled = !r.archivos;
     } catch (e) {
@@ -115,7 +110,7 @@ async function borrarArchivosChat(c) {
     try {
       const r = await pedir("archivos_borrar_de_chat", { filtro: filtro() });
       cerrarCajon();
-      aviso(r.no_se_pudo ? `Se liberaron ${tamanoGrande(r.bytes)}. ${r.no_se_pudo} archivo(s) no se pudieron borrar (¿abiertos en otro programa?): quedaron como estaban.` : `Listo: se liberaron ${tamanoGrande(r.bytes)}.`, !!r.no_se_pudo);
+      aviso(r.no_se_pudo ? `Se liberaron ${tamano(r.bytes)}. ${r.no_se_pudo} archivo(s) no se pudieron borrar (¿abiertos en otro programa?): quedaron como estaban.` : `Listo: se liberaron ${tamano(r.bytes)}.`, !!r.no_se_pudo);
       if (enSistema() && estado.conf === "espacio") await confEspacio();
     } catch (e) {
       fallo(e);

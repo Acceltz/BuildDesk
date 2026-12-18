@@ -144,8 +144,6 @@ window.visorDocumentos = (() => {
 
   // ------------------------------------------------------------ .zip
 
-  const tamano = (b) => (b < 1024 ? `${b} B` : b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1).replace(".", ",")} MB`);
-
   function listaZip(doc, relativa, nombre) {
     const caja = nodo("docv-zip");
     const filas = doc.archivos

@@ -1,8 +1,8 @@
 // Versión 3.7: los avisos de Windows y los archivos de WhatsApp (08-decisiones n.º 448-457). Pedidos del usuario: «que
 // BuildDesk avise en caso de mensaje o correo nuevo, y de quién, si tiene foto de perfil que aparezca» y «que haya la
 // opción de desactivar la descarga automática de archivos… déjala prendida por defecto… y por chat».
-// - Configuración → Avisos: qué chats y qué correos avisan, y «Probar un aviso».
-// - Configuración → WhatsApp: «Bajar archivos solos» (el general).
+// - Sistema › Avisos: qué chats y qué correos avisan, y «Probar un aviso».
+// - Sistema › WhatsApp: «Bajar archivos solos» (el general).
 // - En cada chat (botón «Avisos y archivos» y clic derecho): «Avisos ›» y «Archivos ›» del chat (versión 3.8: antes
 //   «Vigilar», «Silenciar avisos» y «Bajar archivos solos», sueltos).
 // - La foto (o la inicial) de quien escribe en la lista de correos: solo la de WhatsApp de su ficha de Personas.
@@ -20,7 +20,7 @@ document.head.insertAdjacentHTML(
 </style>`
 );
 
-// ------------------------------------------------------------------ Configuración → Avisos
+// ------------------------------------------------------------------ Sistema › Avisos
 
 const nivelesWhatsapp = [
   ["trabajo", "Solo los de trabajo (así viene)", "Los chats de trabajo y los que tienen «Avisarme de cada mensaje»."],
@@ -74,7 +74,7 @@ window.confAvisos = async function confAvisos() {
   });
 };
 
-// ------------------------------------------------------------------ Configuración → WhatsApp: «Bajar archivos solos»
+// ------------------------------------------------------------------ Sistema › WhatsApp: «Bajar archivos solos»
 
 window.tarjetaArchivos = async function tarjetaArchivos() {
   const conf = $("conf");
@@ -194,8 +194,7 @@ tauri.event.listen("abrir-correo", async ({ payload }) => {
 });
 tauri.event.listen("abrir-avisos", () => {
   cerrarCajon();
-  estado.conf = "avisos";
-  ir("configuracion");
+  irSistema("avisos");
 });
 
 // ------------------------------------------------------------------ la foto de quien escribe un correo

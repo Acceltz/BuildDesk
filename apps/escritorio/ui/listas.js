@@ -45,7 +45,7 @@ async function verListas() {
 }
 
 // Lo de la etiqueta Personal nunca entra a una lista (el programa también lo rechaza).
-const sinPersonal = (ets) => ets.filter((e) => e.nombre.trim().toLowerCase() !== "personal");
+const sinPersonal = (ets) => ets.filter((e) => !esPersonal(e.nombre));
 
 async function formularioLista() {
   const [modelos, etiquetas] = await Promise.all([pedir("modelos_lista"), pedir("etiquetas")]);
@@ -431,8 +431,7 @@ function eventosRevisada(v) {
   document.querySelectorAll("[data-ver-cola]").forEach((a) =>
     a.addEventListener("click", (e) => {
       e.preventDefault();
-      estado.conf = "envio";
-      ir("configuracion");
+      irSistema("envio");
     })
   );
   document.querySelectorAll("[data-copiar]").forEach((b) =>
@@ -466,8 +465,7 @@ function eventosRevisada(v) {
   });
   $("l-ver-cola")?.addEventListener("click", (e) => {
     e.preventDefault();
-    estado.conf = "envio";
-    ir("configuracion");
+    irSistema("envio");
   });
   document.querySelectorAll("[data-enviado]").forEach((b) => b.addEventListener("click", () => pedirParaLista(b, "enviado_lista", { fila: b.dataset.enviado }, () => "Anotado: ahora se esperan sus respuestas.")));
   $("l-respuestas").addEventListener("click", (e) => {

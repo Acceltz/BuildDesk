@@ -108,9 +108,8 @@ async function importarRevisar(ruta, orden) {
       if (!res.isConnected) aviso(`Chat importado: ${partes.join("; ")}.`);
       res.innerHTML = `<div class="info">Listo: ${partes.map(esc).join("; ")}.</div><div class="row mt"><button class="btn primary" id="i-ver">Ver el chat</button></div>`;
       res.querySelector("#i-ver").addEventListener("click", () => {
-        Object.assign(estado.whatsapp, { marca: "", etiqueta: "", buscar: "", numero: "", sel: h.chat_id });
         cerrarCajon();
-        ir("whatsapp");
+        irAlChat(h.chat_id); // app.js: desde el último mensaje (antes podía quedar el `hasta` de una búsqueda vieja)
       });
       if (estado.vista === "whatsapp") verWhatsapp();
     } catch (e) {

@@ -38,7 +38,6 @@ async function estadoPunto(p, nuevo) {
 }
 window.estadoPunto = estadoPunto;
 
-const diaResumen = (d) => new Date(d + "T12:00:00").toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long" });
 
 async function pintarResumen() {
   const caja = $("h-resumen");
@@ -94,8 +93,8 @@ async function pintarResumen() {
       ${plegados}
       ${s.descartados ? `<p class="small faint">${s.descartados} punto(s) de Claude no se muestran porque no decían de qué correo o chat salieron.</p>` : ""}`;
   caja.innerHTML = `<div class="card mb">
-    <div class="card-cab" style="padding:0 0 8px"><h2>Resumen del día</h2><span class="faint small">${s ? `Claude · ${esc(diaResumen(s.dia))}, ${esc(horaCorta(s.creado))}${s.como === "solo" ? " (automático)" : ""}` : "Claude · solo lo de trabajo"}</span><span class="grow"></span>
-      ${dias.length > 1 ? `<select id="r-dia" title="Ver el resumen de otro día">${dias.map((d) => `<option value="${esc(d)}" ${d === elegido ? "selected" : ""}>${d === v.hoy ? "Hoy" : esc(diaResumen(d))}</option>`).join("")}</select>` : ""}
+    <div class="card-cab" style="padding:0 0 8px"><h2>Resumen del día</h2><span class="faint small">${s ? `Claude · ${esc(diaLargo(s.dia))}, ${esc(horaCorta(s.creado))}${s.como === "solo" ? " (automático)" : ""}` : "Claude · solo lo de trabajo"}</span><span class="grow"></span>
+      ${dias.length > 1 ? `<select id="r-dia" title="Ver el resumen de otro día">${dias.map((d) => `<option value="${esc(d)}" ${d === elegido ? "selected" : ""}>${d === v.hoy ? "Hoy" : esc(diaLargo(d))}</option>`).join("")}</select>` : ""}
       ${esHoy && v.prendido ? `<button class="btn sm" id="r-actualizar" ${v.haciendo ? "disabled" : ""} title="Le pide a Claude un resumen nuevo con lo que hay ahora">Actualizar</button>` : ""}
     </div>${cuerpo}</div>`;
   $("r-dia")?.addEventListener("change", (e) => {
@@ -124,10 +123,7 @@ async function pintarResumen() {
   estado.resumenDelDia.puntos = todos;
   caja.querySelectorAll("[data-fuente]").forEach((b) =>
     b.addEventListener("click", async () => {
-      if (b.dataset.fuente === "chat") {
-        Object.assign(estado.whatsapp, { marca: "", etiqueta: "", buscar: "", sel: b.dataset.id, hasta: null });
-        return ir("whatsapp");
-      }
+      if (b.dataset.fuente === "chat") return irAlChat(b.dataset.id);
       try {
         abrirCorreoAparte(await pedir("correo_del_resumen", { id: b.dataset.id }), verHoy);
       } catch (err) {

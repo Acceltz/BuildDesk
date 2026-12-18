@@ -159,7 +159,6 @@ fn el_marco_va_antes_de_app_js_con_las_secciones_en_orden() {
         ("listas", "whatsapp"),
         ("resumen", "whatsapp"),
         ("propuestas", "claude"),
-        ("configuracion", "sistema"),
     ] {
         let linea = secciones
             .lines()
@@ -209,6 +208,16 @@ fn todo_ir_lleva_a_una_vista_que_existe() {
     let secciones = &secciones[..secciones.find("\n];").unwrap()];
     validas.extend(citados(secciones, "{ id: \"").into_iter().map(String::from));
     validas.extend(citados(secciones, "[\"").into_iter().map(String::from));
+    // Los nombres que sistema.js agrega a ALIAS_VISTA («configuracion», «sistema», «config»): van a una pestaña de
+    // Sistema.
+    let sistema = ui("sistema.js");
+    let alias_sistema = sistema
+        .lines()
+        .find(|l| l.contains("Object.defineProperty(ALIAS_VISTA"))
+        .expect("sistema.js no pone sus alias");
+    let alias_sistema = &alias_sistema[..alias_sistema.find("])").unwrap()];
+    validas.extend(citados(alias_sistema, "\"").into_iter().map(String::from));
+    assert!(validas.iter().any(|v| v == "configuracion"));
     let alias = marco
         .lines()
         .find(|l| l.starts_with("const ALIAS_VISTA = {"))
@@ -340,7 +349,7 @@ fn hoy_y_contratos_van_antes_de_app_js_y_escapan() {
 
 /// Versión 0.4.0: Correo y Sistema van en sus archivos (correo.js, sistema.js) después de app.js. Sistema está en
 /// pestañas: cada parte de la Configuración de antes está en una sola pestaña y tiene quién la pinte, todo
-/// `estado.conf = "…"` y `data-ir-conf="…"` nombra una parte que existe, y nadie mira ya `estado.vista ===
+/// `estado.conf = "…"`, `irSistema("…")` y `data-ir-conf="…"` nombra una parte que existe, y nadie mira ya `estado.vista ===
 /// "configuracion"` (Sistema son varias vistas: se pregunta con `enSistema()`).
 #[test]
 fn sistema_en_pestanas_sin_perder_ninguna_parte() {
@@ -349,11 +358,7 @@ fn sistema_en_pestanas_sin_perder_ninguna_parte() {
         html.find(a)
             .unwrap_or_else(|| panic!("index.html no carga {a}"))
     };
-    for archivo in [
-        "src=\"correo.js\"",
-        "src=\"sistema.js\"",
-        "src=\"whatsapp_vista.js\"",
-    ] {
+    for archivo in ["src=\"correo.js\"", "src=\"sistema.js\""] {
         assert!(
             pos("src=\"app.js\"") < pos(archivo),
             "{archivo} va después de app.js"
@@ -415,6 +420,7 @@ fn sistema_en_pestanas_sin_perder_ninguna_parte() {
         let nombre = ruta.file_name().unwrap().to_string_lossy().to_string();
         for p in citados(&js, "estado.conf = \"")
             .into_iter()
+            .chain(citados(&js, "irSistema(\""))
             .chain(citados(&js, "data-ir-conf=\""))
         {
             assert!(

@@ -13,8 +13,9 @@
 const HOY_PILDORAS = [["hoy", "Pendientes"], ["avisos-obra", "Avisos a obra"], ["preguntas", "Por revisar"]];
 {
   const s = SECCIONES.find((x) => x.id === "hoy");
+  // Las pestañas van ya, para el primer ir("hoy") de app.js (pinta las pestañas antes de DOMContentLoaded); sus vistas
+  // se registran cuando app.js ya declaró `vistas` (este archivo va antes; agregarPestana no las repite).
   s.pestanas.push(["avisos-obra", "Avisos a obra"], ["gerencia", "Gerencia"]);
-  // Las vistas se registran cuando app.js ya declaró `vistas` (este archivo va antes).
   document.addEventListener("DOMContentLoaded", () => {
     agregarPestana("hoy", "avisos-obra", "Avisos a obra", verEnConstruccion); // marco.js
     agregarPestana("hoy", "gerencia", "Gerencia", verEnConstruccion);
@@ -117,7 +118,7 @@ function filasHoy(h, propuestas, deClaude) {
       vigilado: c.vigilado,
       sub: `${c.es_grupo && c.quien ? `${c.quien}: ` : ""}${que}`,
       contrato: c.contrato || "",
-      abrir: () => abrirChatHoy(c.id),
+      abrir: () => irAlChat(c.id),
       acciones: [["Ya está", () => yaEsta(c), "lo atendí; deja de salir aquí hasta que le escriban algo nuevo", "hecho"]],
     });
   }
@@ -168,7 +169,7 @@ function filasHoy(h, propuestas, deClaude) {
               fija().sel = p.id; // claude.js
               ir("claude");
             }
-          : () => abrirChatHoy(p.id);
+          : () => irAlChat(p.id);
     filas.push({
       clave: `k:${p.tipo}:${p.id}`,
       tipo: "claude",
@@ -183,11 +184,6 @@ function filasHoy(h, propuestas, deClaude) {
   // Primero lo urgente (vencido, de hoy o P1), luego lo que tiene plazo (el más cercano antes) y luego lo más nuevo.
   const rango = (r) => ((r.habiles != null && r.habiles <= 0) || r.prio === "P1" ? 0 : 1);
   return filas.sort((a, b) => rango(a) - rango(b) || (b.plazo ? 1 : 0) - (a.plazo ? 1 : 0) || (a.plazo && b.plazo ? a.dias - b.dias : String(b.fecha).localeCompare(String(a.fecha))));
-}
-
-function abrirChatHoy(id) {
-  Object.assign(estado.whatsapp, { marca: "", etiqueta: "", buscar: "", sel: id, hasta: null });
-  return ir("whatsapp");
 }
 
 async function copiarBorradorHoy(p) {
@@ -276,7 +272,7 @@ async function verHoy() {
     })
   );
   v.querySelectorAll(".kl[data-ir]").forEach((b) => b.addEventListener("click", () => ir(b.dataset.ir)));
-  $("h-empezar")?.addEventListener("click", () => ir("configuracion"));
+  $("h-empezar")?.addEventListener("click", () => irSistema("cuentas"));
   $("h-numero")?.addEventListener("change", (e) => {
     f.numero = e.target.value;
     verHoy();
