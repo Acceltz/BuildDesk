@@ -27,7 +27,7 @@ fn estado_con(recibidos: &[&str], enviados: &[&str]) -> Compartido {
     comun::servidor_imap::estado_con(leer(recibidos), leer(enviados))
 }
 
-/// «Volver a iniciar sesión» (4.4b, punto 3): la contraseña cambiada se prueba, se guarda y la cuenta queda sin
+/// «Volver a conectar» (4.4b, punto 3): la contraseña cambiada se prueba, se guarda y la cuenta queda sin
 /// error; una mala no se guarda.
 #[cfg(windows)]
 #[tokio::test]

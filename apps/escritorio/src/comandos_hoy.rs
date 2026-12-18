@@ -13,3 +13,9 @@ pub async fn hoy_tabla(e: Pedido<'_>) -> R<datos::hoy::HoyTabla> {
 pub async fn registro_contratos(e: Pedido<'_>) -> R<Vec<datos::registro::FilaRegistro>> {
     datos::registro::registro_contratos(e.datos()?).await
 }
+
+/// 0.4.1: la empresa de un contrato desde su ficha (vacío la quita).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn poner_empresa(e: Pedido<'_>, codigo: String, nombre: String) -> R<()> {
+    datos::registro::poner_empresa(e.datos()?, &codigo, &nombre).await
+}

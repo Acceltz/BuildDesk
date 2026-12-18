@@ -886,11 +886,19 @@ pub async fn contrato_correo(d: &Datos, id: &str, codigo: Option<&str>) -> R<()>
     .map_err(texto)
 }
 
-/// Hecho (con lo anterior de su conversación) o de vuelta a pendientes. Devuelve cuántos cambiaron.
+/// Hecho (con lo anterior de su conversación) o de vuelta a pendientes. Devuelve cuántos cambiaron. «Terminado» en el
+/// resumen del día es lo mismo (lo marca hecho, `esperando::marcar`); al quitar «Hecho» también se quita ese
+/// «Terminado» (0.4.1), para que no queden distintos.
 pub async fn hecho_correo(d: &Datos, id: &str, hecho: bool) -> R<u64> {
-    pendientes::marcar_hecho(&d.pool, d.org(), id, hecho)
+    let n = pendientes::marcar_hecho(&d.pool, d.org(), id, hecho)
         .await
-        .map_err(texto)
+        .map_err(texto)?;
+    if !hecho {
+        esperando::quitar_terminado(&d.pool, d.org(), id)
+            .await
+            .map_err(texto)?;
+    }
+    Ok(n)
 }
 
 /// Saca el correo, WhatsApp o los dos juntos (paso 4.6f; solo lo de trabajo) a una carpeta de `datos\exportes`.
@@ -2104,6 +2112,46 @@ mod pruebas {
         .await
         .unwrap();
         assert_eq!(ids(hoy), ["e1", "r2"]);
+    }
+
+    #[tokio::test]
+    async fn terminado_en_el_resumen_es_hecho_y_quitar_hecho_lo_quita() {
+        // 0.4.1: «Terminado» en el resumen del día deja el correo «Hecho» (sale de «Por hacer» y de Hoy), y quitarle
+        // «Hecho» en Correo le quita también «Terminado». «Archivado» no toca el correo y se queda.
+        let tmp = ::pruebas::carpeta();
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
+        d.sql("INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+                 VALUES ('cu1', ?, 'obra@empresa.example', 'imap', 'correo-x', '2026-12-14T00:00:00Z')").await;
+        d.sql("INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, asunto, fecha,
+                     ruta_eml, hilo, estado, prioridad, creado) VALUES
+                 ('r1', ?1, 'cu1', 'm1', 'recibidos', 'a@x.example', 'Uno', '2026-12-01', 'x', 'h1', 'nuevo', 'P1', 'x'),
+                 ('r2', ?1, 'cu1', 'm2', 'recibidos', 'a@x.example', 'Dos', '2026-12-02', 'x', 'h2', 'nuevo', 'P1', 'x')").await;
+        let ids = |l: Vec<FilaCorreo>| l.into_iter().map(|c| c.id).collect::<Vec<_>>();
+        let por_hacer = || lista_correo(&d, serde_json::json!({ "hechos": "por_hacer" }));
+        let estado = |id: &'static str| esperando::estado_correo(&d.pool, d.org(), id);
+        esperando::marcar(&d.pool, d.org(), "correo", "r1", Some("terminado"))
+            .await
+            .unwrap();
+        assert_eq!(ids(por_hacer().await), ["r2"], "terminado = hecho");
+        assert_eq!(estado("r1").await.unwrap().as_deref(), Some("terminado"));
+        hecho_correo(&d, "r1", false).await.unwrap();
+        assert_eq!(ids(por_hacer().await), ["r2", "r1"]);
+        assert_eq!(
+            estado("r1").await.unwrap(),
+            None,
+            "sin «Hecho», tampoco «Terminado»"
+        );
+        // Hecho en Correo se ve «Terminado» en el resumen.
+        hecho_correo(&d, "r1", true).await.unwrap();
+        assert_eq!(estado("r1").await.unwrap().as_deref(), Some("terminado"));
+        // Archivar solo lo saca del resumen: no lo marca hecho, y quitar «Hecho» no lo desarchiva.
+        esperando::marcar(&d.pool, d.org(), "correo", "r2", Some("archivado"))
+            .await
+            .unwrap();
+        assert_eq!(ids(por_hacer().await), ["r2"]);
+        hecho_correo(&d, "r2", true).await.unwrap();
+        hecho_correo(&d, "r2", false).await.unwrap();
+        assert_eq!(estado("r2").await.unwrap().as_deref(), Some("archivado"));
     }
 
     #[tokio::test]

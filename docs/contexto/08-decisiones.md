@@ -4391,3 +4391,250 @@ hace, o sea así como funciona Claude normalmente».
     ir por el motor propio» en unos caminos y «Sin el motor propio…» en otro, y la cola solo reconocía el segundo;
     ahora reconoce los dos y queda en pausa diciendo que WhatsApp está apagado en BuildDesk (prueba con el error de
     verdad).
+
+## 2026-12-18 · Versión 0.4.1: quitar lo repetido
+
+Pedido del usuario al instalar la 0.4.0: «revisa la redundancia transversalmente en el proyecto». La 0.4.1 no agrega
+funciones: quita lo repetido y lo que ya no es cierto, y arregla lo que apareció al revisarlo. Se hizo en tres partes
+en paralelo (pantalla, Rust y documentos), cada una en su copia, y se juntaron; al cerrar se hicieron los puntos que
+el usuario decidió (3.1-3.5 y 3.7 del informe). Sin migración.
+
+### Versión 0.4.1: la pantalla
+
+663. *Versión 0.4.1, pantalla.* **CSS que nadie usa, fuera** (informe 1.2). Se quitaron de `app.css` las clases que
+    ninguna pantalla pinta desde la 0.4.0: `.fila` y lo suyo, `.hoy`, `.hoy-lado`, `.kpi`, `.kpis`, `.kpi-t`, `.g4`,
+    `.plazo .dia-p`, `.lista-cab`, `.actions`, `.conf-nav`, y también `.conf` y `.saludo` (la Configuración de antes y
+    el saludo viejo de Hoy, que tampoco se usan). Se revisó con búsqueda en `ui/` y en el HTML que arma Rust. Los
+    `doc-*` de `documentos.css` no se tocan: los escribe Rust. El selector `.fila` de las flechas del teclado también
+    salió.
+
+664. *Versión 0.4.1, pantalla.* **Sistema: sus pestañas las pone solo `sistema.js`** (1.3). En `marco.js` la sección
+    Sistema empieza sin pestañas (`pestanas: []`) y `ALIAS_VISTA` ya no trae `sistema` ni `config`: los tres nombres
+    de antes («configuracion», «sistema», «config») los pone `sistema.js`, que los llevaba a la pestaña de la parte.
+    Se quitaron `verConfiguracion` y `vistas.configuracion`, que nadie usaba porque `ir()` pasa siempre por el alias.
+    Por qué: había dos lugares que decían lo mismo y uno pisaba al otro. La prueba `pantalla.rs` ahora acepta esos
+    alias de `sistema.js`.
+
+665. *Versión 0.4.1, pantalla.* **`whatsapp_vista.js` borrado** (1.4). Era una sola línea
+    (`vistasConContrato.add("whatsapp")`): «whatsapp» va ya en la lista de `marco.js`. CLAUDE.md ya no lo nombra.
+
+666. *Versión 0.4.1, pantalla.* **Una sola forma de abrir un chat: `irAlChat(id, extra)`** (1.5, en `app.js`). Quita
+    los filtros que lo podrían esconder (marca, etiqueta, búsqueda y también el número, que antes solo quitaba
+    «Importar») y deja `hasta` vacío salvo que se pida (Buscar lleva al mensaje). La usan el aviso de Windows, Buscar,
+    Propuestas, el borrador para otro chat, Hoy, Contratos, Personas, Claude e «Importar chat». En «Importar», el chat
+    ahora se abre desde el último mensaje: antes podía quedar el `hasta` de una búsqueda vieja y abrir el chat en otro
+    punto.
+
+667. *Versión 0.4.1, pantalla.* **Una sola forma de ir a una parte de Sistema: `irSistema(parte)`** (1.6, en
+    `sistema.js`). Reemplaza los `estado.conf = "…"; ir("configuracion")` de app.js, avisos.js, barra.js, claude.js,
+    espacio.js, listas.js, marco.js, numeros.js, vigilante.js y hoy.js. Sin parte (Ctrl+,) abre la última que se vio.
+    La prueba revisa que cada `irSistema("…")` nombre una parte que existe.
+
+668. *Versión 0.4.1, pantalla.* **Tamaños: una sola función, con coma decimal y GB** (1.7, decidido): `tamano(n)` en
+    `app.js` da «850 B», «12 KB», «1,5 MB», «2,3 GB», como se escribe en Colombia. Reemplaza la `tamano` de antes
+    («1.5 MB», con punto), la de documentos.js y `tamanoGrande` de espacio.js. Cambio visible pequeño: donde decía
+    «1.5 MB» ahora dice «1,5 MB», y un archivo de menos de 1 KB dice «850 B» en vez de «1 KB».
+
+669. *Versión 0.4.1, pantalla.* **Fecha larga: una sola función, `diaLargo(fecha, anio)`** (1.7). «jueves, 18 de
+    diciembre» (con `anio`: «18 de diciembre de 2026», la forma que ya tenía el historial). Si recibe un día
+    «AAAA-MM-DD» le pone el mediodía antes de leerlo, para que la zona horaria de Colombia no lo corra al día
+    anterior. Reemplaza `dia` (app.js), la de cola.js, correo.js, marco.js (`restanPlazo`), `diaResumen` (resumen.js)
+    y la de historial.js.
+
+670. *Versión 0.4.1, pantalla.* **«Configuración →» en los comentarios de JS pasa a «Sistema ›»** (1.11). Se dejaron
+    los de Windows («Configuración → Sistema → Notificaciones»), Claude Desktop y el iPhone, que son de esos
+    programas.
+
+671. *Versión 0.4.1, pantalla.* **`esPersonal(nombre)`** (2.4, parte JS, en `app.js`): ¿es la etiqueta Personal?, sin
+    mirar mayúsculas ni espacios de más, como `es_personal` de Rust. La usan menu.js, app.js (2), visor.js y
+    listas.js. Antes visor.js y menu.js no recortaban espacios: «Personal » no contaba. Personal no puede tener
+    subetiquetas, así que basta el nombre.
+
+672. *Versión 0.4.1, pantalla.* **Valores de fábrica copiados de Rust** (2.10). La pantalla no recibe de ningún
+    comando la espera más larga de la cola (240 minutos, `ESPERA_MAXIMA`) ni la lista de modelos (`MODELOS`). Sin
+    tocar Rust, en `cola.js` el 240 quedó en un solo lugar (`COLA_ESPERA_TOPE`, con el nombre de la constante de Rust
+    al lado; Rust la vuelve a revisar al guardar). La lista de modelos de `orquestador.js` se queda: lleva además el
+    nombre y la explicación de cada uno, que son textos de la pantalla. Queda anotado para Rust (ver informe): mandar
+    los dos valores en un comando.
+
+673. *Versión 0.4.1, pantalla.* **La config guardada de dos formas: sí pasaba, y se arregló en la pantalla** (2.10).
+    `guardar_config` guarda config.toml entero con la copia que la pantalla leyó al abrir la parte de Sistema;
+    `guardar_modelos`, `cola_guardar_horario`, los avisos y «Bajar archivos solos» guardan solo su campo, sin reabrir.
+    Probado por CDP en una carpeta de prueba: con una copia leída antes, guardar el horario (7 y 9 minutos) y el
+    modelo del resumen (Sonnet), y después guardar la copia entera (como lo hacían las pantallas) dejó config.toml
+    otra vez con 2 y 6 minutos y el modelo de fábrica: lo guardado por el otro camino se perdió. Caso real en la
+    pantalla: Sistema › Envío tiene en la misma página «Guardar horario» y «Prender/Apagar el envío»; cambiar el
+    horario y luego el interruptor deshacía el horario. Arreglo: `guardarConfig(cambiar)` en `app.js` vuelve a pedir
+    la config justo antes y le pone solo lo que esa pantalla cambia; lo usan las 7 llamadas (Claude «leer» y «Buscar
+    Claude Code», motor de WhatsApp, envío, General, copia externa de respaldos y «Abrir los PDF con Windows»).
+    Probado de nuevo: el horario y el modelo se quedan. No hizo falta tocar Rust.
+
+674. *Versión 0.4.1, pantalla.* **WhatsApp › Chats: los números de arriba cuentan con los filtros de la lista, y el
+    contrato solo mira lo de trabajo** (3.5, decidido; corregido por el usuario al cerrar: «WhatsApp: lo de contrato
+    solo aplica para trabajo»). Con un número propio escogido arriba, «Trabajo (n)», «Personales (n)» y «Sin decidir
+    (n)» y sus listas cuentan y muestran solo los chats de ese número. Con un contrato escogido, solo «Trabajo (n)» y
+    la lista de Trabajo se quedan con los chats de ese contrato; «Personales» y «Sin decidir» no tienen contrato y
+    muestran siempre todos (antes, con un contrato, decían 0). Una sola regla en `app.js` (`deContrato`) para la
+    lista, los números y la nota de «chat de otro contrato» (n.º 655), que así sale solo para un chat de trabajo. Sin
+    filtros, los números siguen saliendo de `inicio` (la lista entera se pide una vez más solo cuando hay filtro).
+    Probado por CDP.
+
+675. *Versión 0.4.1, pantalla.* **Hoy: el `push` de las pestañas se queda** (3.8). No es repetido del todo:
+    `agregarPestana` corre en `DOMContentLoaded`, pero el primer `ir("hoy")` de app.js pinta las pestañas antes; sin
+    el `push`, «Gerencia» no saldría hasta cambiar de pestaña. Solo se explicó en un comentario.
+
+### Versión 0.4.1: Rust
+
+676. *Versión 0.4.1, Rust.* **Días hábiles: una sola cuenta** (`nucleo::dias_habiles`: `Calendario::para_mostrar`,
+    `Calendario::habiles` y `dia_de`). Hoy, Correo, las listas (recordatorio a los 3 días hábiles), los agentes y el
+    resumen del día cuentan igual. Si falta el año en la tabla de festivos se usa la cuenta por ley (lo que ya hacía
+    Hoy), y la fecha de un plazo se lee siempre por sus 10 primeros caracteres. Por qué: un plazo a dos años salía con
+    número en Hoy y «—» en Correo. Cambio visible: Correo ahora sí muestra los días de esos plazos lejanos (hasta 10
+    años; más allá, «—» como antes). Se quitó `tablero::listas::calendario` (solo año anterior, actual y siguiente).
+
+677. *Versión 0.4.1, Rust.* **«Personal» igual en todos lados** (`nucleo::etiquetas::ES_PERSONAL_SQL`): recorta
+    espacios y cuenta las subetiquetas de Personal. Se usa en las consultas de Rust que antes comparaban el nombre
+    exacto (listas, propuestos, chats, Claude principal, agentes, Vigilante, clasificar, acciones de Claude). Cambio
+    visible: en Hoy un chat «de trabajo» con la etiqueta Personal ya no sale en «chats que esperan», salvo que esté
+    vigilado (el usuario pidió esos avisos). La app ya no deja crear «Personal » con espacio ni subetiquetas de
+    Personal, así que esto solo cubre datos viejos o escritos a mano.
+
+678. *Versión 0.4.1, Rust.* **Las vistas de Claude no se tocaron** (`claude_chats`, `claude_correos`,
+    `claude_etiquetas_activas`, `claude_vigilante_activas`, migraciones 0008, 0012, 0028 y 0030): siguen comparando
+    `LOWER(nombre) = 'personal'` sin recortar. Cambiarlas pide una migración y en la 0.4.1 no hay. Riesgo pequeño (ver
+    el punto 2: la app no deja crear esos nombres). Queda para una versión con migración.
+
+679. *Versión 0.4.1, Rust.* **Trabajo, personal o sin decidir se decide en un solo sitio**
+    (`whatsapp::chats::marca_de`) y los tres números de Inicio y de `builddesk-consola estado` salen de una sola
+    consulta con GROUP BY (`chats::cuantos_por_marca`), en vez de cargar todos los chats. Mismos números (con prueba).
+
+680. *Versión 0.4.1, Rust.* **Se quitó el comando `correos`** (nadie lo llamaba desde la pantalla): sus pruebas ahora
+    usan `bandeja`, y la prueba de carga mide `bandeja`. También se quitaron `hoy`, `carpeta_claude` y
+    `claude_anterior` (sin uso).
+
+681. *Versión 0.4.1, Rust.* **Los números de Correo usan las mismas condiciones que la lista**
+    (`correo::sql_pregunta_abierta!`, `sql_plazo_vigente!` y `sql_por_hacer!`), con una prueba que compara cada número
+    con lo que lista su vista, nivel o cuenta en «Por hacer». Diferencia que se deja: un correo recibido sin nivel
+    (todavía sin clasificar) pasa el filtro de niveles de la lista, pero no suma en ningún número de nivel.
+
+682. *Versión 0.4.1, Rust.* **«Respondido en el hilo» no se tocó**: `correo::pendientes` lo mira en `correos` y el
+    resumen del día en `claude_correos` (sin lo personal). Es a propósito distinto (el resumen es lo que ve Claude);
+    solo se anota.
+
+683. *Versión 0.4.1, Rust.* **Ayudas de prueba en un solo sitio**: `Datos::de_prueba(carpeta, ajustar)`,
+    `Datos::con_config_guardada` y `Datos::sql` (solo en pruebas) en la app, y `tablero::prueba::{base, sql}` en el
+    paquete tablero. Las copias que guardaban config.toml usan `con_config_guardada` (la cola del envío la lee del
+    archivo). Las pruebas de `apps/tablero/tests/` (fuera del paquete) siguen con su propia ayuda.
+
+684. *Versión 0.4.1, Rust.* **Tamaño de un archivo con una sola función** (`nucleo::disco::tamano`): «2,5 MB», «312
+    MB», «1,5 GB». Cambia un poco el texto: «1,0 MB» pasa a «1 MB», el cable decía «1.5 GB» y ahora «1,5 GB», y un
+    archivo vacío dice «0 KB».
+
+685. *Versión 0.4.1, Rust.* **Hora de Colombia, `ahora()`, formas de un número y quitar carpetas vacías**: una sola
+    copia cada una (`nucleo::dias_habiles::hora_colombia`, `nucleo::base::ahora`, `avisos::formas_de_numero`,
+    `tablero::borrar::quitar_vacias`).
+
+686. *Versión 0.4.1, Rust.* **Contrato por código en la consola**: una sola función (`comandos::contrato_id`); el
+    error ahora siempre dice cómo agregarlo («builddesk-consola contrato agregar»).
+
+687. *Versión 0.4.1, Rust.* **Restos quitados**: la excepción de `whatsapp/.conector-viejo` y el nombre
+    `vacuum-into.db` en la copia completa (nadie los crea), ramas muertas de plazos de mensajes de WhatsApp al borrar,
+    constantes sin uso (`DESDE`, `HASTA`, `SEPARADOR`).
+
+688. *Versión 0.4.1, Rust.* **Librerías**: las sueltas pasan a la lista común del `Cargo.toml` de la raíz; `zip` e
+    `image` de la app solo para pruebas; fuera `tempfile` de la app (la prueba de «solo archivos de la carpeta de
+    datos» ahora crea el archivo de afuera junto a una carpeta de `::pruebas` y sí comprueba), `toml` y `serde_json`
+    sin uso en whatsapp, y las repetidas de pruebas en tablero. Ninguna librería nueva.
+
+689. *Versión 0.4.1, Rust.* **Comentarios al día**: «Sistema › …» en vez de «Configuración → …», `builddesk-consola`
+    en vez de `tablero`, 4.5j donde es el Claude principal, el conector viejo en pasado y enlaces a documentos que
+    existen. `apps/tablero/build.rs` (decía `tablero.exe`) se arregló al cerrar (n.º 703).
+
+### Versión 0.4.1: documentos
+
+690. *Versión 0.4.1, documentos.* **CLAUDE.md por tema, sin historia.** La sección de Claude contaba «Versión 3.x (n.º
+    …): …» y la Estructura iba por versión. Ahora son reglas vigentes agrupadas (lo que vale siempre, el conector, las
+    conversaciones y sus permisos, cada pregunta, listas y cola, lo que el orquestador cambia) y una Estructura por
+    tema que nombra todos los archivos. Por qué: cada Claude que trabaja aquí lee CLAUDE.md entero; la historia ya
+    está en el Léame y en las decisiones. Antes de quitar cada párrafo se listaron sus reglas y se comprobó que cada
+    una sigue escrita.
+
+691. *Versión 0.4.1, documentos.* **La historia por versiones queda solo en `00-LEEME-PRIMERO.md`** (la tabla de pasos
+    y versiones). Se quitó la lista de rangos de decisiones de «Documentos de esta carpeta» (cada fila de la tabla ya
+    dice sus números).
+
+692. *Versión 0.4.1, documentos.* **Cada cosa repetida queda una vez, donde corresponde:** el nombre BuildDesk (qué
+    cambió y qué no) en CLAUDE.md (el Léame solo remite); «sin tope diario» de las consultas a Claude en CLAUDE.md;
+    whatsapp-rust desde git (por qué, el commit y cuándo volver a crates.io) en `09-licencias.md`, y CLAUDE.md solo
+    remite; «ninguna es GPL ni AGPL» una vez, al principio de `09-licencias.md`.
+
+693. *Versión 0.4.1, documentos.* **Lo que ya no era cierto, corregido:** «Configuración →» por «Sistema ›»; `tablero
+    correo …` y `cargo run -p tablero --` por `programa\builddesk-consola.exe …`; «sin MCP» del objetivo; el paso 3
+    (ya no espera revisión ni lee del conector) y el 4 (Hoy, no Inicio); «versión 4» por «después de la 0.4.x»;
+    Sistema tiene 9 pestañas, no 7; la línea de `config.toml` con todas sus partes; el árbol de `datos\` (sin la marca
+    del conector viejo; con `whatsapp\motor\`, `whatsapp\fotos\`, `claude\`, `temporal\visor-zip\`, los `.txt` de
+    `respaldos\`, `app.log` y `aviso-al-abrir.txt`); el ejemplo de prueba ahora usa una carpeta de `local\`, nunca la
+    temporal de Windows.
+
+694. *Versión 0.4.1, documentos.* **Microsoft 365 desde la app.** `10-microsoft-365.md` decía que la cuenta se
+    agregaba por consola y que «en el paso 4 habrá un botón». Ahora dice lo que hay: el client_id en Sistema › Cuentas
+    › General, «Agregar cuenta» en Sistema › Cuentas › Correo, y «Volver a conectar» cuando Microsoft no renueva el
+    acceso (los correos se quedan). La consola queda como otra forma. El nombre de ejemplo del registro pasa a
+    «BuildDesk».
+
+695. *Versión 0.4.1, documentos.* **09-licencias al día:** `option-ext` llega por `dirs-sys` (de Tauri), no por
+    `directories` (quitada); `image` lee también GIF; `hmac` se usa directo solo en las pruebas (en el programa entra
+    por `hkdf`).
+
+696. *Versión 0.4.1, documentos.* **08-decisiones: notas «(Ya no vale…)» / «(Al día…)»** en las n.º 2, 61, 62, 63, 64,
+    78, 113, 137, 140, 141, 154, 403, 413, 414, 416, 441, 446, 452 («Vigilar»), 454, 494 y 530, cada una comprobada en
+    el código; y una nota general al principio: desde la n.º 651, «Configuración → X» es «Sistema › X». No se cambió
+    ningún número ni texto viejo.
+
+697. *Versión 0.4.1, documentos.* **`instalar.cmd` ya no borra `tablero-app.exe` ni `tablero.exe`.** Eran de antes de
+    la 0.3.2; ya se borraron en las instalaciones de entonces.
+
+### Al cerrar la versión 0.4.1
+
+698. *Versión 0.4.1, al cerrar.* **«Terminado» en el resumen del día es «Hecho»** (3.3, decidido por el usuario).
+    Marcar un correo «Terminado» en el resumen lo deja «Hecho» con la misma función de Correo: sale de Hoy y de «Por
+    hacer» y, como con «Hecho», también los correos anteriores del mismo hilo. Un correo «Hecho» se ve «Terminado» en
+    el resumen. Al quitarle «Hecho» (en Correo, en el clic derecho o con una acción de Claude: todos pasan por
+    `hecho_correo`) se va también su «Terminado» (`esperando::quitar_terminado`), para que nunca queden distintos.
+    **«Archivar» no cuenta como «Hecho»**: solo lo saca del resumen; el correo sigue por hacer, y quitarle «Hecho» no
+    lo desarchiva. Por qué: archivar es «no me lo muestres hoy», no «ya lo atendí». Sin migración. Prueba:
+    `terminado_en_el_resumen_es_hecho_y_quitar_hecho_lo_quita`.
+
+699. *Versión 0.4.1, al cerrar.* **Los dos botones de Claude de un chat abren la barra lateral** (3.4). El botón
+    «Claude» de la cabecera del chat y «Preguntarle a Claude por este chat» del clic derecho hacen lo mismo que
+    Ctrl+J: abren la barra de Claude con el panel de ese chat, sin salir de WhatsApp (si el chat no estaba abierto, se
+    abre; si la barra ya estaba abierta, se queda abierta). Antes el del clic derecho llevaba a la sección Claude, al
+    Claude de la etiqueta del chat. Probado por CDP.
+
+700. *Versión 0.4.1, al cerrar.* **La empresa de un contrato se escribe en su ficha** (3.7). En Contratos › Registro,
+    la ficha tiene el campo «Empresa» con «Guardar» (o Enter); se guarda en `empresas` y `contratos.empresa_id`, que
+    ya existían (sin migración; comando `poner_empresa`). Si ya hay una empresa con el mismo nombre, sin mirar tildes,
+    mayúsculas ni espacios de más, se usa esa en vez de crear otra; vacío deja el contrato sin empresa (la empresa se
+    queda: la pueden tener otros contratos o cuentas). La columna «Empresa» del Registro y el CSV ya la leían. El
+    nombre se muestra con `esc()`. Prueba: `la_empresa_se_escribe_en_la_ficha_y_se_reusa`; probado por CDP.
+
+701. *Versión 0.4.1, al cerrar.* **«Hecho» sale una sola vez en el clic derecho de un correo** (3.2): arriba («Hecho»
+    o «Quitar «Hecho»»). Ya no se repite dentro de «Etiquetar». Reemplaza esa parte de la n.º 420 (el comentario del
+    código la llamaba n.º 423). El botón de arriba, la tecla E y la × de la etiqueta siguen igual.
+
+702. *Versión 0.4.1, al cerrar.* **Administración › Cuentas de correo se queda como está** (3.1, decidido por el
+    usuario: no se cambia). Sigue «En construcción» en Administración, aparte de Sistema › Cuentas › Correo, donde se
+    agregan y conectan las cuentas.
+
+703. *Versión 0.4.1, al cerrar.* **Restos al cerrar.** `apps/tablero/build.rs` dice `builddesk-consola.exe`; los
+    textos de Rust que mandaban a tocar «Volver a iniciar sesión» dicen «Volver a conectar», como el botón (Microsoft
+    sin renovar el acceso, la clave de otra cuenta de Windows, la copia completa sin claves; la prueba que lo buscaba,
+    también); las descripciones del `Cargo.toml` de `whatsapp`, `correo` y `nucleo` dicen lo que hacen hoy;
+    `09-licencias.md` dice que `tempfile` solo la usa `crates/pruebas`; CLAUDE.md nombra las ayudas comunes de la
+    pantalla (`irAlChat`, `irSistema`, `guardarConfig`, `tamano`, `diaLargo`, `esPersonal`) y, en la Estructura,
+    `Calendario`, `ES_PERSONAL_SQL`, `cuantos_por_marca` y `Datos::de_prueba`.
+
+704. *Versión 0.4.1, al cerrar.* **Queda para después (no se hizo en la 0.4.1):** las vistas de Claude que comparan
+    «Personal» sin recortar espacios (n.º 678: piden una migración); la diferencia a propósito de «respondido en el
+    hilo» entre Correo y el resumen del día (n.º 682: solo anotada); y que Rust mande a la pantalla la espera más
+    larga de la cola y la lista de modelos en un comando (n.º 672).

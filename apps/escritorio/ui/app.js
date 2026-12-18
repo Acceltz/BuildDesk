@@ -633,6 +633,10 @@ function formularioCorreo(f) {
 
 // ------------------------------------------------------------------ WhatsApp
 
+// 0.4.1 (n.º 674; el usuario: «lo de contrato solo aplica para trabajo»): el filtro «Contrato» de arriba solo deja fuera los
+// chats de trabajo de otro contrato; los personales y los sin decidir no tienen contrato y salen siempre.
+const deContrato = (c) => !contratoFiltro() || c.marca !== "trabajo" || c.contrato === contratoFiltro();
+
 async function verWhatsapp() {
   const w = estado.whatsapp;
   const i = estado.inicio || (await pedir("inicio"));
@@ -648,15 +652,15 @@ async function verWhatsapp() {
   if (w.claudeLee === undefined) w.claudeLee = (await pedir("config")).claude.leer;
   if (w.claude === undefined) w.claude = true;
   await cargarNumeros();
-  const lista = (w.marca === "propuestos" ? await pedir("chats_propuestos") : await pedir("chats", { marca: w.marca || null, etiqueta: w.etiqueta || null })).filter((c) => pasaNumero(c, w.numero) && (!contratoFiltro() || c.contrato === contratoFiltro() || c.id === w.sel)); // 0.4.0: el filtro «Contrato» de arriba; el chat pedido (de un aviso, Buscar, Hoy…) sale siempre (n.º 655)
-  const fuera = contratoFiltro() ? lista.find((c) => c.id === w.sel && c.contrato !== contratoFiltro()) : null;
+  const lista = (w.marca === "propuestos" ? await pedir("chats_propuestos") : await pedir("chats", { marca: w.marca || null, etiqueta: w.etiqueta || null })).filter((c) => pasaNumero(c, w.numero) && (deContrato(c) || c.id === w.sel)); // el chat pedido (de un aviso, Buscar, Hoy…) sale siempre (n.º 655)
+  const fuera = lista.find((c) => c.id === w.sel && !deContrato(c));
   // Versión 3.5 (n.º 399): lo que se etiquetó o se marcó y ya no es de este filtro sigue en su sitio hasta cambiar de filtro.
   const faltan = [...(w.quedan || [])].filter((id) => !lista.some((c) => c.id === id));
   // 0.4.1: con el filtro «Contrato» o el de número, los números de arriba («Trabajo (n)»…) cuentan solo esos chats,
   // como la lista; sin filtros son los de `inicio` (la misma lista entera, ya contada).
   const conFiltro = !!contratoFiltro() || (!!w.numero && variosNumeros());
   const todos = faltan.length || conFiltro ? await pedir("chats", { marca: null, etiqueta: null }) : [];
-  const cuantos = (m, total) => (conFiltro ? todos.filter((c) => c.marca === m && pasaNumero(c, w.numero) && (!contratoFiltro() || c.contrato === contratoFiltro())).length : total);
+  const cuantos = (m, total) => (conFiltro ? todos.filter((c) => c.marca === m && pasaNumero(c, w.numero) && deContrato(c)).length : total);
   if (faltan.length) {
     for (const id of faltan) {
       const c = todos.find((x) => x.id === id);

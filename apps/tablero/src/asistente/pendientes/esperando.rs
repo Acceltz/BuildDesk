@@ -382,6 +382,21 @@ pub async fn marcar(
     Ok(())
 }
 
+/// 0.4.1 (n.º 698): al quitar «Hecho» a un correo (en Correo, el clic derecho o una acción de Claude), su «Terminado» del
+/// resumen del día también se va: «Terminado» y «Hecho» son lo mismo y no pueden quedar distintos. «Archivado» se
+/// queda (solo lo saca del resumen).
+pub async fn quitar_terminado(pool: &SqlitePool, org: &str, correo_id: &str) -> Result<()> {
+    sqlx::query(
+        "DELETE FROM claude_resumen_estados
+         WHERE organizacion_id = ? AND objeto_tipo = 'correo' AND objeto_id = ? AND estado = 'terminado'",
+    )
+    .bind(org)
+    .bind(correo_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;

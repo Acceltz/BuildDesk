@@ -1,6 +1,6 @@
 [package]
 name = "whatsapp"
-description = "Lectura de chats de WhatsApp de trabajo: paso 3 del plan"
+description = "WhatsApp: el motor propio (whatsapp-rust, un motor por número), los chats y sus marcas, importar un chat exportado y traer el historial del celular"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

@@ -104,6 +104,7 @@ async function abrirFichaContrato(codigo) {
       <div class="row wrap">${pastillaLado(c.lado)}<span class="src">${esc([ESTADOS_CONTRATO[c.estado]?.[0] || c.estado, c.empresa].filter(Boolean).join(" · "))}</span></div>
       <h1>${esc(c.codigo)} · ${esc(c.nombre)}</h1>
       <div class="kline small">${[[c.por_atender, "correo por atender", "correos por atender"], [c.correos, "correo", "correos"], [c.chats, "chat", "chats"], [c.reglas, "regla", "reglas"]].map(([n, uno, varios]) => `<span><b>${n}</b> ${n === 1 ? uno : varios}</span>`).join("")}</div>
+      <div class="row wrap mt"><label class="small muted" for="f-empresa">Empresa</label><input id="f-empresa" value="${esc(c.empresa || "")}" placeholder="La empresa o el consorcio del contrato" style="flex:1;min-width:200px"><button class="btn sm" id="f-empresa-guardar">Guardar</button></div>
       <div class="row wrap mt"><button class="btn" id="f-correo">${ico("correo")}Ver su correo</button><button class="btn" id="f-solo">Ver solo este contrato</button><button class="btn primary" id="f-claude">Continuar en Claude</button></div>
     </div>
     <div class="card mb sinpad"><div class="card-cab"><h2>Lo pendiente</h2><span class="faint small">lo mismo que en Hoy</span></div>
@@ -129,6 +130,20 @@ async function abrirFichaContrato(codigo) {
     ponerContrato(codigo);
   });
   $("f-claude").addEventListener("click", seguirEnClaude);
+  // 0.4.1 (n.º 700): la empresa se escribe aquí (la misma con otro modo de escribirla se reusa; vacía, el contrato queda sin).
+  const guardarEmpresa = async () => {
+    const nombre = $("f-empresa").value;
+    try {
+      await pedir("poner_empresa", { codigo, nombre });
+      aviso(nombre.trim() ? "Listo: la empresa quedó en el contrato." : "Listo: el contrato quedó sin empresa.");
+    } catch (e) {
+      return fallo(e);
+    }
+    if (estado.vista === "contratos") verContratos();
+    abrirFichaContrato(codigo);
+  };
+  $("f-empresa-guardar").addEventListener("click", guardarEmpresa);
+  $("f-empresa").addEventListener("keydown", (ev) => ev.key === "Enter" && guardarEmpresa());
   caja.querySelectorAll("[data-correo]").forEach((el) => el.addEventListener("click", () => abrirCorreoAparte(correos[el.dataset.correo], () => estado.vista === "contratos" && verContratos())));
   caja.querySelectorAll("[data-chat]").forEach((el) =>
     el.addEventListener("click", () => {

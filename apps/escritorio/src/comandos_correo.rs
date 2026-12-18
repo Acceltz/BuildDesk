@@ -63,7 +63,7 @@ pub async fn reintentar_saltados(e: Pedido<'_>, cuenta_id: String) -> R<()> {
     Ok(())
 }
 
-/// «Volver a iniciar sesión»: con la contraseña nueva, o con el código de Microsoft (evento `codigo-microsoft`).
+/// «Volver a conectar»: con la contraseña nueva, o con el código de Microsoft (evento `codigo-microsoft`).
 #[tauri::command(rename_all = "snake_case")]
 pub async fn volver_a_entrar(
     app: AppHandle,

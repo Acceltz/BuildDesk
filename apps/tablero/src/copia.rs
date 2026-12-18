@@ -829,7 +829,7 @@ async fn preparar(carpeta: &Carpeta, paquete: &Path, avance: Arc<Avance>) -> Res
     if !vista.manifiesto.sin_clave.is_empty() {
         avisos.push(format!(
             "Estas claves no venían en la copia (se guardaron desde otra cuenta de Windows): {}. En Sistema › \
-             Cuentas toque «Volver a iniciar sesión» en esas cuentas.",
+             Cuentas toque «Volver a conectar» en esas cuentas.",
             vista.manifiesto.sin_clave.join(", ")
         ));
     }

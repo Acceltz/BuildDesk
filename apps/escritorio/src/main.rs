@@ -497,6 +497,7 @@ fn main() {
             comandos_orquestador::guardar_modelos,
             comandos_hoy::hoy_tabla,
             comandos_hoy::registro_contratos,
+            comandos_hoy::poner_empresa,
             comandos_acciones::acciones_pendientes,
             comandos_acciones::acciones_hechas,
             comandos_acciones::accion_responder,

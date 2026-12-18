@@ -19,7 +19,7 @@ obliga a nada.
 | anyhow | 1.0.105 | MIT o Apache-2.0 | errores del ejecutable |
 | clap | 4.6.10 | MIT o Apache-2.0 | comandos (`builddesk-consola servicio`) |
 | tracing, tracing-appender, tracing-subscriber | 0.1.44 / 0.2.5 / 0.3.23 | MIT | registro |
-| tempfile (solo pruebas) | 3.27.0 | MIT o Apache-2.0 | carpetas temporales de prueba |
+| tempfile (solo pruebas) | 3.27.0 | MIT o Apache-2.0 | carpetas temporales de prueba; desde la 0.4.1 solo la usa `crates/pruebas` (`::pruebas::carpeta()`) |
 
 Agregadas en el paso 2 (correo), revisado el 2026-12-14:
 

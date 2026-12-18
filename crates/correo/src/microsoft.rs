@@ -226,7 +226,7 @@ async fn renovar_para(
         .map(|e| e.error)
         .unwrap_or_default();
     Err(Error::Autenticacion(format!(
-        "Microsoft no renovó el acceso ({error}): en Sistema › Cuentas toque «Volver a iniciar sesión» \
+        "Microsoft no renovó el acceso ({error}): en Sistema › Cuentas toque «Volver a conectar» \
          en esta cuenta"
     )))
 }

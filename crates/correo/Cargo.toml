@@ -1,6 +1,6 @@
 [package]
 name = "correo"
-description = "Lectura de cuentas de correo (IMAP y Microsoft 365): paso 2 del plan"
+description = "Correo: lectura IMAP y Microsoft 365, clasificación, pendientes y envío (SMTP y Microsoft Graph)"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

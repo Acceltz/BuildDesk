@@ -49,6 +49,53 @@ pub async fn registro_contratos(d: &Datos) -> R<Vec<FilaRegistro>> {
     .map_err(texto)
 }
 
+/// 0.4.1 (n.º 700): la empresa de un contrato, escrita en su ficha (Contratos › Registro). Una empresa con el mismo nombre (sin
+/// tildes, mayúsculas ni espacios de más) se reusa en vez de repetirla; vacío le quita la empresa al contrato (la
+/// empresa se queda en `empresas`: la pueden tener otros contratos o cuentas).
+pub async fn poner_empresa(d: &Datos, codigo: &str, nombre: &str) -> R<()> {
+    let contrato = d
+        .contrato_id(Some(codigo))
+        .await?
+        .ok_or("falta el código del contrato")?;
+    let nombre = nombre.split_whitespace().collect::<Vec<_>>().join(" ");
+    let empresa = if nombre.is_empty() {
+        None
+    } else {
+        let mismas: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, nombre FROM empresas WHERE organizacion_id = ? ORDER BY creada, id",
+        )
+        .bind(d.org())
+        .fetch_all(&d.pool)
+        .await
+        .map_err(texto)?;
+        let clave =
+            |n: &str| nucleo::busqueda::plano(&n.split_whitespace().collect::<Vec<_>>().join(" "));
+        match mismas.into_iter().find(|(_, n)| clave(n) == clave(&nombre)) {
+            Some((id, _)) => Some(id),
+            None => {
+                let id = uuid::Uuid::new_v4().to_string();
+                sqlx::query("INSERT INTO empresas (id, organizacion_id, nombre, creada) VALUES (?, ?, ?, ?)")
+                    .bind(&id)
+                    .bind(d.org())
+                    .bind(&nombre)
+                    .bind(nucleo::base::ahora())
+                    .execute(&d.pool)
+                    .await
+                    .map_err(texto)?;
+                Some(id)
+            }
+        }
+    };
+    sqlx::query("UPDATE contratos SET empresa_id = ? WHERE organizacion_id = ? AND id = ?")
+        .bind(empresa)
+        .bind(d.org())
+        .bind(&contrato)
+        .execute(&d.pool)
+        .await
+        .map_err(texto)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -128,5 +175,65 @@ mod pruebas {
             (1, 3, 1, 1),
             "por atender: solo el P1 sin hacer"
         );
+    }
+
+    #[tokio::test]
+    async fn la_empresa_se_escribe_en_la_ficha_y_se_reusa() {
+        let tmp = ::pruebas::carpeta();
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
+        for (codigo, nombre) in [("OB-01", "Puente"), ("IN-02", "Vía"), ("IN-03", "Andén")] {
+            super::super::agregar_contrato(&d, codigo, nombre, "obra")
+                .await
+                .unwrap();
+        }
+        let empresa = |codigo: &'static str| {
+            let d = &d;
+            async move {
+                registro_contratos(d)
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .find(|f| f.codigo == codigo)
+                    .unwrap()
+                    .empresa
+            }
+        };
+        let empresas = || async {
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM empresas")
+                .fetch_one(&d.pool)
+                .await
+                .unwrap()
+        };
+        poner_empresa(&d, "OB-01", "  Constructora   Ñandú  ")
+            .await
+            .unwrap();
+        assert_eq!(
+            empresa("OB-01").await.as_deref(),
+            Some("Constructora Ñandú")
+        );
+        // El mismo nombre sin tildes ni mayúsculas: la misma empresa.
+        poner_empresa(&d, "IN-02", "constructora nandu")
+            .await
+            .unwrap();
+        assert_eq!(
+            empresa("IN-02").await.as_deref(),
+            Some("Constructora Ñandú")
+        );
+        assert_eq!(empresas().await, 1);
+        // Otra: se crea; cambiarla no toca la de los otros contratos.
+        poner_empresa(&d, "IN-02", "Consorcio Vial").await.unwrap();
+        assert_eq!(empresa("IN-02").await.as_deref(), Some("Consorcio Vial"));
+        assert_eq!(
+            empresa("OB-01").await.as_deref(),
+            Some("Constructora Ñandú")
+        );
+        assert_eq!(empresas().await, 2);
+        // Vacía: el contrato queda sin empresa (la empresa se queda).
+        poner_empresa(&d, "OB-01", "  ").await.unwrap();
+        assert_eq!(empresa("OB-01").await, None);
+        assert_eq!(empresa("IN-03").await, None);
+        assert_eq!(empresas().await, 2);
+        assert!(poner_empresa(&d, "NO-EXISTE", "X").await.is_err());
+        assert!(poner_empresa(&d, " ", "X").await.is_err());
     }
 }

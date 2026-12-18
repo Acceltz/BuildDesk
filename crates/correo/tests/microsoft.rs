@@ -278,10 +278,7 @@ async fn token_vencido_pide_volver_a_agregar() {
         .await
         .unwrap_err();
     assert!(matches!(error, correo::Error::Autenticacion(_)));
-    assert!(
-        error.to_string().contains("Volver a iniciar sesión"),
-        "{error}"
-    );
+    assert!(error.to_string().contains("Volver a conectar"), "{error}");
 }
 
 /// Lo ya guardado no se vuelve a bajar (Microsoft lo lista otra vez al marcarlo leído en Outlook), y un correo que

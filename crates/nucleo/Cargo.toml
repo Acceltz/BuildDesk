@@ -1,6 +1,6 @@
 [package]
 name = "nucleo"
-description = "Carpeta de datos, config.toml, claves con DPAPI, base SQLite, respaldos, días hábiles y registro"
+description = "Carpeta de datos, config.toml, claves con DPAPI, base SQLite y migraciones, respaldos, días hábiles, etiquetas, búsqueda, personas y registro"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

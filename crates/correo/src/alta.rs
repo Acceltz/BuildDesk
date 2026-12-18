@@ -149,7 +149,7 @@ async fn iniciar_sesion(
     })
 }
 
-/// «Volver a iniciar sesión» (4.4b, punto 3): una cuenta IMAP con la contraseña cambiada o vencida (la contraseña de
+/// «Volver a conectar» (4.4b, punto 3): una cuenta IMAP con la contraseña cambiada o vencida (la contraseña de
 /// aplicación de Google) recibe la nueva; se prueba antes de guardarla. Lo leído no cambia y la cuenta sigue donde
 /// iba.
 pub async fn nueva_clave_imap(d: &Destino<'_>, cuenta: &Cuenta, clave: &str) -> Resultado<()> {
@@ -168,7 +168,7 @@ pub async fn nueva_clave_imap(d: &Destino<'_>, cuenta: &Cuenta, clave: &str) -> 
     cuentas::sin_error(d.pool, &cuenta.id).await
 }
 
-/// «Volver a iniciar sesión» de una cuenta de Microsoft (el permiso vence a los ~90 días o al cambiar la clave):
+/// «Volver a conectar» de una cuenta de Microsoft (el permiso vence a los ~90 días o al cambiar la clave):
 /// otra vez con el código y la misma dirección. Pide solo leer, como al agregarla (si tenía el permiso de enviar,
 /// se vuelve a dar con «Autorizar envío»).
 pub async fn nueva_sesion_microsoft(

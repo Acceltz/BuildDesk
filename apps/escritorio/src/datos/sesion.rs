@@ -1,4 +1,4 @@
-//! «Volver a iniciar sesión» en una cuenta de correo (paso 4.4b, punto 3): la contraseña nueva (IMAP) o el código
+//! «Volver a conectar» en una cuenta de correo (paso 4.4b, punto 3): la contraseña nueva (IMAP) o el código
 //! de Microsoft, sin borrar la cuenta ni lo ya bajado.
 
 use correo::alta;

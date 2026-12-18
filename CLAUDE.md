@@ -63,17 +63,20 @@ docs/contexto/    00-LEEME-PRIMERO (estado e historia), 08-decisiones, 09-licenc
 
 crates/pruebas    solo para las pruebas: ::pruebas::carpeta()
 crates/nucleo     lo común: carpeta.rs (datos\ y datos\temporal), config.rs (config.toml), claves.rs (DPAPI), base.rs
-                  (tablero.db) y migraciones/, respaldo.rs, registro.rs, dias_habiles.rs (con festivos), disco.rs
-                  (espacio libre), etiquetas.rs (y sus reglas), busqueda.rs (FTS5), personas.rs (fichas que juntan
-                  correos y números), contratos.rs, propuestos.rs (chats propuestos como de trabajo, sin IA)
+                  (tablero.db) y migraciones/, respaldo.rs, registro.rs, dias_habiles.rs (con festivos; `Calendario`
+                  es la única cuenta de días hábiles), disco.rs (espacio libre; `tamano`), etiquetas.rs (y sus
+                  reglas; `ES_PERSONAL_SQL`, «Personal» igual en toda consulta), busqueda.rs (FTS5), personas.rs
+                  (fichas que juntan correos y números), contratos.rs, propuestos.rs (chats propuestos como de
+                  trabajo, sin IA)
 crates/correo     leer: imap.rs (Gmail, hosting), microsoft.rs (Graph), sincronizar.rs, lectura.rs (MIME), guardar.rs
                   (sin duplicados); ordenar: clasificar.rs (contrato, P1-P4, plazo), pendientes.rs, consultas.rs;
                   cuentas.rs y alta.rs (agregar una cuenta); envio.rs (SMTP con lettre y Graph sendMail)
-crates/whatsapp   chats.rs (marcas), sincronizar.rs (el trait Canal), cuentas.rs y numeros.rs (los números propios),
-                  contactos.rs (el nombre de cada chat), ediciones.rs, juntar.rs (sin repetir lo que llega por caminos
-                  distintos); motor.rs (whatsapp-rust) con motor/historial.rs, salida.rs (stickers, editar, borrar,
-                  reaccionar), nombres.rs y fotos.rs; importar.rs y exportado.rs («Exportar chat»); el celular:
-                  celular.rs (trait Celular), cable.rs (ADB con rsadb), cifrado.rs y copia.rs (la copia crypt15)
+crates/whatsapp   chats.rs (marcas: `marca_de`, `cuantos_por_marca`), sincronizar.rs (el trait Canal), cuentas.rs y
+                  numeros.rs (los números propios), contactos.rs (el nombre de cada chat), ediciones.rs, juntar.rs
+                  (sin repetir lo que llega por caminos distintos); motor.rs (whatsapp-rust) con motor/historial.rs,
+                  salida.rs (stickers, editar, borrar, reaccionar), nombres.rs y fotos.rs; importar.rs y exportado.rs
+                  («Exportar chat»); el celular: celular.rs (trait Celular), cable.rs (ADB con rsadb), cifrado.rs y
+                  copia.rs (la copia crypt15)
 apps/tablero      builddesk-consola.exe (main.rs, comandos.rs, comandos/) y la librería que comparte con la app:
   servicio        servicio.rs y servicio/ (correo, whatsapp, respaldos; cuentas.rs: borrar sin reiniciar), sesion.rs
   envío           envio.rs (el interruptor), envio/acciones.rs, envio/cola.rs (envío poco a poco), stickers.rs
@@ -88,7 +91,8 @@ apps/tablero      builddesk-consola.exe (main.rs, comandos.rs, comandos/) y la l
   tests/          claude.rs, servicio.rs, correo.rs, whatsapp.rs, borrar.rs, sin_ventanas.rs
 apps/escritorio   BuildDesk.exe (Tauri 2): src/main.rs (la ventana; corre el servicio mientras está abierta), vida.rs,
                   avisos.rs y avisar.rs (avisos de Windows), vincular.rs, elegir.rs, importar.rs; src/datos.rs y
-                  src/datos/<tema>.rs lo que pide la pantalla (con sus pruebas), src/comandos_<tema>.rs sus comandos
+                  src/datos/<tema>.rs lo que pide la pantalla (con sus pruebas, armadas con `Datos::de_prueba`),
+                  src/comandos_<tema>.rs sus comandos
   ui/             la pantalla (HTML/CSS/JS sin npm). Marco: index.html, marco.js, app.js, sistema.js, botones.js,
                   menu.js, vida.js. Secciones: hoy.js, resumen.js, contratos.js, correo.js, correo_html.js,
                   numeros.js, propuestos.js, listas.js, cola.js, claude.js (panel del chat), orquestador.js, barra.js,
@@ -113,6 +117,11 @@ El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de 
 - **Pestañas dentro de una vista** (en píldora): `pildoras(caja, opciones, actual, alCambiar)`.
 - **Filtro «Contrato»** de arriba: `contratoFiltro()` ("" = todos); al cambiar se dispara `contrato-cambio` en
   `document` y se vuelve a pintar la vista si está en `vistasConContrato` (hoy: Hoy, Correo, Contratos y WhatsApp › Chats).
+  En WhatsApp solo deja fuera chats de trabajo de otro contrato (`deContrato`): personales y sin decidir salen siempre.
+- **Ayudas comunes** (app.js, sistema.js; no repetirlas): `irAlChat(id, extra)` abre un chat sin filtros que lo
+  escondan; `irSistema(parte)` abre una parte de Sistema; `guardarConfig(cambiar)` guarda config.toml sobre la config
+  de ese momento (nunca una copia vieja: otros ajustes se guardan por su lado); `tamano(bytes)` («1,5 MB»);
+  `diaLargo(fecha)` (un «AAAA-MM-DD» sin correrse un día); `esPersonal(nombre)`.
 - **Hoy y Contratos** (`ui/hoy.js`, `ui/contratos.js`, `ui/hoy.css`; van entre marco.js y app.js): Hoy es la tabla
   de pendientes (comando `hoy_tabla`, `src/datos/hoy.rs`), con Por revisar y Avisos a obra en píldoras; Contratos ›
   Registro sale de `registro_contratos` (`src/datos/registro.rs`) y cada fila abre su ficha en el panel `cajon`.
@@ -125,7 +134,7 @@ El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de 
 - **Correo** (`ui/correo.js`, comando `bandeja`): vistas de arriba, niveles P1-P4 con casillas y cuentas por contrato;
   su «Contrato» es el mismo filtro de arriba (`ponerContrato`).
 - **Sistema** (`ui/sistema.js`, la Configuración de antes) son 9 pestañas (`PESTANAS_SISTEMA`) que juntan las 12
-  partes de antes (`estado.conf` es la parte; `ir("configuracion")` abre la pestaña que la tiene) y Auditoría
+  partes de antes (`estado.conf` es la parte; `irSistema("envio")` abre la pestaña que la tiene) y Auditoría
   (comando `auditoria`). Los textos (también los de Rust) dicen «Sistema › Pestaña», nunca «Configuración → …»
   (n.º 651); «Configuración» queda solo para la de Windows, Claude Desktop o el celular.
 - Clases del prototipo en `app.css`: `.card`, `.btn` (`.primary`, `.naranja`, `.sm`, `.fantasma`), `.pill`/`.st`

@@ -451,7 +451,11 @@ fn lo_arreglado_en_la_revision_de_la_040_sigue_arreglado() {
     assert!(ui("hoy.css").contains(".hoy-tabla tr.sel td"));
     assert!(ui("hoy.js").contains("data-clave=\"${esc(r.clave)}\""));
     // N.º 655: el chat pedido (de un aviso, Buscar, Hoy…) sale aunque sea de otro contrato que el escogido.
-    assert!(app.contains("c.contrato === contratoFiltro() || c.id === w.sel"));
+    assert!(app.contains("(deContrato(c) || c.id === w.sel)"));
+    // 0.4.1: el contrato solo deja fuera chats de trabajo de otro contrato (personales y sin decidir salen siempre).
+    assert!(app.contains(
+        "const deContrato = (c) => !contratoFiltro() || c.marca !== \"trabajo\" || c.contrato === contratoFiltro();"
+    ));
     // N.º 656: «Sistema › …», nunca «Sistema → …» (lo de Windows sí lleva flecha: Configuración → Sistema → …).
     let raiz = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut pendientes = vec![

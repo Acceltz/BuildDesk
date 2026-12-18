@@ -79,7 +79,7 @@ pub enum Error {
     Dpapi(String),
 
     #[error(
-        "La clave «{0}» se guardó desde otra cuenta de Windows (o en otro PC) y aquí no se puede abrir: use BuildDesk desde esa cuenta, o toque «Volver a iniciar sesión» en Sistema › Cuentas"
+        "La clave «{0}» se guardó desde otra cuenta de Windows (o en otro PC) y aquí no se puede abrir: use BuildDesk desde esa cuenta, o toque «Volver a conectar» en Sistema › Cuentas"
     )]
     ClaveAjena(String),
 

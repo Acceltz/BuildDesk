@@ -238,7 +238,7 @@ function itemsTipoChat(c) {
 
 function itemsClaudeChat(c) {
   return [
-    { t: "Preguntarle a Claude por este chat", ayuda: "Abre, en la sección Claude, el Claude que ve este chat (el de su etiqueta, o el orquestador).", f: () => claudeDelChat(c) },
+    { t: "Preguntarle a Claude por este chat", ayuda: "Abre la barra de Claude con este chat, como el botón «Claude» del chat (Ctrl+J).", f: () => claudeDelChat(c) },
     c.marca !== "trabajo" && {
       t: c.claude_lee ? "Que Claude ya no lo lea" : "Dejar que Claude lea este chat",
       ayuda: c.claude_lee ? "Claude deja de leerlo (no es de trabajo)." : "Claude lo lee aunque no sea de trabajo, hasta que usted lo apague.",
@@ -247,15 +247,12 @@ function itemsClaudeChat(c) {
   ];
 }
 
-// La conversación con el Claude de la etiqueta del chat (si tiene varias, la primera; si ninguna, el principal).
+// 0.4.1 (n.º 699): como el botón «Claude» de la cabecera del chat (y Ctrl+J): abre ese chat, si no estaba abierto, y la
+// barra lateral de Claude con su panel, sin salir de WhatsApp.
 async function claudeDelChat(c) {
-  const etiquetas = await pedir("claude_de_chat", { chat_id: c.id });
-  const f = (estado.claudeFija ||= { sel: "principal", charlas: {} });
-  f.sel = etiquetas.length ? `etiqueta:${etiquetas[0].id}` : "principal";
-  f.leyendo = null;
-  if (!etiquetas.length) aviso("Este chat no tiene una etiqueta con Claude: se abre el Claude principal.");
-  else if (etiquetas.length > 1) aviso(`Este chat tiene ${etiquetas.length} etiquetas con Claude: se abre la de «${etiquetas[0].nombre}».`);
-  ir("claude");
+  if (estado.whatsapp.chatAbierto?.id !== c.id) await abrirChat(c); // app.js
+  if (!barra.abierta) alternarBarra(); // barra.js
+  else pintarBarra();
 }
 
 function itemsMensaje(g) {
@@ -294,8 +291,8 @@ function itemsCorreo(x) {
   return [
     { t: "Abrir", f: () => abrirCorreo(x) },
     recibido && { t: esHecho(x) ? "Quitar «Hecho»" : "Hecho", f: hecho },
-    // N.º 423: «Hecho» también sale entre las etiquetas (es la marca de siempre, no una etiqueta guardada).
-    { t: "Etiquetar", sub: () => [...(recibido ? [{ t: "Hecho", marca: esHecho(x) ? "✓" : "", f: hecho }, "-"] : []), ...itemsEtiquetas("correo", x.id, x.etiquetas, recargarCorreo)] },
+    // 0.4.1 (n.º 701, en vez de lo de «Etiquetar» de la n.º 420): «Hecho» sale una sola vez, arriba; ya no se repite dentro de «Etiquetar».
+    { t: "Etiquetar", sub: () => itemsEtiquetas("correo", x.id, x.etiquetas, recargarCorreo) },
     x.remitente && { t: "Copiar el remitente", f: () => (copiarTexto(x.remitente), aviso("Copiado.")) },
     "-",
     { t: "Borrar correo…", peligro: true, f: () => pedirBorrarDesdeMenu("correo", x.id) },
