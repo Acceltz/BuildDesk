@@ -11,13 +11,13 @@ document.head.insertAdjacentHTML(
   "beforeend",
   `<style>
   .acc-caja{display:flex;flex-direction:column;gap:8px;margin:8px 0}
-  .acc-tarjeta{border:1px solid var(--p1);border-radius:var(--r-sm);background:var(--card);padding:8px 10px;display:flex;flex-direction:column;gap:6px}
-  .acc-tarjeta.borra{border-color:var(--p4, #c0392b)}
+  .acc-tarjeta{border:1px solid var(--accent);border-left-width:4px;border-radius:var(--r-sm);background:var(--card);padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+  .acc-tarjeta.borra{border-color:var(--p1)}
   .acc-texto{white-space:pre-line;font-size:13px;overflow-wrap:anywhere}
-  .acc-aviso{white-space:pre-line;color:var(--text);background:var(--p2bg, rgba(240,180,0,.12));border-radius:var(--r-sm);padding:4px 8px}
+  .acc-aviso{white-space:pre-line;color:var(--text);background:var(--p2bg);border-radius:var(--r-sm);padding:4px 8px}
   .acc-botones{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
   .acc-todas{display:flex;align-items:center;gap:8px}
-  .acc-hecha{border-bottom:1px solid var(--line, rgba(0,0,0,.08));padding:10px 4px;display:flex;flex-direction:column;gap:4px}
+  .acc-hecha{border-bottom:1px solid var(--line);padding:10px 4px;display:flex;flex-direction:column;gap:4px}
 </style>`
 );
 
@@ -57,6 +57,9 @@ async function pintarAcciones(caja, preguntar) {
       ${lista.length > 1 ? `<div class="acc-todas small"><b class="grow">Claude le pregunta ${lista.length} cosas</b><button class="btn sm ${borra ? "" : "primary"}" id="acc-todas-${caja.id}">Sí a todas</button></div>` : ""}
       ${lista.map(tarjetaAccion).join("")}
     </div>`;
+  // Llegan después de pintar la conversación: se baja para que se vean.
+  const conv = caja.closest(".cl-cuerpo");
+  if (conv) conv.scrollTop = conv.scrollHeight;
   const repintar = () => pintarAcciones(caja, preguntar);
   const responder = async (id, si) => {
     try {

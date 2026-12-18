@@ -340,6 +340,16 @@ fn tamano(bytes: i64) -> String {
     }
 }
 
+/// «0 archivos», «3 archivos (1,2 MB)».
+fn archivos_y_tamano(archivos: i64, bytes: i64) -> String {
+    let n = plural(archivos.max(0) as usize, "archivo", "archivos");
+    if archivos > 0 {
+        format!("{n} ({})", tamano(bytes))
+    } else {
+        n
+    }
+}
+
 fn plural(n: usize, uno: &str, varios: &str) -> String {
     if n == 1 {
         format!("1 {uno}")
@@ -713,11 +723,10 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
                     let c = super::borrar::cuanto_borrar(d, "chat", id, false).await?;
                     (
                         format!(
-                            "Borrar el chat {} con {} y {} ({}), y lo de Claude de ese chat.",
+                            "Borrar el chat {} con {} y {}, y lo de Claude de ese chat.",
                             nombre_chat(d, id).await?,
                             plural(c.mensajes.max(0) as usize, "mensaje", "mensajes"),
-                            plural(c.archivos.max(0) as usize, "archivo", "archivos"),
-                            tamano(c.bytes)
+                            archivos_y_tamano(c.archivos, c.bytes)
                         ),
                         no,
                     )
@@ -726,10 +735,9 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
                     let c = super::borrar::cuanto_borrar(d, "correo", id, false).await?;
                     (
                         format!(
-                            "Borrar el correo {} con {} ({}).",
+                            "Borrar el correo {} con {}.",
                             nombres_correos(d, &[id.to_string()]).await?.remove(0),
-                            plural(c.archivos.max(0) as usize, "archivo", "archivos"),
-                            tamano(c.bytes)
+                            archivos_y_tamano(c.archivos, c.bytes)
                         ),
                         no,
                     )
@@ -1060,7 +1068,10 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
                 }
             }
             Ok((
-                format!("Listo: {} marcados.", objetos_en_palabras(0, antes.len())),
+                format!(
+                    "Listo: {} con el cambio.",
+                    objetos_en_palabras(0, antes.len())
+                ),
                 Some(json!({"cambio": cambio, "antes": antes})),
             ))
         }
@@ -1121,7 +1132,7 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
             }
             Ok((
                 format!(
-                    "Listo: {} cambiados.{}",
+                    "Listo: {} con el cambio.{}",
                     objetos_en_palabras(antes.len(), 0),
                     if saltados > 0 {
                         format!(
@@ -1702,7 +1713,7 @@ mod pruebas {
         assert!(p[0].borra);
         assert_eq!(
             p[0].descripcion,
-            "Borrar el chat «Agregados» con 3 mensajes y 0 archivos (0 KB), y lo de Claude de ese chat."
+            "Borrar el chat «Agregados» con 3 mensajes y 0 archivos, y lo de Claude de ese chat."
         );
         assert_eq!(p[0].aviso.as_deref(), Some("No se puede deshacer."));
         // Otra acción que nombra ese chat se va con él (su texto dice el nombre).
