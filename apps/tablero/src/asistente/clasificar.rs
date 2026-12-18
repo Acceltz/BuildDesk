@@ -218,6 +218,7 @@ pub async fn pensar_con_claude(
         &|_| {},
     )
     .await?;
+    super::uso::anotar_resultado("clasificar", &r);
     super::salida_json(&r)
 }
 

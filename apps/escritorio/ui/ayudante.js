@@ -36,8 +36,9 @@
       "De fábrica, BuildDesk se actualiza solo; si prefiere, puede pedir que solo avise y usted toca «Actualizar».",
     ],
     claude: [
+      "Arriba, en «Claude conectado», puede ponerle un nombre a su Claude; ese nombre sale en la sección Claude, el pie del menú y el uso de tokens.",
+      "Si abre BuildDesk con otra cuenta de Claude, toque «Reconectar Claude»: las conversaciones siguen con lo que BuildDesk tiene guardado.",
       "Claude solo ve lo de trabajo: los correos sin la etiqueta Personal y los chats marcados de trabajo.",
-      "Claude le deja propuestas; usted las acepta o las descarta en «Propuestas de Claude».",
       "Lo que Claude lee viaja a los servidores de Anthropic, como cualquier conversación con Claude.",
       "Para un Claude que solo vea una empresa o un proyecto, toque «Usar en Claude Desktop» en esa etiqueta.",
     ],
@@ -99,9 +100,11 @@
       "La clave cuida la entrada a BuildDesk; sus datos siguen en este PC.",
     ],
     "sis-costos": [
-      "Costos y plazos llega en una versión próxima.",
-      "Mientras tanto, el plazo de cada correo se ve en Hoy y en Correo, en días hábiles y con festivos.",
-      "La ficha de cada contrato está en Contratos › Registro.",
+      "Aquí ve cuántos tokens de Claude se gastaron hoy, en 7 días y en el mes, y quién los gastó.",
+      "«Equivaldría a» es el precio público por token: su suscripción no le cobra esa cantidad.",
+      "Con el selector de arriba ve una sola cuenta de Claude o todas juntas.",
+      "La línea «Claude» del pie del menú dice cuánto lleva del límite semanal; un clic lo trae aquí.",
+      "Claude Desktop no se puede contar; lo de la otra cuenta de Windows se ve cuando BuildDesk se abre allá.",
     ],
   };
 

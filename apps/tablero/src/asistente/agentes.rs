@@ -684,6 +684,8 @@ async fn turno(
     aviso: bool,
     dir_claude: Option<&Path>,
 ) -> Result<Turno> {
+    // Versión 0.4.3: con la cuenta de Claude de ahora; una sesión de otra cuenta no se sigue (`cuenta`).
+    super::cuenta::al_empezar(pool, org).await;
     let agente = uno(pool, org, id).await?;
     let mut todo = mensajes(pool, org, id).await?;
     // Lo pendiente es lo último que escribió el usuario (la tarea, al empezar); lo de antes es historia. Versión 3.8:

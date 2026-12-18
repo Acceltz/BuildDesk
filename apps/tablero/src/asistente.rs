@@ -17,15 +17,18 @@ pub mod agentes;
 pub mod carpetas;
 pub mod clasificar;
 pub mod consultas;
+pub mod cuenta;
 pub mod errores;
 pub mod fijas;
 pub mod listas;
 mod nota;
 pub mod pendientes;
+pub mod precios;
 pub(crate) mod programa;
 pub mod resumen;
 pub mod sesiones;
 pub mod terminal;
+pub mod uso;
 mod vigilancia;
 pub mod vigilante;
 pub use nota::{Nota, nota, poner_nota};
@@ -66,10 +69,13 @@ use nucleo::base::ahora;
 
 /// Lo que va en toda llamada: sin las herramientas de Claude Code, sin otros conectores y sin ninguna
 /// configuración suya (ni la personal ni un CLAUDE.md de las carpetas de arriba, n.º 141).
-const BASE: [&str; 8] = [
+/// Versión 0.4.3: con `stream-json` (y `--verbose`, que lo pide) cada llamada trae el evento del límite semanal del
+/// plan (`uso::anotar_evento`); el resultado final es el mismo evento «result».
+const BASE: [&str; 9] = [
     "-p",
     "--output-format",
-    "json",
+    "stream-json",
+    "--verbose",
     "--tools",
     "",
     "--strict-mcp-config",
@@ -667,6 +673,7 @@ pub async fn decidir_con_claude(
         &|_| {},
     )
     .await?;
+    uso::anotar_resultado("reglas", &r);
     serde_json::from_value(salida_json(&r)?)
         .context("Claude no contestó con la forma pedida")
         .map_err(errores::simple)
@@ -1578,7 +1585,8 @@ mod pruebas {
             [
                 "-p",
                 "--output-format",
-                "json",
+                "stream-json",
+                "--verbose",
                 "--tools",
                 "",
                 "--strict-mcp-config",

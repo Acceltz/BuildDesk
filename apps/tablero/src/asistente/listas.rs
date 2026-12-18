@@ -101,6 +101,7 @@ pub async fn pensar(cwd: PathBuf, escogido: String, modelo: String, p: Pedido) -
         &|_| {},
     )
     .await?;
+    super::uso::anotar_resultado("lista", &r);
     match p.esquema {
         Some(_) => super::salida_json(&r),
         None => Ok(r["result"].clone()),

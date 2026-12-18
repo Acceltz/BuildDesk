@@ -717,6 +717,11 @@ pub async fn todo_whatsapp(
 
 /// Dónde guarda Claude Code sus conversaciones en este PC: `CLAUDE_CONFIG_DIR` o `~\.claude`.
 pub fn dir_de_claude_code() -> Option<std::path::PathBuf> {
+    // Versión 0.4.3: en la copia de pruebas, la casa inventada de `TABLERO_CLAUDE_CASA` (`asistente::cuenta::lugar`).
+    #[cfg(debug_assertions)]
+    if let Some(casa) = std::env::var_os("TABLERO_CLAUDE_CASA") {
+        return Some(Path::new(&casa).join(".claude"));
+    }
     std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(std::path::PathBuf::from)
         .or_else(|| {

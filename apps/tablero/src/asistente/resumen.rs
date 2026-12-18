@@ -731,6 +731,7 @@ pub async fn pensar_con_claude(
     let claude = programa::buscar(&escogido)?;
     let args = argumentos(&modelo);
     let r = programa::correr(&claude, &cwd, &args, &pedido, ESPERA, &|_| {}).await?;
+    super::uso::anotar_resultado("resumen", &r);
     super::salida_json(&r)
 }
 

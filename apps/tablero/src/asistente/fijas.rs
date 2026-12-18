@@ -1141,6 +1141,8 @@ where
     // Versión 3.8: espera su turno (las de antes en esta conversación); la conversación abierta, lo hablado y el
     // bloque se leen ya con el turno.
     let _turno = esperar_turno(org, ambito).await;
+    // Versión 0.4.3: con la cuenta de Claude de ahora; una sesión de otra cuenta no se sigue (`cuenta`).
+    super::cuenta::al_empezar(pool, org).await;
     let (conv, sesion) = abierta(pool, org, ambito).await?;
     let _ocupada = Ocupada::tomar(&conv)?;
     traer_de_la_sesion(pool, org, &conv, sesion.as_deref(), dir_claude).await;

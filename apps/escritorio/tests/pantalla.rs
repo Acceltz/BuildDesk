@@ -218,6 +218,16 @@ fn todo_ir_lleva_a_una_vista_que_existe() {
     let alias_sistema = &alias_sistema[..alias_sistema.find("])").unwrap()];
     validas.extend(citados(alias_sistema, "\"").into_iter().map(String::from));
     assert!(validas.iter().any(|v| v == "configuracion"));
+    // 0.4.3: las pestañas de Sistema (`PESTANAS_SISTEMA`, que sistema.js agrega con `agregarPestana`) también son vistas:
+    // la línea «Claude» del pie lleva a «sis-costos».
+    let pestanas = &sistema[sistema.find("const PESTANAS_SISTEMA = [").unwrap()..];
+    let pestanas = &pestanas[..pestanas.find("\n];").unwrap()];
+    for l in pestanas.lines() {
+        if let Some(r) = l.trim().strip_prefix("[\"") {
+            validas.push(r[..r.find('"').unwrap()].to_string());
+        }
+    }
+    assert!(validas.iter().any(|v| v == "sis-costos"));
     let alias = marco
         .lines()
         .find(|l| l.starts_with("const ALIAS_VISTA = {"))

@@ -60,6 +60,7 @@ pub mod respaldos;
 pub mod resumen;
 pub mod sesion;
 pub mod stickers;
+pub mod uso;
 pub mod visor;
 
 /// Error para mostrar en pantalla.

@@ -295,14 +295,15 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 42,
+            ultima, 43,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
              0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato, \
              0034 el agente de una lista, 0035 la cola de envío de las listas, \
              0036 lo que Claude leyó de los archivos, 0037 la cola ante un contacto nuevo y de quién es cada resumen, 0038 listas desde documentos y «Sale desde», 0039 la cola ante el WhatsApp mirado, \
              0040 las acciones que el orquestador le pide al usuario, 0041 la clave para abrir, \
-             0042 «reabrir sin pedir la clave» atado al BuildDesk que se reabre"
+             0042 «reabrir sin pedir la clave» atado al BuildDesk que se reabre, \
+             0043 qué Claude está conectado y el uso de tokens"
         );
         // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
         let (archivos, silenciado): (Option<String>, bool) =
@@ -779,6 +780,58 @@ mod pruebas {
                 Some("2026-12-18T10:00:00Z".into()),
                 None
             )
+        );
+    }
+
+    /// Versión 0.4.3: la 0043 sobre una base hasta la 0042. Una cuenta de Claude por organización y cuenta (el uuid de
+    /// Claude), el estado de una sola fila, cada mensaje de uso una vez y las sesiones apartadas por tabla y dueño.
+    #[tokio::test]
+    async fn la_0043_guarda_las_cuentas_de_claude_y_su_uso_sin_repetir() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(42, &pool).await.unwrap();
+        let o = org().id;
+        sqlx::query("INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')")
+            .bind(&o)
+            .execute(&pool)
+            .await
+            .unwrap();
+        MIGRACIONES.run(&pool).await.unwrap();
+        let una = |sql: &'static str| {
+            let (pool, o) = (pool.clone(), o.clone());
+            async move { sqlx::query(sql).bind(&o).execute(&pool).await.is_ok() }
+        };
+        let cuenta = "INSERT INTO claude_cuentas (id, organizacion_id, correo, visto, creada)
+                      VALUES ('c1', ?1, 'a@b.example', 'x', 'x')";
+        assert!(una(cuenta).await);
+        assert!(!una(cuenta).await, "una fila por cuenta de Claude");
+        let estado =
+            "INSERT INTO claude_cuenta_estado (organizacion_id, activa) VALUES (?1, 'c1|w')";
+        assert!(una(estado).await);
+        assert!(!una(estado).await, "una sola fila por organización");
+        let uso = "INSERT INTO claude_uso (id, organizacion_id, fecha, modelo, entrada, tipo)
+                   VALUES ('msg:req', ?1, '2026-12-18T10:00:00Z', 'claude-opus-5-5', 3, 'terminal')";
+        assert!(una(uso).await);
+        assert!(!una(uso).await, "cada mensaje se cuenta una vez");
+        assert!(
+            !una(
+                "INSERT INTO claude_sesiones_apartadas VALUES (?1, 'otra', 'f', 'c1|w', 's', 'x')"
+            )
+            .await,
+            "solo conversaciones, agentes y propuestas"
+        );
+        assert!(
+            una(
+                "INSERT INTO claude_sesiones_apartadas VALUES (?1, 'agente', 'f', 'c1|w', 's', 'x')"
+            )
+            .await
         );
     }
 

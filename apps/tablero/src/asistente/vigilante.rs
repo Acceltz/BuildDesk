@@ -392,17 +392,16 @@ async fn preguntar(
 ) -> Result<Value> {
     let claude = programa::buscar(&config.claude.programa)?;
     let r = match &paso.borrador {
-        None => {
-            programa::correr(
-                &claude,
-                &datos.join("claude"),
-                &argumentos_con(paso.modelo, &modelo_de(config, paso.modelo)),
-                &pedido,
-                ESPERA,
-                &|_| {},
-            )
-            .await?
-        }
+        None => programa::correr(
+            &claude,
+            &datos.join("claude"),
+            &argumentos_con(paso.modelo, &modelo_de(config, paso.modelo)),
+            &pedido,
+            ESPERA,
+            &|_| {},
+        )
+        .await
+        .inspect(|r| super::uso::anotar_resultado("vigilante", r))?,
         Some(b) => {
             let cwd = programa::carpeta_vigilante(datos, &clave(&b.etiqueta));
             // N.º 470: los permisos en un archivo, no en la línea de comandos.
@@ -950,6 +949,7 @@ where
     // N.º 407: si el borrador no se guarda (falla, sale vacío, el usuario ya respondió, se apagó o se canceló), su
     // sesión de Claude Code no queda en el PC con el texto ajeno adentro.
     let mut sin_usar = SinUsar(vec![sesion.clone()]);
+    super::cuenta::al_empezar(pool, org).await; // versión 0.4.3: anota la cuenta de Claude de ahora
     consultas::contar(pool, config, consultas::Uso::Borrador).await?;
     let escrito = pensar(
         Paso {

@@ -167,6 +167,9 @@ pub fn en_palabras(e: &anyhow::Error) -> String {
 pub fn simple(e: anyhow::Error) -> anyhow::Error {
     let detalle = format!("{e:#}");
     let t = tipo(&detalle);
+    if t == Tipo::SinCupo {
+        super::uso::avisar_sin_cupo(); // versión 0.4.3: el pie del menú se pone rojo
+    }
     match t.texto() {
         Some(texto) => {
             let corto: String = detalle.chars().take(300).collect();

@@ -31,6 +31,9 @@ pub struct SeccionClaude {
     pub etiquetas: Vec<EtiquetaClaude>,
     /// «Hoy: 23 consultas» (sin tope desde la versión 3.4).
     pub cuenta: Cuenta,
+    /// Versión 0.4.3: el nombre propio del Claude conectado y lo de hoy en tokens («Hoy: X tokens (≈ US$ Y)»).
+    pub nombre: String,
+    pub uso_hoy: tablero::asistente::uso::Suma,
     /// Versión 3.4: el interruptor general del Vigilante y su aviso de Windows.
     pub vigilante: Interruptor,
     /// Las que ya no se siguen (cerradas y las de cada chat de antes): solo para leer.
@@ -60,7 +63,10 @@ pub async fn seccion(d: &Datos) -> R<SeccionClaude> {
     let org = d.org();
     let hecho = async {
         let etiquetas = fijas::etiquetas(&d.pool, org).await?;
+        let (nombre, uso_hoy) = super::uso::de_hoy(d).await?;
         anyhow::Ok(SeccionClaude {
+            nombre,
+            uso_hoy,
             prendido: d.config.claude.leer,
             conversaciones: fijas::lista(&d.pool, org).await?,
             conectores: conectores(&etiquetas).map_err(anyhow::Error::msg)?,

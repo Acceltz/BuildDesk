@@ -34,7 +34,7 @@ const PESTANAS_SISTEMA = [
   ["sis-espacio", "Espacio y respaldos", [["espacio", "Espacio en disco"], ["respaldos", "Respaldos"], ["exportar", "Exportar y copia completa"]]],
   ["sis-auditoria", "Registro"], // pedido del usuario (0.4.2): antes «Auditoría»
   ["sis-usuarios", "Usuarios y permisos"],
-  ["sis-costos", "Costos y plazos"],
+  ["sis-costos", "Costos y plazos"], // 0.4.3: el uso de tokens de Claude (uso_claude.js)
 ];
 
 // Qué pinta cada parte (las funciones están en app.js y en su archivo propio).
@@ -74,7 +74,7 @@ const enSistema = () => seccionDe(estado.vista)?.id === "sistema";
 (() => {
   for (const [vista, nombre, partes] of PESTANAS_SISTEMA) {
     // 0.4.2 clave: Usuarios y permisos tiene «Clave para abrir» (usuarios.js); lo demás sigue en construcción.
-    const fn = partes ? () => verPestanaSistema(vista) : vista === "sis-auditoria" ? verAuditoria : vista === "sis-usuarios" ? () => verUsuarios() : verEnConstruccion;
+    const fn = partes ? () => verPestanaSistema(vista) : vista === "sis-auditoria" ? verAuditoria : vista === "sis-usuarios" ? () => verUsuarios() : vista === "sis-costos" ? () => verUsoClaude() : verEnConstruccion;
     agregarPestana("sistema", vista, nombre, fn);
   }
   for (const nombre of ["configuracion", "sistema", "config"]) Object.defineProperty(ALIAS_VISTA, nombre, { get: () => pestanaDeParte(estado.conf), enumerable: true, configurable: true });

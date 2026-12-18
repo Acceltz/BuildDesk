@@ -150,6 +150,7 @@ function avisoAlertas(conv, chat, alertas) {
 
 // Sistema › Claude: dónde está Claude Code y «Buscar Claude Code…» si no se encuentra.
 async function cardProgramaClaude(c) {
+  await window.cardCuentaClaude?.(); // cuenta_claude.js (0.4.3): «Claude conectado», arriba de todo
   let ruta = "";
   let error = "";
   try {
@@ -306,7 +307,9 @@ async function verClaude() {
   f.lista = l; // versión 3.7: la lista de conversaciones (orquestador.js)
   if (f.sel !== "hecho" && !l.items.some((x) => x.clave === f.sel)) f.sel = "principal";
   const c = s.cuenta;
-  subtitulo(`Hoy: ${c.hoy} consultas`);
+  // 0.4.3: lo de hoy en tokens (y lo que equivaldría en dólares), con el nombre del Claude conectado; lleva al panel.
+  const hoyTokens = `Hoy: ${tokensCorto(s.uso_hoy.total)} tokens${s.uso_hoy.total ? ` (${equivale(s.uso_hoy)})` : ""}`;
+  subtitulo(`${s.nombre} · ${hoyTokens}`);
   if (!s.prendido) {
     $("vista").innerHTML = `<div class="card">${vacio("claude", "Claude todavía no puede leer", "Para conversar con Claude sobre lo de trabajo, préndalo en Sistema › Claude.")}<div class="row" style="justify-content:center;padding-bottom:20px"><button class="btn primary" id="cf-conf">Ir a Sistema</button></div></div>`;
     $("cf-conf").addEventListener("click", () => irSistema("claude"));
@@ -320,7 +323,7 @@ async function verClaude() {
   $("vista").innerHTML = `
     <div class="mail dos" style="min-height:0;flex:1">
       <div class="mlist" id="cf-lista">
-        <div class="small faint" style="padding:10px 12px"><b>Hoy: ${c.hoy}</b> consultas a Claude (todo BuildDesk)</div>
+        <div class="small faint" style="padding:10px 12px"><a href="#" id="cf-uso" title="${esc(s.nombre)}: ${c.hoy} consultas de BuildDesk hoy. Toque para ver el uso de tokens.">${esc(hoyTokens)}</a></div>
         <div id="cf-lista-items">${listaConversaciones(l, f.sel)}</div>
         <details class="orq-etiquetas" ${f.verEtiquetas ? "open" : ""}><summary class="small"><b>Etiquetas con Claude</b> (prender, Vigilante y carpetas)</summary>
           <p class="small faint" style="margin:0 12px 6px">«Claude»: una conversación propia que solo ve los chats y correos con esa etiqueta (nunca lo Personal). «Vigilante»: lee cada mensaje nuevo de esos chats y le deja un borrador cuando hace falta responder${s.vigilante.prendido ? "" : " (ahora está apagado en general: se prende abajo a la izquierda)"}.</p>
@@ -330,6 +333,10 @@ async function verClaude() {
       <div class="claude-panel" style="display:flex;overflow:hidden;border-left:0" id="cf-panel"></div>
     </div>`;
   engancharLista();
+  $("cf-uso").addEventListener("click", (ev) => {
+    ev.preventDefault();
+    ir("sis-costos"); // uso_claude.js (0.4.3)
+  });
   document.querySelector(".orq-etiquetas").addEventListener("toggle", (ev) => (f.verEtiquetas = ev.target.open));
   document.querySelectorAll("[data-etiqueta]").forEach((b) =>
     b.addEventListener("change", async () => {

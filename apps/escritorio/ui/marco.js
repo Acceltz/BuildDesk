@@ -100,6 +100,7 @@ function construirMarco() {
       <div class="estado-linea" id="est-correo"><span class="punto"></span><span>Correo</span><span></span></div>
       <div class="estado-linea" id="est-wa"><span class="punto"></span><span>WhatsApp</span><span></span></div>
       <div class="estado-linea" id="est-envio"><span class="punto"></span><span>Envío</span><span></span></div>
+      <div class="estado-linea" id="est-claude"><span class="punto"></span><span>Claude</span><span></span></div>
       ${boton(SECCIONES.find((s) => s.id === "sistema"))}
     </div>`;
   document.querySelectorAll(".nav-item[data-seccion]").forEach((b) => b.addEventListener("click", () => irSeccion(b.dataset.seccion)));

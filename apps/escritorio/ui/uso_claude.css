@@ -1,0 +1,18 @@
+/* Versión 0.4.3: el panel de uso de tokens de Claude (uso_claude.js) y la tarjeta «Claude conectado» (cuenta_claude.js). */
+.uso{max-width:980px}
+.uso-datos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin-top:10px}
+.uso-dato{border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px;min-width:0}
+.uso-dato b{font-size:22px;margin-right:6px;font-variant-numeric:tabular-nums}
+.uso-barras{display:flex;align-items:flex-end;gap:2px;height:120px;margin-top:6px;padding:4px 0;border-bottom:1px solid var(--line)}
+.uso-barra{flex:1 1 0;min-width:0;height:100%;display:flex;align-items:flex-end}
+.uso-barra i{display:block;width:100%;background:var(--accent);border-radius:2px 2px 0 0}
+.uso-barra:hover i{opacity:.75}
+.uso-ejes{display:flex;justify-content:space-between;margin-top:2px}
+.uso-tabla{width:100%;border-collapse:collapse}
+.uso-tabla th,.uso-tabla td{padding:6px 10px;text-align:left;border-bottom:1px solid var(--line)}
+.uso-tabla .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cc-cuenta{padding:6px 0}
+.cc-cuenta input{min-width:0}
+.cc-cuenta.principal input{font-weight:700}
+.cc-resalta{outline:3px solid var(--accent);outline-offset:2px;transition:outline-color .6s}
+#est-claude{cursor:pointer}

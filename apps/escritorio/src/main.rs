@@ -35,6 +35,7 @@ mod comandos_hoy;
 mod comandos_listas;
 mod comandos_orquestador;
 mod comandos_stickers;
+mod comandos_uso;
 mod comandos_visor;
 mod datos;
 #[cfg(windows)]
@@ -182,6 +183,8 @@ fn arrancar_con(
             comandos_listas::leer_lo_pedido(&para_listas).await;
         }
     });
+    // Versión 0.4.3: qué Claude está conectado y el uso de tokens (al abrir y cada 5 minutos).
+    tauri::async_runtime::spawn(datos::uso::vigilar(datos.clone()));
     // ---- 0.4.2 actualizar: a los 2 minutos y cada 6 horas, ¿hay una versión nueva en GitHub?
     let para_actualizar = datos.clone();
     tauri::async_runtime::spawn(actualizar::vigilar(app.clone(), para_actualizar));
@@ -527,6 +530,11 @@ fn main() {
             comandos_claude::vigilante_barra,
             comandos_claude::vigilante_poner,
             comandos_claude::vigilante_etiqueta,
+            comandos_uso::claude_cuenta,
+            comandos_uso::claude_cuenta_nombre,
+            comandos_uso::claude_reconectar,
+            comandos_uso::uso_claude,
+            comandos_uso::uso_claude_pie,
             comandos_orquestador::orquestador_lista,
             comandos_orquestador::orquestador_abrir,
             comandos_orquestador::orquestador_archivar,

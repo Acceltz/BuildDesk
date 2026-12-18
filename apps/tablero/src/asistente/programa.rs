@@ -236,6 +236,8 @@ async fn correr_y_esperar(
             let mut resultado = None;
             while let Ok(Some(linea)) = lineas.next_line().await {
                 if let Ok(evento) = serde_json::from_str::<Value>(&linea) {
+                    // Versión 0.4.3: el límite semanal del plan, si Claude Code lo dice.
+                    super::uso::anotar_evento(&evento);
                     describir(&evento).into_iter().for_each(paso);
                     if evento["type"] == "result" {
                         resultado = Some(evento);
