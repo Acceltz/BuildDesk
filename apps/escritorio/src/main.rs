@@ -41,6 +41,8 @@ mod datos;
 #[cfg(windows)]
 mod elegir;
 mod importar;
+// 0.4.3: BuildDesk abierto en la otra cuenta de Windows.
+mod otra_cuenta;
 mod vida;
 mod vincular;
 
@@ -80,6 +82,8 @@ struct Estado {
     ordenes: Mutex<Option<tablero::servicio::cuentas::Ordenes>>,
     /// Versión 3.1: lo largo que se está haciendo (la copia completa o borrar una cuenta entera), uno a la vez.
     ocupado: Mutex<Option<&'static str>>,
+    /// 0.4.3: BuildDesk está abierto en la otra cuenta de Windows (se espera «Intentar de nuevo»).
+    otra_cuenta: otra_cuenta::Espera,
 }
 
 /// Mientras vive, lo largo de [`Estado::tomar`] sigue en curso.
@@ -108,6 +112,9 @@ impl Estado {
     fn datos(&self) -> R<&Datos> {
         match self.datos.get() {
             Some(d) => d.as_ref().map_err(Clone::clone),
+            None if self.otra_cuenta.cuenta().is_some() => Err(tablero::sesion::en_otra_cuenta(
+                &self.otra_cuenta.cuenta().unwrap_or_default(),
+            )),
             None => Err("Abriendo BuildDesk… Si la vez anterior todavía se está cerrando (guarda el respaldo \
                  final) o el programa se acaba de actualizar, puede tardar unos minutos: no lo cierre, se abre solo."
                 .into()),
@@ -122,12 +129,18 @@ async fn arrancar(app: AppHandle) {
     // Paso 4.6d: si la app se cerró con la copia del celular abierta, su base descifrada no se queda.
     datos::celular::limpiar_restos();
     let hecho = match nucleo::carpeta::Carpeta::preparar() {
-        Ok(carpeta) => vida::esperar_candado(
-            || tablero::sesion::abrir(carpeta.clone(), "servicio"),
-            Duration::from_secs(180),
-        )
-        .await
-        .map_err(|e| format!("{e:#}")),
+        // 0.4.3: si lo tiene abierto la otra cuenta de Windows, no se espera: se dice y se espera «Intentar de nuevo».
+        Ok(carpeta) => loop {
+            let r = vida::esperar_candado(
+                || otra_cuenta::abrir(carpeta.clone()),
+                Duration::from_secs(180),
+            )
+            .await;
+            match otra_cuenta::cual(&r) {
+                Some(cuenta) => e.otra_cuenta.esperar(&app, cuenta).await,
+                None => break r.map_err(|e| format!("{e:#}")),
+            }
+        },
         Err(e) => Err(e.to_string()),
     }
     .and_then(|escritor| arrancar_con(&app, &e, escritor).map_err(|e| e.to_string()));
@@ -164,7 +177,7 @@ fn arrancar_con(
         pool: escritor.pool.clone(),
     };
     #[cfg(windows)]
-    avisos::preparar();
+    avisos::preparar(datos.carpeta.config());
     // Versión 3.7: el correo avisa lo que entre desde ahora.
     let para_marca = datos.clone();
     tauri::async_runtime::spawn(async move { avisar::preparar(&para_marca).await });
@@ -317,9 +330,14 @@ fn main() {
     }
     // SAFETY: sigue sin haber otros hilos (n.º 772: el valor de «reabrir sin pedir la clave», si lo trae).
     unsafe { clave::tomar_del_entorno() };
-    let registro = carpeta.map(|c| c.registro());
+    let registro = carpeta.as_ref().map(|c| c.registro());
     if let Some(r) = &registro {
         vida::empezar(r);
+    }
+    // 0.4.3: ya abierto en esta misma cuenta de Windows: se trae esa ventana y este no abre otra.
+    #[cfg(windows)]
+    if carpeta.as_ref().is_some_and(otra_cuenta::traer_al_frente) {
+        return;
     }
     let app = tauri::Builder::default()
         .plugin(comandos_visor::solo_la_app())
@@ -336,6 +354,7 @@ fn main() {
                 motor: Arc::default(),
                 ordenes: Mutex::new(None),
                 ocupado: Mutex::new(None),
+                otra_cuenta: Default::default(),
             });
             if let Some(v) = app.get_webview_window("main") {
                 vida::acomodar(&v);
@@ -354,6 +373,7 @@ fn main() {
             comandos_clave::clave_poner,
             comandos_clave::clave_quitar,
             comandos_clave::clave_ahora_no,
+            comandos_clave::reintentar_abrir,
             // --- fin 0.4.2 clave
             inicio,
             correo,
@@ -511,6 +531,8 @@ fn main() {
             comandos_avisos::archivos_de_chat,
             comandos_avisos::silenciar_chat,
             comandos_avisos::poner_avisos,
+            comandos_avisos::avisos_windows,
+            comandos_avisos::poner_avisos_windows,
             comandos_avisos::probar_aviso,
             comandos_avisos::chat_abierto,
             comandos_avisos::fotos_remitentes,

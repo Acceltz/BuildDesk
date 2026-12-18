@@ -17,8 +17,56 @@ document.head.insertAdjacentHTML(
   .opciones-avisos{display:grid;gap:6px;margin:6px 0 12px}
   .opciones-avisos label{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
   .opciones-avisos input{margin-top:3px}
+  .campana-off{margin-left:auto;display:inline-grid;place-items:center;color:var(--side-faint);cursor:pointer;border-radius:6px;padding:1px}
+  .campana-off:hover{color:var(--side-text)}
+  .campana-off .ico{width:14px;height:14px}
+  .silenciar-por{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  @media (max-width:1000px){.campana-off{position:absolute;top:1px;right:1px}}
 </style>`
 );
+
+// ------------------------------------------------------------------ 0.4.3: el interruptor «Avisos de Windows»
+
+// La hora en que se vuelven a prender, como la dice el usuario: «a las 3:40 p. m.» o «mañana a las 7:00 a. m.».
+function horaDeVuelta(hasta) {
+  const h = new Date(hasta);
+  if (Number.isNaN(h.getTime())) return "";
+  const hoy = new Date();
+  const manana = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + 1);
+  const dia = h.toDateString() === hoy.toDateString() ? "" : h.toDateString() === manana.toDateString() ? "mañana " : `el ${diaLargo(hasta.slice(0, 10))} `;
+  const m = String(h.getMinutes()).padStart(2, "0");
+  return `${dia}a las ${h.getHours() % 12 || 12}:${m} ${h.getHours() < 12 ? "a. m." : "p. m."}`;
+}
+// Sin punto de más: «… a las 3:40 p. m.» ya termina en punto.
+const conPunto = (t) => (t.endsWith(".") ? t : `${t}.`);
+const textoApagados = (a) => (a.hasta ? conPunto(`Se vuelven a prender ${horaDeVuelta(a.hasta)}`) : "Apagados hasta que los vuelva a prender.");
+
+// Abajo a la izquierda, junto a «Sistema»: una campanita tachada mientras los avisos están apagados (lleva a Sistema ›
+// Avisos). La llama `pintarEstado` (app.js) cada vez que pone al día el pie del menú.
+const CAMPANA_OFF = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/><path d="M3 3l18 18"/></svg>`;
+window.pintarCampana = async function pintarCampana(a) {
+  try {
+    a ||= await pedir("avisos_windows");
+  } catch {
+    return;
+  }
+  const sistema = document.querySelector('#pie .nav-item[data-seccion="sistema"]');
+  if (!sistema) return;
+  let c = $("campana-off");
+  if (!a.apagados) return c?.remove();
+  if (!c) {
+    sistema.insertAdjacentHTML("beforeend", `<span class="campana-off" id="campana-off" role="button" tabindex="0">${CAMPANA_OFF}</span>`);
+    c = $("campana-off");
+    const ir = (e) => {
+      e.stopPropagation();
+      irSistema("avisos");
+    };
+    c.addEventListener("click", ir);
+    c.addEventListener("keydown", (e) => e.key === "Enter" && ir(e));
+  }
+  const titulo = `Avisos de Windows apagados. ${textoApagados(a)} Toque para ir a Sistema › Avisos.`;
+  if (c.title !== titulo) c.title = titulo;
+};
 
 // ------------------------------------------------------------------ Sistema › Avisos
 
@@ -36,13 +84,23 @@ const nivelesCorreo = [
 
 window.confAvisos = async function confAvisos() {
   const a = await pedir("ajustes_avisos");
+  let w = await pedir("avisos_windows");
   const grupo = (nombre, lista, actual) =>
     `<div class="opciones-avisos" role="radiogroup">${lista
       .map(([v, t, ayuda]) => `<label><input type="radio" name="${nombre}" value="${v}" ${v === actual ? "checked" : ""}><span><b>${esc(t)}</b><br><span class="small muted">${esc(ayuda)}</span></span></label>`)
       .join("")}</div>`;
   $("conf").innerHTML = `
     <div class="card mb" style="max-width:760px">
-      <h2>Avisos de Windows</h2>
+      <label class="row" style="cursor:pointer"><input type="checkbox" id="av-prendidos"><b>Avisos de Windows</b></label>
+      <p class="small muted" id="av-estado"></p>
+      <div class="silenciar-por"><span class="small">Silenciar por…</span>
+        <button class="btn sm" data-silenciar="hora">1 hora</button>
+        <button class="btn sm" data-silenciar="manana">Hasta mañana a las 7:00</button>
+        <button class="btn sm" data-silenciar="siempre">Hasta que los vuelva a prender</button>
+      </div>
+    </div>
+    <div class="card mb" style="max-width:760px">
+      <h2>Qué avisa</h2>
       <p class="small muted">Un aviso en la esquina de la pantalla por cada mensaje o correo <b>nuevo</b> de otra persona, mientras BuildDesk esté abierto: quién escribió, de qué chat y la primera línea, con su foto de perfil si la tiene. Nunca avisa lo viejo, lo importado ni lo que llega la primera vez que se conecta una cuenta. Varios mensajes seguidos del mismo chat salen en un solo aviso, y no avisa el chat que usted tiene abierto en la pantalla. Al tocar el aviso se abre ese chat o ese correo.</p>
       <h3>WhatsApp</h3>
       ${grupo("av-wa", nivelesWhatsapp, a.avisos_whatsapp)}
@@ -62,7 +120,28 @@ window.confAvisos = async function confAvisos() {
     }
   };
   $("conf").querySelectorAll('input[type="radio"]').forEach((r) => r.addEventListener("change", guardar));
+  // 0.4.3: el interruptor. Apagado no sale ningún aviso de Windows; lo de dentro de BuildDesk (números del menú) sigue.
+  const pintarInterruptor = () => {
+    $("av-prendidos").checked = !w.apagados;
+    $("av-estado").textContent = w.apagados
+      ? `Apagados: no sale ningún aviso de Windows (ni WhatsApp, ni correo, ni borradores de Claude). ${textoApagados(w)} Lo de dentro de BuildDesk, como los números del menú, sigue igual.`
+      : "Prendidos: salen según lo que escoja abajo. Si los apaga, no sale ninguno (ni WhatsApp, ni correo, ni borradores de Claude); lo de dentro de BuildDesk, como los números del menú, sigue igual.";
+    window.pintarCampana?.(w);
+  };
+  const poner = async (prendidos, por) => {
+    try {
+      w = await pedir("poner_avisos_windows", { prendidos, por });
+      aviso(w.apagados ? `Avisos de Windows apagados. ${textoApagados(w)}` : "Avisos de Windows prendidos.");
+    } catch (e) {
+      fallo(e);
+    }
+    pintarInterruptor();
+  };
+  pintarInterruptor();
+  $("av-prendidos").addEventListener("change", (e) => poner(e.target.checked, null));
+  $("conf").querySelectorAll("[data-silenciar]").forEach((b) => b.addEventListener("click", () => poner(false, b.dataset.silenciar)));
   $("av-probar").addEventListener("click", async () => {
+    if (w.apagados) return ($("av-probado").textContent = "Los avisos de Windows están apagados: préndalos arriba para probar uno.");
     try {
       const conFoto = await pedir("probar_aviso");
       $("av-probado").textContent = conFoto

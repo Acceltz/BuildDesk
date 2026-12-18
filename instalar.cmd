@@ -20,6 +20,10 @@ if exist "%~dp0local\whisper\ggml-*.bin" (
 ) else (
   echo Aviso: no esta el modelo de Whisper en local\whisper; BuildDesk funciona igual, pero sin pasar los audios a texto
 )
+rem 0.4.3: el acceso directo, en el escritorio de todas las cuentas de Windows de este PC si se puede sin ser
+rem administrador (si no, solo en el de esta cuenta, y se dice). BuildDesk sirve igual desde cualquier cuenta.
+set "BD_EXE=%~dp0programa\BuildDesk.exe"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=New-Object -ComObject WScript.Shell; function Poner($d){$l=$s.CreateShortcut((Join-Path $d 'BuildDesk.lnk')); $l.TargetPath=$env:BD_EXE; $l.WorkingDirectory=(Split-Path $env:BD_EXE); $l.Save()}; try{Poner([Environment]::GetFolderPath('CommonDesktopDirectory')); 'Acceso directo: en el escritorio de todas las cuentas de Windows de este PC.'}catch{Poner([Environment]::GetFolderPath('Desktop')); 'Acceso directo: solo en el escritorio de esta cuenta (el de todas las cuentas pide ser administrador). Para la otra cuenta, vea en la ayuda: Usar BuildDesk desde otra cuenta de Windows.'}" || echo Aviso: no se pudo crear el acceso directo; abra programa\BuildDesk.exe
 echo Listo: %~dp0programa\BuildDesk.exe
 goto :eof
 

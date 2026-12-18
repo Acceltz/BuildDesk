@@ -129,8 +129,49 @@ impl Carpeta {
     }
 
     /// Toma el candado del servicio: solo un proceso escribe en la base. El candado se suelta
-    /// cuando se suelta el archivo devuelto (o si el proceso muere).
+    /// cuando se suelta el archivo devuelto (o si el proceso muere). Versión 0.4.3: quien lo toma anota quién es
+    /// ([`Carpeta::dueno_del_servicio`]).
     pub fn bloquear_servicio(&self) -> Resultado<File> {
+        let candado = self.tomar_candado()?;
+        self.anotar_dueno();
+        Ok(candado)
+    }
+
+    /// Versión 0.4.3: quién tiene el candado, en `servicio.quien`: la cuenta de Windows (solo el nombre de usuario),
+    /// la hora y el número de proceso. Va aparte porque Windows no deja leer un archivo con candado. Se escribe con el
+    /// candado ya tomado, así que el último que lo escribió es quien lo tiene.
+    fn anotar_dueno(&self) {
+        let ruta = self.raiz.join(QUIEN);
+        let texto = format!(
+            "cuenta={}\nhora={}\npid={}\n",
+            cuenta_de_windows(),
+            chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+            std::process::id()
+        );
+        if let Err(e) = fs::write(&ruta, texto) {
+            tracing::warn!("No se pudo anotar quién tiene abierto BuildDesk: {e}");
+        }
+    }
+
+    /// Versión 0.4.3: quién anotó por última vez que tiene el candado (sirve solo si el candado está tomado: si no,
+    /// es de una vez anterior). `None` si no hay nada anotado (lo abrió una versión de antes).
+    pub fn dueno_del_servicio(&self) -> Option<Dueno> {
+        let texto = fs::read_to_string(self.raiz.join(QUIEN)).ok()?;
+        let campo = |nombre: &str| {
+            texto.lines().find_map(|l| {
+                l.split_once('=')
+                    .filter(|(k, _)| k.trim() == nombre)
+                    .map(|(_, v)| v.trim().to_string())
+            })
+        };
+        Some(Dueno {
+            cuenta: campo("cuenta").filter(|c| !c.is_empty())?,
+            hora: campo("hora").unwrap_or_default(),
+            pid: campo("pid").and_then(|p| p.parse().ok()).unwrap_or(0),
+        })
+    }
+
+    fn tomar_candado(&self) -> Resultado<File> {
         let ruta = self.raiz.join("servicio.candado");
         let candado = File::options()
             .create(true)
@@ -161,8 +202,32 @@ impl Carpeta {
 
     /// ¿Hay un servicio corriendo con esta carpeta?
     pub fn servicio_corriendo(&self) -> bool {
-        matches!(self.bloquear_servicio(), Err(Error::ServicioYaCorriendo(_)))
+        matches!(self.tomar_candado(), Err(Error::ServicioYaCorriendo(_)))
     }
+}
+
+/// Versión 0.4.3: el archivo donde quien tiene el candado del servicio anota quién es.
+pub const QUIEN: &str = "servicio.quien";
+
+/// Quién tiene abierto BuildDesk (o el servicio de consola) con esta carpeta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dueno {
+    /// El nombre de usuario de la cuenta de Windows (sin rutas).
+    pub cuenta: String,
+    pub hora: String,
+    pub pid: u32,
+}
+
+impl Dueno {
+    /// ¿Es de otra cuenta de Windows? (Windows no distingue mayúsculas en el nombre de usuario.)
+    pub fn es_otra_cuenta(&self) -> bool {
+        !self.cuenta.eq_ignore_ascii_case(&cuenta_de_windows())
+    }
+}
+
+/// El nombre de usuario de la cuenta de Windows de ahora (vacío si Windows no lo dice).
+pub fn cuenta_de_windows() -> String {
+    std::env::var("USERNAME").unwrap_or_default()
 }
 
 /// Versión 3.6 (hallazgo 5): las carpetas de `datos` con archivos que mandaron otras personas (n.º 434: también
@@ -553,8 +618,36 @@ mod pruebas {
             Err(Error::ServicioYaCorriendo(_))
         ));
         assert!(carpeta.servicio_corriendo());
+        // 0.4.3: quien lo tiene quedó anotado, y se lee con el candado tomado.
+        let dueno = carpeta.dueno_del_servicio().unwrap();
+        assert_eq!(dueno.cuenta, cuenta_de_windows());
+        assert_eq!(dueno.pid, std::process::id());
+        assert!(!dueno.es_otra_cuenta() && dueno.hora.len() == 19);
         drop(candado);
         assert!(!carpeta.servicio_corriendo());
+    }
+
+    /// 0.4.3: lo anotado por otra cuenta de Windows se reconoce; mirar si está corriendo no lo cambia.
+    #[test]
+    fn quien_tiene_el_candado() {
+        let tmp = ::pruebas::carpeta();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        assert_eq!(carpeta.dueno_del_servicio(), None, "nada anotado");
+        let otra = "cuenta=OtraCuentaDePrueba\nhora=2026-12-18 10:00:00\npid=4242\n";
+        fs::write(carpeta.raiz().join(QUIEN), otra).unwrap();
+        assert!(!carpeta.servicio_corriendo());
+        let d = carpeta.dueno_del_servicio().unwrap();
+        assert_eq!(
+            d,
+            Dueno {
+                cuenta: "OtraCuentaDePrueba".into(),
+                hora: "2026-12-18 10:00:00".into(),
+                pid: 4242
+            }
+        );
+        assert!(d.es_otra_cuenta());
+        fs::write(carpeta.raiz().join(QUIEN), "hora=x\n").unwrap();
+        assert_eq!(carpeta.dueno_del_servicio(), None, "sin cuenta no sirve");
     }
 
     #[test]

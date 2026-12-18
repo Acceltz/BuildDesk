@@ -565,6 +565,68 @@ pub fn poner_niveles(d: &Datos, whatsapp: &str, correo: &str) -> R<()> {
     c.guardar(&ruta).map_err(texto)
 }
 
+/// 0.4.3: cómo está el interruptor «Avisos de Windows» (Sistema › Avisos y la campanita del pie del menú).
+#[derive(Debug, Serialize, PartialEq)]
+pub struct AvisosWindows {
+    /// Apagados ahora: no sale ningún aviso de Windows.
+    pub apagados: bool,
+    /// Si es por un rato («Silenciar por…»), hasta cuándo («AAAA-MM-DDTHH:MM:SS», hora del PC).
+    pub hasta: Option<String>,
+}
+
+pub fn avisos_windows(d: &Datos) -> AvisosWindows {
+    avisos_windows_a(d, chrono::Local::now().naive_local())
+}
+
+fn avisos_windows_a(d: &Datos, ahora: chrono::NaiveDateTime) -> AvisosWindows {
+    let a = nucleo::config::Config::cargar(&d.carpeta.config())
+        .map(|c| c.avisos)
+        .unwrap_or_else(|_| d.config.avisos.clone());
+    let apagados = a.apagados_a(ahora);
+    AvisosWindows {
+        apagados,
+        hasta: a
+            .hasta()
+            .filter(|_| apagados)
+            .map(|h| h.format(nucleo::config::HORA_SILENCIO).to_string()),
+    }
+}
+
+/// 0.4.3: el interruptor «Avisos de Windows». Apagarlo con `por`: «hora» (1 hora), «manana» (hasta las 7:00 que
+/// vienen) o «siempre» / nada (hasta que los vuelva a prender). Se guarda en config.toml sin reabrir BuildDesk.
+pub fn poner_avisos_windows(d: &Datos, prendidos: bool, por: Option<&str>) -> R<AvisosWindows> {
+    poner_avisos_windows_a(d, prendidos, por, chrono::Local::now().naive_local())
+}
+
+fn poner_avisos_windows_a(
+    d: &Datos,
+    prendidos: bool,
+    por: Option<&str>,
+    ahora: chrono::NaiveDateTime,
+) -> R<AvisosWindows> {
+    let hasta = match (prendidos, por.unwrap_or("siempre")) {
+        (true, _) | (false, "siempre") => None,
+        (false, "hora") => Some(ahora + chrono::TimeDelta::hours(1)),
+        (false, "manana") => {
+            let siete = ahora.date().and_hms_opt(7, 0, 0).ok_or("hora no válida")?;
+            Some(if ahora < siete {
+                siete
+            } else {
+                siete + chrono::TimeDelta::days(1)
+            })
+        }
+        (false, otro) => return Err(format!("«{otro}» no es un tiempo para silenciar")),
+    };
+    let ruta = d.carpeta.config();
+    let mut c = nucleo::config::Config::cargar(&ruta).map_err(texto)?;
+    c.avisos.prendidos = prendidos;
+    c.avisos.silencio_hasta = hasta.map_or(String::new(), |h| {
+        h.format(nucleo::config::HORA_SILENCIO).to_string()
+    });
+    c.guardar(&ruta).map_err(texto)?;
+    Ok(avisos_windows_a(d, ahora))
+}
+
 /// Los niveles como están en config.toml ahora.
 pub fn niveles(d: &Datos) -> (NivelWhatsapp, NivelCorreo) {
     let a = nucleo::config::Config::cargar(&d.carpeta.config())
@@ -889,5 +951,59 @@ mod pruebas {
             .await
             .unwrap();
         assert!(chats[0].silenciado);
+    }
+
+    /// 0.4.3: el interruptor «Avisos de Windows» y «Silenciar por…» (1 hora, hasta mañana a las 7:00 o hasta que
+    /// los vuelva a prender) se guardan en config.toml, y a su hora se vuelven a prender solos.
+    #[tokio::test]
+    async fn el_interruptor_y_silenciar_por() {
+        let hora = |t: &str| {
+            chrono::NaiveDateTime::parse_from_str(t, nucleo::config::HORA_SILENCIO).unwrap()
+        };
+        let tmp = ::pruebas::carpeta();
+        let d = Datos::de_prueba(tmp.path(), |_| {})
+            .await
+            .con_config_guardada();
+        let tarde = hora("2026-12-18T15:40:00");
+        let prendidos = AvisosWindows {
+            apagados: false,
+            hasta: None,
+        };
+        assert_eq!(avisos_windows_a(&d, tarde), prendidos, "así viene");
+        let r = poner_avisos_windows_a(&d, false, Some("hora"), tarde).unwrap();
+        assert_eq!(r.hasta.as_deref(), Some("2026-12-18T16:40:00"));
+        assert!(r.apagados);
+        assert_eq!(
+            avisos_windows_a(&d, hora("2026-12-18T16:40:00")),
+            prendidos,
+            "pasada la hora se prenden solos"
+        );
+        let r = poner_avisos_windows_a(&d, false, Some("manana"), tarde).unwrap();
+        assert_eq!(r.hasta.as_deref(), Some("2026-12-19T07:00:00"));
+        let madrugada = hora("2026-12-19T02:00:00");
+        let r = poner_avisos_windows_a(&d, false, Some("manana"), madrugada).unwrap();
+        assert_eq!(
+            r.hasta.as_deref(),
+            Some("2026-12-19T07:00:00"),
+            "las 7 que vienen"
+        );
+        let r = poner_avisos_windows_a(&d, false, None, tarde).unwrap();
+        assert_eq!(
+            r,
+            AvisosWindows {
+                apagados: true,
+                hasta: None
+            }
+        );
+        assert!(avisos_windows_a(&d, hora("2030-01-01T00:00:00")).apagados);
+        assert!(poner_avisos_windows_a(&d, false, Some("un rato"), tarde).is_err());
+        assert_eq!(
+            poner_avisos_windows_a(&d, true, None, tarde).unwrap(),
+            prendidos
+        );
+        // Lo demás de Sistema › Avisos se queda.
+        poner_niveles(&d, "todos", "ninguno").unwrap();
+        poner_avisos_windows_a(&d, false, None, tarde).unwrap();
+        assert_eq!(niveles(&d), (NivelWhatsapp::Todos, NivelCorreo::Ninguno));
     }
 }

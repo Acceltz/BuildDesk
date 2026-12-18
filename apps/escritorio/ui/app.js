@@ -273,6 +273,7 @@ async function pintarEstado() {
   else linea("est-envio", i.envio ? "azul" : "", i.envio ? "Prendido" : "Apagado", i.envio ? "BuildDesk puede enviar en su nombre" : "No sale nada de BuildDesk (Sistema › Envío)");
   window.pintarSalud?.(); // vida.js: si el servicio se cayó, nada dice «Conectado»
   window.pintarPieClaude?.(); // uso_claude.js (0.4.3): la línea «Claude», el uso semanal
+  window.pintarCampana?.(); // avisos.js (0.4.3): la campanita tachada si los avisos de Windows están apagados
 }
 const alDia = () => pintarEstado().catch(() => {});
 // Paso 4.5b: con un número desvinculado, la línea de WhatsApp lleva a arreglarlo.

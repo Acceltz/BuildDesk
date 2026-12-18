@@ -7,7 +7,7 @@
 //!
 //! «Cargar una copia completa» se hace en dos partes, para que un corte a mitad nunca deje la carpeta dañada:
 //! [`preparar_carga`] arma todo al lado (`datos\copia-temporal\datos`, con las claves cifradas otra vez con DPAPI de
-//! este usuario de Windows) y al final deja la marca `datos\copia-cargar.json`; [`terminar_pendiente`] (al abrir la
+//! este PC, para cualquier cuenta de Windows) y al final deja la marca `datos\copia-cargar.json`; [`terminar_pendiente`] (al abrir la
 //! carpeta, antes de que nadie abra la base) aparta lo de antes en `respaldos\antes-de-cargar-copia-<fecha>` y pone lo
 //! de la copia. Si se corta, la próxima vez que se abra sigue donde iba.
 
@@ -62,6 +62,8 @@ const SE_QUEDAN: &[&str] = &[
     "respaldos",
     "exportes",
     "servicio.candado",
+    // 0.4.3: quién tiene abierto BuildDesk (la cuenta de Windows de este PC).
+    nucleo::carpeta::QUIEN,
     TEMPORAL,
     MARCA,
 ];
@@ -727,7 +729,7 @@ fn ruta_de_entrada(nombre: &Path) -> Option<PathBuf> {
 }
 
 /// Primera parte de «Cargar una copia completa», con el servicio andando: arma todo en `datos\copia-temporal\datos`
-/// (las claves cifradas otra vez con DPAPI de este usuario de Windows) y deja la marca. No toca nada de lo que hay:
+/// (las claves cifradas otra vez con DPAPI de este PC, para cualquier cuenta de Windows) y deja la marca. No toca nada de lo que hay:
 /// si algo falla (copia dañada, de una versión más nueva, sin espacio), todo sigue igual. Lo demás lo hace
 /// [`terminar_pendiente`] al volver a abrir el Tablero.
 pub async fn preparar_carga(
@@ -818,8 +820,8 @@ async fn preparar(carpeta: &Carpeta, paquete: &Path, avance: Arc<Avance>) -> Res
     let config = Config::cargar(&armada.join("config.toml"))
         .context("la copia está dañada: su config.toml no se puede leer")?;
 
-    // Las claves, cifradas otra vez con DPAPI para el usuario de Windows de este PC.
-    avance.fase("Guardando las claves de los correos para este usuario de Windows…");
+    // Las claves, cifradas otra vez con DPAPI para este PC (0.4.3: cualquier cuenta de Windows de este PC las abre).
+    avance.fase("Guardando las claves de los correos para este PC…");
     let destino = Carpeta::en(&armada)?;
     for (nombre, texto) in &claves {
         guardar_clave(&destino, nombre, texto)?;

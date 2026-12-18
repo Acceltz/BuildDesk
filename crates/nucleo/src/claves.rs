@@ -1,7 +1,13 @@
 //! Claves cifradas con DPAPI de Windows (`CryptProtectData` / `CryptUnprotectData`).
 //!
-//! Solo el mismo usuario de Windows en el mismo PC puede descifrarlas. Si se cambia de PC o de
-//! usuario hay que volver a escribir las contraseñas: es a propósito.
+//! Versión 0.4.3 (pedido del usuario: «prefiero el candado que cualquier cuenta del pc puede abrir para no reconectar
+//! nada»): se cifran con el alcance de **la máquina** (`CRYPTPROTECT_LOCAL_MACHINE`), así que cualquier cuenta de
+//! Windows de este PC las abre (las dos cuentas usan la misma carpeta de datos). En otro PC no se abren: es a
+//! propósito (para llevar BuildDesk a otro PC está la copia completa `.builddesk`). Las de antes, con el alcance de
+//! un usuario, se siguen leyendo y se pasan solas al abrir BuildDesk en la cuenta que las guardó
+//! ([`pasar_a_maquina`]).
+//!
+//! Un archivo de máquina empieza con [`MAQUINA`] y sigue el blob de DPAPI; uno de antes (de usuario) es el blob solo.
 
 use std::fs;
 use std::io::Write;
@@ -9,21 +15,38 @@ use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{HLOCAL, LocalFree, NTE_BAD_KEY_STATE};
 use windows::Win32::Security::Cryptography::{
-    CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
+    CRYPT_INTEGER_BLOB, CRYPTPROTECT_LOCAL_MACHINE, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData,
+    CryptUnprotectData,
 };
 use windows::core::PCWSTR;
 
 use crate::carpeta::Carpeta;
 use crate::{Error, Resultado, archivo};
 
-/// Entropía propia de la app: otra app del mismo usuario no descifra estas claves por accidente.
+/// Entropía propia de la app: no es secreta, pero otro programa del PC no descifra estas claves por casualidad.
 const ENTROPIA: &[u8] = b"TableroObras/claves/v1";
 
-/// Cifra con DPAPI para el usuario actual de Windows.
+/// Marca del principio de una clave de máquina (0.4.3). Un blob de DPAPI empieza con su versión (`01 00 00 00`),
+/// así que nunca se confunde con esta marca.
+const MAQUINA: &[u8] = b"BuildDesk/maquina/1\n";
+
+/// Cifra con DPAPI para cualquier cuenta de Windows de este PC (alcance de máquina, con la marca [`MAQUINA`]).
 pub fn cifrar(datos: &[u8]) -> Resultado<Vec<u8>> {
+    let mut salida = MAQUINA.to_vec();
+    salida.extend(proteger(datos, true)?);
+    Ok(salida)
+}
+
+/// Cifra con DPAPI: para la máquina o (como antes de la 0.4.3) solo para la cuenta de Windows de ahora.
+fn proteger(datos: &[u8], maquina: bool) -> Resultado<Vec<u8>> {
     let entrada = blob(datos);
     let entropia = blob(ENTROPIA);
     let mut salida = CRYPT_INTEGER_BLOB::default();
+    let banderas = if maquina {
+        CRYPTPROTECT_UI_FORBIDDEN | CRYPTPROTECT_LOCAL_MACHINE
+    } else {
+        CRYPTPROTECT_UI_FORBIDDEN
+    };
     // SAFETY: los blobs de entrada apuntan a datos vivos durante la llamada; la salida la
     // reserva Windows y se libera en `tomar`.
     unsafe {
@@ -33,7 +56,7 @@ pub fn cifrar(datos: &[u8]) -> Resultado<Vec<u8>> {
             Some(&entropia),
             None,
             None,
-            CRYPTPROTECT_UI_FORBIDDEN,
+            banderas,
             &mut salida,
         )
     }
@@ -41,13 +64,20 @@ pub fn cifrar(datos: &[u8]) -> Resultado<Vec<u8>> {
     Ok(tomar(salida, false))
 }
 
-/// Descifra lo que cifró [`cifrar`] el mismo usuario en el mismo PC. Si la cifró otro usuario de Windows (u otro
-/// PC), [`Error::ClaveAjena`].
+/// ¿Es de las de antes (alcance de un usuario de Windows)?
+fn es_de_usuario(cifrado: &[u8]) -> bool {
+    !cifrado.starts_with(MAQUINA)
+}
+
+/// Descifra lo que cifró [`cifrar`] en este PC (o, de antes de la 0.4.3, lo que cifró esta cuenta de Windows): primero
+/// la forma de máquina, después la de usuario. Si es de usuario y la cifró otra cuenta de Windows (o es de otro PC),
+/// [`Error::ClaveAjena`].
 pub fn descifrar(cifrado: &[u8]) -> Resultado<Vec<u8>> {
-    let entrada = blob(cifrado);
+    let blob_dpapi = cifrado.strip_prefix(MAQUINA).unwrap_or(cifrado);
+    let entrada = blob(blob_dpapi);
     let entropia = blob(ENTROPIA);
     let mut salida = CRYPT_INTEGER_BLOB::default();
-    // SAFETY: igual que en `cifrar`.
+    // SAFETY: igual que en `proteger`.
     unsafe {
         CryptUnprotectData(
             &entrada,
@@ -157,6 +187,88 @@ pub fn es_ajena(carpeta: &Carpeta, nombre: &str) -> bool {
     matches!(leer(carpeta, nombre), Err(Error::ClaveAjena(_)))
 }
 
+/// Lo que hizo [`pasar_a_maquina`]: los nombres de las claves (nunca su valor).
+#[derive(Debug, Default, PartialEq)]
+pub struct Paso {
+    /// Las que eran de esta cuenta de Windows y ya abren en cualquier cuenta.
+    pub pasadas: Vec<String>,
+    /// Las de otra cuenta de Windows: se pasan cuando se abra BuildDesk allá. No se tocan.
+    pub de_otra_cuenta: Vec<String>,
+}
+
+/// Lo que queda a medio pasar si se va la luz: se borra la próxima vez (la clave de antes sigue entera).
+const PASANDO: &str = ".pasando";
+
+/// Versión 0.4.3: al abrir BuildDesk, cada clave de las de antes (alcance de usuario) que esta cuenta de Windows puede
+/// abrir se cifra otra vez con el alcance de la máquina, sin pedir nada. También su copia `.anterior`. Por cada una:
+/// se escribe aparte, se fuerza al disco, se comprueba que se abre y da lo mismo, y solo entonces reemplaza a la de
+/// antes (si algo falla, la de antes queda como estaba: nunca se pierde). Las que no se abren aquí (de la otra cuenta
+/// de Windows, o dañadas) no se tocan.
+pub fn pasar_a_maquina(carpeta: &Carpeta) -> Paso {
+    let mut paso = Paso::default();
+    let Ok(entradas) = fs::read_dir(carpeta.claves()) else {
+        return paso;
+    };
+    let mut archivos: Vec<PathBuf> = entradas.flatten().map(|e| e.path()).collect();
+    archivos.sort();
+    for ruta in archivos {
+        let nombre = ruta
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if nombre.ends_with(PASANDO) {
+            let _ = fs::remove_file(&ruta);
+            continue;
+        }
+        let (clave, principal) = match (
+            nombre.strip_suffix(".bin"),
+            nombre.strip_suffix(".bin.anterior"),
+        ) {
+            (Some(c), _) => (c.to_string(), true),
+            (None, Some(c)) => (c.to_string(), false),
+            _ => continue,
+        };
+        match pasar_una(&ruta) {
+            Ok(true) if principal => paso.pasadas.push(clave),
+            Ok(_) => {}
+            Err(Error::ClaveAjena(_)) if principal => paso.de_otra_cuenta.push(clave),
+            Err(e) => tracing::warn!("La clave {clave} no se pudo pasar a todas las cuentas: {e}"),
+        }
+    }
+    paso
+}
+
+/// Pasa un archivo a la forma de máquina. `Ok(false)` si ya lo estaba.
+fn pasar_una(ruta: &Path) -> Resultado<bool> {
+    let antes = fs::read(ruta).map_err(archivo(ruta))?;
+    if !es_de_usuario(&antes) {
+        return Ok(false);
+    }
+    let claro = descifrar(&antes)?;
+    let nuevo = cifrar(&claro)?;
+    let mut aparte = ruta.as_os_str().to_owned();
+    aparte.push(PASANDO);
+    let aparte = PathBuf::from(aparte);
+    let escribir = || -> Resultado<()> {
+        let mut f = fs::File::create(&aparte).map_err(archivo(&aparte))?;
+        f.write_all(&nuevo).map_err(archivo(&aparte))?;
+        f.sync_all().map_err(archivo(&aparte))?;
+        drop(f);
+        // Antes de reemplazar: lo escrito se abre y da lo mismo.
+        let escrito = fs::read(&aparte).map_err(archivo(&aparte))?;
+        if es_de_usuario(&escrito) || descifrar(&escrito)? != claro {
+            return Err(Error::Dpapi(
+                "la clave pasada no dio lo mismo al abrirla".into(),
+            ));
+        }
+        fs::rename(&aparte, ruta).map_err(archivo(ruta))
+    };
+    escribir().inspect_err(|_| {
+        let _ = fs::remove_file(&aparte);
+    })?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -223,6 +335,90 @@ mod pruebas {
                 .with_extension("bin.nuevo")
                 .exists()
         );
+    }
+
+    /// 0.4.3: lo nuevo se guarda con el alcance de la máquina (cualquier cuenta de Windows de este PC lo abre).
+    #[test]
+    fn lo_nuevo_es_de_maquina() {
+        let cifrado = cifrar(SECRETO.as_bytes()).unwrap();
+        assert!(cifrado.starts_with(MAQUINA) && !es_de_usuario(&cifrado));
+        assert_eq!(descifrar(&cifrado).unwrap(), SECRETO.as_bytes());
+        // Sin la entropía de BuildDesk no se abre (otro programa no la lee por casualidad).
+        let mut salida = CRYPT_INTEGER_BLOB::default();
+        let entrada = blob(&cifrado[MAQUINA.len()..]);
+        // SAFETY: igual que en `descifrar`.
+        let sin_entropia = unsafe {
+            CryptUnprotectData(
+                &entrada,
+                None,
+                None,
+                None,
+                None,
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut salida,
+            )
+        };
+        assert!(sin_entropia.is_err());
+    }
+
+    /// 0.4.3: las de antes (de una cuenta de Windows) se leen y se pasan a la máquina sin cambiar su valor, también
+    /// la copia `.anterior`; pasar otra vez no hace nada.
+    #[test]
+    fn las_de_antes_se_leen_y_se_pasan_a_la_maquina() {
+        let tmp = ::pruebas::carpeta();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let nombre = "correo-viejo@ejemplo.invalid";
+        let principal = ruta(&carpeta, nombre).unwrap();
+        let copia = anterior(&principal);
+        fs::write(&principal, proteger(SECRETO.as_bytes(), false).unwrap()).unwrap();
+        fs::write(&copia, proteger(b"la-de-antes", false).unwrap()).unwrap();
+        assert!(es_de_usuario(&fs::read(&principal).unwrap()));
+        assert_eq!(
+            leer(&carpeta, nombre).unwrap(),
+            SECRETO,
+            "se lee antes de pasarla"
+        );
+
+        let paso = pasar_a_maquina(&carpeta);
+        assert_eq!(paso.pasadas, [nombre]);
+        assert!(paso.de_otra_cuenta.is_empty());
+        for r in [&principal, &copia] {
+            assert!(!es_de_usuario(&fs::read(r).unwrap()), "{}", r.display());
+        }
+        assert_eq!(leer(&carpeta, nombre).unwrap(), SECRETO);
+        assert_eq!(
+            descifrar(&fs::read(&copia).unwrap()).unwrap(),
+            b"la-de-antes"
+        );
+        assert_eq!(pasar_a_maquina(&carpeta), Paso::default(), "una sola vez");
+        assert_eq!(
+            fs::read_dir(carpeta.claves()).unwrap().count(),
+            2,
+            "sin restos"
+        );
+    }
+
+    /// 0.4.3: una clave que no se abre aquí (dañada, o de la otra cuenta de Windows) no se toca, y lo que quedó a
+    /// medio pasar de una vez anterior se borra (la de antes sigue entera).
+    #[test]
+    fn la_que_no_se_abre_no_se_toca() {
+        let tmp = ::pruebas::carpeta();
+        let carpeta = Carpeta::en(tmp.path()).unwrap();
+        let danada = ruta(&carpeta, "danada").unwrap();
+        fs::write(&danada, b"basura").unwrap();
+        let buena = ruta(&carpeta, "buena").unwrap();
+        fs::write(&buena, proteger(b"x", false).unwrap()).unwrap();
+        let mut resto = buena.as_os_str().to_owned();
+        resto.push(PASANDO);
+        fs::write(&resto, b"a medias").unwrap();
+        let paso = pasar_a_maquina(&carpeta);
+        assert_eq!(paso.pasadas, ["buena"]);
+        assert_eq!(fs::read(&danada).unwrap(), b"basura");
+        assert!(!std::path::Path::new(&resto).exists());
+        assert_eq!(leer(&carpeta, "buena").unwrap(), "x");
+        // Sin carpeta de claves no pasa nada.
+        fs::remove_dir_all(carpeta.claves()).unwrap();
+        assert_eq!(pasar_a_maquina(&carpeta), Paso::default());
     }
 
     #[test]

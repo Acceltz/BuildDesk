@@ -79,6 +79,22 @@ pub fn poner_avisos(e: Pedido<'_>, whatsapp: String, correo: String) -> R<()> {
     datos::avisos::poner_niveles(e.datos()?, &whatsapp, &correo)
 }
 
+/// 0.4.3: cómo está el interruptor «Avisos de Windows».
+#[tauri::command(rename_all = "snake_case")]
+pub fn avisos_windows(e: Pedido<'_>) -> R<datos::avisos::AvisosWindows> {
+    Ok(datos::avisos::avisos_windows(e.datos()?))
+}
+
+/// 0.4.3: el interruptor «Avisos de Windows» y «Silenciar por…» (`por`: «hora», «manana» o «siempre»).
+#[tauri::command(rename_all = "snake_case")]
+pub fn poner_avisos_windows(
+    e: Pedido<'_>,
+    prendidos: bool,
+    por: Option<String>,
+) -> R<datos::avisos::AvisosWindows> {
+    datos::avisos::poner_avisos_windows(e.datos()?, prendidos, por.as_deref())
+}
+
 /// «Probar un aviso»: devuelve si llevaba una foto de perfil.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn probar_aviso(app: AppHandle, e: Pedido<'_>) -> R<bool> {

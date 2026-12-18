@@ -15,7 +15,8 @@
 //! y cada aviso vence solo a las 24 horas.
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
 
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
@@ -38,9 +39,23 @@ const POWERSHELL: &str = tablero::avisos::POWERSHELL;
 /// Los avisos en pantalla: se guardan para que al tocarlos todavía llegue el clic (los últimos 20).
 static VIVOS: Mutex<VecDeque<ToastNotification>> = Mutex::new(VecDeque::new());
 
-/// Registra el nombre de la app para sus avisos (una vez al abrir; si falla, se usa el de PowerShell).
-pub fn preparar() {
+/// 0.4.3: el config.toml de donde se lee el interruptor «Avisos de Windows» antes de cada aviso.
+static CONFIG: OnceLock<PathBuf> = OnceLock::new();
+
+/// Registra el nombre de la app para sus avisos (una vez al abrir; si falla, se usa el de PowerShell). 0.4.3: y
+/// dónde está config.toml, para el interruptor.
+pub fn preparar(config: PathBuf) {
+    let _ = CONFIG.set(config);
     let _ = registrar(HKEY_CURRENT_USER);
+}
+
+/// 0.4.3: ¿apagó el usuario los avisos de Windows (Sistema › Avisos, «Avisos de Windows» o «Silenciar por…»)? Se lee
+/// config.toml cada vez (se cambia sin reabrir BuildDesk). Si no se puede leer, se avisa como siempre.
+fn apagados() -> bool {
+    CONFIG
+        .get()
+        .and_then(|r| nucleo::config::Config::cargar(r).ok())
+        .is_some_and(|c| c.avisos.apagados_a(chrono::Local::now().naive_local()))
 }
 
 /// Deja en `raiz` (el registro del usuario; en las pruebas, uno de mentira en un archivo) el nombre de la app para
@@ -120,6 +135,11 @@ pub fn mostrar_con(
     etiqueta: Option<(&str, &str)>,
     al_tocar: impl Fn() + Send + Sync + 'static,
 ) -> windows::core::Result<()> {
+    // 0.4.3: el interruptor «Avisos de Windows». Todo aviso de Windows de BuildDesk pasa por aquí
+    // (`ningun_aviso_sale_por_fuera`): apagado, no sale ninguno (WhatsApp, correo, borradores de Claude, la prueba…).
+    if apagados() {
+        return Ok(());
+    }
     // 0.4.2 clave (paso 4.8): mientras falta la clave, ningún aviso dice el chat, quién ni qué (todos pasan por aquí).
     let (titulo, texto, foto) = crate::clave::aviso(!crate::clave::abierta(), titulo, texto, foto);
     let contenido = XmlDocument::new()?;
@@ -163,6 +183,64 @@ fn vence(ahora: std::time::SystemTime) -> windows::Foundation::DateTime {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    /// 0.4.3: ningún aviso de Windows sale por fuera de `mostrar_con`, y `mostrar_con` mira el interruptor antes de
+    /// armar nada. Si alguien muestra un aviso por otro camino (otra llamada a Windows o un complemento de Tauri),
+    /// esta prueba falla.
+    #[test]
+    fn ningun_aviso_sale_por_fuera() {
+        fn recorrer(dir: &std::path::Path, v: &mut Vec<(PathBuf, String)>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    if p.file_name().is_some_and(|n| n != "target") {
+                        recorrer(&p, v);
+                    }
+                } else if p
+                    .extension()
+                    .is_some_and(|x| x == "rs" || x == "toml" || x == "js")
+                {
+                    v.push((p.clone(), std::fs::read_to_string(&p).unwrap_or_default()));
+                }
+            }
+        }
+        let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut archivos = Vec::new();
+        for d in ["apps", "crates"] {
+            recorrer(&raiz.join(d), &mut archivos);
+        }
+        assert!(archivos.len() > 50, "no encontró el código");
+        let llamadas = [
+            "CreateToastNotification",
+            // Sin un «notifier» no se puede mostrar nada (quitar avisos con `History`, en tablero::avisos, sí vale).
+            "CreateToastNotifier",
+            "tauri-plugin-notification",
+            "tauri_plugin_notification",
+            "BurntToast",
+        ];
+        let propio = std::path::Path::new(file!())
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        for (ruta, texto) in &archivos {
+            let es_este = ruta.ends_with(std::path::Path::new("src").join(&propio))
+                && ruta.to_string_lossy().contains("escritorio");
+            for l in llamadas {
+                assert!(
+                    es_este || !texto.contains(l),
+                    "{} muestra avisos por fuera de avisos::mostrar_con ({l})",
+                    ruta.display()
+                );
+            }
+        }
+        let este = include_str!("avisos.rs");
+        let cuerpo = &este[este.find("pub fn mostrar_con(").unwrap()..];
+        let interruptor = cuerpo.find("if apagados()").unwrap();
+        assert!(interruptor < cuerpo.find("CreateToastNotification").unwrap());
+        let fuera = &este[..este.find("pub fn mostrar_con(").unwrap()];
+        assert!(!fuera.contains("CreateToastNotification") && !fuera.contains(".Show("));
+    }
 
     #[test]
     fn los_avisos_vencen_en_un_dia() {

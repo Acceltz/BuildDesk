@@ -31,7 +31,13 @@ pub const BLOQUEADO: &str = "Bloqueado";
 
 /// Los únicos comandos que funcionan sin la clave: saber si hay clave, escribirla y recuperarla con Windows. Ninguno
 /// da ni cambia datos.
-pub const SIN_CLAVE: &[&str] = &["clave_estado", "clave_abrir", "clave_con_windows"];
+pub const SIN_CLAVE: &[&str] = &[
+    "clave_estado",
+    "clave_abrir",
+    "clave_con_windows",
+    // 0.4.3: «Intentar de nuevo» cuando BuildDesk está abierto en la otra cuenta de Windows (todavía no hay datos).
+    "reintentar_abrir",
+];
 
 /// El aviso de Windows mientras falta la clave: ni el chat, ni quién escribió, ni el texto.
 pub const AVISO_BLOQUEADO: (&str, &str) = ("BuildDesk", "Llegó algo nuevo");
@@ -218,6 +224,8 @@ pub struct Estado {
     pub espera: u64,
     /// Mostrar una vez «Ponga una clave para abrir BuildDesk».
     pub preguntar: bool,
+    /// 0.4.3: BuildDesk está abierto en esta otra cuenta de Windows (se espera «Intentar de nuevo»).
+    pub otra_cuenta: Option<String>,
 }
 
 impl Estado {
@@ -229,6 +237,15 @@ impl Estado {
             abierta: false,
             espera: 0,
             preguntar: false,
+            otra_cuenta: None,
+        }
+    }
+
+    /// 0.4.3: abierto en la otra cuenta de Windows.
+    pub fn en_otra_cuenta(cuenta: String) -> Estado {
+        Estado {
+            otra_cuenta: Some(cuenta),
+            ..Estado::sin_datos(false, None)
         }
     }
 }
@@ -248,6 +265,7 @@ async fn estado_a(d: &Datos, abierta: bool, ahora: DateTime<Utc>) -> R<Estado> {
         abierta,
         espera: segundos(falta(f.fallidos, f.ultimo_fallo.as_deref(), ahora)),
         preguntar: abierta && !hay_clave && !f.preguntada,
+        otra_cuenta: None,
     })
 }
 
@@ -618,9 +636,15 @@ mod pruebas {
         sin_clave.sort_unstable();
         assert_eq!(
             sin_clave,
-            ["clave_abrir", "clave_con_windows", "clave_estado"]
+            [
+                "clave_abrir",
+                "clave_con_windows",
+                "clave_estado",
+                "reintentar_abrir"
+            ]
         );
-        // Y los tres viven en comandos_clave.rs (ninguno da ni cambia otros datos).
+        // Y los cuatro viven en comandos_clave.rs (ninguno da ni cambia otros datos; 0.4.3: «Intentar de nuevo» solo
+        // vuelve a intentar abrir la carpeta).
         for c in SIN_CLAVE {
             assert!(
                 include_str!("comandos_clave.rs").contains(&format!("pub async fn {c}(")),

@@ -141,6 +141,8 @@ const QUE_AUDITORIA = {
   clave_quitada: "Quitó la clave para abrir BuildDesk",
   clave_windows: "Confirmó con Windows para poner otra clave",
   clave_espera: "Cinco intentos con la clave equivocada: BuildDesk hizo esperar",
+  // 0.4.3
+  clave_para_todas: "Una clave guardada ahora sirve en todas las cuentas de Windows del PC",
 };
 const QUIEN_AUDITORIA = { usuario: "Usted", claude: "Claude", servicio: "BuildDesk", tablero: "BuildDesk", correo: "Correo", whatsapp: "WhatsApp" };
 const VISTAS_AUDITORIA = [

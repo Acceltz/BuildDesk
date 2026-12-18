@@ -23,7 +23,9 @@ programa\datos\
                               y avisos (sin claves)
   tablero.db                  base SQLite de toda la app (+ tablero.db-wal y -shm)
   servicio.candado            impide dos servicios a la vez
-  claves\                     claves cifradas con DPAPI de Windows (correo-<cuenta>.bin; cable-adb.bin, paso 4.6d)
+  servicio.quien              quién lo tiene abierto: cuenta de Windows, hora y número de proceso (0.4.3)
+  claves\                     claves cifradas con DPAPI de Windows para cualquier cuenta del PC (0.4.3)
+                              (correo-<cuenta>.bin; cable-adb.bin, paso 4.6d)
   correo\<cuenta>\<AAAA-MM>\  correo original (.eml)           (paso 2)
   adjuntos\<cuenta>\<AAAA-MM>\                                 (paso 2)
   whatsapp\medios\<chat>\<AAAA-MM>\  fotos, audios y documentos de los chats (los de trabajo solos; los demás a pedido)
@@ -148,6 +150,27 @@ programa\builddesk-consola.exe exportar correo                    # o whatsapp, 
 
 Para probar sin tocar la carpeta real: `$env:TABLERO_DATOS = "<carpeta del repositorio>\local\prueba"` antes de esos
 comandos (siempre dentro de `local\`, que no se sube; nunca en la carpeta temporal de Windows).
+
+## Usar BuildDesk desde otra cuenta de Windows
+
+Desde la 0.4.3 las dos cuentas de Windows del PC usan el mismo BuildDesk (`programa\`) y los mismos datos
+(`programa\datos`), sin volver a conectar nada:
+
+- **Las claves** (correo, tokens de Microsoft, la llave del cable del celular) se guardan con DPAPI de **la máquina**
+  (pedido del usuario): cualquier cuenta de Windows de este PC las abre; en otro PC no (para eso está la copia
+  completa `.builddesk`). Las de antes, guardadas para una sola cuenta, se pasan solas la primera vez que se abre
+  BuildDesk en la cuenta donde se agregaron (queda en Sistema › Registro). Mientras tanto Sistema › Cuentas dice en
+  ese correo: «Abra BuildDesk una vez en la cuenta de Windows donde agregó este correo, para que sirva en todas».
+- **Uno a la vez:** si está abierto en la otra cuenta, BuildDesk dice «BuildDesk ya está abierto en la cuenta de
+  Windows "X". Ciérrelo allá y vuelva a intentar», con «Intentar de nuevo». Si ya está abierto en esta misma cuenta,
+  trae esa ventana al frente.
+- **El acceso directo:** `instalar.cmd` lo deja en el escritorio de todas las cuentas (`C:\Users\Public\Desktop`) si
+  Windows lo deja sin ser administrador; si no, solo en el de la cuenta que instala y lo dice. En la otra cuenta se
+  puede abrir `programa\BuildDesk.exe` directo, o copiar allá el acceso directo.
+- **La clave para abrir** es la misma en las dos cuentas (está en la base). «¿Olvidó la clave? Confirmar con
+  Windows» pide la confirmación de la cuenta de Windows que está abierta en ese momento.
+- **Archivos:** todo lo de `datos\` hereda los permisos de la carpeta («Usuarios autentificados: Modificar»): ninguno
+  se crea solo para su dueño, así que las dos cuentas leen y escriben todo.
 
 ## Si algo falla
 

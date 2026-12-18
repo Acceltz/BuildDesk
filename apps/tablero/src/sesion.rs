@@ -54,6 +54,10 @@ pub async fn abrir(carpeta: Carpeta, quien: &str) -> Result<Escritor> {
     let candado = match carpeta.bloquear_servicio() {
         Ok(c) => c,
         Err(e @ nucleo::Error::ServicioYaCorriendo(_)) if quien != "servicio" => {
+            // 0.4.3: si lo tiene abierto otra cuenta de Windows, se dice cuál.
+            if let Some(otra) = carpeta.dueno_del_servicio().filter(|d| d.es_otra_cuenta()) {
+                return Err(anyhow::Error::new(e).context(en_otra_cuenta(&otra.cuenta)));
+            }
             return Err(anyhow::Error::new(e).context(
                 "cierre la app de BuildDesk (o el servicio, con Ctrl+C en su ventana) y vuelva a intentar",
             ));
@@ -72,6 +76,7 @@ pub async fn abrir(carpeta: Carpeta, quien: &str) -> Result<Escritor> {
         .await
         .context("al abrir tablero.db")?;
     base::asegurar_organizacion(&pool, &config.organizacion).await?;
+    pasar_claves(&carpeta, &pool, &config.organizacion.id).await;
     let hoy = Local::now().date_naive();
     dias_habiles::guardar_festivos(
         &pool,
@@ -86,6 +91,38 @@ pub async fn abrir(carpeta: Carpeta, quien: &str) -> Result<Escritor> {
         _candado: candado,
     })
 }
+
+/// Versión 0.4.3: lo que se dice si BuildDesk está abierto en otra cuenta de Windows (solo uno a la vez).
+pub fn en_otra_cuenta(cuenta: &str) -> String {
+    format!(
+        "BuildDesk ya está abierto en la cuenta de Windows «{cuenta}». Ciérrelo allá y vuelva a intentar."
+    )
+}
+
+/// Versión 0.4.3: las claves de antes que esta cuenta de Windows abre pasan a servir en todas las cuentas del PC
+/// ([`nucleo::claves::pasar_a_maquina`]), sin pedir nada. Cada una queda en el Registro (el nombre, nunca su valor).
+#[cfg(windows)]
+async fn pasar_claves(carpeta: &Carpeta, pool: &SqlitePool, org: &str) {
+    let paso = nucleo::claves::pasar_a_maquina(carpeta);
+    for nombre in &paso.pasadas {
+        tracing::info!("La clave {nombre} ahora sirve en todas las cuentas de Windows de este PC");
+        let detalle = format!("{nombre}: ahora sirve en todas las cuentas de Windows de este PC");
+        if let Err(e) =
+            base::auditar(pool, org, "servicio", "clave_para_todas", Some(&detalle)).await
+        {
+            tracing::warn!("No se pudo anotar en el Registro que se pasó la clave {nombre}: {e}");
+        }
+    }
+    if !paso.de_otra_cuenta.is_empty() {
+        tracing::warn!(
+            "Claves guardadas desde otra cuenta de Windows (se pasan al abrir BuildDesk allá): {}",
+            paso.de_otra_cuenta.join(", ")
+        );
+    }
+}
+
+#[cfg(not(windows))]
+async fn pasar_claves(_carpeta: &Carpeta, _pool: &SqlitePool, _org: &str) {}
 
 /// Para el conector de Claude (`builddesk-consola mcp`): lee y solo escribe propuestas, así que corre con la app abierta
 /// (no toma el candado). No crea la carpeta: si falta, hay que abrir el Tablero una vez.
