@@ -93,23 +93,9 @@ pub fn numero_whatsapp(whatsapp: Option<&str>, telefonos: &str) -> Option<String
     }
 }
 
-/// Minúsculas y sin tildes, para comparar nombres.
-pub fn simple(t: &str) -> String {
-    t.to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'á' | 'à' | 'ä' => 'a',
-            'é' | 'è' | 'ë' => 'e',
-            'í' | 'ì' | 'ï' => 'i',
-            'ó' | 'ò' | 'ö' => 'o',
-            'ú' | 'ù' | 'ü' => 'u',
-            c => c,
-        })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
+/// Minúsculas, sin tildes y con los espacios juntos, para comparar nombres (la única forma, `nucleo::texto`; desde
+/// la 0.4.3 también «ñ» → «n»: «Muñoz» y «Munoz» se juntan).
+pub use nucleo::texto::simple;
 
 // ---------------------------------------------------------------- filas nuevas y juntar repetidas
 
@@ -426,11 +412,9 @@ pub fn numero_de_remitente(
 /// El teléfono de un chat o remitente de WhatsApp («573…@s.whatsapp.net», con o sin el número propio detrás); los
 /// identificadores internos («@lid») no son teléfonos.
 pub fn numero_de(jid: &str) -> Option<String> {
-    let jid = whatsapp::numeros::jid_de(jid);
-    if jid.ends_with("@lid") || jid.ends_with("@g.us") {
-        return None;
-    }
-    telefono(jid.split('@').next().unwrap_or_default()).filter(|t| t.len() >= 10)
+    whatsapp::numeros::telefono_de(jid)
+        .and_then(|t| telefono(&t))
+        .filter(|t| t.len() >= 10)
 }
 
 /// Quita las direcciones web de un texto (enlaces, «www.…», «algo.com/…»). Los correos se quedan.
@@ -650,7 +634,8 @@ pub fn campos_respuesta(modelo: &str, por_cosas: bool, columnas: &[String]) -> V
     .collect()
 }
 
-/// Lo de una lista que usan el conector y la fila de agentes.
+/// Una lista como está guardada: la usan el conector, la fila de agentes y la pantalla (0.4.3: la pantalla tenía su
+/// copia, `ListaFila`, con seis campos más).
 #[derive(Debug, Clone, FromRow)]
 pub struct Lista {
     pub id: String,
@@ -659,15 +644,24 @@ pub struct Lista {
     pub etiqueta_id: String,
     pub modelo: String,
     pub columnas: String,
+    pub caminos: String,
     pub quien_escribe: String,
     pub mensaje_base: String,
+    pub propuesta: Option<String>,
     pub revisada: Option<String>,
+    pub creada: String,
     pub por_cosas: bool,
+    pub sale_desde: Option<String>,
+    pub leer_pedido: Option<String>,
+    pub leer_resultado: Option<String>,
 }
 
 impl Lista {
     pub fn columnas(&self) -> Vec<String> {
         serde_json::from_str(&self.columnas).unwrap_or_default()
+    }
+    pub fn caminos(&self) -> Vec<String> {
+        serde_json::from_str(&self.caminos).unwrap_or_default()
     }
     pub fn campos_respuesta(&self) -> Vec<String> {
         campos_respuesta(&self.modelo, self.por_cosas, &self.columnas())
@@ -676,7 +670,8 @@ impl Lista {
 
 pub async fn lista(pool: &SqlitePool, org: &str, id: &str) -> Result<Option<Lista>> {
     Ok(sqlx::query_as(
-        "SELECT id, nombre, para_que, etiqueta_id, modelo, columnas, quien_escribe, mensaje_base, revisada, por_cosas
+        "SELECT id, nombre, para_que, etiqueta_id, modelo, columnas, caminos, quien_escribe, mensaje_base,
+                propuesta, revisada, creada, por_cosas, sale_desde, leer_pedido, leer_resultado
          FROM listas WHERE organizacion_id = ? AND id = ?",
     )
     .bind(org)

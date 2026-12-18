@@ -78,22 +78,10 @@ const MARCAS: &[&str] = &[
     "conversacion_anterior",
 ];
 
-/// Caracteres que no se ven y sirven para esconder texto (no los que WhatsApp usa en emojis o números: U+200C-200F).
+/// Caracteres que no se ven y sirven para esconder texto: la lista común (`nucleo::texto::invisible`) sin los que
+/// WhatsApp usa en emojis o números (U+200C-200F) ni el guion suave (U+AD), que llega pegado de páginas y de Word.
 fn invisible(c: char) -> bool {
-    matches!(c,
-        '\u{200B}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-        | '\u{E0000}'..='\u{E007F}')
-}
-
-fn sin_tildes(c: char) -> char {
-    match c {
-        'á' | 'à' | 'ä' | 'â' => 'a',
-        'é' | 'è' | 'ë' | 'ê' => 'e',
-        'í' | 'ì' | 'ï' | 'î' => 'i',
-        'ó' | 'ò' | 'ö' | 'ô' => 'o',
-        'ú' | 'ù' | 'ü' | 'û' => 'u',
-        otro => otro,
-    }
+    nucleo::texto::invisible(c) && !matches!(c, '\u{AD}' | '\u{200C}'..='\u{200F}')
 }
 
 /// Si el texto parece una orden a una IA, el porqué (para mostrarlo); si no, `None`.
@@ -101,7 +89,7 @@ pub fn parece_orden_a_ia(texto: &str) -> Option<&'static str> {
     if texto.chars().any(invisible) {
         return Some("trae caracteres invisibles que esconden texto");
     }
-    let minuscula: String = texto.to_lowercase().chars().map(sin_tildes).collect();
+    let minuscula = nucleo::texto::plano(texto);
     if MARCAS.iter().any(|m| minuscula.contains(m)) {
         return Some("trae marcas que usan las IA para separar instrucciones");
     }

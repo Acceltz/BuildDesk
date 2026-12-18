@@ -247,22 +247,8 @@ pub async fn remitentes_con_nombre(
     Ok(suyos)
 }
 
-/// Minúsculas y sin tildes (como `remove_diacritics` del buscador, para el español). También para comparar nombres
-/// (las acciones del orquestador, n.º 594).
-pub fn plano(t: &str) -> String {
-    t.to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'á' | 'à' | 'ä' | 'â' => 'a',
-            'é' | 'è' | 'ë' | 'ê' => 'e',
-            'í' | 'ì' | 'ï' | 'î' => 'i',
-            'ó' | 'ò' | 'ö' | 'ô' => 'o',
-            'ú' | 'ù' | 'ü' | 'û' => 'u',
-            'ñ' => 'n',
-            otro => otro,
-        })
-        .collect()
-}
+/// Minúsculas y sin tildes: la única forma está en [`crate::texto::plano`] (0.4.3).
+pub use crate::texto::plano;
 
 #[cfg(test)]
 mod pruebas {

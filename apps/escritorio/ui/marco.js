@@ -315,6 +315,7 @@ function seguirEnClaude() {
 // ------------------------------------------------------------------ la paleta (Ctrl K)
 
 const paleta = { items: [], sel: 0 };
+// Minúsculas y sin tildes («Muñoz» = «Munoz»): la única forma en la pantalla (la de Rust es nucleo::texto::plano).
 const sinAcentos = (t) => String(t || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 function armarPaleta() {

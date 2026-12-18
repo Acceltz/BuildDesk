@@ -1246,14 +1246,10 @@ pub fn argumentos(
     let mut i = base.into_iter();
     while let Some(x) = i.next() {
         match x.as_str() {
-            // N.º 465: sin WebFetch, y sin las carpetas donde el usuario deja escribir (el agente solo escribe en la
-            // suya).
+            // N.º 465: sin WebFetch (el agente solo escribe en su carpeta).
             "--tools" => {
                 i.next();
                 args.extend([x, programa::HERRAMIENTAS_AGENTE.into()]);
-            }
-            "--add-dir" => {
-                i.next();
             }
             "--settings" => {
                 i.next();

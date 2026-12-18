@@ -252,9 +252,6 @@ pub struct Claude {
     pub leer: bool,
     /// Dónde está Claude Code, si el usuario lo escogió con «Buscar Claude Code…» (paso 4.5d). Vacío: se busca solo.
     pub programa: String,
-    /// Carpetas donde Claude puede escribir, además de `datos\claude` (Sistema › Claude). Nunca las del
-    /// Tablero (el código, el programa ni los datos).
-    pub escribir: Vec<String>,
     /// Versión 3.7: el modelo de cada uso (`[claude.modelos]`, Sistema › Claude).
     pub modelos: Modelos,
 }
@@ -752,8 +749,6 @@ bajar_archivos = {bajar_archivos}
 leer = {claude_leer}
 # Dónde está Claude Code (claude.exe o claude.cmd). Vacío: BuildDesk lo busca en los lugares de siempre.
 programa = {claude_programa}
-# Carpetas donde Claude puede escribir (además de datos\claude), por ejemplo una de informes.
-escribir = {claude_escribir}
 
 [claude.modelos]
 # El modelo de cada uso: "opus", "sonnet", "haiku" o "" (el que tenga escogido Claude Code).
@@ -814,7 +809,6 @@ modo = {actualizar_modo}
             motor = self.whatsapp.motor,
             claude_leer = self.claude.leer,
             claude_programa = toml::Value::String(self.claude.programa.clone()),
-            claude_escribir = lista_toml(&self.claude.escribir),
             m_principal = toml::Value::String(self.claude.modelos.principal.clone()),
             m_agentes = toml::Value::String(self.claude.modelos.agentes.clone()),
             m_filtro = toml::Value::String(self.claude.modelos.vigilante_filtro.clone()),
@@ -1086,7 +1080,7 @@ mod pruebas {
     }
 
     /// Versión 0.3.9: una config de antes, con las dos líneas del conector viejo (ya borrado), se lee sin error; al
-    /// guardarla ninguna de las dos queda en el archivo.
+    /// guardarla ninguna de las dos queda en el archivo. Versión 0.4.3: igual con `[claude] escribir` (quitada).
     #[test]
     fn la_config_vieja_del_conector_se_lee_y_al_guardarla_ya_no_las_tiene() {
         let tmp = ::pruebas::carpeta();
@@ -1095,7 +1089,7 @@ mod pruebas {
             &ruta,
             "[organizacion]\nid = \"6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5\"\nnombre = \"Prueba\"\n\n[whatsapp]\n\
              carpeta_conector = 'C:\\Usuarios\\Prueba\\whatsapp-mcp\\whatsapp-bridge\\store'\n\
-             url_conector = \"http://127.0.0.1:8080/api\"\nmotor = true\n",
+             url_conector = \"http://127.0.0.1:8080/api\"\nmotor = true\n\n[claude]\nescribir = ['C:\\Informes']\n",
         )
         .unwrap();
         let config = Config::cargar(&ruta).unwrap();
@@ -1103,7 +1097,9 @@ mod pruebas {
         config.guardar(&ruta).unwrap();
         let texto = fs::read_to_string(&ruta).unwrap();
         assert!(
-            !texto.contains("carpeta_conector") && !texto.contains("url_conector"),
+            !texto.contains("carpeta_conector")
+                && !texto.contains("url_conector")
+                && !texto.contains("escribir"),
             "{texto}"
         );
         assert_eq!(Config::cargar(&ruta).unwrap(), config);

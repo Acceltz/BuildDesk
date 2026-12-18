@@ -1016,14 +1016,6 @@ pub fn ajustes_de_carpeta(programa: &Path, datos: &Path, config: &Config, fija: 
     if let Some(deja) = v["permissions"]["allow"].as_array_mut() {
         deja.retain(|x| x != suyo.as_str());
     }
-    let carpetas: Vec<String> = config
-        .claude
-        .escribir
-        .iter()
-        .filter_map(|c| carpeta_para_escribir(programa, datos, c).ok())
-        .map(|c| c.display().to_string())
-        .collect();
-    v["permissions"]["additionalDirectories"] = json!(carpetas);
     v["env"] = Value::Object(
         ENTORNO
             .iter()
@@ -1082,23 +1074,6 @@ pub fn fuera_de_buildesk(programa: &Path, datos: &Path, ruta: &Path) -> Result<(
         }
     }
     Ok(())
-}
-
-/// Revisa una carpeta que el usuario quiere dejar escribir a Claude: debe existir y no puede ser, contener ni estar
-/// dentro del código, del programa ni de los datos del Tablero. Devuelve la ruta completa.
-pub fn carpeta_para_escribir(programa: &Path, datos: &Path, carpeta: &str) -> Result<PathBuf> {
-    let ruta = std::fs::canonicalize(carpeta.trim())
-        .with_context(|| format!("No encontré la carpeta «{}».", carpeta.trim()))?;
-    if !ruta.is_dir() {
-        bail!("«{}» no es una carpeta.", carpeta.trim());
-    }
-    if fuera_de_buildesk(programa, datos, &ruta).is_err() {
-        bail!(
-            "Claude no puede escribir en «{}»: es o tiene adentro el programa, el código o los datos de BuildDesk.",
-            carpeta.trim()
-        );
-    }
-    Ok(a_la_vista(ruta))
 }
 
 /// Una ruta resuelta sin el «\\?\» que pone Windows: así la ve el usuario y así la entiende Claude. Versión 3.8
@@ -1658,12 +1633,7 @@ mod pruebas {
     #[test]
     fn la_carpeta_de_claude_lleva_las_mismas_prohibiciones_que_el_panel() {
         let (_tmp, programa, datos) = pc_falso();
-        let fuera = ::pruebas::carpeta();
-        let mut config = Config::de_fabrica();
-        config.claude.escribir = vec![
-            fuera.path().display().to_string(),
-            datos.display().to_string(),
-        ];
+        let config = Config::de_fabrica();
 
         let cot = Fija {
             clave: "etiqueta-cot",
@@ -1685,13 +1655,8 @@ mod pruebas {
         assert_eq!(carpeta["autoMemoryEnabled"], false);
         assert_eq!(carpeta["env"]["CLAUDE_CODE_DISABLE_CLAUDE_MDS"], "1");
         assert_eq!(carpeta["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1");
-        // Solo la carpeta autorizada de afuera, no la de datos.
-        let extra = lista(&carpeta, "additionalDirectories");
-        assert_eq!(extra.len(), 1);
-        assert_eq!(
-            std::fs::canonicalize(&extra[0]).unwrap(),
-            std::fs::canonicalize(fuera.path()).unwrap()
-        );
+        // 0.4.3: sin carpetas extra (`[claude] escribir` se quitó: ya escribe en todo el PC menos BuildDesk).
+        assert!(carpeta["permissions"].get("additionalDirectories").is_none());
         // Se escribe en datos\claude-fijas\etiqueta-cot\.claude\settings.json y es JSON válido igual al de arriba.
         escribir_ajustes_de_carpeta(&programa, &datos, &config, &cot).unwrap();
         let escrito: Value = serde_json::from_str(
@@ -1855,33 +1820,4 @@ mod pruebas {
         assert!(ENTORNO.contains(&("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")));
     }
 
-    #[test]
-    fn solo_se_deja_escribir_en_carpetas_fuera_del_tablero() {
-        let tmp = ::pruebas::carpeta();
-        let codigo = tmp.path().join("codigo");
-        let programa = codigo.join("programa");
-        let datos = programa.join("datos");
-        let afuera = tmp.path().join("Informes");
-        for d in [&datos.join("exportes"), &codigo.join("apps"), &afuera] {
-            std::fs::create_dir_all(d).unwrap();
-        }
-        std::fs::write(codigo.join("Cargo.toml"), "").unwrap();
-        let bien = carpeta_para_escribir(&programa, &datos, afuera.to_str().unwrap()).unwrap();
-        assert!(bien.ends_with("Informes"));
-        for mala in [
-            datos.join("exportes"),
-            datos.clone(),
-            programa.clone(),
-            codigo.join("apps"),
-            codigo.clone(),
-            tmp.path().to_path_buf(),
-            tmp.path().join("no-existe"),
-        ] {
-            assert!(
-                carpeta_para_escribir(&programa, &datos, mala.to_str().unwrap()).is_err(),
-                "{}",
-                mala.display()
-            );
-        }
-    }
 }

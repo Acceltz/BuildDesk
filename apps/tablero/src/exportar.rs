@@ -7,7 +7,7 @@
 
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result};
 use nucleo::carpeta::Carpeta;
@@ -274,18 +274,9 @@ fn linea<'a>(
 }
 
 /// Copia el archivo a la exportación (una copia, no un enlace: lo que se cambie allá no toca el original). Solo
-/// rutas que se quedan dentro de la carpeta de datos.
-/// La ruta de un archivo de la base, dentro de la carpeta de datos: solo si no se sale de ella (nada de «..», de
-/// letras de disco ni de rutas completas). La usan el exportar y el PDF de un chat (paso 4.7a).
-pub(crate) fn dentro_de(raiz: &Path, ruta: &str) -> Option<PathBuf> {
-    let ruta = Path::new(ruta);
-    ruta.components()
-        .all(|c| matches!(c, Component::Normal(_)))
-        .then(|| raiz.join(ruta))
-}
-
+/// rutas que se quedan dentro de la carpeta de datos (`nucleo::carpeta::dentro`).
 fn llevar(raiz: &Path, archivos: &Path, ruta: &str) -> std::io::Result<()> {
-    let Some(origen) = dentro_de(raiz, ruta) else {
+    let Some(origen) = nucleo::carpeta::dentro(raiz, ruta) else {
         return Err(std::io::Error::other("ruta fuera de la carpeta de datos"));
     };
     let copia = archivos.join(ruta);
@@ -366,13 +357,8 @@ mod pruebas {
         fs::write(datos.join("correo/a.eml"), "hola").unwrap();
         let destino = tmp.path().join("exp");
         assert!(llevar(&datos, &destino, "../secreto.txt").is_err());
-        // La misma guarda la usa el PDF de un chat.
-        assert!(dentro_de(&datos, "correo/../../secreto.txt").is_none());
-        assert!(dentro_de(&datos, "C:/secreto.txt").is_none());
-        assert_eq!(
-            dentro_de(&datos, "correo/a.eml"),
-            Some(datos.join("correo/a.eml"))
-        );
+        // Lo que se sale de la carpeta no se lleva (la revisión es `nucleo::carpeta::dentro`, con su prueba).
+        assert!(llevar(&datos, &destino, "correo/../../secreto.txt").is_err());
         assert!(llevar(&datos, &destino, "correo/no-esta.eml").is_err());
         llevar(&datos, &destino, "correo/a.eml").unwrap();
         assert_eq!(

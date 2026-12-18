@@ -30,7 +30,7 @@ mod vigilancia;
 pub mod vigilante;
 pub use nota::{Nota, nota, poner_nota};
 pub use programa::{
-    Programa, buscar as buscar_programa, carpeta_para_escribir, desde_archivo, version,
+    Programa, buscar as buscar_programa, desde_archivo, version,
 };
 pub use vigilancia::{
     Alerta, alertas_chat, no_confiable, nombre_seguro, parece_orden_a_ia, revisar_alertas,
@@ -162,13 +162,6 @@ fn argumentos_charla(
     ]
     .map(String::from)
     .into();
-    // Donde más puede escribir: las carpetas que el usuario autorizó (y siguen siendo válidas).
-    for carpeta in &config.claude.escribir {
-        match programa::carpeta_para_escribir(programa, datos, carpeta) {
-            Ok(r) => a.extend(["--add-dir".into(), r.display().to_string()]),
-            Err(e) => error!("Carpeta para Claude no válida, se deja fuera: {e:#}"),
-        }
-    }
     a.extend(["--mcp-config".into(), mcp.to_string()]);
     a.extend([
         "--settings".into(),
@@ -1467,16 +1460,11 @@ mod pruebas {
         }
         let tablero = codigo.join("programa").join("builddesk-consola.exe");
         let datos = codigo.join("programa").join("datos");
-        let fuera = ::pruebas::carpeta();
-        let informes = fuera.path().join("Informes");
-        std::fs::create_dir_all(&informes).unwrap();
-        let mut config = Config::de_fabrica();
-        // Una carpeta que el usuario autorizó, y una que no vale (los datos del Tablero): solo pasa la primera.
-        config.claude.escribir = vec![informes.display().to_string(), datos.display().to_string()];
+        let config = Config::de_fabrica();
         let a = argumentos_charla(&tablero, &datos, &config, "sis", None, "id-1", None);
-        // Lo fijo, y después las carpetas autorizadas (--add-dir) antes del conector.
-        let n = a.iter().position(|x| x == "--add-dir").unwrap();
-        assert_eq!(a[n + 2], "--mcp-config");
+        // Lo fijo y después el conector (0.4.3: sin `--add-dir`, `[claude] escribir` se quitó).
+        let n = a.iter().position(|x| x == "--mcp-config").unwrap();
+        assert!(!a.iter().any(|x| x == "--add-dir"));
         assert_eq!(
             a[..n],
             [
@@ -1505,17 +1493,6 @@ mod pruebas {
             );
         }
         assert!(!a.iter().any(|x| x == "--allowedTools"));
-        let carpetas: Vec<&String> = a
-            .iter()
-            .enumerate()
-            .filter(|(_, x)| *x == "--add-dir")
-            .map(|(i, _)| &a[i + 1])
-            .collect();
-        assert_eq!(carpetas.len(), 1, "{carpetas:?}");
-        assert_eq!(
-            std::fs::canonicalize(carpetas[0]).unwrap(),
-            std::fs::canonicalize(&informes).unwrap()
-        );
         let mcp: Value = serde_json::from_str(valor(&a, "--mcp-config")).unwrap();
         // Versión 3.2: el conector se llama «builddesk» (ya no «tablero») y corre builddesk-consola.exe.
         assert_eq!(mcp["mcpServers"].as_object().unwrap().len(), 1);

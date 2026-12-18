@@ -238,16 +238,50 @@ pub fn marcar_de_internet(ruta: &Path) -> bool {
     }
 }
 
-/// Caracteres invisibles de formato (categoría Cf de Unicode): los de dirección (RLO, U+202E) hacen que
-/// «factura\u{202E}fdp.exe» se vea como «factura exe.pdf»; los demás (U+200B, U+FEFF…) esconden letras. Es la única
-/// lista para nombres de archivo (versión 3.6, hallazgo 9: la de los adjuntos usa esta).
-pub fn invisible(c: char) -> bool {
-    matches!(c,
-        '\u{AD}' | '\u{600}'..='\u{605}' | '\u{61C}' | '\u{6DD}' | '\u{70F}' | '\u{890}'..='\u{891}'
-        | '\u{8E2}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
-        | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}'
-        | '\u{110BD}' | '\u{110CD}' | '\u{13430}'..='\u{1343F}' | '\u{1BCA0}'..='\u{1BCA3}'
-        | '\u{1D173}'..='\u{1D17A}' | '\u{E0001}' | '\u{E0020}'..='\u{E007F}')
+/// Caracteres invisibles de formato: la lista es una sola, en [`crate::texto::invisible`] (0.4.3). Los nombres de
+/// archivo y los de los adjuntos la usan desde aquí (versión 3.6, hallazgo 9).
+pub use crate::texto::invisible;
+
+/// Una ruta relativa guardada en la base (un adjunto, un `.eml`, un archivo de un chat), dentro de `raiz`: la carpeta
+/// de datos que se esté usando ([`Carpeta::raiz`], esté donde esté) o la copia en otro disco. Solo si no está vacía
+/// y no se sale de ella: nada de «..», letras de disco ni rutas completas. La única revisión de este tipo (0.4.3:
+/// antes había cinco y dos dejaban pasar la ruta vacía, que es la carpeta entera).
+pub fn dentro(raiz: &Path, ruta: &str) -> Option<PathBuf> {
+    let relativa = Path::new(ruta);
+    (!ruta.trim().is_empty()
+        && relativa
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_))))
+    .then(|| raiz.join(relativa))
+}
+
+#[cfg(test)]
+mod pruebas_dentro {
+    use super::dentro;
+    use std::path::Path;
+
+    #[test]
+    fn solo_rutas_relativas_que_no_se_salen_ni_vacias() {
+        let raiz = Path::new("D:/BuildDesk/datos");
+        assert_eq!(
+            dentro(raiz, "correo/a@b.example/2026-12/x.eml"),
+            Some(raiz.join("correo/a@b.example/2026-12/x.eml"))
+        );
+        for mala in [
+            "",
+            "   ",
+            ".",
+            "../fuera.txt",
+            "correo/../../fuera.txt",
+            "a\\..\\fuera.txt",
+            "C:/Windows/x",
+            "C:x",
+            "/x",
+            "\\\\servidor\\c\\x",
+        ] {
+            assert_eq!(dentro(raiz, mala), None, "«{mala}»");
+        }
+    }
 }
 
 /// Nombre de archivo seguro en Windows: sin caracteres prohibidos ni invisibles, sin nombres reservados,

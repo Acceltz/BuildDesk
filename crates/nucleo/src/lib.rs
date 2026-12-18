@@ -13,6 +13,7 @@
 //! - [`busqueda`]: buscador de texto en todos los correos y mensajes.
 //! - [`personas`]: fichas que juntan el correo y el WhatsApp de alguien; el equipo y sus correos a cargo.
 //! - [`propuestos`]: chats propuestos como de trabajo por reglas fijas, sin IA (paso 4.5c).
+//! - [`texto`]: comparar sin tildes y los caracteres invisibles (una sola forma, 0.4.3).
 
 pub mod base;
 pub mod busqueda;
@@ -28,6 +29,7 @@ pub mod personas;
 pub mod propuestos;
 pub mod registro;
 pub mod respaldo;
+pub mod texto;
 
 use std::path::PathBuf;
 

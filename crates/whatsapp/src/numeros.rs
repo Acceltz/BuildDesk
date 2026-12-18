@@ -16,6 +16,33 @@ pub fn jid_de(chat: &str) -> &str {
     chat.split_once('/').map_or(chat, |(jid, _)| jid)
 }
 
+/// El teléfono (solo dígitos) del chat o remitente de una persona: «573…@s.whatsapp.net», con o sin el número propio
+/// detrás («/573…») o el aparato («573…:12@…»), o los dígitos solos. Los grupos, los identificadores internos
+/// («@lid») y lo importado sin número no son teléfonos. La única regla (0.4.3: había tres).
+pub fn telefono_de(jid: &str) -> Option<String> {
+    let jid = jid_de(jid.trim());
+    let usuario = match jid.split_once('@') {
+        Some((usuario, "s.whatsapp.net" | "c.us")) => usuario,
+        Some(_) => return None,
+        None => jid,
+    };
+    let usuario = usuario.split_once(':').map_or(usuario, |(u, _)| u);
+    (!usuario.is_empty() && usuario.chars().all(|c| c.is_ascii_digit())).then(|| usuario.to_string())
+}
+
+#[cfg(test)]
+#[test]
+fn el_telefono_sale_igual_de_cualquier_forma_del_chat() {
+    let t = |j| telefono_de(j);
+    assert_eq!(t("573000000001@s.whatsapp.net").as_deref(), Some("573000000001"));
+    assert_eq!(t("573000000001@s.whatsapp.net/573000000009").as_deref(), Some("573000000001"));
+    assert_eq!(t("573000000001:12@s.whatsapp.net").as_deref(), Some("573000000001"));
+    assert_eq!(t("573000000001").as_deref(), Some("573000000001"));
+    for no in ["100000000000001@lid", "120000000000000001@g.us", "importado:abc", "", "@s.whatsapp.net"] {
+        assert_eq!(t(no), None, "«{no}»");
+    }
+}
+
 /// Los números propios (teléfonos, solo dígitos) que están en un chat.
 pub async fn de_chat(pool: &SqlitePool, org: &str, chat: &str) -> Resultado<Vec<String>> {
     Ok(sqlx::query_scalar(

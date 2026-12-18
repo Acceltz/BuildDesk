@@ -339,9 +339,6 @@ pub(crate) fn argumentos_borrador(
     let mut i = todo.into_iter();
     while let Some(x) = i.next() {
         match x.as_str() {
-            "--add-dir" => {
-                i.next();
-            }
             "--tools" => {
                 i.next();
                 a.extend([x, HERRAMIENTAS_BORRADOR.into()]);
@@ -1329,10 +1326,7 @@ mod pruebas {
         let datos = tmp.path().join("programa").join("datos");
         std::fs::create_dir_all(&datos).unwrap();
         let tablero = tmp.path().join("programa").join("builddesk-consola.exe");
-        let fuera = tmp.path().join("Informes");
-        std::fs::create_dir_all(&fuera).unwrap();
-        let mut config = Config::de_fabrica();
-        config.claude.escribir = vec![fuera.display().to_string()];
+        let config = Config::de_fabrica();
         let b = Borrador {
             etiqueta: "a".into(),
             sesion: "00000000-0000-4000-8000-000000000007".into(),

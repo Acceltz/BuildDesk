@@ -257,16 +257,6 @@ fn minuto(f: NaiveDateTime) -> String {
     f.format("%Y-%m-%d %H:%M").to_string()
 }
 
-/// El número de un chat de una persona (sin el número propio que lleva detrás si hace falta).
-fn numero_del_chat(canal_id: &str) -> Option<String> {
-    let jid = numeros::jid_de(canal_id);
-    let (numero, servidor) = jid.split_once('@')?;
-    (servidor == "s.whatsapp.net"
-        && !numero.is_empty()
-        && numero.chars().all(|c| c.is_ascii_digit()))
-    .then(|| numero.to_string())
-}
-
 /// Lee el archivo y propone a qué chat va y quién es el usuario. No guarda nada.
 pub async fn revisar(d: &Destino<'_>, ruta: &Path, orden: Option<Orden>) -> Resultado<Vista> {
     let ruta = ruta.to_path_buf();
@@ -574,7 +564,7 @@ where
             ));
         }
     }
-    let contacto = (!es_grupo).then(|| numero_del_chat(&canal_id)).flatten();
+    let contacto = (!es_grupo).then(|| numeros::telefono_de(&canal_id)).flatten();
     let por_nombre = numeros_por_nombre(d, &chat_id).await?;
 
     // La clave de cada mensaje: minuto (hora del celular) + autor + texto + cuántos iguales van antes.
@@ -1090,12 +1080,6 @@ mod pruebas {
         assert!(!ruta_segura("C:/Windows/x.dll"));
         assert!(nombre_simple("IMG-1.jpg"));
         assert!(!nombre_simple("..") && !nombre_simple("a/b") && !nombre_simple("c:x"));
-        assert_eq!(
-            numero_del_chat("573000000001@s.whatsapp.net/573000000009").as_deref(),
-            Some("573000000001")
-        );
-        assert_eq!(numero_del_chat("120000000000000001@g.us"), None);
-        assert_eq!(numero_del_chat("importado:abc"), None);
         assert!(cabe(10, None));
         assert!(cabe(10, Some(MARGEN_DISCO + 10)));
         assert!(!cabe(10, Some(MARGEN_DISCO + 9)));

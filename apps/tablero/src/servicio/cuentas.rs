@@ -83,10 +83,6 @@ pub(super) async fn atender(
             chats.parar().await;
             motores.parar(Some(id), panel).await;
         }
-        Entera::TodoWhatsapp => {
-            chats.parar().await;
-            motores.parar(None, panel).await;
-        }
     }
     let r = borrar::hacer(
         &s.pool,

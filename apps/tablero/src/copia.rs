@@ -871,20 +871,6 @@ fn guardar_clave(_destino: &Carpeta, _nombre: &str, _texto: &str) -> Result<()> 
 /// Lo de config.toml que es de otro PC y aquí no está: se dice al abrir (el Tablero sigue sin eso).
 fn rutas_que_faltan(config: &Config) -> Vec<String> {
     let mut avisos = Vec::new();
-    let faltan: Vec<&str> = config
-        .claude
-        .escribir
-        .iter()
-        .map(String::as_str)
-        .filter(|c| !Path::new(c).is_dir())
-        .collect();
-    if !faltan.is_empty() {
-        avisos.push(format!(
-            "Estas carpetas donde Claude podía escribir no están en este PC y no se usan: {}. Cámbielas en \
-             Sistema › Claude.",
-            faltan.join(", ")
-        ));
-    }
     let copia = config.respaldo.copia_externa.trim();
     if !copia.is_empty()
         && !Path::new(copia).parent().is_some_and(Path::is_dir)

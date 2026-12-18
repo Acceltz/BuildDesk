@@ -56,12 +56,7 @@ const MAXIMO: i64 = 400;
 fn normalizar(t: &str) -> String {
     let mut s = String::new();
     for c in t.to_lowercase().chars() {
-        let c = match c {
-            'á' | 'à' | 'ä' => 'a',
-            'é' | 'è' | 'ë' => 'e',
-            'í' | 'ì' | 'ï' => 'i',
-            'ó' | 'ò' | 'ö' => 'o',
-            'ú' | 'ù' | 'ü' => 'u',
+        let c = match nucleo::texto::sin_tilde(c) {
             // Variantes de color de piel y de emoji: «👍🏽» es «👍».
             '\u{fe0f}' | '\u{200d}' | '\u{1f3fb}'..='\u{1f3ff}' => continue,
             c if c.is_whitespace() || (c.is_ascii_punctuation() && c != '?') => ' ',

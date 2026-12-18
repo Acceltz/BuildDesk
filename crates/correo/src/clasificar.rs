@@ -71,22 +71,8 @@ pub struct Clasificacion {
     pub estado: &'static str,
 }
 
-/// Minúsculas y sin tildes, para comparar palabras.
-pub fn plano(texto: &str) -> String {
-    texto
-        .to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'á' | 'à' | 'ä' => 'a',
-            'é' | 'è' | 'ë' => 'e',
-            'í' | 'ì' | 'ï' => 'i',
-            'ó' | 'ò' | 'ö' => 'o',
-            'ú' | 'ù' | 'ü' => 'u',
-            'ñ' => 'n',
-            otro => otro,
-        })
-        .collect()
-}
+/// Minúsculas y sin tildes, para comparar palabras (la única forma, `nucleo::texto`).
+pub use nucleo::texto::plano;
 
 /// ¿Aparece la palabra (o frase) al comienzo de una palabra del texto? «multa» no está en «consulta».
 fn contiene(texto_plano: &str, palabra: &str) -> bool {

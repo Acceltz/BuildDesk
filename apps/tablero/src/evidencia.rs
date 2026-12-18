@@ -358,7 +358,7 @@ fn documento(
         let ruta = f
             .ruta
             .as_deref()
-            .and_then(|r| crate::exportar::dentro_de(raiz, r));
+            .and_then(|r| nucleo::carpeta::dentro(raiz, r));
         let (bytes, actual) = match &ruta {
             Some(r) if f.tipo == "image" && fotos < MAX_FOTOS => match fs::read(r) {
                 Ok(b) => {

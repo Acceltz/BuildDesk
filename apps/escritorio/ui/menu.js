@@ -363,7 +363,6 @@ document.addEventListener(
 
 // Busca entre los mensajes que se ven del chat abierto (los últimos 500 o los que se trajeron con «Ver los
 // anteriores»); para todo el historial, «En todo BuildDesk» lleva a Buscar.
-const sinTildes = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 function hallarEnChat() {
   const cab = document.querySelector("#w-panel .chatcab");
@@ -383,8 +382,8 @@ function hallarEnChat() {
     let i = -1;
     const marcar = () => {
       document.querySelectorAll("#w-conv .hallado").forEach((g) => g.classList.remove("hallado", "hallado-aqui"));
-      const q = sinTildes(caja.value.trim());
-      hallados = q ? [...document.querySelectorAll("#w-conv .globo[data-m]")].filter((g) => sinTildes(g.querySelector(".t")?.textContent).includes(q)) : [];
+      const q = sinAcentos(caja.value.trim()); // marco.js
+      hallados = q ? [...document.querySelectorAll("#w-conv .globo[data-m]")].filter((g) => sinAcentos(g.querySelector(".t")?.textContent).includes(q)) : [];
       hallados.forEach((g) => g.classList.add("hallado"));
       i = hallados.length - 1; // el más nuevo primero
       mover(0);

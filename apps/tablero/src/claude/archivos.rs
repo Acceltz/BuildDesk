@@ -17,7 +17,6 @@
 //! archivo va en `<contenido_no_confiable>`; lo que se devuelve no lleva rutas del PC; el conector solo escribe en la
 //! base.
 
-use std::path::{Component, Path};
 
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
@@ -291,14 +290,6 @@ fn ya_resumido(ctx: &Contexto, a: &Archivo) -> String {
     }
 }
 
-/// Solo rutas relativas dentro de la carpeta de datos (nada de «..» ni rutas completas).
-fn segura(ruta: &str) -> bool {
-    !ruta.is_empty()
-        && Path::new(ruta)
-            .components()
-            .all(|c| matches!(c, Component::Normal(_)))
-}
-
 async fn leer_archivo(ctx: &Contexto, args: &Value) -> Result<Vec<Value>> {
     let id = cadena(args, "id").unwrap_or_default();
     let a = archivo(ctx, id).await?;
@@ -358,10 +349,9 @@ async fn leer_archivo(ctx: &Contexto, args: &Value) -> Result<Vec<Value>> {
         _ => None,
     };
     let completa = || -> Result<std::path::PathBuf> {
-        if !segura(&a.ruta) {
+        let Some(ruta) = nucleo::carpeta::dentro(ctx.carpeta.raiz(), &a.ruta) else {
             bail!("ese archivo no se puede abrir");
-        }
-        let ruta = ctx.carpeta.raiz().join(&a.ruta);
+        };
         match std::fs::metadata(&ruta) {
             Ok(m) if m.len() > MAX_ARCHIVO => {
                 bail!(

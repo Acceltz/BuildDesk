@@ -121,7 +121,7 @@ static IPHONE: LazyLock<Regex> = LazyLock::new(|| {
 /// Las marcas invisibles que WhatsApp mete en el texto (dirección y aislamiento de nombres). No se tocan las
 /// que unen emojis (U+200D).
 fn marca_invisible(c: char) -> bool {
-    matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
+    nucleo::texto::de_direccion(c) || c == '\u{FEFF}'
 }
 
 /// El texto sin las marcas invisibles y con los espacios raros como espacios normales.

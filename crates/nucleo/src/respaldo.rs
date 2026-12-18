@@ -633,14 +633,9 @@ fn quitar_lo_anotado(carpeta: &Carpeta, raiz: &Path) {
     }
     let mut quedan = Vec::new();
     for ruta in lista {
-        let relativa = Path::new(&ruta);
-        if !relativa
-            .components()
-            .all(|c| matches!(c, std::path::Component::Normal(_)))
-        {
+        let Some(archivo) = crate::carpeta::dentro(raiz, &ruta) else {
             continue;
-        }
-        let archivo = raiz.join(relativa);
+        };
         match fs::remove_file(&archivo) {
             Ok(()) => {
                 // Las carpetas que quedan vacías (la del chat, la del mes), sin pasar de la copia.
