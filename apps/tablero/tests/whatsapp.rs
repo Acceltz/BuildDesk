@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use whatsapp::{Canal, Chat, Mensaje, Medio, Resultado};
+use whatsapp::{Canal, Chat, Medio, Mensaje, Resultado};
 
 fn tablero(datos: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_builddesk-consola"))
@@ -102,7 +102,14 @@ impl Canal for EnMemoria {
     async fn mensajes(&mut self, chat: &str, desde: DateTime<Utc>) -> Resultado<Vec<Mensaje>> {
         let lista = if chat == GRUPO {
             vec![
-                mensaje("G1", "573000000003", "Ingeniera", false, 3, "Ya llegó el concreto"),
+                mensaje(
+                    "G1",
+                    "573000000003",
+                    "Ingeniera",
+                    false,
+                    3,
+                    "Ya llegó el concreto",
+                ),
                 Mensaje {
                     medio: Some(Medio {
                         tipo: "document".into(),
@@ -114,7 +121,14 @@ impl Canal for EnMemoria {
                 },
             ]
         } else {
-            vec![mensaje("P1", "573000000002", "Resi", false, 2, "Listo, lo espero")]
+            vec![mensaje(
+                "P1",
+                "573000000002",
+                "Resi",
+                false,
+                2,
+                "Listo, lo espero",
+            )]
         };
         Ok(lista.into_iter().filter(|m| m.fecha >= desde).collect())
     }
@@ -251,7 +265,10 @@ async fn los_chats_se_marcan_de_trabajo_y_se_borran_por_la_consola() {
             std::fs::read_dir(datos.join("respaldos"))
                 .unwrap()
                 .flatten()
-                .any(|e| e.file_name().to_string_lossy().starts_with("antes-de-borrar-"))
+                .any(|e| e
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("antes-de-borrar-"))
         );
     })
     .await

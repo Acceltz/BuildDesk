@@ -597,12 +597,7 @@ struct Topes {
     total: u64,
 }
 
-fn sacar_con(
-    zip_ruta: &Path,
-    interno: &str,
-    carpeta: &Path,
-    t: Topes,
-) -> Result<PathBuf, String> {
+fn sacar_con(zip_ruta: &Path, interno: &str, carpeta: &Path, t: Topes) -> Result<PathBuf, String> {
     let no_esta = || "Ese archivo no está en el .zip.".to_string();
     let grande = || "Ese archivo es muy grande para verlo aquí: ábralo con Windows.".to_string();
     if !nombre_sano(interno) {
@@ -616,7 +611,9 @@ fn sacar_con(
         std::fs::File::open(zip_ruta).map_err(|_| "No se pudo abrir el .zip.".to_string())?;
     let mut zip = zip::ZipArchive::new(std::io::BufReader::new(archivo)).map_err(danado)?;
     if zip.len() > t.entradas {
-        return Err("Este .zip trae demasiados archivos para abrirlo aquí: ábralo con Windows.".into());
+        return Err(
+            "Este .zip trae demasiados archivos para abrirlo aquí: ábralo con Windows.".into(),
+        );
     }
     let mut total: u64 = 0;
     for i in 0..zip.len() {
@@ -625,7 +622,10 @@ fn sacar_con(
         }
     }
     if total > t.total {
-        return Err("Este .zip es demasiado grande por dentro para abrirlo aquí: ábralo con Windows.".into());
+        return Err(
+            "Este .zip es demasiado grande por dentro para abrirlo aquí: ábralo con Windows."
+                .into(),
+        );
     }
     let mut e = zip.by_name(interno).map_err(|_| no_esta())?;
     if e.is_dir() {
@@ -643,12 +643,17 @@ fn sacar_con(
             let _ = std::fs::remove_dir_all(v.path());
         }
     }
-    let dir = carpeta.join(uuid::Uuid::new_v4().simple().to_string()[..12].to_string());
-    std::fs::create_dir_all(&dir).map_err(|_| "No se pudo preparar la carpeta temporal.".to_string())?;
+    let dir = carpeta.join(&uuid::Uuid::new_v4().simple().to_string()[..12]);
+    std::fs::create_dir_all(&dir)
+        .map_err(|_| "No se pudo preparar la carpeta temporal.".to_string())?;
     let solo = interno.rsplit(['/', '\\']).next().unwrap_or(interno);
-    let destino = dir.join(nucleo::carpeta::nombre_seguro(solo, &format!("archivo.{ext}")));
+    let destino = dir.join(nucleo::carpeta::nombre_seguro(
+        solo,
+        &format!("archivo.{ext}"),
+    ));
     let hecho = (|| {
-        let mut salida = std::fs::File::create(&destino).map_err(|_| "No se pudo sacar el archivo.".to_string())?;
+        let mut salida = std::fs::File::create(&destino)
+            .map_err(|_| "No se pudo sacar el archivo.".to_string())?;
         let copiado =
             std::io::copy(&mut (&mut e).take(t.archivo + 1), &mut salida).map_err(danado)?;
         if copiado > t.archivo {

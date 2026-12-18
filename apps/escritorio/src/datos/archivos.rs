@@ -518,9 +518,13 @@ mod pruebas {
         sql(&d, "INSERT INTO wa_adjuntos (id, organizacion_id, mensaje_id, nombre, tipo, tamano, ruta, huella) VALUES
                  ('a6', ?1, 'm6', 'plano.pdf', 'document', 11, 'whatsapp/medios/c/2026-01/plano.pdf', 'h6')").await;
         // «Obra» con el chat A, su subetiqueta «Obra › Planos» con C; «Otra» con B.
-        sql(&d, "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id) VALUES
+        sql(
+            &d,
+            "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id) VALUES
                  ('obra', ?1, 'Obra', 'x', NULL), ('planos', ?1, 'Planos', 'x', 'obra'),
-                 ('otra', ?1, 'Otra', 'x', NULL)").await;
+                 ('otra', ?1, 'Otra', 'x', NULL)",
+        )
+        .await;
         sql(&d, "INSERT INTO etiquetados (etiqueta_id, organizacion_id, objeto_tipo, objeto_id, origen, creado) VALUES
                  ('obra', ?1, 'wa_chat', 'A', 'manual', 'x'), ('planos', ?1, 'wa_chat', 'C', 'manual', 'x'),
                  ('otra', ?1, 'wa_chat', 'B', 'manual', 'x')").await;
@@ -559,7 +563,13 @@ mod pruebas {
         // Ya no queda nada viejo; la otra etiqueta no se tocó; sin chat ni etiqueta, error.
         assert_eq!(cuanto_libera(&d, &viejo("obra")).await.unwrap().archivos, 0);
         assert!(raiz.join("whatsapp/medios/a/2026-01/comun.jpg").exists());
-        assert_eq!(cuanto_libera(&d, &viejo("no-existe")).await.unwrap().archivos, 0);
+        assert_eq!(
+            cuanto_libera(&d, &viejo("no-existe"))
+                .await
+                .unwrap()
+                .archivos,
+            0
+        );
         let mut nada = viejo("obra");
         nada.etiqueta_id = None;
         assert!(cuanto_libera(&d, &nada).await.is_err());

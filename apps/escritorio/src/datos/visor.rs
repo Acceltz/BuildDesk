@@ -31,8 +31,8 @@ pub fn archivo_visible(d: &Datos, relativa: &str) -> R<PathBuf> {
         super::documentos::carpeta_zip(d),
     ]
     .iter()
-        .filter_map(|c| c.canonicalize().ok())
-        .any(|c| real.starts_with(c));
+    .filter_map(|c| c.canonicalize().ok())
+    .any(|c| real.starts_with(c));
     let con_extension = |e: &str| real.extension().is_some_and(|x| x.eq_ignore_ascii_case(e));
     let correo_original = con_extension("eml")
         && raiz

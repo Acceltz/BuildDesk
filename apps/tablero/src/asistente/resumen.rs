@@ -1525,7 +1525,10 @@ mod pruebas {
             let r = ver(&pool, &config, None).await.unwrap().resumen.unwrap();
             assert_eq!(r.estado, "fallo");
             let error = r.error.unwrap();
-            assert!(error.contains("no entendió") && !error.contains("line"), "{error}");
+            assert!(
+                error.contains("no entendió") && !error.contains("line"),
+                "{error}"
+            );
             assert!(r.puntos.is_empty());
         }
         // Claude no está o no contesta: también queda como fallo, con el porqué.

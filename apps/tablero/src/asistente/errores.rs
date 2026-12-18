@@ -40,7 +40,9 @@ impl Tipo {
             Tipo::SinInternet => {
                 "No hay internet o no se pudo llegar a Claude. Revise la conexión e intente otra vez."
             }
-            Tipo::NoEntendida => "Claude respondió algo que BuildDesk no entendió; intente otra vez.",
+            Tipo::NoEntendida => {
+                "Claude respondió algo que BuildDesk no entendió; intente otra vez."
+            }
             Tipo::Tardo => {
                 "Claude se demoró demasiado y se canceló; intente otra vez. Si se repite, pida algo más corto."
             }
@@ -208,7 +210,10 @@ mod pruebas {
                 "Claude no contestó con la forma pedida: expected value at line 1 column 1",
                 Tipo::NoEntendida,
             ),
-            ("missing field `resumen` at line 1 column 2", Tipo::NoEntendida),
+            (
+                "missing field `resumen` at line 1 column 2",
+                Tipo::NoEntendida,
+            ),
             ("Claude no pudo: algo raro", Tipo::NoPudo),
             ("se detuvo", Tipo::Otro),
             ("El resumen del día ya está haciendo", Tipo::Otro),

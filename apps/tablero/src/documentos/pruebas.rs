@@ -428,12 +428,30 @@ fn un_pdf_de_un_zip_se_saca_a_la_carpeta_temporal_con_topes() {
     };
     let carpeta2 = tmp.path().join("otra");
     // Un archivo más grande que el tope.
-    let e = sacar_con(&zip_ruta, "actas/Acta 7.pdf", &carpeta2, topes(10, 100, 1000)).unwrap_err();
+    let e = sacar_con(
+        &zip_ruta,
+        "actas/Acta 7.pdf",
+        &carpeta2,
+        topes(10, 100, 1000),
+    )
+    .unwrap_err();
     assert!(e.contains("muy grande"), "{e}");
     // Demasiados archivos adentro, o demasiado en total.
-    let e = sacar_con(&zip_ruta, "actas/Acta 7.pdf", &carpeta2, topes(1000, 3, 1000)).unwrap_err();
+    let e = sacar_con(
+        &zip_ruta,
+        "actas/Acta 7.pdf",
+        &carpeta2,
+        topes(1000, 3, 1000),
+    )
+    .unwrap_err();
     assert!(e.contains("demasiados"), "{e}");
-    let e = sacar_con(&zip_ruta, "actas/Acta 7.pdf", &carpeta2, topes(1000, 100, 40)).unwrap_err();
+    let e = sacar_con(
+        &zip_ruta,
+        "actas/Acta 7.pdf",
+        &carpeta2,
+        topes(1000, 100, 40),
+    )
+    .unwrap_err();
     assert!(e.contains("demasiado grande"), "{e}");
     assert!(!carpeta2.exists(), "con un tope no se escribe nada");
     // Un .zip dañado.

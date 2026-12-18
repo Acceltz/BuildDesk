@@ -334,10 +334,7 @@ async fn marcar(c: &mut SqliteConnection, raiz: &Path, org: &str, que: Que<'_>) 
         Que::TodoWhatsapp => {
             m.ultimo = true;
             marcar_todo_whatsapp(c, org).await?;
-            carpetas.extend([
-                "whatsapp/medios".into(),
-                "whatsapp/fotos".into(),
-            ]);
+            carpetas.extend(["whatsapp/medios".into(), "whatsapp/fotos".into()]);
             let ids: Vec<String> =
                 sqlx::query_scalar("SELECT id FROM wa_cuentas WHERE organizacion_id = ?")
                     .bind(org)
