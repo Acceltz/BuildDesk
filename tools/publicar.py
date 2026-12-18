@@ -24,9 +24,9 @@ Paso 4.9 (0.4.2, actualizarse solo): el zip se firma con la llave privada de `lo
 copias instaladas leen `latest.json` de la última versión, revisan la firma con la llave pública que llevan dentro y
 se actualizan solas. Las notas salen de la fila de la versión en la tabla de `docs/contexto/00-LEEME-PRIMERO.md`.
 
-0.4.3 guía: la página de la versión en GitHub lleva «Para instalar» y, si existe, `docs/versiones/<versión>.md` (las
-notas largas, con imágenes de `docs/capturas/` por su dirección en la etiqueta de la versión); si no existe, el texto
-de antes. Las notas cortas de `latest.json` (las que firma y muestra la tarjeta de Hoy) siguen saliendo de la fila del
+0.4.3 guía: la página de la versión en GitHub lleva «Para instalar», «Lo nuevo» en lista (cada « · » de la fila,
+un renglón) y, si existe, `docs/versiones/<versión>.md` (las notas largas, con imágenes de `docs/capturas/` por su
+dirección en la etiqueta de la versión). Las notas cortas de `latest.json` (las que firma y muestra la tarjeta de Hoy) siguen saliendo de la fila del
 00-LEEME. Antes de compilar se revisan el README, esas notas y las capturas con los mismos textos prohibidos que los
 .exe, y las capturas deben ser PNG sin metadatos (solo los pedazos de la imagen); si algo falla, no se publica nada.
 """
@@ -95,15 +95,23 @@ def notas_largas(version):
     return ruta.read_text(encoding="utf-8").strip() if ruta.exists() else None
 
 
+def lo_nuevo_en_lista(notas):
+    """0.4.3 revisión: la fila del 00-LEEME separa cada punto con « · » (n.º 891). En la página de GitHub va como lista
+    («- » por renglón); en latest.json queda igual, porque la app la muestra en lista."""
+    # «<usuario>» sin escapar GitHub lo toma por una etiqueta de HTML y no lo muestra.
+    puntos = [p.strip().replace("<", "&lt;").replace(">", "&gt;") for p in notas.split(" · ") if p.strip()]
+    return "\n".join(f"- {p}" for p in puntos)
+
+
 def cuerpo_de(version, notas):
-    """El texto de la página de la versión en GitHub: primero cómo instalar y luego las notas largas si hay
-    `docs/versiones/<versión>.md`; si no, las notas cortas de la fila del 00-LEEME (las mismas de latest.json)."""
+    """El texto de la página de la versión en GitHub: primero cómo instalar, luego «Lo nuevo» en lista (de la fila del
+    00-LEEME, lo mismo de latest.json) y, si hay `docs/versiones/<versión>.md`, las notas largas con capturas."""
+    texto = f"{PARA_INSTALAR}\n\n## Lo nuevo\n\n{lo_nuevo_en_lista(notas)}\n\n"
     largas = notas_largas(version)
     if largas:
-        return (f"{PARA_INSTALAR}\n\n{largas}\n\nTambién está el zip (descomprima y abra BuildDesk.exe; ver LEAME.txt), "
-                "para quien no quiera el instalador.\n")
-    return (f"{PARA_INSTALAR}\n\nLo nuevo: {notas}\n\nTambién está el zip (descomprima y abra BuildDesk.exe; ver "
-            "LEAME.txt). Las copias instaladas se actualizan solas.")
+        texto += f"{largas}\n\n"
+    return texto + ("También está el zip (descomprima y abra BuildDesk.exe; ver LEAME.txt), para quien no quiera el "
+                    "instalador. Las copias instaladas se actualizan solas.\n")
 
 
 # Los pedazos de un PNG que se aceptan en docs/capturas: solo la imagen, sin metadatos (texto, fecha, EXIF…).
@@ -379,8 +387,8 @@ def main():
     # 0.4.3 guía: «lo nuevo» son las notas largas con capturas (docs/versiones/<versión>.md) si las hay.
     texto = cuerpo_de(version, notas)
     if prueba:
-        origen = "docs/versiones" if notas_largas(version) else "la fila del 00-LEEME"
-        print(f"Página de la versión ({len(texto)} letras, de {origen}):\n{texto[:600]}…")
+        origen = "la fila del 00-LEEME y docs/versiones" if notas_largas(version) else "la fila del 00-LEEME"
+        print(f"Página de la versión ({len(texto)} letras, de {origen}):\n{texto}")
         print("Prueba: no se subió nada.")
         return
 

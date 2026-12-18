@@ -42,7 +42,7 @@ Necesita un PC con **Windows 10 u 11**. No hace falta saber de programas ni ser 
    menú Inicio.
 
 Si a su PC le falta una pieza de Microsoft que BuildDesk necesita (WebView2, que ya viene en Windows al día), el
-instalador la baja y la instala solo.
+instalador la baja y la instala solo, después de revisar que viene firmada por Microsoft.
 
 ## Los primeros pasos
 
@@ -86,8 +86,8 @@ Una tabla con todo lo que pide algo de usted, de todos los contratos: correos qu
 hábiles** (con festivos de Colombia), chats esperando su respuesta y borradores que Claude le dejó. Cada fila se abre
 con «Abrir» y se da por hecha con ✓.
 
-Después de cada actualización, arriba sale una tarjeta **«BuildDesk se actualizó»** con lo nuevo (la de la primera
-imagen de esta guía). Más abajo está el **Resumen del día** que hace Claude cada mañana: qué le pidieron, qué vence y
+Después de cada actualización, arriba sale una tarjeta **«BuildDesk se actualizó»** con lo nuevo en una lista (la de
+la primera imagen de esta guía); «Ver la guía con imágenes» abre la página de la versión, con capturas. Más abajo está el **Resumen del día** que hace Claude cada mañana: qué le pidieron, qué vence y
 qué está sin responder, con botones que llevan al correo o al chat.
 
 ![El Resumen del día de Claude en Hoy](docs/capturas/hoy-resumen.png)
@@ -224,7 +224,7 @@ los necesita, borre esa carpeta usted mismo.
 
 **¿Y si uso otra cuenta de Windows en el mismo PC?**
 Con el instalador, cada cuenta de Windows instala el suyo y tiene sus propios datos (y conecta su WhatsApp y su
-correo). Si en cambio varias cuentas abren el mismo BuildDesk (una instalación con los datos junto al programa, en una
+correo); sus claves quedan con el candado de esa cuenta de Windows. Si en cambio varias cuentas abren el mismo BuildDesk (una instalación con los datos junto al programa, en una
 carpeta que todas ven), cualquier cuenta del PC lo abre con los mismos correos, sin volver a conectarlos; si ya está
 abierto en la otra cuenta, BuildDesk se lo dice en vez de abrirse dos veces.
 
@@ -242,7 +242,8 @@ No. Sin Claude tiene el correo y el WhatsApp juntos, ordenados por contrato, con
 agrega el resumen del día, los borradores, las listas y la conversación.
 
 **¿Cómo paso los audios de WhatsApp a texto?**
-Solo. La primera vez BuildDesk baja por detrás su modelo de voz (574 MB, una sola vez) y desde ahí los audios de los
+Solo. La primera vez BuildDesk baja por detrás su modelo de voz (574 MB, una sola vez; si se corta, sigue después
+donde iba) y desde ahí los audios de los
 chats de trabajo se pasan a texto en su PC, sin internet. En Sistema › Avisos › Visor y audios a texto ve cómo va.
 
 **Windows dice «Windows protegió su PC». ¿Es peligroso?**
