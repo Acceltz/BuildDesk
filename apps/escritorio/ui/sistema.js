@@ -32,7 +32,7 @@ const PESTANAS_SISTEMA = [
   ["sis-etiquetas", "Etiquetas", [["etiquetas", "Etiquetas y sus reglas"], ["reglas", "Reglas de contrato"]]],
   ["sis-avisos", "Avisos", [["avisos", "Avisos de Windows"], ["audios", "Visor y audios a texto"]]],
   ["sis-espacio", "Espacio y respaldos", [["espacio", "Espacio en disco"], ["respaldos", "Respaldos"], ["exportar", "Exportar y copia completa"]]],
-  ["sis-auditoria", "Auditoría"],
+  ["sis-auditoria", "Registro"], // pedido del usuario (0.4.2): antes «Auditoría»
   ["sis-usuarios", "Usuarios y permisos"],
   ["sis-costos", "Costos y plazos"],
 ];
