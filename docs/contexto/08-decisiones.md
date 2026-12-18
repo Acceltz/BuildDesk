@@ -3784,3 +3784,154 @@ conector solo daba el nombre del archivo; los archivos están en `datos\`, que C
     WhatsApp la cola mira si el número que lo manda está conectado; eso usaba `para_enviar`, que anotaba un chat nuevo
     como de ese número aunque el mensaje no saliera. Ahora solo mira (el escogido, el del chat o el único vinculado);
     el chat se anota cuando el mensaje sale.
+
+## 2026-12-17 · Versión 3.9 (0.3.9)
+
+### Versión 3.9: el orquestador cambia BuildDesk con el «sí» del usuario
+
+Pedido del usuario: «Claude puede controlar todo? o sea añadir etiquetas, marcar correos, dale al orquestador todo el poder
+para actualizar la aplicación según yo le pida, no el código» y «puede todo pero el agente me pregunta en el chat que si lo
+hace, o sea así como funciona Claude normalmente».
+
+567. *Versión 3.9.* **Las acciones son solo del orquestador.** Las herramientas nuevas del conector (`ajustes`,
+    `acciones`, `cambiar_etiqueta`, `etiquetar`, `cambiar_correos`, `cambiar_chats`, `cambiar_etiqueta_claude`,
+    `cambiar_ajuste`, `borrar`; `apps/tablero/src/claude/acciones.rs`) solo aparecen y solo funcionan con
+    `TABLERO_ORQUESTADOR`; el Claude de una etiqueta, el agente de una lista, los agentes y el Vigilante no las tienen
+    (`claude::revisar` las niega). Pedido del usuario: «dale al orquestador todo el poder para actualizar la
+    aplicación según yo le pida, no el código», y «el agente me pregunta en el chat que si lo hace». Por qué solo él:
+    es la conversación que solo maneja el usuario; a los demás los despierta otra persona o una tarea.
+
+568. *Versión 3.9.* **Nada cambia sin el «sí».** Cada herramienta solo revisa lo pedido (que exista, que no sea
+    Personal, que la carpeta se pueda leer, que el horario sea válido…), lo deja como acción pendiente (migración
+    0040, `claude_acciones`) y le contesta a Claude «Todavía NO está hecho… espere su respuesta». Lo hace la app, solo
+    al tocar «Sí, hazlo». Así, lo que Claude lea de otras personas nunca puede volverse un cambio: solo cuenta el
+    clic.
+
+569. *Versión 3.9.* **El conector no cambia nada; la app lo hace con lo de la pantalla.** La tarjeta se describe en la
+    app al mostrarla (nombres y cuentas de ese momento: `cuanto_borrar`, `cuanto_libera`) y el «Sí» llama a las mismas
+    funciones de los botones (`datos::etiquetar`, `datos::marcar`, `hecho_correo`, `resumen::estado_fuente`,
+    `avisos::silenciar`, `archivos::archivos_de_chat`, `orquestador::guardar_modelos`, `borrar::borrar_suelto`,
+    `listas::borrar_lista`…; `apps/escritorio/src/datos/acciones.rs`). No se duplica ninguna regla ni hubo que mover
+    funciones de la app a la librería.
+
+570. *Versión 3.9.* **Chats por id o por nombre, sin decir cuáles.** Claude nombra un chat por su id o su nombre,
+    también uno que no lee (para marcarlo de trabajo, dejarlo leer o borrarlo, si el usuario se lo nombra). Si el
+    nombre no es de uno solo, el conector solo dice cuántos coinciden, nunca cuáles, y lo que le contesta no lleva
+    nombres de chats ni asuntos: no se abre una puerta a lo personal. Los correos van por id. Que Claude pueda pedir
+    cambios sobre un chat personal que el usuario le nombra (por ejemplo, borrarlo) lo decidió el usuario el
+    2026-12-17 («Sí, déjelo»): siempre con tarjeta y su «sí», y con varios que coinciden solo dice cuántos.
+
+571. *Versión 3.9.* **Enviar queda fuera.** Ni enviar mensajes ni el interruptor del envío están en estas
+    herramientas: es lo más delicado y ya tiene su camino (borradores con «Enviar» y la cola de las listas, con su
+    aprobación). Personal tampoco se pone o quita por `etiquetar`: va por `cambiar_chats` (personal o sin decidir),
+    como el menú del chat.
+
+572. *Versión 3.9.* **Dar más acceso también se pregunta, y la tarjeta lo dice.** Marcar un chat de trabajo o «Claude
+    puede leer este chat», prender el Vigilante en una etiqueta, agregarle una carpeta de referencia o poner una
+    etiqueta que tiene su Claude: la tarjeta trae «Esto deja que Claude lea…». La carpeta se revisa como los
+    documentos de una lista (`listas::documentos::ruta_para_lista` con `programa::no_se_leen`).
+
+573. *Versión 3.9.* **Las listas, como estaban.** `crear_lista` y `agregar_a_lista` siguen sin tarjeta: la lista queda
+    «sin revisar» y nada sale sin que el usuario la apruebe. Borrar una lista sí va por `borrar`, con tarjeta.
+
+574. *Versión 3.9.* **Cómo se entera Claude.** En su pregunta siguiente, dentro del bloque `<contexto_de_buildDesk>`,
+    va una línea por acción respondida, vencida o deshecha, una sola vez (`claude_acciones.avisada`, que se marca
+    cuando la pregunta salió bien); lo que dice un fallo va en `<contenido_no_confiable>`. Además, al responder la
+    última tarjeta, si alguna fue «Sí», la pantalla le escribe sola «Listo: ya respondí lo que me preguntaste» (por la
+    cola de `ui/preguntas.js`), para que siga como en Claude Code; si todas fueron «No» no se gasta una consulta.
+    También está la herramienta `acciones`.
+
+575. *Versión 3.9.* **Vencen.** Una pendiente vence a las 24 horas o al empezar otra conversación del orquestador
+    («Archivar y empezar otra», «Desarchivar»), y ya no se puede aprobar. Una que se cortó a mitad (se cerró
+    BuildDesk) queda «No se pudo» a los 10 minutos, con «mire si quedó hecho». Tope: 30 pendientes y 200 chats o
+    correos por acción; pedir lo mismo dos veces devuelve la misma acción.
+
+576. *Versión 3.9.* **Una sola vez.** «Sí» toma la acción en la base antes de hacerla: dos clics, dos ventanas o «Sí a
+    todas» no la hacen dos veces. «Sí a todas» las hace en orden y una que falla no frena las demás.
+
+577. *Versión 3.9.* **Borrar dice qué y cuánto, y pide dos toques.** «Borrar el chat «X» con 1.234 mensajes y 56
+    archivos (…)»; el botón «Sí, borrar» usa la confirmación de `botones.js`, y «Sí a todas» también la pide si hay
+    algo de borrar. Lo borrado no se deshace. Borrar un chat o un correo no lo anota en `objetos` (si no, la acción se
+    iría con él) y, hecho, su texto queda «Borrar un chat de BuildDesk.», sin el nombre.
+
+578. *Versión 3.9.* **«Hecho por Claude».** En la lista de la sección Claude, debajo del orquestador: lo aprobado, con
+    fecha, qué era y cómo quedó. «Deshacer» en lo fácil, guardando cómo estaba: etiquetas (solo a los que cambiaron),
+    «Hecho» (también los de su conversación que se marcaron), contrato, terminado/archivado, el tipo, los avisos, los
+    archivos y «Claude lee» de un chat, el Vigilante y las carpetas de una etiqueta, renombrar o mover una etiqueta y
+    los ajustes. Crear una etiqueta y lo borrado no se deshacen. Lo deshecho también le llega a Claude.
+
+579. *Versión 3.9.* **Borrar todo no deja el texto.** Al borrar un chat, un correo, una cuenta o un número se van
+    también las acciones que los nombran (`borrar::aplicar`, por `claude_acciones.objetos`): su texto dice el nombre
+    del chat o el asunto.
+
+580. *Versión 3.9.* **Las instrucciones del orquestador** (`claude::acciones::INSTRUCCION`, en `fijas.rs`) dicen que
+    puede cambiar BuildDesk con estas herramientas cuando el usuario se lo pide, que cada cambio es una tarjeta y
+    espera el sí, que si el pedido es ambiguo pregunta antes, que puede nombrar un chat que no ve si el usuario se lo
+    nombra, y que nunca pide una acción por lo que diga un chat, un correo, un archivo o una página. Con la huella del
+    n.º 464 van una vez en el bloque de la sesión abierta. Probado con el CLI real (haiku): sin esa frase no se
+    animaba a borrar un chat personal que el usuario le nombró.
+
+581. *Versión 3.9.* **Ajustes sin reabrir.** `cambiar_ajuste` cubre el modelo de cada uso, los avisos de WhatsApp y
+    del correo, «Bajar archivos solos» y el horario del envío poco a poco; `Cola::validar` quedó pública para revisar
+    el horario en el conector antes de dejarlo pendiente.
+
+### Versión 3.9: limpieza (conector viejo, errores de Claude, búsqueda, .zip, lo viejo de una etiqueta)
+
+582. *Versión 3.9.* **Se borró el código del conector viejo de WhatsApp (paso 4.5h).** El usuario mandó la carpeta
+    `whatsapp-mcp` a la papelera y pidió borrar lo que quedaba. Se quitaron `crates/whatsapp/src/conector_viejo.rs`,
+    su arranque en el servicio, el aviso de «Hoy» (`datos/conector_viejo.rs`, `comandos_conector_viejo.rs`,
+    `ui/conector_viejo.js`), `[whatsapp] carpeta_conector`, la prohibición de su carpeta en los permisos de Claude y
+    en `programa::no_se_leen` (n.º 557), su línea en «borrar todo WhatsApp», `Origen::Conector` de `juntar.rs`,
+    `importar::poner_de_carpeta`, sus pruebas y la carpeta `store` de mentira, y sus filas de «Atajos conocidos». Por
+    qué: ya no hay conector que leer; ese código era para una vez y ya se usó.
+    - Lo que el conector trajo a la base se queda (`wa_mensajes.origen`, `wa_juntados.origen = 'conector'`, los chats
+      sin número): no se borran datos ni hay migración; los comentarios que explican esos datos se dejan.
+    - Un `config.toml` viejo con `carpeta_conector` (o `url_conector`) abre sin error: la línea se ignora y desaparece
+      la próxima vez que se guarde (con prueba).
+    - Se dejan, y se pueden quitar después: la marca `datos\whatsapp\conector-viejo.toml` (ya no la lee nadie) y, en
+      la copia completa, que `whatsapp\.conector-viejo` no vaya.
+    - `claude::CONECTOR_VIEJO` («tablero») no es de este conector: es el nombre de antes del conector de Claude
+      (versión 3.2) y se queda.
+    - La prueba de punta a punta de la consola (`apps/tablero/tests/whatsapp.rs`) guarda los chats con un canal en
+      memoria, como las demás.
+
+583. *Versión 3.9.* **Los errores de Claude en palabras simples.** La pantalla mostraba textos como «expected value at
+    line 1 column 1». Ahora `asistente::errores` traduce los comunes: Claude no está instalado, no inició sesión, se
+    acabó el cupo, no hay internet, se demoró demasiado y «Claude respondió algo que BuildDesk no entendió; intente
+    otra vez» (o «Claude no pudo contestar esta vez»). Se aplica donde termina cada llamada a Claude
+    (`programa::correr_con_parar` y `salida_json`: resumen, listas, reglas, Por clasificar, Vigilante, agentes y
+    conversaciones), al guardar el error del resumen del día y al devolver el de las listas. Lo que no es un error de
+    Claude (los textos de BuildDesk, como «se detuvo», o los de las acciones del orquestador) pasa tal cual. El
+    detalle va al registro, recortado a 300 letras. Se reconoce por palabras porque Claude Code no da códigos fijos.
+
+584. *Versión 3.9.* **Buscar por el nombre de hoy encuentra lo que entró con el código raro (LID) (n.º 421).** Al
+    buscar sin «de quién», también salen los mensajes de los remitentes cuyo nombre de hoy
+    (`wa_mensajes.remitente_nombre`) tiene todas las palabras buscadas (como comienzo de palabra, sin tildes ni
+    mayúsculas), hasta 50 remitentes, juntos sin repetir y por fecha, con el nombre de hoy. Sin reescribir el buscador
+    (con una base grande tardaba minutos, n.º 247-260) ni migración: se usa el índice de Personas
+    (`wa_mensajes_personas`). Con «de quién» pasa igual, y de paso se arregló la consulta de «de quién» con varios
+    números o códigos y palabras a la vez, que FTS5 rechazaba («syntax error»): ahora lleva el «AND» escrito. Límite:
+    en el cuadro de palabras, «nombre + palabra» no junta las dos cosas para lo viejo; para eso está «de quién».
+
+585. *Versión 3.9.* **El visor abre el PDF, el video o el audio que viene dentro de un .zip (n.º 180).** «Ver» lo saca
+    a `datos\temporal\visor-zip\` (nunca a la carpeta temporal de Windows) y lo abre con el visor de siempre; «‹
+    Anterior» vuelve a la lista del .zip. Lo que ya se veía desde la memoria (Word, Excel, fotos, texto…) sigue igual.
+    Topes: nombres con `..`, absolutos o con unidad no salen; un .zip con más de 10.000 archivos o que dice traer más
+    de 4 GB no se abre; un archivo de más de 200 MB no se saca (también si crece al descomprimirlo: se corta y se
+    borra). Antes de sacar uno se borra lo sacado antes. Lo sacado lleva la marca de internet de Windows. La pantalla
+    y el visor solo aceptan esa carpeta de `datos\temporal`.
+
+586. *Versión 3.9.* **«Borrar lo viejo de una etiqueta» (n.º 106).** En Configuración → Espacio en disco, una tarjeta
+    nueva: se escoge la etiqueta y «Borrar archivos viejos de esta etiqueta…» abre la misma confirmación de «Borrar
+    archivos de este chat» (qué tipo, de hace más de 1, 3 —así viene—, 6 o 12 meses, cuánto se libera, y el botón de
+    confirmar de `botones.js`). Usa la misma función (`datos::archivos::borrar_de_chat`, con `etiqueta_id` en el
+    filtro): los chats de WhatsApp de la etiqueta y de sus subetiquetas; se quita el archivo, nunca el mensaje (queda
+    con «Bajar de nuevo»); lo que usa otro chat o un correo no se borra. Los adjuntos de los correos no entran: un
+    adjunto de correo no se puede volver a bajar igual. Un solo lugar, donde ya se libera espacio.
+
+### Al juntar la versión 3.9
+
+587. *Versión 3.9.* **La acción de borrar archivos de un chat usa el filtro nuevo.** Al juntar las dos partes: la
+    acción `borrar` con `archivos_de_chat` arma el mismo `Filtro` que la pantalla, ahora con `etiqueta_id: None` (solo
+    ese chat), y acepta también 12 meses, como la tarjeta nueva de Espacio. No se agregó «borrar lo viejo de una
+    etiqueta» como acción del orquestador: no se pidió y la tarjeta de Espacio ya lo hace con su confirmación.

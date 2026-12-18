@@ -88,7 +88,9 @@ apps/tablero      ejecutable de consola builddesk-consola.exe (servicio, estado,
                   servicio/cuentas.rs (borrar una cuenta o un número con el servicio andando, sin reiniciar);
                   versión 3.8: listas.rs (lo de las listas que usan la pantalla y el conector), envio/cola.rs (el
                   envío poco a poco de las listas, paso 4.7e), documentos.rs (el lector de documentos del visor,
-                  traído de la app) y claude/archivos.rs (Claude lee los archivos de los chats)
+                  traído de la app) y claude/archivos.rs (Claude lee los archivos de los chats);
+                  versión 3.9: acciones.rs y claude/acciones.rs (lo que el orquestador le pide al usuario: tarjetas
+                  pendientes) y asistente/errores.rs (los errores de Claude en palabras simples)
 apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras está abierta; ui/ es la pantalla
                   (HTML/CSS/JS sin npm); src/datos.rs lo que pide la pantalla (probado), con un archivo por tema en
                   src/datos/ (cable, celular, claude, listas, stickers, historial…) y sus comandos en
@@ -106,6 +108,8 @@ apps/escritorio   la app (Tauri 2, BuildDesk.exe): corre el servicio mientras es
                   versión 3.8: ui/preguntas.js (las preguntas a Claude en cola, en el panel, la sección Claude y la barra)
                   y ui/cola.js con src/datos/cola.rs y src/comandos_cola.rs (Configuración → Envío, «Envío poco a
                   poco»; la lista muestra cómo va cada fila con `cola_filas_lista`)
+                  versión 3.9: ui/acciones.js con src/datos/acciones.rs y src/comandos_acciones.rs (las tarjetas de las
+                  acciones del orquestador y «Hecho por Claude» con «Deshacer»)
 ```
 
 ## La app (paso 4)
@@ -226,6 +230,17 @@ no se toca (n.º 533-537). El orquestador agrega documentos a una lista (`agrega
 deja el pedido en `listas.leer_pedido`, y la app los lee (`datos::listas::leer_pedidas`, migración 0038). Con varios
 números propios, «Sale desde» de la lista dice desde cuál se escribe a los números nuevos (`envio_cola.desde`, n.º
 552-556); un chat que ya existe sale desde su número (n.º 561). Segunda revisión: n.º 557-566, migración 0039.
+Versión 3.9 (n.º 567-587): el orquestador **cambia BuildDesk con el «sí» del usuario** (`claude/acciones.rs`, solo con
+`TABLERO_ORQUESTADOR`): etiquetas, marcas de correos y chats, avisos, archivos, «Claude puede leer este chat», el
+Vigilante y las carpetas de una etiqueta, ajustes y borrar. Cada herramienta solo revisa y deja una acción pendiente
+(`acciones::dejar`, migración 0040, `claude_acciones`); la app la muestra como tarjeta con «Sí, hazlo» y «No» y solo con
+el clic la hace con las mismas funciones de la pantalla (`datos::acciones`); borrar pide dos toques; «Hecho por Claude»
+tiene «Deshacer». Claude sabe cómo quedó en el bloque de su pregunta siguiente (`acciones::para_el_bloque`, una vez);
+las pendientes vencen al día o al empezar otra conversación. Enviar y el interruptor del envío no están en estas
+herramientas. Al borrar un chat o un correo se van las acciones que los nombran. También: se borró el código del
+conector viejo, los errores de Claude se traducen (`asistente::errores`, en `programa::correr_con_parar` y
+`salida_json`), Buscar encuentra por el nombre de hoy lo que entró con LID, el visor abre lo que viene en un .zip
+(`datos\temporal\visor-zip`) y «Borrar lo viejo de una etiqueta» en Configuración → Espacio.
 Todo texto de otras personas va en `<contenido_no_confiable>` (`asistente/vigilancia.rs`). Claude nunca envía: lo que
 sale por una regla lo decide y lo manda el Tablero por `envio::por_regla`. Ninguna prueba llama a Claude de verdad
 (`pensar` y `enviar` se cambian por otros de mentira); un cambio a los permisos se prueba a mano con el CLI real en una

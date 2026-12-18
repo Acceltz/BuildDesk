@@ -218,7 +218,7 @@ pub fn herramientas() -> Vec<Value> {
                 "que": enumerado(&["chat", "correo", "etiqueta", "lista", "archivos_de_chat"], "Qué borrar."),
                 "id": texto("El id (o el nombre de un chat, una etiqueta o una lista)."),
                 "tipo": enumerado(&["todos", "fotos", "videos", "audios", "documentos"], "Para archivos_de_chat: cuáles (todos si no se dice)."),
-                "meses": {"type": "integer", "description": "Para archivos_de_chat: solo los de hace más de 1, 3 o 6 meses (0: todos)."},
+                "meses": {"type": "integer", "description": "Para archivos_de_chat: solo los de hace más de 1, 3, 6 o 12 meses (0: todos)."},
             }),
             &["que", "id"],
         ),
@@ -619,8 +619,8 @@ async fn armar(
                 bail!("«tipo» debe ser todos, fotos, videos, audios o documentos");
             }
             let meses = args.get("meses").and_then(Value::as_u64).unwrap_or(0);
-            if ![0, 1, 3, 6].contains(&meses) {
-                bail!("«meses» debe ser 0, 1, 3 o 6");
+            if ![0, 1, 3, 6, 12].contains(&meses) {
+                bail!("«meses» debe ser 0, 1, 3, 6 o 12");
             }
             (
                 "borrar",

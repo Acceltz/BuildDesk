@@ -821,6 +821,7 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
 fn filtro(x: &Value) -> super::archivos::Filtro {
     super::archivos::Filtro {
         chat_id: cadena(x, "id").unwrap_or_default().to_string(),
+        etiqueta_id: None,
         tipo: cadena(x, "tipo").unwrap_or("todos").to_string(),
         meses: x["meses"].as_u64().unwrap_or(0) as u32,
     }
