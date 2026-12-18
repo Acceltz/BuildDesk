@@ -8,6 +8,7 @@
 mod avisar;
 #[cfg(windows)]
 mod avisos;
+mod comandos_acciones;
 mod comandos_avisos;
 mod comandos_borrar;
 mod comandos_cable;
@@ -494,6 +495,11 @@ fn main() {
             comandos_orquestador::agente_borrar,
             comandos_orquestador::agente_terminal,
             comandos_orquestador::guardar_modelos,
+            comandos_acciones::acciones_pendientes,
+            comandos_acciones::acciones_hechas,
+            comandos_acciones::accion_responder,
+            comandos_acciones::acciones_responder_todas,
+            comandos_acciones::accion_deshacer,
             comandos_orquestador::clasificar_por_correo,
             comandos_orquestador::clasificar_contrato,
             comandos_orquestador::clasificar_con_claude,

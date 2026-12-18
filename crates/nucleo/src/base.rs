@@ -295,12 +295,13 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 39,
+            ultima, 40,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
              0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato, \
              0034 el agente de una lista, 0035 la cola de envío de las listas, \
-             0036 lo que Claude leyó de los archivos, 0037 la cola ante un contacto nuevo y de quién es cada resumen, 0038 listas desde documentos y «Sale desde», 0039 la cola ante el WhatsApp mirado"
+             0036 lo que Claude leyó de los archivos, 0037 la cola ante un contacto nuevo y de quién es cada resumen, 0038 listas desde documentos y «Sale desde», 0039 la cola ante el WhatsApp mirado, \
+             0040 las acciones que el orquestador le pide al usuario"
         );
         // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
         let (archivos, silenciado): (Option<String>, bool) =
@@ -628,6 +629,64 @@ mod pruebas {
             .execute(&pool)
             .await
             .unwrap();
+    }
+
+    /// Versión 3.9: la 0040 sobre una base hasta la 0039 con datos: lo de antes queda igual y las acciones del
+    /// orquestador empiezan vacías, pendientes por defecto y solo con los estados que se usan.
+    #[tokio::test]
+    async fn la_0040_agrega_las_acciones_sin_tocar_lo_de_antes() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(39, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO etiquetas (id, organizacion_id, nombre, creada) VALUES ('e', ?1, 'Proveedores', 'x')",
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, nombre, es_grupo, creado)
+             VALUES ('c', ?1, '573000000001@s.whatsapp.net', 'Ferretería', 0, 'x')",
+            "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
+             VALUES (?1, 'e', 'wa_chat', 'c', 'manual', 'x')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let (chats, etiquetados, acciones): (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM wa_chats), (SELECT COUNT(*) FROM etiquetados),
+                    (SELECT COUNT(*) FROM claude_acciones)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((chats, etiquetados, acciones), (1, 1, 0));
+        sqlx::query(
+            "INSERT INTO claude_acciones (id, organizacion_id, tipo, datos, creada) VALUES ('a', ?, 'etiquetar', '{}', 'x')",
+        )
+        .bind(&o)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (estado, objetos, avisada): (String, String, bool) =
+            sqlx::query_as("SELECT estado, objetos, avisada FROM claude_acciones WHERE id = 'a'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            (estado.as_str(), objetos.as_str(), avisada),
+            ("pendiente", "[]", false)
+        );
+        assert!(
+            sqlx::query("UPDATE claude_acciones SET estado = 'otra' WHERE id = 'a'")
+                .execute(&pool)
+                .await
+                .is_err()
+        );
     }
 
     /// Versión 3.8, segunda revisión (n.º 565): la 0039 sobre una base hasta la 0038. Anotar que un teléfono que ya

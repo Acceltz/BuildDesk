@@ -305,7 +305,7 @@ async function verClaude() {
   }
   f.seccion = s;
   f.lista = l; // versión 3.7: la lista de conversaciones (orquestador.js)
-  if (!l.items.some((x) => x.clave === f.sel)) f.sel = "principal";
+  if (f.sel !== "hecho" && !l.items.some((x) => x.clave === f.sel)) f.sel = "principal";
   const c = s.cuenta;
   subtitulo(`Hoy: ${c.hoy} consultas`);
   if (!s.prendido) {
@@ -357,6 +357,7 @@ async function verClaude() {
   engancharCarpetas(verClaude);
   engancharDesktop(s);
   vigilarConversaciones();
+  if (f.sel === "hecho") return pintarHecho($("cf-panel")); // versión 3.9 (acciones.js)
   if (f.sel !== "principal" && !f.sel.startsWith("etiqueta:")) return pintarOtra(f.sel);
   const charla = (f.charlas[f.sel] ||= { mensajes: [], pensando: false });
   if (!charla.pensando) {
@@ -391,6 +392,7 @@ function pintarFija() {
       ${charla.mensajes.map(burbuja).join("")}
       ${charla.pensando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span class="cl-paso">${esc(charla.paso || "Claude está leyendo…")}</span></div>` : ""}
       ${colaHtml(charla)}
+      ${principal ? '<div id="cf-acciones"></div>' : ""}
       <details class="small faint"><summary>Seguirla en la terminal o en Claude Desktop</summary>
         <p>«Abrir en terminal» abre esta misma conversación en una ventana de Claude Code, con los mismos permisos que aquí. En Claude Desktop: pestaña <b>Code</b>, escriba <b>/resume</b> y busque <b>${esc(sesion)}</b> (aparece después de la primera pregunta). Allí Claude no consulta BuildDesk; para eso, este panel o la terminal. Lo que hable allá se ve aquí al volver a abrir la conversación.</p>
       </details>
@@ -401,6 +403,7 @@ function pintarFija() {
     </div>
     ${charla.mensajes.length && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cf-otra">Archivar y empezar otra</button> <span>(empieza de cero ${principal ? "el orquestador, también en la barra lateral y en el panel de cada chat" : "este Claude, también en el panel de sus chats"}; esta queda en «Guardadas»)</span></div>` : ""}`;
   engancharCola(p, charla, pintarFija);
+  if (principal) pintarAcciones($("cf-acciones"), (t) => preguntarFija("principal", t));
   const conv = $("cf-conv");
   conv.scrollTop = conv.scrollHeight;
   const caja = $("cf-texto");

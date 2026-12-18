@@ -179,7 +179,8 @@ impl Cola {
         }
     }
 
-    fn validar(&self) -> Resultado<()> {
+    /// Versión 3.9: también la usa el conector del orquestador antes de dejar un horario nuevo para aprobar.
+    pub fn validar(&self) -> Resultado<()> {
         for (dia, t) in [
             ("semana", &self.semana),
             ("sabado", &self.sabado),

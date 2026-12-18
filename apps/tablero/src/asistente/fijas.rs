@@ -378,6 +378,10 @@ pub async fn nueva(pool: &SqlitePool, org: &str, ambito: &Ambito) -> Result<()> 
     .bind(ambito.etiqueta().unwrap_or_default())
     .execute(pool)
     .await?;
+    // Versión 3.9: lo que el orquestador le pidió al usuario y sigue sin respuesta vence con su conversación.
+    if matches!(ambito, Ambito::Principal) {
+        crate::acciones::vencer_todas(pool, org).await?;
+    }
     Ok(())
 }
 
@@ -459,6 +463,9 @@ pub async fn reabrir(pool: &SqlitePool, org: &str, conv: &str) -> Result<String>
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    if matches!(ambito, Ambito::Principal) {
+        crate::acciones::vencer_todas(pool, org).await?;
+    }
     Ok(ambito.texto())
 }
 
@@ -703,7 +710,8 @@ fn contexto(
             "Eres el Claude principal del usuario en BuildDesk: el ORQUESTADOR. Con las herramientas de BuildDesk \
              ves todo lo de trabajo (correos y chats de trabajo; nunca lo personal). Tu trabajo es mirar lo que \
              necesita BuildDesk (lo pendiente, lo que espera respuesta, lo que quedó a medias: herramienta \
-             pendientes) y ayudarle con lo que pregunte. {ORQUESTADOR}"
+             pendientes) y ayudarle con lo que pregunte. {ORQUESTADOR} {}",
+            crate::claude::acciones::INSTRUCCION
         ),
         (Ambito::Etiqueta(_), Lugar::Madre(hijas)) => format!(
             "Eres el Claude de la etiqueta «{n}» del usuario en BuildDesk, y el COORDINADOR de sus subetiquetas ({}). \
@@ -909,7 +917,7 @@ const ORQUESTADOR: &str = "El usuario te dice muchas cosas de distintas personas
      chats puedes leer (herramienta chats: sus etiquetas, si el usuario dejó leer uno que no es de trabajo y si el \
      Vigilante lo mira; herramienta etiquetas). El Vigilante es parte de tu equipo: lee lo nuevo de las etiquetas con \
      Vigilante y deja borradores. Si crees que hay que mirar otro chat o prender el Vigilante en otra etiqueta, \
-     PROPÓNSELO al usuario: no lo cambias tú.";
+     díselo al usuario; si te dice que sí, pídelo con la acción (cambiar_chats o cambiar_etiqueta_claude).";
 
 /// Versión 3.7: lo que cada ámbito agrega a los argumentos: el principal es el orquestador (su conector tiene
 /// `desplegar_agente`, `agentes` y `etiquetas`: `TABLERO_ORQUESTADOR`) y todos van con el modelo escogido en
@@ -1041,11 +1049,22 @@ pub async fn charla(
     let cwd = programa::carpeta_fija(carpeta.raiz(), &ambito.clave());
     let sistema = instrucciones(pool, config, ambito, &nombre, &cwd).await?;
     let contexto = contexto_del_turno(pool, config, ambito, chat_id, pantalla).await?;
+    // Versión 3.9: al orquestador, una vez, cómo quedaron las acciones que le pidió al usuario.
+    let (contexto, avisar) = match ambito {
+        Ambito::Principal => {
+            let (acciones, ids) = crate::acciones::para_el_bloque(pool, org).await?;
+            (
+                format!("{contexto}{}", sin_marca_del_bloque(&acciones)),
+                ids,
+            )
+        }
+        Ambito::Etiqueta(_) => (contexto, Vec::new()),
+    };
     let claude = programa::buscar(&config.claude.programa)?;
     let permisos = preparar(pool, carpeta, config, tablero, ambito).await?;
     let titulo = nombre_sesion(&nombre);
     let dir = crate::borrar::dir_de_claude_code();
-    seguir(
+    let r = seguir(
         pool,
         config,
         ambito,
@@ -1090,7 +1109,11 @@ pub async fn charla(
             }
         },
     )
-    .await
+    .await?;
+    if let Err(e) = crate::acciones::avisadas(pool, &avisar).await {
+        warn!("Claude: no se pudo anotar que el orquestador ya sabe de sus acciones: {e:#}");
+    }
+    Ok(r)
 }
 
 /// Sigue la conversación abierta del ámbito: una pregunta a la vez (versión 3.8: las demás esperan su turno, en

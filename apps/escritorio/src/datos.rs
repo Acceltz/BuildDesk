@@ -22,6 +22,8 @@ use tablero::propuestas::{self, Propuesta};
 use whatsapp::chats::{self, FilaChat, FilaMensaje};
 use whatsapp::contactos;
 
+/// Versión 3.9: lo que el orquestador le pide al usuario y la app hace con su «sí».
+pub mod acciones;
 /// Versión 3.7: los archivos de WhatsApp (bajar solos, qué ocupa cada chat, borrar), los avisos de Windows y el
 /// correo con formato.
 pub mod archivos;

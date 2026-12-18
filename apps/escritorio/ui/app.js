@@ -1330,6 +1330,7 @@ async function pintarClaude(c) {
       ${burbujas}
       ${charla.pensando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span class="cl-paso">${esc(charla.paso || "Claude está leyendo el chat…")}</span></div>` : ""}
       ${colaHtml(charla)}
+      ${charla.ambito === "principal" ? '<div id="cl-acciones"></div>' : ""}
       <div id="cl-borradores"></div>
     </div>
     <div class="cl-escribir">
@@ -1340,6 +1341,7 @@ async function pintarClaude(c) {
   enganchar();
   engancharNota(c, charla);
   engancharCola(p, charla, () => pintarClaude(c));
+  if ($("cl-acciones")) pintarAcciones($("cl-acciones"), (t) => preguntarAClaude(c, charla, t));
   const conv = $("cl-conv");
   conv.scrollTop = conv.scrollHeight;
   const caja = $("cl-texto");
