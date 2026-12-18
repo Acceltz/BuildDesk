@@ -588,6 +588,7 @@ fn main() {
             comandos_orquestador::agente_borrar,
             comandos_orquestador::agente_terminal,
             comandos_orquestador::guardar_modelos,
+            comandos_orquestador::modelos_claude,
             comandos_hoy::hoy_tabla,
             comandos_hoy::registro_contratos,
             comandos_hoy::poner_empresa,

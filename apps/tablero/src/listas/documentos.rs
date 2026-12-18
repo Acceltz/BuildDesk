@@ -279,13 +279,8 @@ pub async fn copiar(
     Ok(destino)
 }
 
-/// Una ruta de la base dentro de la carpeta de datos (nada de «..» ni rutas completas).
-pub fn dentro(raiz: &Path, ruta: &str) -> Option<PathBuf> {
-    let p = Path::new(ruta);
-    p.components()
-        .all(|c| matches!(c, std::path::Component::Normal(_)))
-        .then(|| raiz.join(p))
-}
+/// Una ruta de la base dentro de la carpeta de datos: la revisión común, que no deja pasar la ruta vacía.
+pub use nucleo::carpeta::dentro;
 
 /// N.º 552 y 557: una carpeta o un archivo del PC que el orquestador quiere agregar a una lista. Debe existir, no
 /// puede ser, tener adentro ni estar dentro del programa, de los datos de BuildDesk ni del código, ni estar dentro de

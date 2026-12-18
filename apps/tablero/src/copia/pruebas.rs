@@ -13,7 +13,11 @@ const LLAVE_SESION: &str = "llave-de-sesion-inventada-777";
 async fn llena(raiz: &Path) -> Carpeta {
     let carpeta = Carpeta::en(raiz).unwrap();
     let mut config = Config::de_fabrica();
-    config.claude.escribir = vec![raiz.join("no-esta-en-este-pc").display().to_string()];
+    config.respaldo.copia_externa = raiz
+        .join("no-esta-en-este-pc")
+        .join("usb")
+        .display()
+        .to_string();
     config.guardar(&carpeta.config()).unwrap();
     let s = crate::sesion::abrir(carpeta.clone(), "prueba")
         .await
@@ -228,7 +232,7 @@ async fn exportar_y_cargar_en_otra_carpeta_deja_todo_igual_y_enlazado() {
     );
     assert!(
         aviso.contains("no-esta-en-este-pc"),
-        "avisa la carpeta de Claude que falta: {aviso}"
+        "avisa la copia semanal que no está en este PC: {aviso}"
     );
     assert_eq!(
         fs::read_to_string(otra.join("registro/aviso-al-abrir.txt")).unwrap(),

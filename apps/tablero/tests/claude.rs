@@ -1082,7 +1082,8 @@ async fn la_lista_de_chats_tiene_tope_y_se_busca_por_nombre() {
 }
 
 /// Versión 0.4.1: una etiqueta «Personal » escrita con un espacio (la app ya no deja crearla así, pero pudo quedar de
-/// antes) tampoco se le muestra al Claude principal entre las etiquetas.
+/// antes) tampoco se le muestra al Claude principal entre las etiquetas. Desde la 0.4.3 (migración 0044) la vista
+/// `claude_chats` la reconoce también: el chat con esa etiqueta ya no lo ve Claude.
 #[tokio::test]
 async fn personal_con_espacio_no_sale_en_las_etiquetas_de_un_chat() {
     let tmp = ::pruebas::carpeta();
@@ -1102,10 +1103,7 @@ async fn personal_con_espacio_no_sale_en_las_etiquetas_de_un_chat() {
     ctx.orquestador = true;
     let (error, chats) = usar(&ctx, "chats", json!({"nombre": "obra"})).await;
     assert!(!error, "{chats}");
-    assert!(
-        chats.contains("Frente 2") && !chats.contains("Personal"),
-        "{chats}"
-    );
+    assert_eq!(chats.trim(), "[]", "es personal: Claude no lo ve");
     let (_, etiquetas) = usar(&ctx, "etiquetas", json!({})).await;
     assert!(
         etiquetas.contains("Frente 2") && !etiquetas.contains("Personal"),
@@ -1930,13 +1928,12 @@ async fn claude_lee_los_archivos_del_ultimo_dia_una_sola_vez() {
     // Lo que no está en el PC se pide como con «Bajar» (lo baja el servicio).
     let (_, texto) = usar(&ctx, "leer_archivo", json!({"id": "falta"})).await;
     assert!(texto.contains("lo pedí"), "{texto}");
-    let (a_pedido, proximo): (bool, Option<String>) =
-        sqlx::query_as("SELECT a_pedido, proximo FROM wa_adjuntos WHERE id = 'falta'")
+    let (a_pedido, a_mano): (bool, bool) =
+        sqlx::query_as("SELECT a_pedido, pedido_a_mano FROM wa_adjuntos WHERE id = 'falta'")
             .fetch_one(&ctx.pool)
             .await
             .unwrap();
-    assert!(!a_pedido);
-    assert_eq!(proximo.as_deref(), Some(whatsapp::chats::PEDIDO_A_MANO));
+    assert!(!a_pedido && a_mano);
     let borrado: Option<String> =
         sqlx::query_scalar("SELECT borrado FROM wa_adjuntos WHERE id = 'borrado'")
             .fetch_one(&ctx.pool)

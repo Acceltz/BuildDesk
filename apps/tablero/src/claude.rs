@@ -49,15 +49,8 @@ pub struct ConectorDeEtiqueta {
 /// El nombre del conector de una etiqueta: «Cotizaciones › Empresa Á» → `builddesk-cotizaciones-empresa-a`.
 fn nombre_para_conector(ruta: &str) -> String {
     let mut nombre = String::new();
-    for c in ruta.to_lowercase().chars() {
+    for c in nucleo::texto::plano(ruta).chars() {
         let c = match c {
-            'á' | 'à' | 'ä' | 'â' => 'a',
-            'é' | 'è' | 'ë' | 'ê' => 'e',
-            'í' | 'ì' | 'ï' | 'î' => 'i',
-            'ó' | 'ò' | 'ö' | 'ô' => 'o',
-            'ú' | 'ù' | 'ü' | 'û' => 'u',
-            'ñ' => 'n',
-            'ç' => 'c',
             c if c.is_ascii_alphanumeric() => c,
             _ => '-',
         };

@@ -68,8 +68,7 @@ pub async fn poner_empresa(d: &Datos, codigo: &str, nombre: &str) -> R<()> {
         .fetch_all(&d.pool)
         .await
         .map_err(texto)?;
-        let clave =
-            |n: &str| nucleo::busqueda::plano(&n.split_whitespace().collect::<Vec<_>>().join(" "));
+        let clave = nucleo::texto::simple;
         match mismas.into_iter().find(|(_, n)| clave(n) == clave(&nombre)) {
             Some((id, _)) => Some(id),
             None => {

@@ -72,22 +72,7 @@ pub struct Propuesto {
     pub contrato: Option<String>,
 }
 
-/// Minúsculas y sin tildes.
-fn plano(texto: &str) -> String {
-    texto
-        .to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'á' | 'à' | 'ä' => 'a',
-            'é' | 'è' | 'ë' => 'e',
-            'í' | 'ì' | 'ï' => 'i',
-            'ó' | 'ò' | 'ö' => 'o',
-            'ú' | 'ù' | 'ü' => 'u',
-            'ñ' => 'n',
-            otro => otro,
-        })
-        .collect()
-}
+use crate::texto::plano;
 
 /// ¿Está la palabra (o frase) entera en el texto? «obra» no está en «obrador» ni «cobra».
 fn tiene(texto_plano: &str, palabra: &str) -> bool {

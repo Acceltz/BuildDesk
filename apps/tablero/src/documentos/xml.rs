@@ -117,7 +117,7 @@ pub fn esc(t: &str) -> String {
             '\'' => s.push_str("&#39;"),
             // Caracteres de control e invisibles que voltean el texto (U+202E…): fuera.
             c if c.is_control() && c != '\n' && c != '\t' => {}
-            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {}
+            c if nucleo::texto::de_direccion(c) => {}
             c => s.push(c),
         }
     }

@@ -141,47 +141,14 @@ impl Drop for Turno {
 
 // ---------------------------------------------------------------- lo guardado
 
-#[derive(Debug, Clone, FromRow)]
-struct ListaFila {
-    id: String,
-    nombre: String,
-    para_que: String,
-    etiqueta_id: String,
-    modelo: String,
-    columnas: String,
-    caminos: String,
-    quien_escribe: String,
-    mensaje_base: String,
-    propuesta: Option<String>,
-    revisada: Option<String>,
-    creada: String,
-    por_cosas: bool,
-    sale_desde: Option<String>,
-    leer_pedido: Option<String>,
-    leer_resultado: Option<String>,
-}
-
-impl ListaFila {
-    fn columnas(&self) -> Vec<String> {
-        serde_json::from_str(&self.columnas).unwrap_or_default()
-    }
-    fn caminos(&self) -> Vec<String> {
-        serde_json::from_str(&self.caminos).unwrap_or_default()
-    }
-}
+/// La lista como está guardada: la misma de `tablero::listas` (la del conector), no una copia.
+use tablero::listas::Lista as ListaFila;
 
 async fn lista_fila(d: &Datos, id: &str) -> R<ListaFila> {
-    sqlx::query_as(
-        "SELECT id, nombre, para_que, etiqueta_id, modelo, columnas, caminos, quien_escribe, mensaje_base,
-                propuesta, revisada, creada, por_cosas, sale_desde, leer_pedido, leer_resultado
-         FROM listas WHERE organizacion_id = ? AND id = ?",
-    )
-    .bind(d.org())
-    .bind(id)
-    .fetch_optional(&d.pool)
-    .await
-    .map_err(texto)?
-    .ok_or_else(|| "Esa lista ya no está.".into())
+    tablero::listas::lista(&d.pool, d.org(), id)
+        .await
+        .map_err(texto)?
+        .ok_or_else(|| "Esa lista ya no está.".into())
 }
 
 async fn filas(d: &Datos, lista: &str) -> R<Vec<Fila>> {
@@ -362,7 +329,7 @@ pub async fn crear_lista(
     let columnas: Vec<String> = columnas
         .iter()
         .map(|c| c.trim().chars().take(60).collect::<String>())
-        .filter(|c| !c.is_empty() && vistas.insert(c.to_lowercase()))
+        .filter(|c| !c.is_empty() && vistas.insert(simple(c)))
         .take(20)
         .collect();
     if columnas.is_empty() && modelo == "propio" {

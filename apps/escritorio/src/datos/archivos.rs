@@ -204,7 +204,7 @@ pub async fn borrar_de_chat(d: &Datos, f: &Filtro) -> R<Libera> {
                 .map_err(texto)?;
         sqlx::query(
             "UPDATE wa_adjuntos SET huella = NULL, borrado = ?, a_pedido = 1, error = NULL, intentos = 0,
-                 proximo = NULL
+                 proximo = NULL, pedido_a_mano = 0
              WHERE id = ?",
         )
         .bind(&ahora)
@@ -223,15 +223,19 @@ pub async fn borrar_de_chat(d: &Datos, f: &Filtro) -> R<Libera> {
     tx.commit().await.map_err(texto)?;
     let mut hecho = sumar(&filas);
     let mut fallidas = std::collections::BTreeSet::new();
+    let mut quitados = Vec::new();
     let rutas: std::collections::BTreeSet<&str> =
         filas.iter().map(|(_, r, _)| r.as_str()).collect();
     for ruta in &rutas {
-        let Ok(archivo) = seguro(d, ruta) else {
+        let Some(archivo) = nucleo::carpeta::dentro(d.carpeta.raiz(), ruta) else {
             continue;
         };
         match std::fs::remove_file(&archivo) {
-            Ok(()) => tablero::borrar::quitar_vacias(d.carpeta.raiz(), &archivo),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Ok(()) => {
+                tablero::borrar::quitar_vacias(d.carpeta.raiz(), &archivo);
+                quitados.push(ruta.to_string());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => quitados.push(ruta.to_string()),
             Err(e) => {
                 tracing::warn!(
                     "No se pudo borrar un archivo de WhatsApp para liberar espacio: {e}"
@@ -240,6 +244,8 @@ pub async fn borrar_de_chat(d: &Datos, f: &Filtro) -> R<Libera> {
             }
         }
     }
+    // 0.4.3: lo borrado tampoco se queda en la copia semanal, como al borrar un chat (n.º 404-436).
+    tablero::borrar::quitar_de_las_copias(&d.carpeta, &quitados);
     if !fallidas.is_empty() {
         let mut volver = 0;
         let mut bytes = 0;
@@ -267,19 +273,6 @@ pub async fn borrar_de_chat(d: &Datos, f: &Filtro) -> R<Libera> {
         hecho.no_se_pudo = fallidas.len() as i64;
     }
     Ok(hecho)
-}
-
-/// La ruta completa, solo si es relativa y queda dentro de la carpeta de datos.
-fn seguro(d: &Datos, relativa: &str) -> R<std::path::PathBuf> {
-    let p = std::path::Path::new(relativa);
-    if relativa.is_empty()
-        || !p
-            .components()
-            .all(|c| matches!(c, std::path::Component::Normal(_)))
-    {
-        return Err("ruta fuera de la carpeta".into());
-    }
-    Ok(d.carpeta.raiz().join(p))
 }
 
 /// «Bajar archivos solos» general: se guarda en config.toml (sin reabrir) y lo pendiente se pone al día.
@@ -361,6 +354,37 @@ mod pruebas {
             }]
         );
         assert_eq!((r.compartidos_archivos, r.compartidos_bytes), (1, 9));
+    }
+
+    #[tokio::test]
+    async fn lo_borrado_de_un_chat_sale_tambien_de_la_copia_semanal() {
+        let tmp = ::pruebas::carpeta();
+        let usb = ::pruebas::carpeta();
+        let copia = usb.path().join(nucleo::respaldo::CARPETA_EXTERNA);
+        let externa = usb.path().display().to_string();
+        let d = Datos::de_prueba(tmp.path(), |c| c.respaldo.copia_externa = externa)
+            .await
+            .con_config_guardada();
+        con_archivos(&d).await;
+        for r in [
+            "whatsapp/medios/a/2026-01/foto.jpg",
+            "whatsapp/medios/a/2026-01/comun.jpg",
+        ] {
+            std::fs::create_dir_all(copia.join(r).parent().unwrap()).unwrap();
+            std::fs::write(copia.join(r), b"copia").unwrap();
+        }
+        let fotos = Filtro {
+            chat_id: "A".into(),
+            tipo: "fotos".into(),
+            meses: 1,
+            etiqueta_id: None,
+        };
+        borrar_de_chat(&d, &fotos).await.unwrap();
+        assert!(!copia.join("whatsapp/medios/a/2026-01/foto.jpg").exists());
+        assert!(
+            copia.join("whatsapp/medios/a/2026-01/comun.jpg").exists(),
+            "la que también está en otro chat se queda en la copia"
+        );
     }
 
     #[tokio::test]

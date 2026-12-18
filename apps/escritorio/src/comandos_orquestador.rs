@@ -43,6 +43,12 @@ pub async fn agente_terminal(e: Pedido<'_>, id: String) -> R<()> {
     o::abrir_terminal_agente(e.datos()?, &id).await
 }
 
+/// Sistema › Claude: los modelos que se pueden escoger (los de Rust; la pantalla pone sus nombres).
+#[tauri::command(rename_all = "snake_case")]
+pub fn modelos_claude() -> Vec<&'static str> {
+    o::modelos_claude()
+}
+
 /// Sistema › Claude: el modelo de cada uso (sin reabrir BuildDesk).
 #[tauri::command(rename_all = "snake_case")]
 pub fn guardar_modelos(e: Pedido<'_>, modelos: nucleo::config::Modelos) -> R<()> {

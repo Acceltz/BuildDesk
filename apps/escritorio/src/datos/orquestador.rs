@@ -621,6 +621,12 @@ pub async fn clasificar_con_claude(d: &Datos) -> R<clasificar::Hecho> {
     .map_err(texto)
 }
 
+/// Sistema › Claude: los modelos que se pueden escoger, en el orden de la pantalla («» es «El de Claude Code»). Son
+/// los que acepta `Config::guardar_modelos`: la pantalla no los tiene escritos aparte (0.4.3).
+pub fn modelos_claude() -> Vec<&'static str> {
+    nucleo::config::MODELOS.to_vec()
+}
+
 /// Sistema › Claude: el modelo de cada uso. Se guarda en config.toml sin reabrir BuildDesk: cada llamada a
 /// Claude lee los modelos de ahí (`Config::modelos`).
 pub fn guardar_modelos(d: &Datos, modelos: nucleo::config::Modelos) -> R<()> {
@@ -722,6 +728,20 @@ mod pruebas {
         };
         assert!(guardar_modelos(&d, malos).is_err());
         assert_eq!(d.config.modelos(), nuevos);
+    }
+
+    /// 0.4.3: la pantalla escoge entre los modelos de Rust, y tiene nombre y explicación para cada uno.
+    #[test]
+    fn la_pantalla_nombra_cada_modelo_de_rust() {
+        let js = include_str!("../../ui/orquestador.js");
+        let modelos = modelos_claude();
+        assert_eq!(modelos, nucleo::config::MODELOS);
+        for m in modelos {
+            assert!(
+                js.contains(&format!("[\"{m}\", \"")),
+                "falta el nombre de «{m}» en orquestador.js"
+            );
+        }
     }
 
     /// La lista: arriba el orquestador, después los agentes (y los borradores del Vigilante), luego el Claude de cada

@@ -93,8 +93,8 @@ pub fn limpiar(letra: &mut Letra, texto: &str) -> String {
         }
         // Lo que acompaña a un emoji (unión, variación, tono de piel) no se ve solo.
         if c.is_control()
-            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}'
-                | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{1F3FB}'..='\u{1F3FF}' | '\u{E0000}'..='\u{E007F}')
+            || nucleo::texto::invisible(c)
+            || matches!(c, '\u{FE00}'..='\u{FE0F}' | '\u{1F3FB}'..='\u{1F3FF}')
         {
             continue;
         }

@@ -290,14 +290,10 @@ pub async fn archivos_de_chat(
     poner_al_dia_archivos(pool, org, Some(chat_id), bajar_solos).await
 }
 
-/// Versión 3.7 (n.º 478): la marca de un archivo que el usuario pidió con «Bajar» (`proximo` en una fecha ya pasada y
-/// `intentos = 0`, que nada más deja así: al llegar con error es 1). Cambiar «Bajar archivos solos» no lo deshace.
-// shortcut: la marca va en `proximo` porque esta versión no lleva otra migración; con la próxima, una columna propia.
-pub const PEDIDO_A_MANO: &str = "2000-01-01T00:00:00Z";
-
 /// Versión 3.7: después de cambiar «Bajar archivos solos» (el general o el de un chat), lo pendiente queda como
 /// diga ahora: en un chat que baja sus archivos solos, en la cola; en uno que no, con «Bajar» (también lo que ya iba
-/// a bajarse). Lo que el usuario borró para liberar espacio no se toca, ni lo que pidió a mano con «Bajar» (n.º 478).
+/// a bajarse). Lo que el usuario borró para liberar espacio no se toca, ni lo que pidió a mano con «Bajar» (n.º 478;
+/// desde la 0.4.3 en su columna, `wa_adjuntos.pedido_a_mano`, que no se pierde si el pedido falla).
 /// `chat_id` vacío: el general, que toca solo los chats sin ajuste propio («Como lo general»).
 pub async fn poner_al_dia_archivos(
     pool: &SqlitePool,
@@ -310,7 +306,7 @@ pub async fn poner_al_dia_archivos(
              SELECT NOT (IFNULL(w.archivos, '') = 'siempre' OR (w.archivos IS NULL AND w.marca = 'trabajo' AND ?1))
              FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id WHERE m.id = wa_adjuntos.mensaje_id)
          WHERE organizacion_id = ?2 AND huella IS NULL AND borrado IS NULL
-           AND NOT (a_pedido = 0 AND intentos = 0 AND IFNULL(proximo, '') = ?4)
+           AND pedido_a_mano = 0
            AND mensaje_id IN (SELECT m.id FROM wa_mensajes m JOIN wa_chats w ON w.id = m.chat_id
                               WHERE w.organizacion_id = ?2
                                 AND (?3 IS NULL AND w.archivos IS NULL OR w.id = ?3))",
@@ -318,7 +314,6 @@ pub async fn poner_al_dia_archivos(
     .bind(bajar_solos)
     .bind(org)
     .bind(chat_id)
-    .bind(PEDIDO_A_MANO)
     .execute(pool)
     .await?;
     Ok(())
@@ -391,11 +386,11 @@ pub async fn marcar_personal(pool: &SqlitePool, org: &str, chat: &FilaChat) -> R
 /// «Bajar de nuevo», versión 3.7): la próxima revisión lo baja.
 pub async fn pedir_archivo(pool: &SqlitePool, org: &str, adjunto_id: &str) -> Resultado<()> {
     sqlx::query(
-        "UPDATE wa_adjuntos SET a_pedido = 0, intentos = 0, error = NULL, proximo = ?, borrado = NULL
+        "UPDATE wa_adjuntos SET a_pedido = 0, intentos = 0, error = NULL, proximo = NULL, borrado = NULL,
+                pedido_a_mano = 1
          WHERE organizacion_id = ? AND id = ? AND huella IS NULL",
     )
-    // N.º 478: ya pasada (entra a la cola enseguida) y marca que lo pidió el usuario.
-    .bind(PEDIDO_A_MANO)
+    // N.º 478: entra a la cola enseguida y queda marcado que lo pidió el usuario.
     .bind(org)
     .bind(adjunto_id)
     .execute(pool)

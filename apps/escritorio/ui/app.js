@@ -703,8 +703,8 @@ async function verWhatsapp({ suave } = {}) {
     $("w-agregar").addEventListener("click", () => irSistema("whatsapp"));
     return;
   }
-  const b = w.buscar.toLowerCase();
-  const vistos = lista.filter((c) => !b || (c.nombre || c.canal_id).toLowerCase().includes(b));
+  const b = sinAcentos(w.buscar);
+  const vistos = lista.filter((c) => !b || sinAcentos(c.nombre || c.canal_id).includes(b));
   subtitulo(`${lista.length} chat(s)${w.marca ? " " + { trabajo: "de trabajo", personal: "personales", sin_decidir: "sin decidir", propuestos: "propuestos como de trabajo" }[w.marca] : ""}`);
   const bajado = document.querySelector("#w-grilla .mlist")?.scrollTop || 0; // al llegar algo, la lista no salta arriba
   const marcas = [["trabajo", `Trabajo (${cuantos("trabajo", r.trabajo)})`], ["personal", `Personales (${cuantos("personal", r.personales)})`], ["sin_decidir", `Sin decidir (${cuantos("sin_decidir", r.sin_decidir)})`], ["propuestos", "Propuestos"], ["", "Todos"]];
@@ -764,7 +764,7 @@ async function verWhatsapp({ suave } = {}) {
   const buscar = $("w-buscar");
   buscar.addEventListener("input", () => {
     w.buscar = buscar.value;
-    const t = w.buscar.toLowerCase();
+    const t = sinAcentos(w.buscar);
     document.querySelectorAll(".chat").forEach((c) => (c.style.display = !t || c.dataset.nombre.includes(t) ? "" : "none"));
   });
   document.querySelectorAll(".chat").forEach((c) => c.addEventListener("click", () => abrirChat(lista.find((x) => x.id === c.dataset.id))));
@@ -778,7 +778,7 @@ const nombreMarca = { trabajo: "De trabajo", personal: "Personal", sin_decidir: 
 function itemChat(c) {
   const nombre = c.nombre || c.canal_id.split("@")[0];
   const detalle = [c.es_grupo ? "Grupo" : "Chat", c.contrato ? `contrato ${c.contrato}` : "", `${c.mensajes} mensajes`].filter(Boolean).join(" · ");
-  return `<div class="chat ${estado.whatsapp.sel === c.id ? "sel" : ""}" data-id="${esc(c.id)}" data-nombre="${esc((c.nombre || c.canal_id).toLowerCase())}" tabindex="0">
+  return `<div class="chat ${estado.whatsapp.sel === c.id ? "sel" : ""}" data-id="${esc(c.id)}" data-nombre="${esc(sinAcentos(c.nombre || c.canal_id))}" tabindex="0">
     ${avatar(nombre, false, c.canal_id)}
     <span class="n">${c.vigilado ? `<span title="Avisarme de cada mensaje: cada mensaje nuevo sale como aviso de Windows" style="color:var(--accent)">${ico("campana")}</span> ` : ""}${c.borrador === 2 ? `<span class="pill P1" title="Claude le dejó un borrador de respuesta urgente (sin enviar)">Urgente</span> ` : c.borrador === 1 ? `<span class="claude-lee" title="Claude le dejó un borrador de respuesta (sin enviar)">${ico("propuestas")}Borrador</span> ` : ""}${esc(nombre)}</span><span class="f">${esc(fechaCorta(c.ultimo_mensaje))}</span>
     <span class="d">${esc(detalle)} ${estado.whatsapp.marca || c.marca === "personal" ? "" : `<span class="pill ${c.marca === "trabajo" ? "AZUL" : "GRIS"}">${nombreMarca[c.marca]}</span>`} ${pillNumeros(c)} ${chips(c.etiquetas)}${c.claude_lee && c.marca !== "trabajo" ? ` <span class="claude-lee" title="Claude puede leer este chat">${ico("propuestas")}Claude</span>` : ""}</span></div>`;

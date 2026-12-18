@@ -26,7 +26,7 @@
 //! quedan apuntados y se borran al arrancar el servicio, antes de que empiece a leer: con el servicio andando, una
 //! revisión puede haber escogido ese mismo archivo (una foto repetida) y estar por guardar la fila que lo usa.
 
-use std::path::{Component, Path};
+use std::path::Path;
 
 use anyhow::{Result, bail};
 use nucleo::base::{self, SqlitePool};
@@ -50,12 +50,12 @@ pub enum Que<'a> {
     Chat(&'a str),
 }
 
-/// Una cuenta, un número o todo WhatsApp, sin préstamos: para pedírselo al servicio.
+/// Una cuenta o un número, sin préstamos: para pedírselo al servicio. (Todo WhatsApp lo borra solo la consola, sin
+/// servicio: `Que::TodoWhatsapp`; 0.4.3.)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entera {
     CuentaCorreo(String),
     Numero { id: String, sin_numero: bool },
-    TodoWhatsapp,
 }
 
 impl Entera {
@@ -66,7 +66,6 @@ impl Entera {
                 id,
                 sin_numero: *sin_numero,
             },
-            Entera::TodoWhatsapp => Que::TodoWhatsapp,
         }
     }
 
@@ -1350,12 +1349,6 @@ async fn en_uso(pool: &SqlitePool, org: &str, ruta: &str) -> Result<bool> {
     .await?)
 }
 
-/// Solo rutas relativas dentro de la carpeta de datos (nada de «..» ni rutas completas).
-fn segura(ruta: &str) -> bool {
-    let p = Path::new(ruta);
-    !ruta.is_empty() && p.components().all(|c| matches!(c, Component::Normal(_)))
-}
-
 /// Los archivos dentro de `dir` (relativa a la carpeta de datos), con su ruta relativa y «/».
 fn archivos_en(raiz: &Path, dir: &str) -> Vec<String> {
     let mut lista = Vec::new();
@@ -1451,6 +1444,24 @@ async fn quitar(pool: &SqlitePool, org: &str, ruta: &str) -> Result<()> {
     Ok(())
 }
 
+/// Quita de la copia semanal en otro disco unos archivos que se borraron aquí (rutas relativas a la carpeta de datos).
+/// Lo que no se pudo quitar (disco desconectado) queda anotado y se quita en la próxima copia (versión 3.6, n.º 427).
+/// La usan el borrado de cuentas y chats y, desde la 0.4.3, «Borrar archivos» de un chat.
+pub fn quitar_de_las_copias(carpeta: &Carpeta, rutas: &[String]) {
+    if rutas.is_empty() {
+        return;
+    }
+    let Some(externas) = copias_externas(carpeta) else {
+        return;
+    };
+    let sin_quitar: Vec<String> = rutas
+        .iter()
+        .filter(|r| !quitar_de_la_copia(&externas, r))
+        .cloned()
+        .collect();
+    nucleo::respaldo::anotar_por_quitar(carpeta, &sin_quitar);
+}
+
 /// Borra los archivos apuntados que ya nadie usa. Devuelve (borrados, los que no se pudieron y quedan para
 /// después). Se llama después de cada borrado y al arrancar el servicio.
 pub async fn borrar_archivos(
@@ -1465,26 +1476,17 @@ pub async fn borrar_archivos(
     .fetch_all(pool)
     .await?;
     let (mut borrados, mut quedan) = (0, 0);
-    let externas = if lista.is_empty() {
-        None
-    } else {
-        copias_externas(carpeta)
-    };
-    // Versión 3.6 (n.º 427): lo que no se pudo quitar de la copia (disco desconectado) se quita en la próxima.
-    let mut sin_quitar = Vec::new();
-    let mut de_la_copia = |ruta: &str| {
-        if let Some(e) = &externas
-            && !quitar_de_la_copia(e, ruta)
-        {
-            sin_quitar.push(ruta.to_string());
-        }
-    };
+    let mut quitados = Vec::new();
+    let mut de_la_copia = |ruta: &str| quitados.push(ruta.to_string());
     for ruta in lista {
-        if !segura(&ruta) || en_uso(pool, org, &ruta).await? {
+        let Some(completa) = nucleo::carpeta::dentro(carpeta.raiz(), &ruta) else {
+            quitar(pool, org, &ruta).await?;
+            continue;
+        };
+        if en_uso(pool, org, &ruta).await? {
             quitar(pool, org, &ruta).await?;
             continue;
         }
-        let completa = carpeta.raiz().join(&ruta);
         match std::fs::remove_file(&completa) {
             Ok(()) => {
                 borrados += 1;
@@ -1511,23 +1513,13 @@ pub async fn borrar_archivos(
             }
         }
     }
-    nucleo::respaldo::anotar_por_quitar(carpeta, &sin_quitar);
+    quitar_de_las_copias(carpeta, &quitados);
     Ok((borrados, quedan))
 }
 
 #[cfg(test)]
 mod pruebas {
     use super::*;
-
-    #[test]
-    fn solo_rutas_dentro_de_la_carpeta() {
-        assert!(segura("correo/a@b.example/2026-12/x.eml"));
-        assert!(!segura("../fuera.txt"));
-        assert!(!segura("correo/../../fuera.txt"));
-        assert!(!segura("C:/Windows/x"));
-        assert!(!segura("/x"));
-        assert!(!segura(""));
-    }
 
     #[test]
     fn las_conversaciones_de_claude_code_se_borran_en_cualquier_proyecto() {

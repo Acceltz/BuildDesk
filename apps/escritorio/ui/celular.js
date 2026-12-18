@@ -85,7 +85,7 @@ function celularLista(v) {
     <div class="card" style="padding:0;max-height:52vh;overflow:auto"><table><thead><tr><th></th><th>Chat</th><th>Mensajes</th><th>Desde – hasta</th><th>En BuildDesk</th></tr></thead><tbody>
     ${chats
       .map(
-        (c) => `<tr data-id="${c.id}" data-nombre="${esc(c.nombre.toLowerCase())}">
+        (c) => `<tr data-id="${c.id}" data-nombre="${esc(sinAcentos(c.nombre))}">
           <td><input type="checkbox" data-chat="${c.id}" aria-label="Traer ${esc(c.nombre)}"></td>
           <td><b>${esc(c.nombre)}</b> ${c.es_grupo ? `<span class="pill GRIS">grupo</span>` : ""}${c.numero && !c.nombre.includes(c.numero) ? `<div class="small faint">+${esc(c.numero)}</div>` : ""}</td>
           <td class="num">${c.mensajes}</td>
@@ -102,7 +102,7 @@ function celularLista(v) {
   document.querySelectorAll("input[data-chat]").forEach((x) => x.addEventListener("change", contar));
   contar();
   $("c-filtro").addEventListener("input", (e) => {
-    const t = e.target.value.trim().toLowerCase();
+    const t = sinAcentos(e.target.value.trim());
     document.querySelectorAll("tr[data-id]").forEach((f) => (f.style.display = !t || f.dataset.nombre.includes(t) ? "" : "none"));
   });
   $("c-ninguno").addEventListener("click", () => {

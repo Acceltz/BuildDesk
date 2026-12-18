@@ -1056,7 +1056,7 @@ async fn borrar_una_cuenta_mientras_el_servicio_la_lee_sin_detenerlo() {
     // Con el servicio cerrado nadie atiende: quien pide sabe que tiene que borrar directo.
     assert!(
         ordenes
-            .borrar(Entera::TodoWhatsapp, "BORRAR".into())
+            .borrar(Entera::CuentaCorreo("b".into()), "b@propia.example".into())
             .await
             .is_none()
     );
