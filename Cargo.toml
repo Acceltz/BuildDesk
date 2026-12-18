@@ -83,6 +83,8 @@ static_vcruntime = "3.0.0"
 # --- 0.4.2 clave (paso 4.8): la huella de la clave para abrir BuildDesk (argon2id con sal; 09-licencias).
 argon2 = "0.6.0"
 # --- fin 0.4.2 clave
+# 0.4.2 actualizar (paso 4.9): la firma de las versiones que BuildDesk se baja de GitHub (Ed25519, solo verificar).
+ed25519-dalek = { version = "2.2", default-features = false, features = ["std", "fast"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

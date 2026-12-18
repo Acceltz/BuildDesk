@@ -3,7 +3,8 @@
 Uso, desde la carpeta del repositorio y con el árbol limpio (todo guardado en git):
 
     python -I tools\\publicar.py            # compila, revisa y sube la versión de Cargo.toml
-    python -I tools\\publicar.py --prueba   # compila y revisa, sin subir nada
+    python -I tools\\publicar.py --prueba   # compila, revisa y firma, sin subir nada
+    python -I tools\\publicar.py --prueba --llave CARPETA   # lo mismo con una llave de prueba
 
 Los programas de Rust guardan por dentro las rutas de donde se compilaron (carpeta del usuario, de Rust, del
 repositorio). Para que la versión publicada no lleve nada de este PC:
@@ -13,8 +14,17 @@ repositorio). Para que la versión publicada no lleve nada de este PC:
    aparece cualquiera, no se sube nada.
 
 Nunca entra al zip la carpeta `datos` (base, claves, chats): solo los dos programas y una nota para instalar.
+
+Paso 4.9 (0.4.2, actualizarse solo): el zip se firma con la llave privada de `local\\llaves` (la crea una vez
+`tools/llave_actualizar.py`) y se sube junto a `latest.json` (versión, notas, dirección del zip, sha256 y firma). Las
+copias instaladas leen `latest.json` de la última versión, revisan la firma con la llave pública que llevan dentro y
+se actualizan solas. Las notas salen de la fila de la versión en la tabla de `docs/contexto/00-LEEME-PRIMERO.md`.
 """
 
+import base64
+import hashlib
+import importlib.util
+import json
 import os
 import re
 import shutil
@@ -27,6 +37,43 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 PROGRAMAS = ["BuildDesk.exe", "builddesk-consola.exe"]
+# El repositorio de GitHub de donde se actualizan las copias instaladas (el mismo de `actualizar::BASE`).
+GITHUB = "Acceltz/BuildDesk"
+
+
+def llaves():
+    """tools/llave_actualizar.py (con `python -I` la carpeta de este archivo no está en la ruta de importar)."""
+    sys.dont_write_bytecode = True  # sin __pycache__ en tools\ (git quedaría con cambios y no se publicaría)
+    spec = importlib.util.spec_from_file_location("llave_actualizar", Path(__file__).with_name("llave_actualizar.py"))
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo
+
+
+def notas_de(version):
+    """La columna «Qué» de la fila de esa versión en la tabla del 00-LEEME, en texto simple (sin negritas, sin código
+    ni números de decisión). Vacío si no está."""
+    leeme = (REPO / "docs" / "contexto" / "00-LEEME-PRIMERO.md").read_text(encoding="utf-8")
+    mayor, menor, parche = version.split(".")
+    nombres = {version, f"{menor}.{parche}"} if mayor == "0" else {version}
+    for linea in leeme.splitlines():
+        celdas = [c.strip() for c in linea.strip().strip("|").split("|")]
+        if len(celdas) < 3 or not celdas[0].startswith("Versión"):
+            continue
+        numeros = set(re.findall(r"\d+\.\d+(?:\.\d+)?", celdas[0]))
+        if version in numeros or (not numeros.isdisjoint(nombres) and not any(n.count(".") == 2 for n in numeros)):
+            texto = celdas[1].replace("**", "").replace("`", "")
+            texto = re.sub(r"\s*\([^()]*n\.º[^()]*\)", "", texto)
+            return re.sub(r"\s+", " ", texto).strip()
+    return ""
+
+
+def sha256_de(ruta):
+    h = hashlib.sha256()
+    with open(ruta, "rb") as f:
+        for trozo in iter(lambda: f.read(1 << 20), b""):
+            h.update(trozo)
+    return h.hexdigest()
 
 
 def correr(args, **kw):
@@ -90,11 +137,34 @@ def con_cmake(entorno):
 
 def main():
     prueba = "--prueba" in sys.argv
+    carpeta_llave = REPO / "local" / "llaves"
+    if "--llave" in sys.argv:
+        i = sys.argv.index("--llave")
+        if i + 1 >= len(sys.argv):
+            sys.exit("Falta la carpeta después de --llave.")
+        carpeta_llave = Path(sys.argv[i + 1])
     if salida(["git", "status", "--porcelain"], cwd=REPO):
         sys.exit("Hay cambios sin guardar en git: guárdelos antes de publicar.")
     version = tomllib.loads((REPO / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
     etiqueta = f"v{version}"
     rutas = rutas_del_pc()
+
+    # 0. Antes de compilar (tarda): la llave para firmar y las notas de la versión.
+    llave = llaves()
+    semilla = llave.leer_privada(carpeta_llave)
+    if llave.publica_de(semilla) != llave.publica_del_programa():
+        aviso = ("La llave para firmar no es la que va dentro del programa (apps/escritorio/llave-actualizar.pub): "
+                 "las copias instaladas no aceptarían esta versión.")
+        if not prueba:
+            sys.exit(aviso + " No se publica nada.")
+        print("Aviso (prueba): " + aviso)
+    notas = notas_de(version)
+    if not notas:
+        aviso = f"Falta la fila de la versión {version} en la tabla de docs/contexto/00-LEEME-PRIMERO.md (sus notas)."
+        if not prueba:
+            sys.exit(aviso)
+        print("Aviso (prueba): " + aviso)
+        notas = f"BuildDesk {version}."
 
     # 1. Copia limpia del código en una carpeta neutra (su ruta queda dentro de los programas).
     obra = Path(REPO.anchor) / "tablero-publicar"
@@ -142,7 +212,8 @@ def main():
         f"BuildDesk {version}\r\n\r\n"
         "1. Descomprima en una carpeta propia, fuera de OneDrive o Dropbox (por ejemplo C:\\BuildDesk).\r\n"
         "2. Abra BuildDesk.exe. La primera vez crea la carpeta datos al lado, con la base y las claves.\r\n"
-        "3. Para actualizar: cierre la app y cambie solo los dos .exe; la carpeta datos se queda.\r\n"
+        "3. Desde la 0.4.2 BuildDesk se actualiza solo desde GitHub (Sistema > General > Actualizaciones).\r\n"
+        "   A mano: cierre la app y cambie solo los dos .exe; la carpeta datos se queda.\r\n"
         "   Si viene de una versión de antes de la 0.3.2 (cuando se llamaba Tablero de obras), copie los dos .exe\r\n"
         "   nuevos en la misma carpeta y borre tablero-app.exe y tablero.exe; la carpeta datos se queda igual.\r\n\r\n"
         "Hace falta WebView2 (ya viene en Windows 10 y 11). El envío de WhatsApp y correo viene apagado.\r\n\r\n"
@@ -155,15 +226,35 @@ def main():
             z.write(salida_dir / p, p)
         z.writestr("LEAME.txt", nota)
     print(f"Listo: {zip_ruta} ({zip_ruta.stat().st_size // (1024 * 1024)} MB)")
+
+    # 5. Firmar y escribir latest.json (lo que leen las copias instaladas para actualizarse solas).
+    sha = sha256_de(zip_ruta)
+    mensaje = llave.mensaje(version, sha, notas)
+    firma = llave.firmar(semilla, mensaje)
+    if not llave.verificar(llave.publica_de(semilla), mensaje, firma):
+        sys.exit("La firma no salió bien. No se publica nada.")
+    ultima = {
+        "version": version,
+        "notas": notas,
+        "zip": f"https://github.com/{GITHUB}/releases/download/{etiqueta}/{zip_ruta.name}",
+        "sha256": sha,
+        "firma": base64.b64encode(firma).decode(),
+    }
+    json_ruta = obra / "latest.json"
+    json_ruta.write_text(json.dumps(ultima, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    # La misma revisión de rastros que los programas (las notas salen del repositorio, pero por si acaso).
+    if revisar(json_ruta, textos):
+        sys.exit("latest.json lleva rastros del PC. No se publica nada.")
+    print(f"Firmado: {json_ruta} (sha256 {sha[:12]}…)")
     if prueba:
         print("Prueba: no se subió nada.")
         return
 
-    # 5. Subir: primero el código, luego la versión con su zip.
+    # 6. Subir: primero el código, luego la versión con su zip y su latest.json.
     correr(["git", "push", "origin", "HEAD:main"], cwd=REPO)
-    notas = f"BuildDesk {version}. Descargue el zip, descomprima y abra BuildDesk.exe (ver LEAME.txt)."
-    correr(["gh", "release", "create", etiqueta, str(zip_ruta), "--title", f"BuildDesk {version}",
-            "--notes", notas, "--target", salida(["git", "rev-parse", "HEAD"], cwd=REPO)], cwd=REPO)
+    texto = f"{notas}\n\nDescargue el zip, descomprima y abra BuildDesk.exe (ver LEAME.txt). Las copias instaladas se actualizan solas."
+    correr(["gh", "release", "create", etiqueta, str(zip_ruta), str(json_ruta), "--title", f"BuildDesk {version}",
+            "--notes", texto, "--target", salida(["git", "rev-parse", "HEAD"], cwd=REPO)], cwd=REPO)
     print(f"Publicada {etiqueta}.")
 
 

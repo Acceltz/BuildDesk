@@ -69,10 +69,18 @@ inactividad) y, si la olvida, **se recupera con Windows** (la clave protege la p
 13. **La primera vez sin clave**, al abrir la 0.4.2 sale una vez «Ponga una clave para abrir BuildDesk», con
     «Ponerla ahora» y «Ahora no». Con «Ahora no» (o al ponerla) no vuelve a salir (`clave_abrir.preguntada`).
 
-14. **Al reabrirse sola no la pide otra vez.** «Guardar y reabrir» de Sistema reinicia BuildDesk: con la clave ya
-    escrita deja anotado `reabrir_hasta` (2 minutos) y al abrir no la pide, una sola vez. Recuperar un respaldo o
-    cargar una copia completa (cambian la base) sí la piden. Si el agente «actualizar» reinicia BuildDesk tras una
-    actualización, puede llamar a `clave::reabrir_sin_pedir` antes; si no, la pide al abrir (es «al abrir»).
+14. **Al reabrirse sola no la pide otra vez.** «Guardar y reabrir» de Sistema y «Actualizar» (modo «avisar») reinician
+    BuildDesk: con la clave ya escrita dejan anotado `reabrir_hasta` (10 minutos, porque antes de reabrir se hace el
+    respaldo final) y al abrir no la pide, una sola vez (la marca se gasta al abrir). Si en el modo «se actualiza
+    solo» la versión nueva se pone al cerrar, no se reabre: la próxima vez que se abra, sí la pide. Recuperar un
+    respaldo o cargar una copia completa (cambian la base) sí la piden. Si el reabrir fallara, quien abra BuildDesk
+    en esos 10 minutos entra sin clave: es el precio de no pedirla dos veces seguidas.
+
+21. **Juntado con «actualizar».** Sus 4 comandos (`actualizar_estado`, `actualizar_buscar`, `actualizar_modo`,
+    `actualizar_ahora`) van dentro de `con_clave`: ninguno funciona sin la clave. La búsqueda de versión nueva corre
+    igual con la pantalla de clave (no muestra nada); la franja «Hay una versión nueva» está en `actualizar.js`, que
+    solo carga `index.html`, o sea después de la clave. `cerrar()` no mira la clave: al cerrar con BuildDesk
+    bloqueado igual se hace el respaldo final y se pone la versión pendiente.
 
 15. **La consola y el conector de Claude no piden clave.** `builddesk-consola.exe` (y su `mcp`, el conector
     «builddesk») los usa Claude, no la pantalla: no tienen dónde escribirla, y si la pidieran Claude dejaría de

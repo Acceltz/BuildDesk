@@ -38,11 +38,17 @@ ammonia.workspace = true
 reqwest.workspace = true
 # 0.4.2 clave (paso 4.8): la huella de la clave para abrir.
 argon2.workspace = true
+# 0.4.2 actualizar (paso 4.9): bajar, revisar (sha256 y firma) y sacar los dos programas de la versión nueva.
+ed25519-dalek.workspace = true
+sha2.workspace = true
+hex.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 pruebas.workspace = true
+# 0.4.2 actualizar: un GitHub de mentira para las pruebas.
+wiremock.workspace = true
 pdf-writer.workspace = true
-zip.workspace = true
 image.workspace = true
 
 [lints]

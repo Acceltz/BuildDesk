@@ -41,7 +41,11 @@ const PESTANAS_SISTEMA = [
 const partesSistema = {
   cuentas: () => confCuentas(),
   whatsapp: () => confWhatsapp(),
-  general: () => confGeneral(),
+  // 0.4.2 actualizar: debajo de lo de siempre, el bloque «Actualizaciones» (actualizar.js).
+  general: async () => {
+    await confGeneral();
+    await confActualizar();
+  },
   claude: () => confClaude(),
   envio: () => confEnvio(),
   etiquetas: () => confEtiquetas(),

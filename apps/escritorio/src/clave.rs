@@ -42,8 +42,9 @@ const MINIMO: usize = 4;
 const INTENTOS: i64 = 5;
 /// Cuánto vale «Confirmar con Windows» para poner otra clave o quitarla.
 const RECUPERADA_VALE: Duration = Duration::from_secs(10 * 60);
-/// Cuánto dura «reabrir sin pedir la clave» (al guardar en Sistema BuildDesk se reabre solo).
-const REABRIR_SEGUNDOS: i64 = 120;
+/// Cuánto dura «reabrir sin pedir la clave» (al guardar en Sistema o al tocar «Actualizar» BuildDesk se reabre solo;
+/// antes hace su respaldo final, que puede tardar unos minutos).
+const REABRIR_SEGUNDOS: i64 = 600;
 
 /// La pantalla ya escribió la clave (o no hay clave). Uno por proceso: BuildDesk tiene una sola ventana.
 static ABIERTA: AtomicBool = AtomicBool::new(false);
