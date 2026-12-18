@@ -142,6 +142,7 @@ async function ir(vista) {
     $("vista").innerHTML = `<div class="error">${esc(e)}</div>`;
   }
   window.pintarBarra?.(); // barra.js (versión 3.7): la barra lateral de Claude sigue a la sección
+  window.ayudanteSigue?.(); // ayudante.js (0.4.2): el Claude de Sistema sigue a la pestaña
 }
 
 // Lo que se está mirando, en palabras: «WhatsApp › Listas» (para el bloque de las preguntas a Claude, barra.js).
