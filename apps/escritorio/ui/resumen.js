@@ -57,7 +57,7 @@ async function pintarResumen() {
   const esHoy = elegido === v.hoy;
   const fuente = (f) =>
     f.existe
-      ? `<button class="btn sm" data-fuente="${esc(f.tipo)}" data-id="${esc(f.id)}" title="Abrir">${ico(f.tipo === "correo" ? "correo" : "whatsapp")}${esc(f.titulo || "")}</button>`
+      ? `<button class="btn sm" data-fuente="${esc(f.tipo)}" style="max-width:100%;min-width:0" data-id="${esc(f.id)}" title="${esc(f.titulo || "Abrir")}">${ico(f.tipo === "correo" ? "correo" : "whatsapp")}<span class="corta">${esc(f.titulo || "")}</span></button>`
       : `<span class="small faint">(${f.tipo === "correo" ? "el correo" : "el chat"} ya no está)</span>`;
   // Versión 3.6 (n.º 419): de cuándo viene, y Terminado/Archivar (o Deshacer) en cada punto; también con el clic
   // derecho (menu.js). Los que tienen todas sus fuentes cerradas van plegados al final.
@@ -71,7 +71,7 @@ async function pintarResumen() {
     const botones = !puede ? "" : p.cerrado
       ? `<button class="btn sm fantasma" data-pestado="pendiente" title="Volver a dejarlo pendiente">Deshacer</button>`
       : `<button class="btn sm fantasma" data-pestado="terminado" title="Ya lo atendí: sale de Hoy (en Correo sigue igual)">${ico("hecho")}Terminado</button><button class="btn sm fantasma" data-pestado="archivado" title="No me lo vuelva a mostrar (no toca el correo ni el chat)">Archivar</button>`;
-    return `<div class="plazo" data-punto="${n}" style="align-items:flex-start;flex-wrap:wrap;gap:6px"><span class="grow" style="min-width:240px;white-space:pre-wrap">${esc(p.texto)}${p.quien ? ` <span class="faint">· ${esc(p.quien)}</span>` : ""}${viene || marcas ? `<span class="small faint" style="display:block;margin-top:2px">${esc([marcas, viene].filter(Boolean).join(" · "))}</span>` : ""}</span><span class="row wrap">${p.fuentes.map(fuente).join("")}${botones}</span></div>`;
+    return `<div class="plazo" data-punto="${n}" style="align-items:flex-start;flex-wrap:wrap;gap:6px"><span class="grow" style="min-width:240px;white-space:pre-wrap">${esc(p.texto)}${p.quien ? ` <span class="faint">· ${esc(p.quien)}</span>` : ""}${viene || marcas ? `<span class="small faint" style="display:block;margin-top:2px">${esc([marcas, viene].filter(Boolean).join(" · "))}</span>` : ""}</span><span class="row wrap" style="min-width:0;max-width:100%">${p.fuentes.map(fuente).join("")}${botones}</span></div>`;
   };
   const grupo = ([tipo, titulo]) => {
     const puntos = todos.filter((p) => p.tipo === tipo && !p.cerrado);

@@ -138,6 +138,7 @@ tbody tr:last-child td{border-bottom:0}
 tbody tr:hover td{background:var(--hover)}
 
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:0 14px;height:32px;color:var(--text);white-space:nowrap;font-weight:700;font-size:12.5px;box-shadow:var(--sombra)}
+.btn .corta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .btn:hover{background:var(--hover);border-color:var(--faint)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)} .btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
 .btn.peligro{color:var(--p1)} .btn.peligro.seguro,.btn.seguro{background:var(--p1);border-color:var(--p1);color:#fff}
