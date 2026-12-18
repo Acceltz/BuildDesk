@@ -23,6 +23,12 @@ Paso 4.9 (0.4.2, actualizarse solo): el zip se firma con la llave privada de `lo
 `tools/llave_actualizar.py`) y se sube junto a `latest.json` (versión, notas, dirección del zip, sha256 y firma). Las
 copias instaladas leen `latest.json` de la última versión, revisan la firma con la llave pública que llevan dentro y
 se actualizan solas. Las notas salen de la fila de la versión en la tabla de `docs/contexto/00-LEEME-PRIMERO.md`.
+
+0.4.3 guía: la página de la versión en GitHub lleva «Para instalar» y, si existe, `docs/versiones/<versión>.md` (las
+notas largas, con imágenes de `docs/capturas/` por su dirección en la etiqueta de la versión); si no existe, el texto
+de antes. Las notas cortas de `latest.json` (las que firma y muestra la tarjeta de Hoy) siguen saliendo de la fila del
+00-LEEME. Antes de compilar se revisan el README, esas notas y las capturas con los mismos textos prohibidos que los
+.exe, y las capturas deben ser PNG sin metadatos (solo los pedazos de la imagen); si algo falla, no se publica nada.
 """
 
 import base64
@@ -80,6 +86,71 @@ def notas_de(version):
             texto = re.sub(r"\s*\([^()]*n\.º[^()]*\)", "", texto)
             return re.sub(r"\s+", " ", texto).strip()
     return ""
+
+
+def notas_largas(version):
+    """0.4.3 guía: `docs/versiones/<versión>.md`, las notas largas de la página de la versión en GitHub (con capturas).
+    `None` si no está."""
+    ruta = REPO / "docs" / "versiones" / f"{version}.md"
+    return ruta.read_text(encoding="utf-8").strip() if ruta.exists() else None
+
+
+def cuerpo_de(version, notas):
+    """El texto de la página de la versión en GitHub: primero cómo instalar y luego las notas largas si hay
+    `docs/versiones/<versión>.md`; si no, las notas cortas de la fila del 00-LEEME (las mismas de latest.json)."""
+    largas = notas_largas(version)
+    if largas:
+        return (f"{PARA_INSTALAR}\n\n{largas}\n\nTambién está el zip (descomprima y abra BuildDesk.exe; ver LEAME.txt), "
+                "para quien no quiera el instalador.\n")
+    return (f"{PARA_INSTALAR}\n\nLo nuevo: {notas}\n\nTambién está el zip (descomprima y abra BuildDesk.exe; ver "
+            "LEAME.txt). Las copias instaladas se actualizan solas.")
+
+
+# Los pedazos de un PNG que se aceptan en docs/capturas: solo la imagen, sin metadatos (texto, fecha, EXIF…).
+PNG_PEDAZOS = {b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND"}
+
+
+def pedazos_png(ruta):
+    """Los tipos de pedazo (chunk) de un PNG, en orden. Falla si no es un PNG."""
+    datos = ruta.read_bytes()
+    if datos[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("no es un PNG")
+    i, tipos = 8, []
+    while i + 8 <= len(datos):
+        largo = int.from_bytes(datos[i:i + 4], "big")
+        tipos.append(datos[i + 4:i + 8])
+        i += 12 + largo
+    return tipos
+
+
+def revisar_documentos(version, textos, crudos):
+    """0.4.3 guía: lo que se publica además de los programas (el README, las notas largas de la versión y las capturas
+    de docs/capturas) no lleva rutas, usuarios, el nombre del PC ni la llave; y los PNG no llevan metadatos."""
+    archivos = [REPO / "README.md"]
+    largas = REPO / "docs" / "versiones" / f"{version}.md"
+    if largas.exists():
+        archivos.append(largas)
+    capturas = sorted((REPO / "docs" / "capturas").glob("*")) if (REPO / "docs" / "capturas").is_dir() else []
+    archivos += capturas
+    malos = []
+    for a in archivos:
+        hallados = revisar(a, textos, crudos)
+        if a.suffix.lower() == ".png":
+            try:
+                otros = sorted({t.decode("latin-1") for t in pedazos_png(a)} - {t.decode() for t in PNG_PEDAZOS})
+            except ValueError as e:
+                otros = [str(e)]
+            if otros:
+                hallados.append(f"metadatos {otros}")
+        elif a.parent.name == "capturas":
+            hallados.append("en docs/capturas solo van PNG")
+        if hallados:
+            malos.append(f"{a.relative_to(REPO)}: {hallados[:3]}")
+    if malos:
+        for m in malos:
+            print(m)
+        sys.exit("El README, las notas o las capturas llevan rastros del PC o metadatos. No se publica nada.")
+    print(f"Revisados: README, notas y {len(capturas)} capturas, sin rastros del PC ni metadatos.")
 
 
 def sha256_de(ruta):
@@ -209,6 +280,9 @@ def main():
             sys.exit(aviso)
         print("Aviso (prueba): " + aviso)
         notas = f"BuildDesk {version}."
+    # 0.4.3 guía: el README, las notas largas y las capturas también se revisan (van a GitHub con el código).
+    textos_docs = prohibidos(rutas) | secretos_de(semilla)[0]
+    revisar_documentos(version, textos_docs, secretos_de(semilla)[1])
 
     # 1. Copia limpia del código en una carpeta neutra (su ruta queda dentro de los programas).
     obra = Path(REPO.anchor) / "tablero-publicar"
@@ -301,15 +375,17 @@ def main():
     if revisar(json_ruta, textos, crudos):
         sys.exit("latest.json lleva rastros del PC. No se publica nada.")
     print(f"Firmado: {json_ruta} (sha256 {sha[:12]}…)")
+    # 0.4.3 instalador: primero cómo instalar (para personas nuevas), luego lo nuevo y el zip para quien lo quiera.
+    # 0.4.3 guía: «lo nuevo» son las notas largas con capturas (docs/versiones/<versión>.md) si las hay.
+    texto = cuerpo_de(version, notas)
     if prueba:
+        origen = "docs/versiones" if notas_largas(version) else "la fila del 00-LEEME"
+        print(f"Página de la versión ({len(texto)} letras, de {origen}):\n{texto[:600]}…")
         print("Prueba: no se subió nada.")
         return
 
     # 6. Subir: primero el código, luego la versión con su instalador, su zip y su latest.json.
     correr(["git", "push", "origin", "HEAD:main"], cwd=REPO)
-    # 0.4.3 instalador: primero cómo instalar (para personas nuevas), luego lo nuevo y el zip para quien lo quiera.
-    texto = (f"{PARA_INSTALAR}\n\nLo nuevo: {notas}\n\nTambién está el zip (descomprima y abra BuildDesk.exe; ver "
-             "LEAME.txt). Las copias instaladas se actualizan solas.")
     correr(["gh", "release", "create", etiqueta, str(instalador), str(zip_ruta), str(json_ruta), "--title",
             f"BuildDesk {version}", "--notes", texto, "--target", salida(["git", "rev-parse", "HEAD"], cwd=REPO)],
            cwd=REPO)
