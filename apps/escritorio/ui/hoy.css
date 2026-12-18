@@ -1,0 +1,38 @@
+/* Versión 0.4.0: Hoy (la tabla de pendientes) y Contratos (el registro y la ficha), con el diseño del prototipo. */
+
+/* «Por revisar» y «Avisos a obra» van en píldoras dentro de Pendientes (hoy.js): su pestaña de arriba no se ve. */
+#pestanas [data-pestana="preguntas"], #pestanas [data-pestana="avisos-obra"] { display: none }
+#hoy-pildoras { margin-top: 12px }
+#hoy-pildoras[hidden] { display: none }
+#hoy-pildoras .pildoras { margin: 0 }
+
+/* Los números de arriba: la línea del prototipo, cada uno se puede tocar. */
+.hoy-numeros .kl { border: 0; background: none; padding: 2px 0; color: inherit; font: inherit; cursor: pointer; text-align: left }
+.hoy-numeros .kl:hover { color: var(--text) }
+.hoy-numeros .kl:hover b { text-decoration: underline }
+
+/* La tabla de pendientes (como `dtable` del prototipo): la fila vencida o urgente lleva una raya roja a la
+   izquierda; la que vence pronto, naranja. */
+.hoy-tabla { max-height: max(300px, calc(100vh - 330px)) }
+.hoy-tabla table { min-width: 760px }
+.hoy-tabla th { position: sticky; top: 0; z-index: 2 }
+.hoy-tabla td { vertical-align: top }
+.hoy-tabla tr.rP1 td:first-child { box-shadow: inset 3px 0 0 #E5484D }
+.hoy-tabla tr.rP2 td:first-child { box-shadow: inset 3px 0 0 #F79009 }
+.hoy-tabla tr.clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+.hoy-tabla .h-fecha { white-space: nowrap }
+.hoy-tabla .h-que { min-width: 260px }
+.hoy-tabla .h-que .pill { vertical-align: 1px }
+.hoy-tabla .h-sub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 1px }
+.hoy-tabla .h-contrato { white-space: nowrap }
+.hoy-tabla .h-acciones { white-space: nowrap; text-align: right }
+.hoy-tabla .h-acciones .btn + .btn { margin-left: 4px }
+.hoy-tabla .empty { padding: 28px 16px }
+.hoy-abajo { margin-top: 14px }
+@media (max-width: 1250px) { .hoy-abajo { grid-template-columns: 1fr } }
+
+/* La ficha de un contrato (el «drawer» del prototipo). */
+.src { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .4px; font-weight: 600 }
+.ficha-cab h1 { font-size: 19px; margin: 6px 0 6px; letter-spacing: -.3px }
+.ficha-cab .kline { gap: 16px }
+.ficha-cab .kline b { font-size: 14px }

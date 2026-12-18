@@ -22,6 +22,7 @@ mod comandos_documentos;
 mod comandos_ediciones;
 mod comandos_evidencia;
 mod comandos_historial;
+mod comandos_hoy;
 mod comandos_listas;
 mod comandos_orquestador;
 mod comandos_stickers;
@@ -495,6 +496,8 @@ fn main() {
             comandos_orquestador::agente_borrar,
             comandos_orquestador::agente_terminal,
             comandos_orquestador::guardar_modelos,
+            comandos_hoy::hoy_tabla,
+            comandos_hoy::registro_contratos,
             comandos_acciones::acciones_pendientes,
             comandos_acciones::acciones_hechas,
             comandos_acciones::accion_responder,

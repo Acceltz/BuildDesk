@@ -570,18 +570,7 @@ async function pintarPendientes(caja, volver) {
   );
 }
 
-// En «Hoy», debajo del resumen del día (resumen.js la llama cada vez que lo pinta, también al «Actualizar»).
-window.pintarPendientesClaude = () => {
-  const resumen = $("h-resumen");
-  if (!resumen) return;
-  let caja = $("h-pendientes-claude");
-  if (!caja) {
-    caja = document.createElement("div");
-    caja.id = "h-pendientes-claude";
-    resumen.after(caja);
-  }
-  pintarPendientes(caja, verHoy);
-};
+// Versión 0.4.0: en «Hoy», lo pendiente del Claude principal va como filas de la tabla de pendientes (hoy.js).
 
 // Para otras partes de la pantalla (listas): abrir la conversación del Claude de una etiqueta.
 window.abrirClaudeEtiqueta = (etiquetaId) => {

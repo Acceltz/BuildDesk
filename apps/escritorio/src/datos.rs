@@ -45,10 +45,13 @@ pub mod ediciones;
 pub mod espacio;
 pub mod evidencia;
 pub mod historial;
+/// Versión 0.4.0: la tabla de «Hoy» (con días hábiles) y el registro de contratos.
+pub mod hoy;
 pub mod importar;
 pub mod listas;
 pub mod orquestador;
 pub mod propuestos;
+pub mod registro;
 pub mod respaldos;
 pub mod resumen;
 pub mod sesion;

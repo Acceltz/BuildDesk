@@ -43,7 +43,6 @@ const diaResumen = (d) => new Date(d + "T12:00:00").toLocaleDateString("es-CO", 
 async function pintarResumen() {
   const caja = $("h-resumen");
   if (!caja) return;
-  window.pintarPendientesClaude?.(); // claude.js: lo pendiente del Claude principal, debajo (paso 4.5i)
   const r = (estado.resumenDelDia ||= { dia: "" });
   let v;
   try {
