@@ -81,12 +81,12 @@ pub async fn clave_poner(e: Pedido<'_>, nueva: String, actual: Option<String>) -
         e.datos()?,
         &nueva,
         actual.as_deref().map(|a| a.as_str()),
-        recuperada,
+        recuperada.is_some(),
     )
     .await;
-    if r.is_err() && recuperada {
-        // No se gastó: vale para intentar otra vez.
-        clave::marcar_recuperada();
+    if let (Err(_), Some(desde)) = (&r, recuperada) {
+        // No se gastó: vale para intentar otra vez, con su hora de antes (n.º 781: un fallo no alarga los 10 minutos).
+        clave::devolver_recuperada(desde);
     }
     r
 }
@@ -98,11 +98,11 @@ pub async fn clave_quitar(e: Pedido<'_>, actual: Option<String>) -> R<()> {
     let r = clave::quitar(
         e.datos()?,
         actual.as_deref().map(|a| a.as_str()),
-        recuperada,
+        recuperada.is_some(),
     )
     .await;
-    if r.is_err() && recuperada {
-        clave::marcar_recuperada();
+    if let (Err(_), Some(desde)) = (&r, recuperada) {
+        clave::devolver_recuperada(desde);
     }
     r
 }

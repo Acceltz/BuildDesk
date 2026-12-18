@@ -321,7 +321,12 @@ fn poner_cambia_los_dos_programas_y_al_abrir_se_borran_los_viejos() {
         fs::read(programa.join("datos").join("tablero.db")).unwrap(),
         b"base"
     );
+    assert!(queda_conector_viejo(&programa));
     assert_eq!(borrar_viejos(&programa), 2);
+    assert!(
+        !queda_conector_viejo(&programa),
+        "n.º 774: se borró: no hay que reiniciar nada"
+    );
     let nombres: Vec<String> = foto(&programa).into_iter().map(|(n, _)| n).collect();
     assert_eq!(nombres, ["BuildDesk.exe", "builddesk-consola.exe"]);
 }
@@ -352,6 +357,11 @@ fn un_viejo_que_sigue_tomado_no_frena_la_siguiente() {
         fs::read_to_string(programa.join("builddesk-consola.exe.2.viejo")).unwrap(),
         "viejo builddesk-consola.exe"
     );
+    // N.º 774: al abrir, el conector de antes sigue tomado (Claude Desktop lo tiene abierto): no se borra y se pide
+    // reiniciar Claude Desktop.
+    borrar_viejos(&programa);
+    assert!(tomado.exists());
+    assert!(queda_conector_viejo(&programa));
 }
 
 /// Falle donde falle, el programa queda exactamente como estaba: nunca un BuildDesk a medias.
@@ -494,4 +504,95 @@ fn solo_https_o_este_pc() {
     assert!(direccion_permitida("http://127.0.0.1:8080/x.zip"));
     assert!(!direccion_permitida("http://github.com/x.zip"));
     assert!(!direccion_permitida("file:///C:/x.zip"));
+}
+
+/// N.º 780: en la copia instalada solo se pide a `https://github.com/`, y GitHub solo puede redirigir a sus servidores
+/// de archivos.
+#[test]
+fn en_la_copia_instalada_solo_github() {
+    let base = "https://github.com/Acceltz/BuildDesk/releases/latest/download/latest.json";
+    assert!(permitida(base, false, false));
+    assert!(permitida(BASE, false, false));
+    for (u, dice) in [
+        (
+            "https://objects.githubusercontent.com/x",
+            "redirección de GitHub",
+        ),
+        (
+            "https://release-assets.githubusercontent.com/x",
+            "redirección de GitHub",
+        ),
+    ] {
+        assert!(!permitida(u, false, false), "{dice}: no se pide directo");
+        assert!(permitida(u, false, true), "{dice}: sí al redirigir");
+    }
+    for u in [
+        "http://github.com/x.zip",
+        "https://github.com.ejemplo.example/x.zip",
+        "https://ejemplo.example/github.com/x.zip",
+        "https://usuario@github.com/x.zip",
+        "https://github.com:8443/x.zip",
+        "http://127.0.0.1:8080/x.zip",
+        "https://otra.example/x.zip",
+        "file:///C:/x.zip",
+        "no es una dirección",
+    ] {
+        assert!(!permitida(u, false, false), "{u}");
+        assert!(!permitida(u, false, true), "{u} (redirigido)");
+    }
+    // La copia de pruebas además deja el GitHub de mentira de este PC.
+    assert!(permitida("http://127.0.0.1:8080/x.zip", true, false));
+    assert!(permitida("http://localhost:8080/x.zip", true, true));
+    assert!(!permitida("http://otra.example/x.zip", true, false));
+}
+
+/// N.º 779: una descripción sin firma buena no dice «al día» (aunque sea de una versión igual o menor).
+#[tokio::test]
+async fn sin_firma_buena_tampoco_dice_al_dia() {
+    let tmp = ::pruebas::carpeta();
+    let carpeta = tmp.path().join("actualizar");
+    let servidor = MockServer::start().await;
+    let zip = zip_bueno("0.4.1");
+    let u = ultima(
+        &SigningKey::from_bytes(&[9u8; 32]),
+        "0.4.1",
+        &zip,
+        &servidor,
+    );
+    montar(&servidor, &u, zip, 0).await;
+    let e = revisar_en(&servidor, "0.4.2", &carpeta).await.unwrap_err();
+    assert!(e.contains("no tiene una firma válida"), "{e}");
+}
+
+/// N.º 778: `latest.json` se lee por trozos y con tope (256 KB).
+#[tokio::test]
+async fn una_descripcion_enorme_se_corta_sin_leerla_entera() {
+    let tmp = ::pruebas::carpeta();
+    let servidor = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/latest.json"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![b' '; TOPE_JSON + 1]))
+        .mount(&servidor)
+        .await;
+    let e = revisar_en(&servidor, "0.4.2", tmp.path())
+        .await
+        .unwrap_err();
+    assert!(e.contains("demasiado grande"), "{e}");
+}
+
+/// N.º 773: tras «Actualizar» BuildDesk siempre se vuelve a abrir, se haya podido poner la versión o no (la cola
+/// empezó a enviar, o no se pudo mirar); al cerrar la ventana sin tocarlo, no.
+#[test]
+fn tras_actualizar_siempre_se_vuelve_a_abrir() {
+    assert!(hay_que_reabrir(None, true));
+    assert!(!hay_que_reabrir(None, false));
+    let tmp = ::pruebas::carpeta();
+    let a = AlCerrar {
+        lista: lista_de_prueba(),
+        carpeta: nucleo::carpeta::Carpeta::en(tmp.path()).unwrap(),
+        desde: SystemTime::now(),
+        reabrir: false,
+    };
+    assert!(!hay_que_reabrir(Some(&a), false), "modo «solo» al cerrar");
+    assert!(hay_que_reabrir(Some(&a), true));
 }

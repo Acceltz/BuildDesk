@@ -4784,7 +4784,8 @@ olvida, **se recupera con Windows** (la clave protege la pantalla y no cifra los
     el cuadro de Windows para la clave de la cuenta (`CredUIPromptForWindowsCredentialsW`, solo con la cuenta de ahora),
     que se valida con `LogonUserW` y se revisa que sea **la misma cuenta de Windows** que tiene abierto BuildDesk (por
     su SID). Si Windows confirma, entra y pide una clave nueva, con «Quitar la clave» como opción; los intentos vuelven
-    a cero y queda anotado. La confirmación vale 10 minutos y una sola vez.
+    a cero y queda anotado. La confirmación vale 10 minutos y una sola vez. (Al día: un intento fallido con la
+    confirmación de Windows ya no vuelve a empezar los 10 minutos; ver n.º 781.)
 
 721. *Versión 0.4.2, clave.* **BuildDesk nunca guarda la clave de Windows.** Con Hello no la ve nunca. En el camino de
     CredUI Windows se la entrega al programa para validarla: el búfer con la clave y el paquete que entregó Windows se
@@ -4808,7 +4809,9 @@ olvida, **se recupera con Windows** (la clave protege la pantalla y no cifra los
     de reabrir se hace el respaldo final) y al abrir no la pide, una sola vez (la marca se gasta al abrir). Si en el
     modo «se actualiza solo» la versión nueva se pone al cerrar, no se reabre: la próxima vez que se abra, sí la pide.
     Recuperar un respaldo o cargar una copia completa (cambian la base) sí la piden. Si el reabrir fallara, quien abra
-    BuildDesk en esos 10 minutos entra sin clave: es el precio de no pedirla dos veces seguidas.
+    BuildDesk en esos 10 minutos entra sin clave: es el precio de no pedirla dos veces seguidas. (Al día: la marca ya no
+    la puede usar cualquiera que abra BuildDesk en esos 10 minutos: solo el BuildDesk que se reabrió, que trae el valor
+    al azar cuya huella quedó en la base, n.º 772; y tras «Actualizar» BuildDesk se vuelve a abrir siempre, n.º 773.)
 
 726. *Versión 0.4.2, clave.* **Juntado con «actualizar».** Sus 4 comandos (`actualizar_estado`, `actualizar_buscar`,
     `actualizar_modo`, `actualizar_ahora`) van dentro de `con_clave`: ninguno funciona sin la clave. La búsqueda de
@@ -4872,7 +4875,8 @@ actualizar».
     del RFC 8032), sin instalar nada. Por qué: un certificado de Windows cuesta cada año; la firma propia protege lo
     mismo para la actualización (nadie que no tenga la llave puede hacer pasar un programa por BuildDesk, aunque tome el
     repositorio o la descarga). Como la firma cubre también la versión y las notas, nadie puede servir un zip viejo como
-    si fuera nuevo ni cambiar lo que dicen las notas.
+    si fuera nuevo ni cambiar lo que dicen las notas. (Al día: ninguna conversación de Claude de BuildDesk puede leer
+    `local\llaves` ni ningún `*.llave`, n.º 770.)
 
 737. *Versión 0.4.2, actualizar.* **Si se pierde la llave privada, las copias instaladas ya no aceptan actualizaciones**
     hasta que se instale a mano (bajando el zip y cambiando los dos .exe) una versión que traiga la llave nueva. Por eso
@@ -4883,7 +4887,9 @@ actualizar».
     firma válida, con el zip por https (http solo hacia este mismo PC, para las pruebas), del sha256 firmado y con los
     dos programas (`BuildDesk.exe` y `builddesk-consola.exe`) en su raíz. La firma se revisa antes de bajar nada; con
     otro sha256 o un zip sin los dos programas se borra lo bajado y se anota el porqué. Hay topes (256 KB la
-    descripción, 600 MB el zip) para que nada de internet llene el disco.
+    descripción, 600 MB el zip) para que nada de internet llene el disco. (Al día: en la copia instalada solo se pide a
+    `https://github.com/` y solo se siguen las redirecciones a los servidores de archivos de GitHub, n.º 780; la firma
+    se revisa antes de comparar la versión, n.º 779; la descripción se lee por trozos con su tope, n.º 778.)
 
 739. *Versión 0.4.2, actualizar.* **Dónde se baja:** en `datos\temporal\actualizar` (nunca en el temporal de Windows).
     El zip se guarda hasta que la versión se pone (si BuildDesk se reabre antes, no se vuelve a bajar: se revisa otra
@@ -4909,7 +4915,8 @@ actualizar».
     (X.Y.Z)» con «Qué trae» (las notas), «Actualizar» y «Ahora no» (la esconde hasta que llegue otra versión). En
     Sistema › Cuentas › General (bloque «Actualizaciones») también está el botón. Al tocarlo, BuildDesk se cierra en
     orden (como al salir), pone la versión y se vuelve a abrir solo, sin ventana de cmd (`CREATE_NO_WINDOW`). Si no se
-    pudo poner, se vuelve a abrir el de antes. En modo «avisar» nunca se pone sola al cerrar.
+    pudo poner, se vuelve a abrir el de antes. En modo «avisar» nunca se pone sola al cerrar. (Al día: se vuelve a abrir
+    también cuando al cerrar ya no tocaba ponerla, n.º 773; la ventana se esconde mientras se cierra, n.º 771.)
 
 743. *Versión 0.4.2, actualizar.* **No se interrumpe el envío:** si la cola de envío está mandando un mensaje o hay un
     «¿Salió?» sin responder, la versión no se pone (al cerrar, se deja para la próxima vez y Sistema dice por qué). Con
@@ -5130,3 +5137,87 @@ ventana o la resolución», y después: «que revise bien porque en esa ventana 
     de las actualizaciones es cierto (Sistema › Cuentas › General, de fábrica se actualiza solo); el de Usuarios y
     permisos decía «BuildDesk pide la clave cada vez que se abre» y ahora dice «Con una clave puesta, BuildDesk la pide
     cada vez que se abre» (sin clave no la pide, y al reabrirse solo tampoco).
+
+### 0.4.2: Arreglos de la revisión. *Versión 0.4.2, revisión.* None
+
+770. *Versión 0.4.2, revisión.* **Ningún Claude de BuildDesk lee la llave privada de las actualizaciones.**
+    `tools/llave_actualizar.py` la guarda en `local\llaves\actualizar.llave` del repositorio, y el repositorio se puede
+    leer (n.º 466). Con esa llave cualquiera firmaría una versión falsa y todas las copias instaladas la pondrían solas;
+    un correo o un WhatsApp con instrucciones escondidas podía pedirle al orquestador que la leyera. Ahora toda
+    conversación (orquestador, agentes, la de una lista y la de una sola pregunta) tiene negado leer y escribir
+    `<repositorio>/local/llaves/**` y cualquier `*.llave` de cualquier carpeta, con la misma regla de las otras rutas
+    privadas (`Read` y `Edit` negados, que cubren Grep y Glob; Bash y PowerShell ya estaban negados en todas).
+    `se_puede_leer` tampoco deja leer un `.llave`. La prueba es
+    `ninguna_conversacion_lee_la_llave_de_las_actualizaciones` (`programa.rs`). Además: `*.llave` va en `.gitignore`;
+    `tools/publicar.py` se detiene si git tiene algo de `local/` o un `*.llave`, y busca la llave privada (en sus bytes,
+    en base64 y en hex) dentro de los programas compilados y de `latest.json` antes de subir. Ya era así: publicar
+    compila desde `git archive` (solo lo que está en git) y el zip lleva solo los dos programas y el LEAME, así que
+    `local\llaves` no se copia a ninguna parte.
+
+771. *Versión 0.4.2, revisión.* **Cerrar la ventana mientras BuildDesk ya se cierra no corta el cierre.** Tras
+    «Actualizar» (o al cerrar con el servicio andando) BuildDesk hace su respaldo final, que puede tardar minutos; si en
+    ese rato se tocaba la X, el proceso salía de una vez: cortaba el respaldo y, si caía justo al cambiar los programas,
+    podía quedar `programa\` sin `BuildDesk.exe`. Ahora `cerrar` prende `CERRANDO_APP` al empezar (y una segunda llamada
+    no hace nada); mientras está prendido, cerrar la ventana solo espera (`al_cerrar_la_ventana`, con su prueba).
+    Además, al tocar «Actualizar» la ventana se esconde (el aviso ya decía «No lo cierre»).
+
+772. *Versión 0.4.2, revisión.* **«Reabrir sin pedir la clave» vale solo para el BuildDesk que se reabre.** Antes la
+    marca quedaba 10 minutos en la base y la usaba cualquiera que abriera BuildDesk en ese rato (si el reabrir fallaba o
+    BuildDesk se caía). Ahora, al dejar la marca, se saca un valor al azar: en la base queda solo su sha256 (columna
+    `reabrir_huella`, migración 0042, con su prueba) y el valor va solo al BuildDesk que se reabre, en la variable
+    `TABLERO_REABRIR`: con `.env()` al reabrir tras «Actualizar», y puesta en el propio proceso antes de «Guardar y
+    reabrir» (Tauri abre el nuevo con las variables del que se cierra). Lo primero de `main` toma la variable y la borra
+    del proceso (nada de lo que BuildDesk abre la hereda). Al abrir, la marca vale solo si la variable da la misma
+    huella y no venció; valga o no, se borra. Una marca de antes del arreglo (sin huella) no abre nada. Pruebas:
+    `al_reabrirse_solo_no_la_pide_una_vez` (también sin el valor, con otro, vencida y sin huella) y
+    `la_0042_agrega_la_huella_del_reabrir_sin_tocar_la_clave`.
+
+773. *Versión 0.4.2, revisión.* **Tras «Actualizar» BuildDesk se vuelve a abrir siempre.** Si al cerrar ya no tocaba
+    poner la versión (la cola empezó a enviar justo entonces, o no se pudo mirar la base), BuildDesk se cerraba y no se
+    reabría. Ahora se vuelve a abrir el de antes, y Sistema dice por qué no se puso (n.º 743). Al cerrar la ventana sin
+    haber tocado «Actualizar» no se reabre (`hay_que_reabrir`, con su prueba).
+
+774. *Versión 0.4.2, revisión.* **«Reinicie Claude Desktop para usar el conector nuevo».** Si Claude Desktop tiene
+    abierto el conector (`builddesk-consola.exe mcp`) al actualizar, el de antes queda como `.viejo`, sigue corriendo
+    con el código viejo contra la base nueva y no se puede borrar. Al abrir (y en cada revisión) BuildDesk intenta
+    borrarlo; si sigue ahí, la franja de arriba lo pide (en cualquier modo, con «Entendido» para esconderla), hasta que
+    se pueda borrar. Pruebas en `actualizar/pruebas.rs` (`queda_conector_viejo`).
+
+775. *Versión 0.4.2, revisión.* **Tocar un aviso mientras falta la clave no abre el chat.** Al tocar un aviso de Windows
+    la ventana viene al frente (con la clave) y ya no se le pide a la pantalla abrir el chat o el correo: el pedido
+    llevaba el número de WhatsApp. Prueba: `sin_la_clave_tocar_un_aviso_no_abre_el_chat` (`avisar.rs`). Lo demás que la
+    revisión vio desde las herramientas de desarrollo (el texto de `servicio-caido`, los comandos propios de Tauri) se
+    deja así: quien maneja la página por dentro ya tiene la base.
+
+776. *Versión 0.4.2, revisión.* **Lo que se deja (Windows): los avisos de antes en el Centro de actividades.** Los
+    avisos que salieron cuando BuildDesk estaba abierto con la clave siguen en el Centro de actividades de Windows, con
+    nombres y texto, aunque al volver a abrir BuildDesk pida la clave. Están fuera de BuildDesk; quien quiera que no se
+    vean los borra desde Windows. Los que salen mientras falta la clave solo dicen «Llegó algo nuevo» (n.º 719).
+
+777. *Versión 0.4.2, revisión.* **Lo que se deja (Windows): adelantar la hora de Windows salta la espera tras los
+    fallos.** La espera se cuenta desde la hora guardada del último intento equivocado; adelantar el reloj de Windows la
+    acorta (atrasarlo no: la espera queda completa). Cambiar la hora pide ser administrador del PC, y la clave protege
+    la pantalla, no los datos (n.º 712).
+
+778. *Versión 0.4.2, revisión.* **`latest.json` se lee por trozos y con su tope** (256 KB), como el zip: antes se leía
+    entero y después se miraba el tamaño. Prueba: `una_descripcion_enorme_se_corta_sin_leerla_entera`.
+
+779. *Versión 0.4.2, revisión.* **La firma se revisa antes que nada.** Antes se comparaba la versión y se decía «al día»
+    sin mirar la firma, así que una descripción sin firmar podía frenar las actualizaciones. Ahora, sin firma válida, la
+    revisión falla y Sistema lo dice. Prueba: `sin_firma_buena_tampoco_dice_al_dia`.
+
+780. *Versión 0.4.2, revisión.* **En la copia instalada solo GitHub.** Sin `debug_assertions` solo se pide a
+    `https://github.com/` (sin puerto ni usuario en la dirección) y al redirigir solo se sigue a
+    `objects.githubusercontent.com` y `release-assets.githubusercontent.com` (los servidores de archivos de GitHub),
+    hasta 10 saltos. La copia de pruebas deja además cualquier https y http a este mismo PC (el GitHub de mentira). Es
+    una capa más: el sha256 y la firma ya se revisaban. Prueba: `en_la_copia_instalada_solo_github`.
+
+781. *Versión 0.4.2, revisión.* **Un fallo tras confirmar con Windows no alarga el permiso.** Si poner otra clave o
+    quitarla falla después de confirmar con Windows (por ejemplo, una clave muy corta), la confirmación vuelve a valer
+    con su hora de antes, no con la de ahora: los 10 minutos se cuentan desde que Windows confirmó. Prueba:
+    `lo_confirmado_por_windows_vale_una_vez`.
+
+782. *Versión 0.4.2, revisión.* **Si falta `BuildDesk.exe` en `programa\`.** Un corte de luz justo entre apartar el
+    programa viejo y poner el nuevo (milisegundos) puede dejar `programa\` sin `BuildDesk.exe`, y nadie lo arregla solo.
+    Queda anotado en `00-LEEME-PRIMERO.md` («Si algo falla»): cambiar a mano el nombre de `BuildDesk.exe.viejo` (la
+    versión de antes) o `BuildDesk.exe.nuevo` (la nueva) a `BuildDesk.exe`; lo mismo con `builddesk-consola.exe`.

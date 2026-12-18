@@ -110,14 +110,30 @@ def prohibidos(rutas):
     return {t.lower() for t in textos if len(t) >= 4}
 
 
-def revisar(exe, textos):
-    datos = exe.read_bytes().lower()
-    hallados = []
+def revisar(exe, textos, crudos=()):
+    """Los textos de `textos` (en UTF-8 y UTF-16) y los bytes de `crudos` que aparecen en `exe`."""
+    todo = exe.read_bytes()
+    hallados = [f"{len(c)} bytes secretos" for c in crudos if c and c in todo]
+    datos = todo.lower()
     for t in textos:
         for cod in ("utf-8", "utf-16-le"):
             if t.encode(cod) in datos:
                 hallados.append(f"{t!r} ({cod})")
     return hallados
+
+
+def secretos_de(semilla):
+    """N.º 770: la llave privada, como texto (base64, como está en su archivo, y hex) y como bytes, para buscarla en
+    todo lo que se publica: nunca debe ir dentro de un programa ni de latest.json."""
+    return {base64.b64encode(semilla).decode().lower(), semilla.hex()}, (semilla,)
+
+
+def sin_llaves_en_git():
+    """N.º 770: nada de `local/` ni ningún `*.llave` guardado en git (lo que se compila y se sube sale de git)."""
+    malos = [f for f in salida(["git", "ls-files"], cwd=REPO).splitlines()
+             if f.lower().startswith("local/") or f.lower().endswith(".llave")]
+    if malos:
+        sys.exit(f"Hay archivos de local/ o llaves guardados en git ({', '.join(malos[:3])}). No se publica nada.")
 
 
 def con_cmake(entorno):
@@ -145,6 +161,7 @@ def main():
         carpeta_llave = Path(sys.argv[i + 1])
     if salida(["git", "status", "--porcelain"], cwd=REPO):
         sys.exit("Hay cambios sin guardar en git: guárdelos antes de publicar.")
+    sin_llaves_en_git()
     version = tomllib.loads((REPO / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
     etiqueta = f"v{version}"
     rutas = rutas_del_pc()
@@ -198,7 +215,9 @@ def main():
     # 3. Revisar que no quede nada de este PC.
     salida_dir = obra / "target" / "release"
     textos = prohibidos(rutas)  # la carpeta neutra puede quedar (no dice nada del PC)
-    problemas = {p: revisar(salida_dir / p, textos) for p in PROGRAMAS}
+    secretos, crudos = secretos_de(semilla)  # n.º 770: y nunca la llave privada
+    textos |= secretos
+    problemas = {p: revisar(salida_dir / p, textos, crudos) for p in PROGRAMAS}
     if any(problemas.values()):
         for p, h in problemas.items():
             if h:
@@ -243,7 +262,7 @@ def main():
     json_ruta = obra / "latest.json"
     json_ruta.write_text(json.dumps(ultima, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     # La misma revisión de rastros que los programas (las notas salen del repositorio, pero por si acaso).
-    if revisar(json_ruta, textos):
+    if revisar(json_ruta, textos, crudos):
         sys.exit("latest.json lleva rastros del PC. No se publica nada.")
     print(f"Firmado: {json_ruta} (sha256 {sha[:12]}…)")
     if prueba:

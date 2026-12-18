@@ -194,14 +194,18 @@ solo al tocar el botón; todo otro programa externo va con `CREATE_NO_WINDOW`.
   si hay otra lista u otro `invoke_handler`. En la base solo va la huella (argon2id, tabla `clave_abrir`); sin la
   clave escrita los avisos de Windows solo dicen «Llegó algo nuevo» (`clave::aviso`). **La consola y el conector no
   piden clave** (los usa Claude). «Confirmar con Windows» va detrás de `clave::ConWindows`: las pruebas usan uno de
-  mentira y el de verdad lo prueba el usuario a mano.
+  mentira y el de verdad lo prueba el usuario a mano. «Reabrir sin pedir la clave» vale solo para el BuildDesk que se
+  reabre: lleva un valor al azar en `TABLERO_REABRIR` y en la base va solo su sha256 (n.º 772).
 - **Se actualiza solo desde GitHub** (`src/actualizar.rs`, n.º 733-748): busca `latest.json` de la última versión;
   de fábrica la pone al cerrar BuildDesk (o «avisar», en Sistema › Cuentas › General). Solo acepta una versión mayor
   con **firma Ed25519 propia**: la llave pública va en `apps/escritorio/llave-actualizar.pub`; **la privada vive solo
   en `local\llaves` (fuera de git), nunca en el repositorio**, y la crea el usuario una vez con
   `tools/llave_actualizar.py`. `tools/publicar.py` firma, escribe `latest.json` y toma las notas de la fila de la
   versión en la tabla del 00-LEEME (sin fila no publica). Las pruebas usan un GitHub de mentira (wiremock) y llaves de
-  prueba; `TABLERO_ACTUALIZAR_BASE` y `TABLERO_ACTUALIZAR_LLAVE` solo valen en la copia de pruebas (debug).
+  prueba; `TABLERO_ACTUALIZAR_BASE` y `TABLERO_ACTUALIZAR_LLAVE` solo valen en la copia de pruebas (debug). La copia
+  instalada solo pide a `https://github.com/` (n.º 780). **Ningún Claude de BuildDesk lee `local\llaves` ni un
+  `*.llave`** (`programa.rs`, n.º 770). `cerrar` (main.rs) corre una sola vez (`CERRANDO_APP`): cerrar la ventana
+  mientras tanto solo espera (n.º 771).
 
 ## WhatsApp
 

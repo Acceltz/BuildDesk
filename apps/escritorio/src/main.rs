@@ -43,6 +43,7 @@ mod importar;
 mod vida;
 mod vincular;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -311,6 +312,8 @@ fn main() {
             c.limpiar_temporal();
         }
     }
+    // SAFETY: sigue sin haber otros hilos (n.º 772: el valor de «reabrir sin pedir la clave», si lo trae).
+    unsafe { clave::tomar_del_entorno() };
     let registro = carpeta.map(|c| c.registro());
     if let Some(r) = &registro {
         vida::empezar(r);
@@ -587,12 +590,25 @@ fn main() {
             code: None,
             ..
         } = evento
-            && (app.state::<Estado>().servicio.lock().unwrap().is_some()
-                || comandos_copia::exportando(&app.state::<Estado>()))
         {
-            vida::anotar("Cerraron la ventana: se detiene el servicio con su respaldo final.");
-            api.prevent_exit();
-            tauri::async_runtime::spawn(cerrar(app.clone()));
+            let e = app.state::<Estado>();
+            let andando = e.servicio.lock().unwrap().is_some() || comandos_copia::exportando(&e);
+            match al_cerrar_la_ventana(CERRANDO_APP.load(Ordering::SeqCst), andando) {
+                AlCerrarVentana::Esperar => {
+                    vida::anotar(
+                        "Cerraron la ventana mientras BuildDesk ya se cerraba en orden: se espera a que termine.",
+                    );
+                    api.prevent_exit();
+                }
+                AlCerrarVentana::CerrarEnOrden => {
+                    vida::anotar(
+                        "Cerraron la ventana: se detiene el servicio con su respaldo final.",
+                    );
+                    api.prevent_exit();
+                    tauri::async_runtime::spawn(cerrar(app.clone()));
+                }
+                AlCerrarVentana::Salir => {}
+            }
         } else if let RunEvent::Exit = evento {
             // El último momento: llega también cuando Windows cierra la sesión o se apaga (sin pasar por lo de
             // arriba). Si el servicio sigue, se espera su respaldo final aquí (punto 15).
@@ -657,9 +673,39 @@ fn salud(e: Pedido<'_>) -> Salud {
     }
 }
 
+/// Versión 0.4.2, arreglo de la revisión (n.º 771): BuildDesk ya se está cerrando en orden ([`cerrar`], también desde
+/// «Actualizar»). Si cierran la ventana entonces, solo se espera: un segundo cierre o salir de una vez cortaría el
+/// respaldo final o el cambio de los programas.
+static CERRANDO_APP: AtomicBool = AtomicBool::new(false);
+
+/// Qué hacer cuando cierran la ventana (n.º 771).
+#[derive(Debug, PartialEq)]
+enum AlCerrarVentana {
+    /// Nada andando: sale de una vez.
+    Salir,
+    /// Detener el servicio con su respaldo final (y poner la versión nueva si toca), y después salir.
+    CerrarEnOrden,
+    /// Ya se está cerrando en orden: no salir todavía ni empezar otro cierre.
+    Esperar,
+}
+
+fn al_cerrar_la_ventana(cerrando: bool, andando: bool) -> AlCerrarVentana {
+    if cerrando {
+        AlCerrarVentana::Esperar
+    } else if andando {
+        AlCerrarVentana::CerrarEnOrden
+    } else {
+        AlCerrarVentana::Salir
+    }
+}
+
 /// Cierra BuildDesk en orden: detiene el servicio (con su respaldo final) y sale. 0.4.2 actualizar: si hay una
-/// versión nueva lista (y toca ponerla), la pone después de detener el servicio; también lo usa «Actualizar».
+/// versión nueva lista (y toca ponerla), la pone después de detener el servicio; también lo usa «Actualizar». Una
+/// sola vez por proceso (n.º 771): si ya empezó, no hace nada.
 async fn cerrar(app: AppHandle) {
+    if CERRANDO_APP.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let e = app.state::<Estado>();
     // ---- 0.4.2 actualizar: se decide con la base abierta (mira la cola de envío).
     let poner = actualizar::antes_de_cerrar(e.datos().ok()).await;
@@ -715,9 +761,14 @@ fn config(e: Pedido<'_>) -> R<nucleo::config::Config> {
 async fn guardar_config(app: AppHandle, e: Pedido<'_>, config: nucleo::config::Config) -> R<()> {
     let d = e.datos()?;
     let amplio = datos::guardar_config(d, config)?;
-    // 0.4.2 clave: se reabre solo con la clave ya escrita; no la vuelve a pedir.
-    if let Err(error) = clave::reabrir_sin_pedir(d).await {
-        tracing::warn!("Clave: no se pudo anotar que se reabre sola: {error}");
+    // 0.4.2 clave: se reabre solo con la clave ya escrita; no la vuelve a pedir. N.º 772: solo el BuildDesk que se
+    // reabre, que hereda el valor en su variable (Tauri lo abre desde este proceso, con sus variables).
+    match clave::reabrir_sin_pedir(d).await {
+        // SAFETY: en Windows cambiar una variable del proceso es seguro también con otros hilos (lo dice la
+        // documentación de `std::env::set_var`); BuildDesk solo corre en Windows.
+        Ok(Some(valor)) => unsafe { std::env::set_var(clave::VARIABLE_REABRIR, valor) },
+        Ok(None) => {}
+        Err(error) => tracing::warn!("Clave: no se pudo anotar que se reabre sola: {error}"),
     }
     detener_servicio(&e).await;
     if amplio && let Err(error) = datos::releer_correo(d).await {
@@ -1287,5 +1338,32 @@ fn abrir_con_windows(destino: &std::ffi::OsStr) -> R<()> {
         Err(format!(
             "Windows no pudo abrirlo (¿hay un programa para este tipo de archivo?): {nombre}"
         ))
+    }
+}
+
+#[cfg(test)]
+mod pruebas_cierre {
+    use super::*;
+
+    /// N.º 771: cerrar la ventana mientras BuildDesk ya se cierra en orden (por ejemplo tras «Actualizar») solo espera:
+    /// ni sale de una vez (cortaría el respaldo o el cambio de los programas) ni empieza otro cierre.
+    #[test]
+    fn cerrar_la_ventana_mientras_se_cierra_no_corta_el_cierre() {
+        assert_eq!(al_cerrar_la_ventana(true, false), AlCerrarVentana::Esperar);
+        assert_eq!(al_cerrar_la_ventana(true, true), AlCerrarVentana::Esperar);
+        assert_eq!(
+            al_cerrar_la_ventana(false, true),
+            AlCerrarVentana::CerrarEnOrden
+        );
+        assert_eq!(al_cerrar_la_ventana(false, false), AlCerrarVentana::Salir);
+        // `cerrar` prende la marca antes que nada y una segunda llamada no hace nada.
+        let main = include_str!("main.rs");
+        let cuerpo = &main[main.find("async fn cerrar(app: AppHandle) {").unwrap()..];
+        assert!(
+            cuerpo
+                .trim_start_matches("async fn cerrar(app: AppHandle) {")
+                .trim_start()
+                .starts_with("if CERRANDO_APP.swap(true, Ordering::SeqCst) {\n        return;")
+        );
     }
 }

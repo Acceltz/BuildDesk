@@ -81,8 +81,9 @@ async function confActualizar() {
 }
 
 // La franja de arriba en modo «avisar»: «Hay una versión nueva (X.Y.Z)», sus notas y «Actualizar». «Ahora no» la
-// esconde hasta que llegue otra versión.
-let franjaActualizar = { oculta: null };
+// esconde hasta que llegue otra versión. N.º 774: también, en cualquier modo, si Claude Desktop sigue con el conector
+// de antes (no se pudo borrar al abrir): «Reinicie Claude Desktop para usar el conector nuevo».
+let franjaActualizar = { oculta: null, conector: false };
 async function revisarActualizacion() {
   let v;
   try {
@@ -91,8 +92,9 @@ async function revisarActualizacion() {
     return;
   }
   let franja = $("franja-actualizar");
-  const ver = v.modo === "avisar" && v.lista && franjaActualizar.oculta !== v.lista.version;
-  if (!ver) return franja?.remove();
+  const nueva = v.modo === "avisar" && v.lista && franjaActualizar.oculta !== v.lista.version;
+  const conector = v.conector_viejo && !franjaActualizar.conector;
+  if (!nueva && !conector) return franja?.remove();
   if (!franja) {
     franja = document.createElement("div");
     franja.id = "franja-actualizar";
@@ -101,11 +103,17 @@ async function revisarActualizacion() {
     franja.style.cssText = "margin:8px 16px 0";
     document.querySelector("main").insertBefore(franja, $("vista"));
   }
-  franja.innerHTML = `<div class="row"><b class="grow">Hay una versión nueva (${esc(v.lista.version)})</b><button class="btn primary sm" id="fa-ya">Actualizar</button><button class="btn sm fantasma" id="fa-no">Ahora no</button></div>${notasVersion(v.lista)}`;
-  $("fa-ya").addEventListener("click", (e) => actualizarYa(e.target));
-  $("fa-no").addEventListener("click", () => {
+  franja.innerHTML =
+    (nueva ? `<div class="row"><b class="grow">Hay una versión nueva (${esc(v.lista.version)})</b><button class="btn primary sm" id="fa-ya">Actualizar</button><button class="btn sm fantasma" id="fa-no">Ahora no</button></div>${notasVersion(v.lista)}` : "") +
+    (conector ? `<div class="row${nueva ? " mt" : ""}"><span class="grow"><b>Reinicie Claude Desktop para usar el conector nuevo.</b> BuildDesk se actualizó, pero Claude Desktop sigue con el de antes.</span><button class="btn sm fantasma" id="fa-conector">Entendido</button></div>` : "");
+  $("fa-ya")?.addEventListener("click", (e) => actualizarYa(e.target));
+  $("fa-no")?.addEventListener("click", () => {
     franjaActualizar.oculta = v.lista.version;
-    franja.remove();
+    revisarActualizacion();
+  });
+  $("fa-conector")?.addEventListener("click", () => {
+    franjaActualizar.conector = true;
+    revisarActualizacion();
   });
 }
 

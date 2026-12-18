@@ -150,11 +150,42 @@ pub fn firma_buena(llave: &VerifyingKey, u: &Ultima) -> bool {
         .is_ok()
 }
 
-/// Solo https; http únicamente hacia este mismo PC (las pruebas).
+/// Adónde se puede ir a buscar una versión: en la copia instalada (sin `debug_assertions`), solo a
+/// `https://github.com/` (n.º 780); en la de pruebas, cualquier https o este mismo PC por http (el GitHub de mentira).
 fn direccion_permitida(u: &str) -> bool {
-    u.starts_with("https://")
-        || u.starts_with("http://127.0.0.1:")
-        || u.starts_with("http://localhost:")
+    permitida(u, cfg!(debug_assertions), false)
+}
+
+/// Lo que GitHub usa para entregar lo de una versión: `github.com` (donde se pide) y, al redirigir, sus servidores de
+/// archivos.
+const DE_GITHUB: [&str; 3] = [
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+];
+
+/// N.º 780: ¿se puede pedir `u`? `de_prueba`: la copia de pruebas (también https a cualquier lado y http a este PC).
+/// `redireccion`: es adonde mandó GitHub (también sus servidores de archivos); si no, solo `github.com`.
+fn permitida(u: &str, de_prueba: bool, redireccion: bool) -> bool {
+    let Ok(url) = reqwest::Url::parse(u) else {
+        return false;
+    };
+    let host = url.host_str().unwrap_or_default();
+    match url.scheme() {
+        "http" => de_prueba && matches!(host, "127.0.0.1" | "localhost"),
+        "https" if de_prueba => true,
+        "https" => {
+            url.username().is_empty()
+                && url.password().is_none()
+                && url.port().is_none()
+                && if redireccion {
+                    DE_GITHUB.contains(&host)
+                } else {
+                    host == DE_GITHUB[0]
+                }
+        }
+        _ => false,
+    }
 }
 
 fn sha256_de(ruta: &Path) -> io::Result<String> {
@@ -173,7 +204,18 @@ fn sha256_de(ruta: &Path) -> io::Result<String> {
 
 /// El cliente de internet de las actualizaciones (sin datos del usuario: solo «BuildDesk» y la versión).
 pub fn cliente() -> R<reqwest::Client> {
+    // N.º 780: en la copia instalada, GitHub solo puede mandar a sus propios servidores.
+    let redirigir = reqwest::redirect::Policy::custom(|a| {
+        if a.previous().len() >= 10 {
+            a.error("demasiadas redirecciones")
+        } else if permitida(a.url().as_str(), cfg!(debug_assertions), true) {
+            a.follow()
+        } else {
+            a.error("GitHub mandó a un sitio que no es de GitHub")
+        }
+    });
     reqwest::Client::builder()
+        .redirect(redirigir)
         .connect_timeout(Duration::from_secs(20))
         .user_agent(concat!("BuildDesk/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -190,7 +232,10 @@ pub async fn revisar(
     carpeta: &Path,
 ) -> R<Revisado> {
     let url = format!("{}/latest.json", base.trim_end_matches('/'));
-    let r = cliente
+    if !direccion_permitida(&url) {
+        return Err("la dirección de las versiones no es la de GitHub".into());
+    }
+    let mut r = cliente
         .get(&url)
         .timeout(Duration::from_secs(30))
         .send()
@@ -202,15 +247,27 @@ pub async fn revisar(
             r.status().as_u16()
         ));
     }
-    let texto = r
-        .bytes()
+    // N.º 778: por trozos y con tope, como el zip: algo de internet no llena la memoria.
+    let mut texto = Vec::new();
+    while let Some(trozo) = r
+        .chunk()
         .await
-        .map_err(|e| format!("se cortó al leer la última versión ({e})"))?;
-    if texto.len() > TOPE_JSON {
-        return Err("la descripción de la última versión es demasiado grande".into());
+        .map_err(|e| format!("se cortó al leer la última versión ({e})"))?
+    {
+        if texto.len() + trozo.len() > TOPE_JSON {
+            return Err("la descripción de la última versión es demasiado grande".into());
+        }
+        texto.extend_from_slice(&trozo);
     }
     let u: Ultima = serde_json::from_slice(&texto)
         .map_err(|e| format!("la descripción de la última versión está mal escrita ({e})"))?;
+    // N.º 779: la firma antes que nada: sin ella no se cree ni el número de versión (tampoco para decir «al día»).
+    if !firma_buena(llave, &u) {
+        return Err(format!(
+            "la versión {} no tiene una firma válida: se descarta",
+            u.version
+        ));
+    }
     let (Some(nueva), Some(actual)) = (numero(&u.version), numero(instalada)) else {
         return Err(format!("número de versión raro: «{}»", u.version));
     };
@@ -220,13 +277,6 @@ pub async fn revisar(
     let sha = u.sha256.trim().to_lowercase();
     if sha.len() != 64 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(format!("la versión {} no trae un sha256 válido", u.version));
-    }
-    // La firma, antes de bajar nada.
-    if !firma_buena(llave, &u) {
-        return Err(format!(
-            "la versión {} no tiene una firma válida: se descarta",
-            u.version
-        ));
     }
     if !direccion_permitida(&u.zip) {
         return Err(format!("la versión {} trae una dirección rara", u.version));
@@ -466,6 +516,42 @@ pub fn borrar_viejos(programa: &Path) -> usize {
     borrados
 }
 
+/// N.º 774: ¿quedó el conector de antes (`builddesk-consola.exe…viejo`) sin poder borrarse? Es que Claude Desktop lo
+/// tiene abierto: sigue usando el de antes hasta que se reinicie.
+pub fn queda_conector_viejo(programa: &Path) -> bool {
+    fs::read_dir(programa).is_ok_and(|entradas| {
+        entradas.flatten().any(|e| {
+            let nombre = e.file_name().to_string_lossy().to_string();
+            nombre.starts_with(PROGRAMAS[1]) && nombre.ends_with(VIEJO)
+        })
+    })
+}
+
+/// Borra lo de la versión anterior y anota si el conector de antes sigue abierto (para la franja de arriba).
+fn limpiar_viejos() {
+    let Some(p) = PROGRAMA.as_deref() else {
+        return;
+    };
+    // Mientras se pone una versión, sus `.viejo` y `.nuevo` son parte del cambio: no se tocan.
+    if CERRANDO.load(Ordering::SeqCst) {
+        return;
+    }
+    let n = borrar_viejos(p);
+    if n > 0 {
+        anotar(&format!(
+            "Actualizar: se borraron {n} programa(s) de la versión anterior."
+        ));
+    }
+    let queda = queda_conector_viejo(p);
+    let mut v = vista();
+    if queda && !v.conector_viejo {
+        anotar(
+            "Actualizar: Claude Desktop sigue con el conector de antes (no se pudo borrar): se pide reiniciarlo.",
+        );
+    }
+    v.conector_viejo = queda;
+}
+
 /// ¿La cola de envío está mandando algo o tiene un «¿Salió?» sin responder? (`Some("enviando")` o `Some("dudoso")`)
 pub async fn envio_ocupado(d: &Datos) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar(
@@ -504,6 +590,8 @@ pub struct Vista {
     pub espera: Option<String>,
     /// Sin llave pública: esta copia no se actualiza sola.
     pub sin_llave: bool,
+    /// N.º 774: Claude Desktop sigue con el conector de antes (hay que reiniciarlo).
+    pub conector_viejo: bool,
 }
 
 #[derive(Default)]
@@ -516,6 +604,8 @@ pub struct Estado {
 pub static ESTADO: LazyLock<Estado> = LazyLock::new(Estado::default);
 /// El usuario tocó «Actualizar»: se pone aunque el modo sea «avisar» y se vuelve a abrir BuildDesk.
 static PEDIDO: AtomicBool = AtomicBool::new(false);
+/// N.º 772: el valor de «reabrir sin pedir la clave» que lleva el BuildDesk que se reabre (en su variable).
+static REABRIR_CON: Mutex<Option<String>> = Mutex::new(None);
 /// BuildDesk se está cerrando: una revisión que termina ahora no borra lo que se va a poner.
 static CERRANDO: AtomicBool = AtomicBool::new(false);
 /// La carpeta del programa, leída al abrir (antes de cambiar el nombre de nada).
@@ -551,14 +641,8 @@ pub fn guardar_modo(d: &Datos, modo: &str) -> R<()> {
 /// Corre mientras BuildDesk está abierto: borra lo viejo, revisa a los 2 minutos y luego cada 6 horas (o al tocar
 /// «Buscar ahora»).
 pub async fn vigilar(app: tauri::AppHandle, d: Datos) {
-    if let Some(p) = PROGRAMA.as_deref() {
-        let n = borrar_viejos(p);
-        if n > 0 {
-            anotar(&format!(
-                "Actualizar: se borraron {n} programa(s) de la versión anterior."
-            ));
-        }
-    }
+    limpiar_viejos();
+    let _ = app.emit("actualizacion", ());
     tokio::select! {
         _ = tokio::time::sleep(PRIMERA) => {}
         _ = ESTADO.buscar.notified() => {}
@@ -576,6 +660,8 @@ async fn una_vez(app: &tauri::AppHandle, d: &Datos) {
     let Ok(_uno) = ESTADO.revisando.try_lock() else {
         return;
     };
+    // Lo de la versión anterior que no se pudo borrar al abrir (el conector de antes), otra vez.
+    limpiar_viejos();
     let ahora = || chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
     let Some(llave) = llave() else {
         let mut v = vista();
@@ -703,10 +789,18 @@ fn respaldo_desde(carpeta: &nucleo::carpeta::Carpeta, desde: SystemTime) -> bool
 /// Con el servicio ya detenido: pone la versión nueva (solo si el servicio se cerró bien y dejó su respaldo) y, si el
 /// usuario tocó «Actualizar», vuelve a abrir BuildDesk.
 pub fn al_cerrar(a: Option<AlCerrar>, cerrado_bien: bool) {
-    let Some(a) = a else {
+    let Some(programa) = PROGRAMA.as_deref() else {
         return;
     };
-    let Some(programa) = PROGRAMA.as_deref() else {
+    let Some(a) = a else {
+        // N.º 773: el usuario tocó «Actualizar» pero al cerrar ya no tocaba ponerla (la cola empezó a enviar, o no se
+        // pudo mirar): igual se vuelve a abrir, con la versión de antes. BuildDesk nunca queda cerrado tras «Actualizar».
+        if hay_que_reabrir(None, PEDIDO.load(Ordering::SeqCst)) {
+            anotar(
+                "Actualizar: la versión nueva no se puso esta vez; se vuelve a abrir la de antes.",
+            );
+            reabrir(programa);
+        }
         return;
     };
     let puesta = if !cerrado_bien {
@@ -740,15 +834,25 @@ pub fn al_cerrar(a: Option<AlCerrar>, cerrado_bien: bool) {
     if puesta {
         let _ = fs::remove_dir_all(a.carpeta.temporal().join("actualizar"));
     }
-    if a.reabrir {
+    if hay_que_reabrir(Some(&a), PEDIDO.load(Ordering::SeqCst)) {
         reabrir(programa);
     }
+}
+
+/// ¿Se vuelve a abrir BuildDesk al terminar de cerrar? Sí siempre que el usuario tocó «Actualizar» (`pedido`), se
+/// haya podido poner la versión nueva o no (n.º 773); al cerrar la ventana sin tocarlo, no.
+fn hay_que_reabrir(a: Option<&AlCerrar>, pedido: bool) -> bool {
+    a.map_or(pedido, |a| a.reabrir || pedido)
 }
 
 /// Vuelve a abrir BuildDesk (el nuevo, o el de antes si no se pudo poner), sin ventana de cmd. El nuevo espera a que
 /// este suelte la carpeta de datos.
 fn reabrir(programa: &Path) {
     let mut orden = std::process::Command::new(programa.join("BuildDesk.exe"));
+    // N.º 772: solo este BuildDesk lleva el valor para entrar sin volver a pedir la clave.
+    if let Some(v) = REABRIR_CON.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        orden.env(crate::clave::VARIABLE_REABRIR, v);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -759,6 +863,11 @@ fn reabrir(programa: &Path) {
             "Actualizar: no se pudo volver a abrir BuildDesk ({e}); ábralo con su acceso."
         ));
     }
+}
+
+/// N.º 772: el valor que debe llevar el BuildDesk que se reabre tras «Actualizar» (`None`: sin clave escrita).
+pub fn reabrir_con(valor: Option<String>) {
+    *REABRIR_CON.lock().unwrap_or_else(|e| e.into_inner()) = valor;
 }
 
 /// «Actualizar» (modo «avisar»): revisa que haya una versión lista y que la cola de envío no esté ocupada (si está

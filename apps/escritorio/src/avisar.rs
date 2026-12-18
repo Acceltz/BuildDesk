@@ -65,7 +65,18 @@ fn al_tocar(
             let _ = v.show();
             let _ = v.set_focus();
         }
-        let _ = app.emit(evento, &id);
+        // N.º 775: sin la clave escrita, el aviso solo trae la ventana (con la clave): no abre el chat ni el correo
+        // detrás de ella.
+        si_esta_abierta(crate::clave::abierta(), || {
+            let _ = app.emit(evento, &id);
+        });
+    }
+}
+
+/// Lo que se pide a la pantalla al tocar un aviso pasa solo con la clave ya escrita (n.º 775).
+fn si_esta_abierta(abierta: bool, pedir: impl FnOnce()) {
+    if abierta {
+        pedir();
     }
 }
 
@@ -209,4 +220,28 @@ pub async fn probar(app: &AppHandle, d: &Datos) -> Result<bool, String> {
         al_tocar(app, "abrir-avisos", String::new()),
     );
     Ok(hay)
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// N.º 775: tocar un aviso mientras falta la clave no le pide a la pantalla abrir el chat o el correo.
+    #[test]
+    fn sin_la_clave_tocar_un_aviso_no_abre_el_chat() {
+        let mut pedido = false;
+        si_esta_abierta(false, || pedido = true);
+        assert!(!pedido);
+        si_esta_abierta(true, || pedido = true);
+        assert!(pedido);
+        let fuente = include_str!("avisar.rs");
+        let tocar = &fuente
+            [fuente.find("fn al_tocar(").unwrap()..fuente.find("fn si_esta_abierta(").unwrap()];
+        assert!(tocar.contains("si_esta_abierta(crate::clave::abierta(), ||"));
+        assert_eq!(
+            tocar.matches("app.emit(").count(),
+            1,
+            "el único emit va dentro"
+        );
+    }
 }

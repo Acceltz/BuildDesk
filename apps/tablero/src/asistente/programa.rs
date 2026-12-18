@@ -634,6 +634,9 @@ fn negado_con(
     }
     let (privado, sin_escribir) = de_claude_y_de_windows(&|k| std::env::var_os(k));
     fuera.extend(privado);
+    // Versión 0.4.2 (n.º 770): la llave privada de las actualizaciones (`local\llaves` del repositorio, que se lee
+    // por el n.º 466); los `*.llave` de cualquier carpeta van en `de_claude_y_de_windows`.
+    fuera.extend(llaves_del_repositorio(programa));
     for x in fuera {
         niega.push(format!("Read({x})"));
         niega.push(format!("Edit({x})"));
@@ -653,6 +656,16 @@ fn negado_con(
         }
     }
     niega
+}
+
+/// Versión 0.4.2 (n.º 770): la extensión de la llave privada de las actualizaciones (`tools/llave_actualizar.py` la
+/// guarda como `local\llaves\actualizar.llave`). Ninguna conversación lee ni escribe un archivo así, en ninguna
+/// carpeta.
+pub const EXTENSION_LLAVE: &str = "llave";
+
+/// Versión 0.4.2 (n.º 770): la carpeta de las llaves del repositorio (`local\llaves`), entera, como regla.
+fn llaves_del_repositorio(programa: &Path) -> Option<String> {
+    carpeta_del_codigo(programa).map(|c| format!("{}/**", patron(&c.join("local").join("llaves"))))
 }
 
 /// Lo de BuildDesk que está fuera del programa: la copia externa de los respaldos (la de ahora y la de antes del
@@ -716,9 +729,10 @@ pub fn no_se_leen(
 /// N.º 557: si una ruta ya resuelta (`canonicalize`) se puede leer: no está dentro de nada de [`no_se_leen`] y no es
 /// una copia completa de BuildDesk (`*.builddesk`, n.º 473: trae las claves y las sesiones de WhatsApp).
 pub fn se_puede_leer(prohibidas: &[PathBuf], ruta: &Path) -> bool {
-    let copia = ruta
-        .extension()
-        .is_some_and(|x| x.eq_ignore_ascii_case("builddesk"));
+    // N.º 770: tampoco la llave privada de las actualizaciones, esté donde esté.
+    let copia = ruta.extension().is_some_and(|x| {
+        x.eq_ignore_ascii_case("builddesk") || x.eq_ignore_ascii_case(EXTENSION_LLAVE)
+    });
     !copia && !prohibidas.iter().any(|p| ruta.starts_with(p))
 }
 
@@ -759,6 +773,8 @@ fn de_claude_y_de_windows(
     // Versión 3.7 (n.º 473): las copias completas de BuildDesk (traen las claves y las sesiones de WhatsApp), en
     // cualquier carpeta; `~\.claude`, `CLAUDE_CONFIG_DIR` y las llaves y claves de otros programas.
     privado.push("//**/*.builddesk".into());
+    // Versión 0.4.2 (n.º 770): la llave privada de las actualizaciones, también si alguien la copió a otra carpeta.
+    privado.push(format!("//**/*.{EXTENSION_LLAVE}"));
     for (p, carpeta) in privado_del_usuario(entorno) {
         privado.push(if carpeta {
             format!("{}/**", patron(&p))
@@ -1496,6 +1512,7 @@ mod pruebas {
             privado,
             [
                 "//**/*.builddesk",
+                "//**/*.llave",
                 "//c/Users/u/.claude/**",
                 "//c/Users/u/.claude.json",
                 // N.º 473: llaves y claves de otros programas.
@@ -1532,9 +1549,107 @@ mod pruebas {
             assert!(sin_escribir.contains(&regla.to_string()), "falta {regla}");
         }
         let (privado, sin_escribir) = de_claude_y_de_windows(&|_| None);
-        assert_eq!(privado, ["//**/*.builddesk"]);
+        assert_eq!(privado, ["//**/*.builddesk", "//**/*.llave"]);
         assert_eq!(sin_escribir.len(), 15);
         assert!(sin_escribir.iter().all(|x| x.starts_with("//**/")));
+    }
+
+    /// N.º 770: la llave privada de las actualizaciones (`local\llaves` del repositorio, y cualquier `*.llave`) no
+    /// la lee ni la escribe ninguna conversación: el orquestador y las de etiqueta, los agentes, el Vigilante y el
+    /// agente de una lista (Bash y PowerShell ya están negados en todas; Grep y Glob siguen las reglas de Read).
+    /// Tampoco se puede agregar a una lista (`se_puede_leer`). El resto del repositorio se sigue leyendo (n.º 466).
+    #[test]
+    fn ninguna_conversacion_lee_la_llave_de_las_actualizaciones() {
+        let (_tmp, programa, datos) = pc_falso();
+        let codigo = programa.parent().unwrap().to_path_buf();
+        let llaves = codigo.join("local").join("llaves");
+        std::fs::create_dir_all(&llaves).unwrap();
+        let config = Config::de_fabrica();
+        let propia = carpeta_agente(&datos, "a1");
+        let todas = [
+            ("sin carpeta", permisos(&programa, &datos, &config)),
+            (
+                "orquestador",
+                permisos_fija(&programa, &datos, &config, &Fija { clave: "principal" }),
+            ),
+            (
+                "etiqueta",
+                permisos_fija(
+                    &programa,
+                    &datos,
+                    &config,
+                    &Fija {
+                        clave: "etiqueta-a",
+                    },
+                ),
+            ),
+            (
+                "agente",
+                permisos_agente(&programa, &datos, &config, &propia),
+            ),
+            (
+                "vigilante",
+                permisos_vigilante(
+                    &programa,
+                    &datos,
+                    &config,
+                    &propia,
+                    std::slice::from_ref(&codigo),
+                ),
+            ),
+            // Aunque la carpeta de documentos fuera la de las llaves: lo negado manda sobre lo permitido.
+            (
+                "lista",
+                permisos_lista(
+                    &programa,
+                    &datos,
+                    &config,
+                    &propia,
+                    std::slice::from_ref(&codigo),
+                    &llaves,
+                ),
+            ),
+            (
+                "carpeta de Claude Desktop",
+                ajustes_de_carpeta(&programa, &datos, &config, &Fija { clave: "principal" }),
+            ),
+        ];
+        let otra = PathBuf::from(r"D:\copias\actualizar.LLAVE"); // solo se compara, no se crea
+        for (nombre, v) in &todas {
+            for h in ["Read", "Edit"] {
+                for ruta in [
+                    llaves.join("actualizar.llave"),
+                    llaves.join("otra-cosa.txt"),
+                    llaves.join("sub").join("x"),
+                    otra.clone(),
+                ] {
+                    assert!(niega_(v, h, &ruta), "{nombre}: {h} {}", ruta.display());
+                }
+            }
+            for h in ["Bash", "PowerShell"] {
+                assert!(lista(v, "deny").contains(&h.to_string()), "{nombre}: {h}");
+            }
+        }
+        // El resto del repositorio se sigue leyendo (n.º 466), también `local` y la llave pública.
+        let (_, v) = &todas[1];
+        assert!(!niega_(v, "Read", &codigo.join("local").join("notas.txt")));
+        assert!(!niega_(
+            v,
+            "Read",
+            &codigo.join("apps").join("llave-actualizar.pub")
+        ));
+        // Ni copiarla a una lista.
+        let prohibidas = no_se_leen(&programa, &datos, &config, &|_| None);
+        std::fs::write(llaves.join("actualizar.llave"), "x").unwrap();
+        let resuelta = std::fs::canonicalize(llaves.join("actualizar.llave")).unwrap();
+        assert!(!se_puede_leer(&prohibidas, &resuelta));
+        let fuera = ::pruebas::carpeta();
+        let suelta = fuera.path().join("actualizar.llave");
+        std::fs::write(&suelta, "x").unwrap();
+        assert!(!se_puede_leer(
+            &[],
+            &std::fs::canonicalize(&suelta).unwrap()
+        ));
     }
 
     /// Paso 4.5j: Claude Desktop y la terminal a mano leen el `.claude\settings.json` de la carpeta de cada

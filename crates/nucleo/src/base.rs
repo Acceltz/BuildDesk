@@ -295,13 +295,14 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 41,
+            ultima, 42,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
              0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato, \
              0034 el agente de una lista, 0035 la cola de envío de las listas, \
              0036 lo que Claude leyó de los archivos, 0037 la cola ante un contacto nuevo y de quién es cada resumen, 0038 listas desde documentos y «Sale desde», 0039 la cola ante el WhatsApp mirado, \
-             0040 las acciones que el orquestador le pide al usuario, 0041 la clave para abrir"
+             0040 las acciones que el orquestador le pide al usuario, 0041 la clave para abrir, \
+             0042 «reabrir sin pedir la clave» atado al BuildDesk que se reabre"
         );
         // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
         let (archivos, silenciado): (Option<String>, bool) =
@@ -736,6 +737,48 @@ mod pruebas {
                 .await
                 .is_err(),
             "una sola fila por organización"
+        );
+    }
+
+    /// Versión 0.4.2, arreglo de la revisión (n.º 772): la 0042 sobre una base hasta la 0041 con una clave puesta y
+    /// una marca de reabrir: lo de antes queda igual y la huella del reabrir nueva queda vacía (la marca vieja, sin
+    /// huella, ya no abre nada sin la clave).
+    #[tokio::test]
+    async fn la_0042_agrega_la_huella_del_reabrir_sin_tocar_la_clave() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(41, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO clave_abrir (organizacion_id, huella, fallidos, preguntada, reabrir_hasta)
+             VALUES (?1, '$argon2id$x', 2, 1, '2026-12-18T10:00:00Z')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let fila: (Option<String>, i64, bool, Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT huella, fallidos, preguntada, reabrir_hasta, reabrir_huella FROM clave_abrir",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            fila,
+            (
+                Some("$argon2id$x".into()),
+                2,
+                true,
+                Some("2026-12-18T10:00:00Z".into()),
+                None
+            )
         );
     }
 

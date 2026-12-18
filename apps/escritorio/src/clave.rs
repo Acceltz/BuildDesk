@@ -50,6 +50,11 @@ const REABRIR_SEGUNDOS: i64 = 600;
 static ABIERTA: AtomicBool = AtomicBool::new(false);
 /// Cuándo confirmó Windows que es el usuario (para poner otra clave o quitarla sin la de antes).
 static RECUPERADA: Mutex<Option<Instant>> = Mutex::new(None);
+/// Versión 0.4.2, arreglo de la revisión (n.º 772): la variable de entorno con la que el BuildDesk que se reabre solo
+/// trae el valor al azar de «reabrir sin pedir la clave» (en la base queda solo su sha256, `reabrir_huella`).
+pub const VARIABLE_REABRIR: &str = "TABLERO_REABRIR";
+/// El valor que trajo este proceso al abrir (lo toma [`tomar_del_entorno`], lo primero de `main`); se gasta al abrir.
+static TRAIDO: Mutex<Option<String>> = Mutex::new(None);
 /// Los intentos van de a uno (dos a la vez no se saltan la cuenta de fallidos).
 static UNO_A_LA_VEZ: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -155,6 +160,7 @@ struct Fila {
     ultimo_fallo: Option<String>,
     preguntada: bool,
     reabrir_hasta: Option<String>,
+    reabrir_huella: Option<String>,
 }
 
 fn org(d: &Datos) -> &str {
@@ -163,7 +169,7 @@ fn org(d: &Datos) -> &str {
 
 async fn leer(d: &Datos) -> R<Fila> {
     Ok(sqlx::query_as(
-        "SELECT huella, fallidos, ultimo_fallo, preguntada, reabrir_hasta FROM clave_abrir
+        "SELECT huella, fallidos, ultimo_fallo, preguntada, reabrir_hasta, reabrir_huella FROM clave_abrir
          WHERE organizacion_id = ?",
     )
     .bind(org(d))
@@ -245,9 +251,35 @@ async fn estado_a(d: &Datos, abierta: bool, ahora: DateTime<Utc>) -> R<Estado> {
     })
 }
 
+/// N.º 772: lo primero de `main`: toma el valor de «reabrir sin pedir la clave» que trajo este proceso y lo borra de
+/// sus variables, para que nada de lo que BuildDesk abre (Claude Code, la consola) lo herede.
+///
+/// # Safety
+/// Sin otros hilos todavía (cambia las variables de entorno del proceso).
+pub unsafe fn tomar_del_entorno() {
+    if let Some(v) = std::env::var_os(VARIABLE_REABRIR) {
+        // SAFETY: lo dice quien llama (todavía no hay otros hilos).
+        unsafe { std::env::remove_var(VARIABLE_REABRIR) };
+        *TRAIDO.lock().unwrap_or_else(|e| e.into_inner()) = v.into_string().ok();
+    }
+}
+
+/// La huella (sha256 en hex) del valor de reabrir: en la base nunca va el valor.
+fn huella_reabrir(valor: &str) -> String {
+    use sha2::Digest;
+    hex::encode(sha2::Sha256::digest(valor.as_bytes()))
+}
+
 /// Al abrir la carpeta: ¿se abre sin pedir la clave? Sí si no hay clave, o si BuildDesk se reabrió solo hace poco
-/// con la clave ya escrita (al guardar en Sistema; vale una sola vez).
+/// con la clave ya escrita (al guardar en Sistema o al tocar «Actualizar»), una sola vez y solo **el BuildDesk que se
+/// reabrió**: el que trae en su variable el valor cuya huella quedó en la base (n.º 772). Otro que se abra en esos
+/// minutos (a mano, o desde otra cuenta de Windows) la pide.
 pub async fn al_abrir(d: &Datos) -> R<bool> {
+    let traido = TRAIDO.lock().unwrap_or_else(|e| e.into_inner()).take();
+    al_abrir_con(d, traido.as_deref()).await
+}
+
+async fn al_abrir_con(d: &Datos, traido: Option<&str>) -> R<bool> {
     let f = leer(d).await?;
     if f.huella.is_none() {
         return Ok(true);
@@ -255,28 +287,61 @@ pub async fn al_abrir(d: &Datos) -> R<bool> {
     let Some(hasta) = f.reabrir_hasta else {
         return Ok(false);
     };
-    cambiar(
-        d,
-        "UPDATE clave_abrir SET reabrir_hasta = ?2 WHERE organizacion_id = ?1",
-        None,
+    // La marca se gasta al abrir, sirva o no.
+    sqlx::query(
+        "UPDATE clave_abrir SET reabrir_hasta = NULL, reabrir_huella = NULL WHERE organizacion_id = ?",
     )
-    .await?;
-    Ok(DateTime::parse_from_rfc3339(&hasta).is_ok_and(|h| h.with_timezone(&Utc) > Utc::now()))
+    .bind(org(d))
+    .execute(&d.pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    let a_tiempo =
+        DateTime::parse_from_rfc3339(&hasta).is_ok_and(|h| h.with_timezone(&Utc) > Utc::now());
+    let es_este = match (traido, f.reabrir_huella.as_deref()) {
+        (Some(t), Some(h)) => huella_reabrir(t) == h,
+        _ => false,
+    };
+    if a_tiempo && !es_este {
+        tracing::warn!(
+            "Clave: había una marca de reabrir, pero no es de este BuildDesk: se pide la clave."
+        );
+    }
+    Ok(a_tiempo && es_este)
 }
 
-/// BuildDesk se va a reabrir solo (al guardar en Sistema) con la clave ya escrita: no la vuelve a pedir.
-pub async fn reabrir_sin_pedir(d: &Datos) -> R<()> {
+/// BuildDesk se va a reabrir solo (al guardar en Sistema o al tocar «Actualizar») con la clave ya escrita: deja la
+/// marca para no volver a pedirla y devuelve el valor al azar que debe llevar el BuildDesk que se reabre en la
+/// variable [`VARIABLE_REABRIR`] (n.º 772). `None` si la clave no está escrita (no hay nada que saltarse).
+pub async fn reabrir_sin_pedir(d: &Datos) -> R<Option<String>> {
     if !abierta() {
-        return Ok(());
+        return Ok(None);
     }
+    marcar_reabrir(d).await.map(Some)
+}
+
+async fn marcar_reabrir(d: &Datos) -> R<String> {
+    let valor = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
     let hasta = (Utc::now() + chrono::Duration::seconds(REABRIR_SEGUNDOS))
         .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    cambiar(
-        d,
-        "UPDATE clave_abrir SET reabrir_hasta = ?2 WHERE organizacion_id = ?1",
-        Some(&hasta),
+    sqlx::query("INSERT OR IGNORE INTO clave_abrir (organizacion_id) VALUES (?)")
+        .bind(org(d))
+        .execute(&d.pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    sqlx::query(
+        "UPDATE clave_abrir SET reabrir_hasta = ?2, reabrir_huella = ?3 WHERE organizacion_id = ?1",
     )
+    .bind(org(d))
+    .bind(&hasta)
+    .bind(huella_reabrir(&valor))
+    .execute(&d.pool)
     .await
+    .map_err(|e| e.to_string())?;
+    Ok(valor)
 }
 
 /// Revisa una clave contra la guardada, contando los intentos equivocados y con su espera. Sin clave guardada, vale.
@@ -373,7 +438,7 @@ pub async fn quitar(d: &Datos, actual: Option<&str>, recuperada: bool) -> R<()> 
     cambiar(
         d,
         "UPDATE clave_abrir SET huella = NULL, fallidos = 0, ultimo_fallo = NULL, preguntada = 1,
-             reabrir_hasta = NULL, cambiada = ?3
+             reabrir_hasta = NULL, reabrir_huella = NULL, cambiada = ?3
          WHERE organizacion_id = ?1",
         None,
     )
@@ -426,13 +491,20 @@ pub fn marcar_recuperada() {
     *RECUPERADA.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
 }
 
-/// ¿Confirmó Windows hace poco? Se gasta al usarla.
-pub fn tomar_recuperada() -> bool {
+/// ¿Confirmó Windows hace poco? Se gasta al usarla: devuelve cuándo confirmó, para devolverla
+/// ([`devolver_recuperada`]) si lo que se intentó falla.
+pub fn tomar_recuperada() -> Option<Instant> {
     RECUPERADA
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .take()
-        .is_some_and(|t| t.elapsed() < RECUPERADA_VALE)
+        .filter(|t| t.elapsed() < RECUPERADA_VALE)
+}
+
+/// N.º 781: lo que se intentó con la confirmación de Windows falló (una clave muy corta…): vale para intentar otra
+/// vez, pero con la hora de la confirmación de antes. Un fallo no vuelve a empezar los 10 minutos.
+pub fn devolver_recuperada(desde: Instant) {
+    *RECUPERADA.lock().unwrap_or_else(|e| e.into_inner()) = Some(desde);
 }
 
 #[cfg(test)]
@@ -742,8 +814,14 @@ mod pruebas {
     #[test]
     fn lo_confirmado_por_windows_vale_una_vez() {
         marcar_recuperada();
-        assert!(tomar_recuperada());
-        assert!(!tomar_recuperada());
+        let t = tomar_recuperada().expect("recién confirmada");
+        assert!(tomar_recuperada().is_none());
+        // N.º 781: si lo que se intentó falla, vuelve con su hora de antes (no con la de ahora)...
+        devolver_recuperada(t);
+        assert_eq!(tomar_recuperada(), Some(t));
+        // ...así que una confirmación de hace más de 10 minutos ya no vale aunque se devuelva.
+        devolver_recuperada(Instant::now() - RECUPERADA_VALE - Duration::from_secs(1));
+        assert!(tomar_recuperada().is_none());
     }
 
     #[tokio::test]
@@ -751,20 +829,45 @@ mod pruebas {
         let tmp = ::pruebas::carpeta();
         let d = datos(&tmp).await;
         poner(&d, "puente-2026", None, false).await.unwrap();
-        let hasta = (Utc::now() + chrono::Duration::seconds(60)).to_rfc3339();
-        sqlx::query("UPDATE clave_abrir SET reabrir_hasta = ?")
-            .bind(&hasta)
-            .execute(&d.pool)
-            .await
-            .unwrap();
-        assert!(al_abrir(&d).await.unwrap());
-        assert!(!al_abrir(&d).await.unwrap(), "una sola vez");
-        // Vencido, tampoco.
+        let valor = marcar_reabrir(&d).await.unwrap();
+        // En la base queda solo la huella del valor, nunca el valor.
+        let (hasta, huella): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT reabrir_hasta, reabrir_huella FROM clave_abrir")
+                .fetch_one(&d.pool)
+                .await
+                .unwrap();
+        assert!(hasta.is_some());
+        assert_eq!(huella.as_deref(), Some(huella_reabrir(&valor).as_str()));
+        assert!(!huella.unwrap().contains(&valor));
+        // El BuildDesk que se reabrió (trae el valor) entra sin la clave, una sola vez.
+        assert!(al_abrir_con(&d, Some(&valor)).await.unwrap());
+        assert!(
+            !al_abrir_con(&d, Some(&valor)).await.unwrap(),
+            "una sola vez"
+        );
+        // N.º 772: otro BuildDesk que se abre en esos minutos (sin el valor, o con otro) la pide, y la marca se borra.
+        for otro in [None, Some("otro-valor")] {
+            let valor = marcar_reabrir(&d).await.unwrap();
+            assert!(!al_abrir_con(&d, otro).await.unwrap(), "{otro:?}");
+            assert!(
+                !al_abrir_con(&d, Some(&valor)).await.unwrap(),
+                "la marca se borró aunque no sirvió"
+            );
+        }
+        // Vencida, tampoco.
+        let valor = marcar_reabrir(&d).await.unwrap();
         sqlx::query("UPDATE clave_abrir SET reabrir_hasta = ?")
             .bind((Utc::now() - chrono::Duration::seconds(1)).to_rfc3339())
             .execute(&d.pool)
             .await
             .unwrap();
-        assert!(!al_abrir(&d).await.unwrap());
+        assert!(!al_abrir_con(&d, Some(&valor)).await.unwrap());
+        // Una marca de antes del arreglo (sin huella) no abre nada.
+        sqlx::query("UPDATE clave_abrir SET reabrir_hasta = ?, reabrir_huella = NULL")
+            .bind((Utc::now() + chrono::Duration::seconds(60)).to_rfc3339())
+            .execute(&d.pool)
+            .await
+            .unwrap();
+        assert!(!al_abrir_con(&d, Some("x")).await.unwrap());
     }
 }
