@@ -17,7 +17,7 @@ button.c-grupo:hover{background:var(--hover);color:var(--text)} button.c-grupo.o
 
 /* Las vistas de arriba de la lista: subrayadas, con su número. 0.4.2 (márgenes): si no caben bajan a otra línea (antes
    se desplazaban de lado y las últimas quedaban fuera de la vista). */
-.split-tabs{display:flex;flex:none;flex-wrap:wrap;border-bottom:1px solid var(--line);background:var(--panel)}
+.split-tabs{display:flex;flex:none;flex-wrap:wrap;border-bottom:1px solid var(--line);background:var(--cab)}
 .split-tabs button{border:0;background:none;padding:9px 10px 7px;white-space:nowrap;color:var(--muted);border-bottom:2px solid transparent;font-size:12.5px;font-weight:500}
 .split-tabs button:hover{color:var(--text)}
 .split-tabs button.on{color:var(--text);border-bottom-color:var(--text);font-weight:700}
@@ -47,7 +47,7 @@ button.c-grupo:hover{background:var(--hover);color:var(--text)} button.c-grupo.o
 
 /* El correo abierto. */
 .reader .src{font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.4px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.reader .ai{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 14px;margin:4px 0 12px}
+.reader .ai{background:var(--claude-suave);border:1px solid var(--claude-borde);border-left:4px solid var(--banda-claude);border-radius:var(--r-sm);padding:10px 14px;margin:4px 0 12px}
 .reader .ai dl{display:grid;grid-template-columns:90px 1fr;gap:5px 10px;margin:8px 0 0}
 .reader .ai>.row{flex-wrap:wrap;gap:4px 8px}
 .reader .ai dt{color:var(--faint)} .reader .ai dd{margin:0}

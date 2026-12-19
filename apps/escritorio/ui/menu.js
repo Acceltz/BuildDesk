@@ -17,7 +17,7 @@ document.head.insertAdjacentHTML(
   .menu-ctx button .mc-marca{width:14px;flex:none;text-align:center}
   .menu-ctx button .mc-ayuda{display:block;color:var(--faint);font-size:11.5px;line-height:1.3;margin-top:1px}
   .menu-ctx button.peligro{color:var(--p1)}
-  .menu-ctx button.seguro{background:var(--p1);color:#fff}
+  .menu-ctx button.seguro{background:var(--p1);color:var(--on-p1)}
   .menu-ctx hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
   .w-hallar{display:flex;gap:6px;align-items:center;margin-top:6px}
   .w-hallar input{flex:1;min-width:0;padding:4px 8px}
