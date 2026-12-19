@@ -252,7 +252,7 @@ async function verHoy({ suave } = {}) {
     <div class="grid g2 hoy-abajo">
       <div class="card sinpad">
         <div class="card-cab"><h2>Mi equipo</h2><span class="faint small">correos a cargo</span></div>
-        ${h.a_cargo.length ? h.a_cargo.map((p) => `<div class="plazo" data-cargo="${esc(p.id)}">${avatar(p.nombre, true)}<span class="grow">${esc(p.nombre)}</span><span class="pill ${p.correos ? "AZUL" : "GRIS"}">${p.correos}</span></div>`).join("") : `<div class="small faint" style="padding:14px 16px">Arme su equipo en WhatsApp › Personas para ponerles correos a cargo.</div>`}
+        ${h.a_cargo.length ? h.a_cargo.map((p) => `<div class="plazo" data-cargo="${esc(p.id)}">${avatar(p.nombre, true)}<span class="grow">${esc(p.nombre)}</span><span class="pill ${p.correos ? "AZUL" : "GRIS"}">${p.correos}</span></div>`).join("") : `<div class="small faint" style="padding:14px 16px">Arme su equipo en Contratos › Directorio, en «Quién le escribe», para ponerles correos a cargo.</div>`}
       </div>
       <div class="card sinpad">
         <div class="card-cab"><h2>Estado</h2></div>

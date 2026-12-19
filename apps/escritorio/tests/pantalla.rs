@@ -157,7 +157,7 @@ fn el_marco_va_antes_de_app_js_con_las_secciones_en_orden() {
     for (vista, seccion) in [
         ("preguntas", "hoy"),
         ("listas", "whatsapp"),
-        ("resumen", "whatsapp"),
+        ("directorio", "contratos"), // 0.4.5: WhatsApp › Personas pasó a Contratos › Directorio
         ("propuestas", "claude"),
     ] {
         let linea = secciones

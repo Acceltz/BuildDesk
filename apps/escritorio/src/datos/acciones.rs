@@ -1014,6 +1014,29 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
                 borra: true,
             }
         }
+        // 0.4.5: el directorio.
+        "persona" => {
+            let quien = limpio(&nombre_persona(d, x).await?);
+            let contrato = cadena(x, "contrato").unwrap_or_default();
+            dicho(if x["quitar"].as_bool() == Some(true) {
+                match cadena(x, "rol") {
+                    Some(r) => format!(
+                        "Sacar a «{quien}» del contrato {contrato} como {}.",
+                        limpio(r)
+                    ),
+                    None => format!("Sacar a «{quien}» del contrato {contrato}."),
+                }
+            } else {
+                let mas = [
+                    cadena(x, "rol").map(|r| format!(" como {}", limpio(r))),
+                    cadena(x, "empresa").map(|e| format!(", por «{}»", limpio(e))),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<String>();
+                format!("Poner a «{quien}» en el contrato {contrato}{mas}.")
+            })
+        }
         // 0.4.4 claude: abrir algo en la pantalla del usuario.
         "mostrar" => {
             let id = cadena(x, "id").unwrap_or_default();
@@ -1559,6 +1582,88 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
             };
             Ok((r, None))
         }
+        // 0.4.5: el directorio, con las mismas funciones de Contratos › Directorio; se deshace con su foto.
+        "persona" => {
+            let id = match cadena(x, "persona_id") {
+                Some(id) => id.to_string(),
+                None => {
+                    let (canal, quien) = match (cadena(x, "correo"), cadena(x, "wa")) {
+                        (Some(c), _) => ("correo", c),
+                        (None, Some(w)) => ("wa", w),
+                        _ => return Err("falta la persona".into()),
+                    };
+                    let f = nucleo::personas::ficha(&d.pool, org, canal, quien)
+                        .await
+                        .map_err(texto)?;
+                    if let Some(n) = cadena(x, "nombre") {
+                        nucleo::personas::guardar(
+                            &d.pool,
+                            org,
+                            &f.id,
+                            n,
+                            f.equipo,
+                            f.nota.as_deref(),
+                        )
+                        .await
+                        .map_err(texto)?;
+                    }
+                    f.id
+                }
+            };
+            let antes = nucleo::directorio::foto(&d.pool, org, &id)
+                .await
+                .map_err(texto)?;
+            let contrato = cadena(x, "contrato").unwrap_or_default();
+            let r = if x["quitar"].as_bool() == Some(true) {
+                let suyas = nucleo::directorio::de_persona(&d.pool, org, &id)
+                    .await
+                    .map_err(texto)?;
+                let rol = cadena(x, "rol").map(nucleo::texto::simple);
+                let mut n = 0;
+                for p in suyas.iter().filter(|p| {
+                    p.contrato.eq_ignore_ascii_case(contrato)
+                        && rol.as_ref().is_none_or(|r| {
+                            p.rol.as_deref().map(nucleo::texto::simple).as_ref() == Some(r)
+                        })
+                }) {
+                    super::directorio::quitar_participacion(d, &p.id).await?;
+                    n += 1;
+                }
+                if n == 0 {
+                    return Err(format!("Esa persona ya no estaba en {contrato}."));
+                }
+                format!("Listo: salió de {contrato}.")
+            } else {
+                let o = super::directorio::poner_participacion(
+                    d,
+                    &id,
+                    None,
+                    None,
+                    None,
+                    contrato,
+                    cadena(x, "rol"),
+                    cadena(x, "empresa"),
+                    None,
+                    None,
+                    "claude",
+                )
+                .await?;
+                let mut r = format!("Listo: quedó en {contrato}.");
+                if o.correos + o.chats as usize > 0 {
+                    r.push_str(&format!(
+                        " Se ordenaron solos {} correo(s) y {} chat(s) suyos que esperaban su contrato.",
+                        o.correos, o.chats
+                    ));
+                }
+                r
+            };
+            Ok((
+                r,
+                Some(
+                    json!({"persona_id": id, "antes": serde_json::to_value(&antes).map_err(texto)?}),
+                ),
+            ))
+        }
         // 0.4.4 claude: lo abre la pantalla (evento `claude-mostrar`); aquí solo se mira que siga.
         "mostrar" => {
             let id = cadena(x, "id").unwrap_or_default();
@@ -1782,6 +1887,12 @@ async fn foto(d: &Datos, tipo: &str, x: &Value) -> R<Value> {
                 _ => serde_json::to_value(&c.envio.cola).map_err(texto)?,
             }
         }
+        "persona" => serde_json::to_value(
+            nucleo::directorio::foto(&d.pool, org, cadena(x, "persona_id").unwrap_or_default())
+                .await
+                .map_err(texto)?,
+        )
+        .map_err(texto)?,
         _ => Value::Null,
     })
 }
@@ -1793,6 +1904,7 @@ fn donde(tipo: &str) -> &'static str {
         "chats" => "el menú del chat (clic derecho en WhatsApp)",
         "etiqueta_claude" => "Sistema › Claude",
         "ajuste" => "Sistema",
+        "persona" => "Contratos › Directorio",
         _ => "Sistema › Etiquetas",
     }
 }
@@ -1934,8 +2046,43 @@ async fn volver(d: &Datos, tipo: &str, x: &Value) -> R<()> {
                 ),
             }
         }
+        "persona" => {
+            let antes: nucleo::directorio::Foto =
+                serde_json::from_value(x["antes"].clone()).map_err(texto)?;
+            nucleo::directorio::volver_a(
+                &d.pool,
+                d.org(),
+                cadena(x, "persona_id").unwrap_or_default(),
+                &antes,
+            )
+            .await
+            .map_err(texto)
+        }
         _ => Err("Esta acción no se puede deshacer.".into()),
     }
+}
+
+/// 0.4.5: el nombre de la persona de una acción del directorio (su ficha, o el correo o número si todavía no tiene).
+async fn nombre_persona(d: &Datos, x: &Value) -> R<String> {
+    if let Some(id) = cadena(x, "persona_id") {
+        return sqlx::query_scalar(
+            "SELECT nombre FROM personas WHERE organizacion_id = ? AND id = ?",
+        )
+        .bind(d.org())
+        .bind(id)
+        .fetch_optional(&d.pool)
+        .await
+        .map_err(texto)?
+        .ok_or_else(|| "esa persona ya no está".into());
+    }
+    Ok(
+        match (cadena(x, "nombre"), cadena(x, "correo"), cadena(x, "wa")) {
+            (Some(n), _, _) => n.to_string(),
+            (None, Some(c), _) => c.to_string(),
+            (None, None, Some(w)) => format!("+{w}"),
+            _ => "alguien".into(),
+        },
+    )
 }
 
 #[cfg(test)]
@@ -2531,5 +2678,106 @@ mod pruebas {
             .unwrap();
         assert_eq!(deshacer(&d, &id).await.unwrap().estado, "deshecha");
         assert!(etiquetado(&d).await.is_empty());
+    }
+
+    /// 0.4.5: Claude pone a alguien en un contrato (por su correo, sin ficha todavía) y se deshace a como estaba; lo
+    /// que el usuario cambió después no se pisa.
+    #[tokio::test]
+    async fn claude_pone_a_alguien_en_un_contrato_y_se_deshace() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp).await;
+        super::super::agregar_contrato(&d, "OB-01", "Puente", "obra")
+            .await
+            .unwrap();
+        let ver = |d: &Datos| {
+            let pool = d.pool.clone();
+            async move {
+                sqlx::query_as::<_, (String, Option<String>)>(
+                    "SELECT k.codigo, r.nombre FROM participaciones p JOIN contratos k ON k.id = p.contrato_id
+                     LEFT JOIN roles r ON r.id = p.rol_id ORDER BY 1",
+                )
+                .fetch_all(&pool)
+                .await
+                .unwrap()
+            }
+        };
+        let id = pedida(
+            &d,
+            "persona",
+            json!({"correo": "ventas@ferreteria.example", "nombre": "Ventas Ferretería", "contrato": "OB-01",
+                   "rol": "Apoyo", "empresa": "Ferretería Ejemplo"}),
+            &[],
+        )
+        .await;
+        assert!(
+            pendientes(&d).await.unwrap()[0]
+                .descripcion
+                .contains("Poner a «Ventas Ferretería» en el contrato OB-01 como Apoyo")
+        );
+        let r = responder(&d, &id, true).await.unwrap();
+        assert!(r.resultado.unwrap().contains("quedó en OB-01"));
+        assert_eq!(
+            ver(&d).await,
+            [("OB-01".to_string(), Some("Apoyo".to_string()))]
+        );
+        let f = super::super::directorio::ficha_directorio(
+            &d,
+            None,
+            Some("correo"),
+            Some("ventas@ferreteria.example"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(f.empresa.as_deref(), Some("Ferretería Ejemplo"));
+        assert_eq!(donde("persona"), "Contratos › Directorio");
+        deshacer(&d, &id).await.unwrap();
+        assert!(ver(&d).await.is_empty());
+        let f = super::super::directorio::ficha_directorio(&d, Some(&f.ficha.id), None, None)
+            .await
+            .unwrap();
+        assert!(f.empresa.is_none(), "la empresa vuelve a como estaba");
+
+        // Sacarla: y si el usuario la volvió a poner con otro rol, deshacer no lo pisa.
+        super::super::directorio::poner_participacion(
+            &d,
+            &f.ficha.id,
+            None,
+            None,
+            None,
+            "OB-01",
+            Some("SST"),
+            None,
+            None,
+            None,
+            "manual",
+        )
+        .await
+        .unwrap();
+        let id = pedida(
+            &d,
+            "persona",
+            json!({"persona_id": f.ficha.id, "contrato": "OB-01", "quitar": true}),
+            &[],
+        )
+        .await;
+        responder(&d, &id, true).await.unwrap();
+        assert!(ver(&d).await.is_empty());
+        super::super::directorio::poner_participacion(
+            &d,
+            &f.ficha.id,
+            None,
+            None,
+            None,
+            "OB-01",
+            Some("Calidad / laboratorio"),
+            None,
+            None,
+            None,
+            "manual",
+        )
+        .await
+        .unwrap();
+        let e = deshacer(&d, &id).await.unwrap_err();
+        assert!(e.contains("Contratos › Directorio"), "{e}");
     }
 }

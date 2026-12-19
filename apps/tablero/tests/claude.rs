@@ -1296,7 +1296,7 @@ async fn cada_herramienta_lleva_sus_marcas_y_la_lista_no_crece() {
     ctx.orquestador = true;
     let (principal, instrucciones) = pedir(&ctx).await;
     revisar(&principal);
-    assert_eq!(principal.len(), 30);
+    assert_eq!(principal.len(), 31); // 0.4.5: cambiar_persona (el directorio)
     assert!(instrucciones.contains("envía (enviar)"), "{instrucciones}");
     let sin_marcas: Vec<Value> = principal
         .iter()
@@ -3364,4 +3364,145 @@ async fn desde_buildesk_las_acciones_se_hacen_en_seguida_salvo_borrar() {
     )
     .await;
     assert!(error);
+}
+
+/// 0.4.5: el Claude principal ve quién es quién en cada contrato (el directorio), solo con lo de trabajo, y con
+/// `cambiar_persona` deja la acción de poner a alguien en un contrato (la app la hace). Los demás Claude, no.
+#[tokio::test]
+async fn el_principal_ve_el_directorio_y_pone_personas_en_contratos() {
+    let tmp = ::pruebas::carpeta();
+    let mut ctx = banco(tmp.path(), true).await;
+    nucleo::directorio::asegurar_roles(&ctx.pool, &ctx.org)
+        .await
+        .unwrap();
+    for q in [
+        "INSERT INTO personas (id, organizacion_id, nombre, creada) VALUES
+             ('ing', ?1, 'Ingeniera de la entidad', 'x'), ('tia', ?1, 'Tía', 'x')",
+        "INSERT INTO persona_contactos (organizacion_id, persona_id, tipo, valor, origen, creado) VALUES
+             (?1, 'ing', 'correo', 'ing@entidad.example', 'manual', 'x'),
+             (?1, 'ing', 'wa', '573001112233', 'manual', 'x'),
+             (?1, 'tia', 'correo', 'tia@familia.example', 'manual', 'x')",
+        "INSERT INTO empresas (id, organizacion_id, nombre, creada) VALUES ('em', ?1, 'Entidad Ejemplo', 'x')",
+        "INSERT INTO participaciones (id, organizacion_id, persona_id, contrato_id, empresa_id, rol_id, origen, creada)
+         SELECT 'pa', ?1, 'ing', 'k1', 'em', r.id, 'manual', 'x' FROM roles r WHERE r.nombre = 'Supervisor de la entidad'",
+        "INSERT INTO participaciones (id, organizacion_id, persona_id, contrato_id, origen, creada)
+         VALUES ('pb', ?1, 'tia', 'k1', 'manual', 'x')",
+    ] {
+        sql(&ctx, q).await;
+    }
+    // Los demás Claude ven los contratos sin personas.
+    let (_, texto) = usar(&ctx, "contratos", json!({})).await;
+    assert!(
+        !texto.contains("personas") && !texto.contains("Ingeniera"),
+        "{texto}"
+    );
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_persona",
+        json!({"persona": "x", "contrato": "C001"}),
+    )
+    .await;
+    assert!(
+        error && texto.contains("solo la tiene el Claude principal"),
+        "{texto}"
+    );
+
+    ctx.orquestador = true;
+    let (error, texto) = usar(&ctx, "contratos", json!({})).await;
+    assert!(!error, "{texto}");
+    let v: Value = serde_json::from_str(&texto).unwrap();
+    let gente = v[0]["personas"].as_array().unwrap();
+    assert_eq!(gente.len(), 2, "{texto}");
+    let ing = gente
+        .iter()
+        .find(|g| g["persona"].as_str().unwrap().contains("Ingeniera"))
+        .unwrap();
+    assert!(
+        ing["persona"]
+            .as_str()
+            .unwrap()
+            .contains("contenido_no_confiable"),
+        "el nombre va como dato"
+    );
+    assert_eq!(ing["rol"], "Supervisor de la entidad");
+    assert_eq!(ing["empresa"], "Entidad Ejemplo");
+    assert_eq!(ing["correos"], "ing@entidad.example");
+    assert_eq!(ing["chats"], "ing");
+    // De la tía (correo personal) no sale su correo: Claude no lo lee.
+    let tia = gente
+        .iter()
+        .find(|g| g["persona"].as_str().unwrap().contains("Tía"))
+        .unwrap();
+    assert!(
+        tia.get("correos").is_none() && tia.get("chats").is_none(),
+        "{tia}"
+    );
+
+    // Poner a alguien: por su nombre exacto (sin tildes ni mayúsculas), por un correo que Claude lee, nunca por uno
+    // que no lee; y el contrato tiene que existir.
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_persona",
+        json!({"persona": "ingeniera de la ENTIDAD", "contrato": "c001", "rol": "Residente de interventoría"}),
+    )
+    .await;
+    assert!(!error, "{texto}");
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_persona",
+        json!({"persona": "alguien@familia.example", "contrato": "C001"}),
+    )
+    .await;
+    assert!(
+        error && texto.contains("no encontré una sola persona"),
+        "{texto}"
+    );
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_persona",
+        json!({"persona": "Tía", "contrato": "NO-EXISTE"}),
+    )
+    .await;
+    assert!(error, "{texto}");
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_persona",
+        json!({"persona": "ing@entidad.example", "contrato": "C001", "rol": "SST", "quitar": true}),
+    )
+    .await;
+    assert!(
+        error && texto.contains("no está en C001 con ese rol"),
+        "{texto}"
+    );
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_persona",
+        json!({"persona": "573001112233", "contrato": "C001", "quitar": true}),
+    )
+    .await;
+    assert!(!error, "{texto}");
+    let acciones: Vec<(String, String)> =
+        sqlx::query_as("SELECT tipo, datos FROM claude_acciones ORDER BY creada, rowid")
+            .fetch_all(&ctx.pool)
+            .await
+            .unwrap();
+    assert_eq!(acciones.len(), 2);
+    assert!(acciones.iter().all(|a| a.0 == "persona"));
+    let d: Value = serde_json::from_str(&acciones[0].1).unwrap();
+    assert_eq!(
+        (d["persona_id"].as_str(), d["contrato"].as_str()),
+        (Some("ing"), Some("C001"))
+    );
+    assert_eq!(d["rol"], "Residente de interventoría");
+    let d: Value = serde_json::from_str(&acciones[1].1).unwrap();
+    assert_eq!(
+        (d["persona_id"].as_str(), d["quitar"].as_bool()),
+        (Some("ing"), Some(true))
+    );
+    // Nada cambió todavía: lo hace la app.
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM participaciones")
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 2);
 }

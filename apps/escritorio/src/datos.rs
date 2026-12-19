@@ -47,6 +47,7 @@ pub mod cola;
 pub mod conexiones; // 0.4.5 conexión: «Probar» de Sistema › Cuentas › Conexiones
 pub mod copia;
 pub mod correo_html;
+pub mod directorio; // 0.4.5: Contratos › Directorio y «¿Quién es?»
 pub mod documentos;
 pub mod ediciones;
 pub mod espacio;

@@ -109,6 +109,7 @@ async function abrirFichaContrato(codigo) {
     </div>
     <div class="card mb sinpad"><div class="card-cab"><h2>Lo pendiente</h2><span class="faint small">lo mismo que en Hoy</span></div>
       ${pendiente || `<div class="small faint" style="padding:14px 16px">Nada pendiente de este contrato.</div>`}</div>
+    <div id="f-personas"></div>
     <div class="grid g2 mb">
       <div class="card"><h2>Cuentas de correo</h2>
         ${lista.length ? lista.map((d) => `<div class="small" style="padding:3px 0">${esc(d)}</div>`).join("") : `<div class="small faint">Ninguna cuenta tiene este contrato por defecto.</div>`}
@@ -130,6 +131,7 @@ async function abrirFichaContrato(codigo) {
     ponerContrato(codigo);
   });
   $("f-claude").addEventListener("click", seguirEnClaude);
+  window.personasDelContrato?.($("f-personas"), codigo); // directorio.js (0.4.5): quién es quién y sus chats
   // 0.4.1 (n.º 700): la empresa se escribe aquí (la misma con otro modo de escribirla se reusa; vacía, el contrato queda sin).
   const guardarEmpresa = async () => {
     const nombre = $("f-empresa").value;

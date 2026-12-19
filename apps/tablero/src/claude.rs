@@ -186,6 +186,7 @@ const ANOTACIONES: &[(&str, bool, bool, bool, bool)] = &[
     ("cambiar_ajuste", false, false, true, false),
     ("borrar", false, true, false, false),
     ("mostrar", false, false, true, false),
+    ("cambiar_persona", false, false, true, false),
     ("enviar", false, false, false, true),
 ];
 
@@ -531,7 +532,12 @@ fn herramientas(principal: bool) -> Vec<Value> {
     vec![
         herramienta(
             "contratos",
-            "Los contratos: código exacto (p. ej. C-014), nombre, lado y estado.",
+            if principal {
+                "Los contratos: código exacto (p. ej. C-014), nombre, lado, estado y «personas» (el directorio: quién \
+                 es quién, con empresa, rol y sus correos y chats de trabajo)."
+            } else {
+                "Los contratos: código exacto (p. ej. C-014), nombre, lado y estado."
+            },
             json!({}),
             &[],
         ),
@@ -841,6 +847,52 @@ fn envolver(filas: &mut [Value], campos: &[&str]) {
     }
 }
 
+/// 0.4.5: quién es quién en cada contrato (Contratos › Directorio), solo para el Claude principal: la persona, su
+/// empresa y su rol, desde y hasta, y de lo suyo solo lo de trabajo (las vistas de siempre): sus correos que están en
+/// `claude_correos` y los ids de sus chats de `claude_chats`. El nombre de la persona puede venir de otro (el nombre
+/// con que firma sus correos): va como dato no confiable.
+async fn directorio(pool: &SqlitePool, org: &str, contratos: &mut [Value]) -> Result<()> {
+    let mut gente = filas(
+        pool,
+        sqlx::query(
+            "SELECT k.codigo AS contrato, x.nombre AS persona, e.nombre AS empresa, r.nombre AS rol, p.desde, p.hasta,
+                    (SELECT GROUP_CONCAT(c.valor, ', ') FROM persona_contactos c
+                     WHERE c.persona_id = x.id AND c.tipo = 'correo' AND EXISTS (SELECT 1 FROM claude_correos m
+                           WHERE m.organizacion_id = ?1 AND LOWER(m.remitente) = c.valor)) AS correos,
+                    (SELECT GROUP_CONCAT(w.id, ', ') FROM claude_chats w
+                     WHERE w.organizacion_id = ?1 AND w.es_grupo = 0
+                       AND SUBSTR(w.canal_id, 1, INSTR(w.canal_id || '@', '@') - 1) IN
+                           (SELECT c.valor FROM persona_contactos c WHERE c.persona_id = x.id AND c.tipo = 'wa'))
+                        AS chats
+             FROM participaciones p
+             JOIN personas x ON x.id = p.persona_id
+             JOIN contratos k ON k.id = p.contrato_id
+             LEFT JOIN empresas e ON e.id = p.empresa_id
+             LEFT JOIN roles r ON r.id = p.rol_id
+             WHERE p.organizacion_id = ?1 ORDER BY k.codigo, r.orden, x.nombre",
+        )
+        .bind(org),
+    )
+    .await?;
+    envolver(&mut gente, &["persona"]);
+    for c in contratos.iter_mut() {
+        let codigo = c["codigo"].clone();
+        let suyas: Vec<Value> = gente
+            .iter()
+            .filter(|g| g["contrato"] == codigo)
+            .cloned()
+            .map(|mut g| {
+                g.as_object_mut().map(|o| o.remove("contrato"));
+                g
+            })
+            .collect();
+        if !suyas.is_empty() {
+            c["personas"] = suyas.into();
+        }
+    }
+    Ok(())
+}
+
 /// Paso 4.6e: las marcas de un mensaje editado o borrado para todos, solo si las tiene. `eliminado_por` (en un
 /// grupo, quién lo borró si no fue el autor) lo escribió otra persona: va como dato no confiable.
 fn marcas(f: &mut Value) {
@@ -956,14 +1008,19 @@ async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String> {
     let (pool, org) = (&ctx.pool, ctx.org.as_str());
     let lista = match nombre {
         "contratos" => {
-            filas(
+            let mut lista = filas(
                 pool,
                 sqlx::query(
                     "SELECT codigo, nombre, lado, estado FROM contratos WHERE organizacion_id = ? ORDER BY codigo",
                 )
                 .bind(org),
             )
-            .await?
+            .await?;
+            // 0.4.5: el Claude principal ve además quién es quién en cada contrato (el directorio).
+            if ctx.orquestador {
+                directorio(pool, org, &mut lista).await?;
+            }
+            lista
         }
         "correos" => {
             // 0.4.4 conector (n.º 974): un código mal escrito («C014» por «C-014») daba una lista vacía y Claude
