@@ -3457,6 +3457,26 @@ async fn el_principal_ve_el_directorio_y_pone_personas_en_contratos() {
         error && texto.contains("no encontré una sola persona"),
         "{texto}"
     );
+    // Revisión 0.4.5: tampoco por un correo con ficha que Claude no lee (la tía tiene ficha, pero su correo es
+    // personal): no se revela ni se pone en un contrato.
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_persona",
+        json!({"persona": "tia@familia.example", "contrato": "C001", "rol": "SST"}),
+    )
+    .await;
+    assert!(
+        error && texto.contains("no encontré una sola persona"),
+        "{texto}"
+    );
+    // El rol de «quitar» se compara sin tildes ni mayúsculas, como al hacerlo.
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_persona",
+        json!({"persona": "ing@entidad.example", "contrato": "C001", "rol": "SUPERVISOR de la entidad", "quitar": true}),
+    )
+    .await;
+    assert!(!error, "{texto}");
     let (error, texto) = usar(
         &ctx,
         "cambiar_persona",
@@ -3486,7 +3506,7 @@ async fn el_principal_ve_el_directorio_y_pone_personas_en_contratos() {
             .fetch_all(&ctx.pool)
             .await
             .unwrap();
-    assert_eq!(acciones.len(), 2);
+    assert_eq!(acciones.len(), 3);
     assert!(acciones.iter().all(|a| a.0 == "persona"));
     let d: Value = serde_json::from_str(&acciones[0].1).unwrap();
     assert_eq!(
@@ -3494,7 +3514,7 @@ async fn el_principal_ve_el_directorio_y_pone_personas_en_contratos() {
         (Some("ing"), Some("C001"))
     );
     assert_eq!(d["rol"], "Residente de interventoría");
-    let d: Value = serde_json::from_str(&acciones[1].1).unwrap();
+    let d: Value = serde_json::from_str(&acciones[2].1).unwrap();
     assert_eq!(
         (d["persona_id"].as_str(), d["quitar"].as_bool()),
         (Some("ing"), Some(true))

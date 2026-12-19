@@ -137,12 +137,18 @@ function restaCodigoWa(c) {
 }
 
 // Una vez por segundo, solo mientras se ve un código que no ha vencido (en reposo no trabaja): cambia solo ese texto.
-function seguirCodigosWa() {
+// Revisión 0.4.5 (n.º 711, en reposo la pantalla no trabaja): con la ventana oculta o minimizada el reloj se apaga, y
+// vuelve con «ventana-cambio» (marco.js) si todavía hay un código en la pantalla.
+const codigosEnPantalla = () => [...document.querySelectorAll("[data-codigo-resta]")].filter((el) => codigosWa[el.dataset.codigoResta]?.codigo);
+function pararCodigosWa() {
   clearInterval(relojCodigoWa);
+  relojCodigoWa = null;
+}
+function seguirCodigosWa() {
+  pararCodigosWa();
   relojCodigoWa = setInterval(() => {
-    const vivos = [...document.querySelectorAll("[data-codigo-resta]")].filter((el) => codigosWa[el.dataset.codigoResta]?.codigo);
-    if (!vivos.length) return clearInterval(relojCodigoWa);
-    if (ventanaOculta()) return; // marco.js
+    const vivos = codigosEnPantalla();
+    if (!vivos.length || ventanaOculta()) return pararCodigosWa(); // marco.js
     let alguno = false;
     for (const el of vivos) {
       const c = codigosWa[el.dataset.codigoResta];
@@ -150,9 +156,13 @@ function seguirCodigosWa() {
       if (el.textContent !== t) el.textContent = t;
       alguno ||= c.vence > Date.now();
     }
-    if (!alguno) clearInterval(relojCodigoWa);
+    if (!alguno) pararCodigosWa();
   }, 1000);
 }
+document.addEventListener("ventana-cambio", () => {
+  if (ventanaOculta()) pararCodigosWa();
+  else if (!relojCodigoWa && codigosEnPantalla().length) seguirCodigosWa();
+});
 
 // Los botones de «Con el número de teléfono» dentro de `raiz`.
 function engancharCodigoWa(raiz) {

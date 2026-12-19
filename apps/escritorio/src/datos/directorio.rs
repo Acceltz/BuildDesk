@@ -162,6 +162,13 @@ pub struct Ordenado {
     pub correos: usize,
     /// Chats de trabajo suyos sin contrato que ya lo tienen.
     pub chats: u64,
+    /// Revisión 0.4.5: cuáles (para que «Deshacer» de Claude los devuelva) y a qué contrato.
+    #[serde(skip)]
+    pub contrato_id: Option<String>,
+    #[serde(skip)]
+    pub correos_ids: Vec<String>,
+    #[serde(skip)]
+    pub chats_ids: Vec<String>,
 }
 
 /// Lo que ya estaba esperando de esa persona: si está en un solo contrato vigente, sus correos que preguntan de qué
@@ -172,6 +179,9 @@ pub async fn ordenar(d: &Datos, persona_id: &str) -> R<Ordenado> {
         persona_id: persona_id.to_string(),
         correos: 0,
         chats: 0,
+        contrato_id: None,
+        correos_ids: Vec::new(),
+        chats_ids: Vec::new(),
     };
     let vigentes = dir::contratos_vigentes(&d.pool, d.org(), persona_id)
         .await
@@ -195,24 +205,46 @@ pub async fn ordenar(d: &Datos, persona_id: &str) -> R<Ordenado> {
     .fetch_all(&d.pool)
     .await
     .map_err(texto)?;
+    // Los mismos que tomaría `poner_contrato` por remitente (preguntas abiertas de lo de trabajo), uno por uno para
+    // saber cuáles.
     for c in correos {
-        hecho.correos += correo::pendientes::poner_contrato(
-            &d.pool,
-            d.org(),
-            correo::pendientes::Cuales::Remitente(&c),
-            Some(&contrato),
-            "persona del directorio",
-            false,
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT p.objeto_id FROM preguntas p
+             JOIN claude_correos c ON c.organizacion_id = p.organizacion_id AND c.id = p.objeto_id
+             WHERE p.organizacion_id = ? AND p.estado = 'abierta' AND p.tipo = 'contrato_de_correo'
+               AND p.objeto_tipo = 'correo' AND LOWER(COALESCE(c.remitente, '')) = LOWER(?)",
         )
+        .bind(d.org())
+        .bind(&c)
+        .fetch_all(&d.pool)
         .await
         .map_err(texto)?;
+        for id in ids {
+            if correo::pendientes::poner_contrato(
+                &d.pool,
+                d.org(),
+                correo::pendientes::Cuales::Correo(&id),
+                Some(&contrato),
+                "persona del directorio",
+                false,
+            )
+            .await
+            .map_err(texto)?
+                > 0
+            {
+                hecho.correos_ids.push(id);
+            }
+        }
     }
-    hecho.chats = ordenar_chats(d, persona_id, &contrato.id).await?;
+    hecho.correos = hecho.correos_ids.len();
+    hecho.chats_ids = ordenar_chats(d, persona_id, &contrato.id).await?;
+    hecho.chats = hecho.chats_ids.len() as u64;
+    hecho.contrato_id = Some(contrato.id);
     Ok(hecho)
 }
 
-async fn ordenar_chats(d: &Datos, persona_id: &str, contrato_id: &str) -> R<u64> {
-    sqlx::query(
+async fn ordenar_chats(d: &Datos, persona_id: &str, contrato_id: &str) -> R<Vec<String>> {
+    sqlx::query_scalar(
         "WITH suyos AS (SELECT valor FROM persona_contactos WHERE organizacion_id = ?2 AND persona_id = ?3
                           AND tipo = 'wa')
          UPDATE wa_chats SET contrato_id = ?1
@@ -222,14 +254,14 @@ async fn ordenar_chats(d: &Datos, persona_id: &str, contrato_id: &str) -> R<u64>
                              AND ((c.jid = wa_chats.canal_id
                                    AND SUBSTR(c.alterno, 1, INSTR(c.alterno, '@') - 1) IN (SELECT valor FROM suyos))
                                OR (c.alterno = wa_chats.canal_id
-                                   AND SUBSTR(c.jid, 1, INSTR(c.jid, '@') - 1) IN (SELECT valor FROM suyos)))))",
+                                   AND SUBSTR(c.jid, 1, INSTR(c.jid, '@') - 1) IN (SELECT valor FROM suyos)))))
+         RETURNING id",
     )
     .bind(contrato_id)
     .bind(d.org())
     .bind(persona_id)
-    .execute(&d.pool)
+    .fetch_all(&d.pool)
     .await
-    .map(|r| r.rows_affected())
     .map_err(texto)
 }
 
@@ -752,5 +784,50 @@ mod pruebas {
         .unwrap();
         let v = directorio(&d).await.unwrap();
         assert_eq!(v.empresas[0].dominios, "constructora.example");
+    }
+
+    /// Revisión 0.4.5: Ana ya es Residente en OB-01 por Consorcio Vías desde 2026-02-01; «¿Quién es?» otra vez, sin
+    /// empresa, no le borra la empresa ni la fecha.
+    #[tokio::test]
+    async fn quien_es_otra_vez_no_borra_empresa_ni_fecha() {
+        let tmp = ::pruebas::carpeta();
+        let d = con_contratos(&tmp).await;
+        let r = poner_participacion(
+            &d,
+            "",
+            Some(("correo", "ana@vias.example")),
+            None,
+            None,
+            "OB-01",
+            Some("Residente de obra"),
+            Some("Consorcio Vías"),
+            Some("2026-02-01"),
+            None,
+            "manual",
+        )
+        .await
+        .unwrap();
+        quien_es(
+            &d,
+            "correo",
+            "ana@vias.example",
+            Some(&r.persona_id),
+            None,
+            None,
+            false,
+            &[EnContrato {
+                contrato: "OB-01".into(),
+                rol: Some("Residente de obra".into()),
+            }],
+        )
+        .await
+        .unwrap();
+        let f = ficha_directorio(&d, Some(&r.persona_id), None, None)
+            .await
+            .unwrap();
+        assert_eq!(f.participaciones.len(), 1);
+        let p = &f.participaciones[0];
+        assert_eq!(p.empresa.as_deref(), Some("Consorcio Vías"));
+        assert_eq!(p.desde.as_deref(), Some("2026-02-01"));
     }
 }

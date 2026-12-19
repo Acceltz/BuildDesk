@@ -111,7 +111,7 @@ pub struct Participacion {
 }
 
 /// Lo que se guarda de una persona en un contrato (ya con ids).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Nueva<'a> {
     /// Para cambiar una que ya está.
     pub id: Option<&'a str>,
@@ -555,11 +555,18 @@ pub async fn poner(pool: &SqlitePool, org: &str, n: &Nueva<'_>) -> Resultado<Str
             .await?
         }
     };
+    // Con `id` se edita a propósito (la ficha): queda tal cual. Sin `id`, la misma persona con el mismo contrato y
+    // rol (otra vez «¿Quién es?», «Agregar persona», Claude) conserva la empresa y las fechas que ya tenía si no vienen
+    // (revisión 0.4.5).
+    let editar = n.id.is_some();
     let id = match igual {
         Some(id) => {
             let cambiadas = sqlx::query(
-                "UPDATE participaciones SET contrato_id = ?, empresa_id = ?, rol_id = ?, desde = ?, hasta = ?
-                 WHERE organizacion_id = ? AND id = ? AND persona_id = ?",
+                "UPDATE participaciones SET contrato_id = ?1,
+                        empresa_id = CASE WHEN ?9 THEN ?2 ELSE COALESCE(?2, empresa_id) END, rol_id = ?3,
+                        desde = CASE WHEN ?9 THEN ?4 ELSE COALESCE(?4, desde) END,
+                        hasta = CASE WHEN ?9 THEN ?5 ELSE COALESCE(?5, hasta) END
+                 WHERE organizacion_id = ?6 AND id = ?7 AND persona_id = ?8",
             )
             .bind(n.contrato_id)
             .bind(n.empresa_id)
@@ -569,11 +576,23 @@ pub async fn poner(pool: &SqlitePool, org: &str, n: &Nueva<'_>) -> Resultado<Str
             .bind(org)
             .bind(&id)
             .bind(n.persona_id)
+            .bind(editar)
             .execute(&mut *tx)
             .await?
             .rows_affected();
             if cambiadas == 0 {
                 return Err(Error::Datos("eso ya no está en el directorio".into()));
+            }
+            // Lo que quedó (con lo que ya tenía) también tiene que tener «hasta» después de «desde».
+            let al_reves: bool = sqlx::query_scalar(
+                "SELECT COALESCE(hasta < desde, 0) FROM participaciones WHERE organizacion_id = ? AND id = ?",
+            )
+            .bind(org)
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if al_reves {
+                return Err(Error::Datos("«hasta» no puede ser antes de «desde»".into()));
             }
             id
         }
@@ -1072,5 +1091,128 @@ mod pruebas {
             (e.nombre.as_str(), e.tipo.as_str()),
             ("Consorcio Vial 2026", "union_temporal")
         );
+    }
+
+    /// Revisión 0.4.5: volver a poner a alguien en el mismo contrato y rol sin empresa ni fechas (otra vez «¿Quién
+    /// es?», «Agregar persona», Claude) no borra lo que ya tenía; editar desde la ficha (con su id) sí lo deja tal cual.
+    #[tokio::test]
+    async fn volver_a_ponerla_conserva_empresa_y_fechas() {
+        let (_tmp, pool) = base().await;
+        let k = crate::contratos::agregar(&pool, ORG, "OB-01", "Puente", "obra")
+            .await
+            .unwrap();
+        let ana = crate::personas::crear(&pool, ORG, "Ana", false)
+            .await
+            .unwrap();
+        let vias = empresa_con_nombre(&pool, ORG, "Consorcio Vías")
+            .await
+            .unwrap();
+        let residente = rol_con_nombre(&pool, ORG, "Residente de obra")
+            .await
+            .unwrap();
+        let base = Nueva {
+            persona_id: &ana,
+            contrato_id: &k.id,
+            rol_id: Some(&residente),
+            origen: "manual",
+            ..Default::default()
+        };
+        let p = poner(
+            &pool,
+            ORG,
+            &Nueva {
+                empresa_id: Some(&vias),
+                desde: Some("2026-02-01"),
+                ..base
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(poner(&pool, ORG, &base).await.unwrap(), p);
+        let x = &de_persona(&pool, ORG, &ana).await.unwrap()[0];
+        assert_eq!(x.empresa_id.as_deref(), Some(vias.as_str()));
+        assert_eq!(x.desde.as_deref(), Some("2026-02-01"));
+        // Un «hasta» antes del «desde» que ya tenía no pasa.
+        assert!(
+            poner(
+                &pool,
+                ORG,
+                &Nueva {
+                    hasta: Some("2026-01-01"),
+                    ..base
+                }
+            )
+            .await
+            .is_err()
+        );
+        // Desde la ficha (con su id) se puede dejar sin empresa ni fecha.
+        poner(
+            &pool,
+            ORG,
+            &Nueva {
+                id: Some(&p),
+                ..base
+            },
+        )
+        .await
+        .unwrap();
+        let x = &de_persona(&pool, ORG, &ana).await.unwrap()[0];
+        assert!(x.empresa_id.is_none() && x.desde.is_none());
+    }
+
+    /// Revisión 0.4.5: al juntar dos fichas que estaban en el mismo contrato con el mismo rol queda una sola, la que
+    /// tiene más datos; los otros roles se quedan.
+    #[tokio::test]
+    async fn juntar_dos_fichas_no_repite_el_mismo_rol() {
+        let (_tmp, pool) = base().await;
+        let k = crate::contratos::agregar(&pool, ORG, "OB-01", "Puente", "obra")
+            .await
+            .unwrap();
+        let ana = crate::personas::ficha(&pool, ORG, "correo", "ana@obra.example")
+            .await
+            .unwrap()
+            .id;
+        let otra = crate::personas::ficha(&pool, ORG, "correo", "ana.g@obra.example")
+            .await
+            .unwrap()
+            .id;
+        let vias = empresa_con_nombre(&pool, ORG, "Consorcio Vías")
+            .await
+            .unwrap();
+        let residente = rol_con_nombre(&pool, ORG, "Residente de obra")
+            .await
+            .unwrap();
+        let sst = rol_con_nombre(&pool, ORG, "SST").await.unwrap();
+        let en = |persona, rol| Nueva {
+            persona_id: persona,
+            contrato_id: &k.id,
+            rol_id: Some(rol),
+            origen: "manual",
+            ..Default::default()
+        };
+        poner(&pool, ORG, &en(&ana, &residente)).await.unwrap();
+        let buena = poner(
+            &pool,
+            ORG,
+            &Nueva {
+                empresa_id: Some(&vias),
+                desde: Some("2026-02-01"),
+                ..en(&otra, &residente)
+            },
+        )
+        .await
+        .unwrap();
+        poner(&pool, ORG, &en(&otra, &sst)).await.unwrap();
+        crate::personas::juntar(&pool, ORG, &ana, "correo", "ana.g@obra.example", "manual")
+            .await
+            .unwrap();
+        let suyas = de_persona(&pool, ORG, &ana).await.unwrap();
+        assert_eq!(suyas.len(), 2, "{suyas:?}");
+        let r = suyas
+            .iter()
+            .find(|p| p.rol.as_deref() == Some("Residente de obra"))
+            .unwrap();
+        assert_eq!(r.id, buena, "queda la que tiene más datos");
+        assert!(suyas.iter().any(|p| p.rol.as_deref() == Some("SST")));
     }
 }

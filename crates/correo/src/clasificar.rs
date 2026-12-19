@@ -232,8 +232,18 @@ pub fn clasificar(leido: &Leido, carpeta: CarpetaCorreo, ctx: &Contexto<'_>) -> 
         !remitente.is_empty() && remitente.eq_ignore_ascii_case(ctx.cuenta_direccion.trim());
     // 0.4.5: los contratos de quien escribe (el directorio) y los de la empresa de su dominio; si son varios, el código
     // del asunto escoge entre ellos.
-    let de_la_persona = ctx.directorio.de_persona(remitente);
-    let de_la_empresa = ctx.directorio.de_empresa(remitente);
+    // Solo para lo que llega de otra persona (decisión 1017): en un enviado el «remitente» es la cuenta propia.
+    let de_otro = carpeta == CarpetaCorreo::Recibidos && !propio;
+    let de_la_persona: &[String] = if de_otro {
+        ctx.directorio.de_persona(remitente)
+    } else {
+        &[]
+    };
+    let de_la_empresa: &[String] = if de_otro {
+        ctx.directorio.de_empresa(remitente)
+    } else {
+        &[]
+    };
     let uno_de = |lista: &[String]| match lista {
         [uno] => Some((uno.clone(), false)),
         [] => None,
@@ -269,15 +279,13 @@ pub fn clasificar(leido: &Leido, carpeta: CarpetaCorreo, ctx: &Contexto<'_>) -> 
         )
     } else if !de_la_persona.is_empty() {
         // Está en varios contratos y el asunto no dice cuál: se le pregunta al usuario, con sus contratos.
-        if carpeta == CarpetaCorreo::Recibidos && !propio {
-            pregunta = Some(Pregunta {
-                texto: format!(
-                    "¿De qué contrato es el correo «{}» de {remitente}? Está en varios contratos.",
-                    leido.asunto.as_deref().unwrap_or("(sin asunto)"),
-                ),
-                opciones: de_la_persona.iter().map(|id| codigo_de(id)).collect(),
-            });
-        }
+        pregunta = Some(Pregunta {
+            texto: format!(
+                "¿De qué contrato es el correo «{}» de {remitente}? Está en varios contratos.",
+                leido.asunto.as_deref().unwrap_or("(sin asunto)"),
+            ),
+            opciones: de_la_persona.iter().map(|id| codigo_de(id)).collect(),
+        });
         (None, None)
     } else if let Some(c) = regla_con_contrato(&del_dominio) {
         (Some(c), Some("regla del dominio".into()))
@@ -535,6 +543,42 @@ mod pruebas {
                 .contrato_id
                 .is_none()
         );
+    }
+
+    /// Revisión 0.4.5 (decisión 1017): la persona y la empresa del directorio solo cuentan en lo que llega de otro. Un
+    /// enviado desde una cuenta del dominio de una empresa que está en un solo contrato (C001) va por su asunto (C002).
+    #[test]
+    fn el_directorio_no_cuenta_en_lo_enviado_ni_en_lo_propio() {
+        let mut d = nucleo::directorio::Pistas::default();
+        d.por_dominio
+            .insert("constructora.example".into(), vec!["id-c001".into()]);
+        d.por_correo
+            .insert("obra@constructora.example".into(), vec!["id-c001".into()]);
+        let l = correo(
+            "obra@constructora.example",
+            "a@entidad.example",
+            "",
+            "Respuesta oficio C002",
+            "",
+            "",
+        );
+        let cal = Calendario::colombia(2026..=2027);
+        let c = contratos();
+        let ctx = Contexto {
+            cuenta_direccion: "obra@constructora.example",
+            cuenta_contrato: None,
+            contratos: &c,
+            reglas: &[],
+            directorio: &d,
+            palabras_p1: &[],
+            palabras_p2: &[],
+            calendario: &cal,
+        };
+        for carpeta in [CarpetaCorreo::Enviados, CarpetaCorreo::Recibidos] {
+            let r = clasificar(&l, carpeta, &ctx);
+            assert_eq!(r.contrato_id.as_deref(), Some("id-c002"), "{carpeta:?}");
+            assert!(r.pregunta.is_none());
+        }
     }
 
     #[test]

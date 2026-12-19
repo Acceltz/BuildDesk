@@ -230,8 +230,9 @@ pub fn herramientas() -> Vec<Value> {
         // 0.4.5: el directorio (Contratos › Directorio).
         herramienta(
             "cambiar_persona",
-            "Quién es quién (el directorio): pone a una persona en un contrato con su rol y su empresa, le cambia \
-             el rol o la empresa en él, o la saca (quitar). Lo que llega de ella se ordena solo a ese contrato.",
+            "Quién es quién (el directorio): pone a una persona en un contrato con su rol y su empresa, o la saca \
+             (quitar). Si tiene un solo rol en ese contrato, el nuevo lo cambia; con varios se suma (uno se quita con \
+             quitar y ese rol). Lo que llega de ella se ordena solo a ese contrato.",
             json!({
                 "persona": texto("Su nombre exacto (contratos › personas), o un correo o número suyo."),
                 "nombre": texto("Si no tiene ficha: el nombre con que queda."),
@@ -842,19 +843,21 @@ async fn armar(
                 let id = datos["persona_id"].as_str().context(
                     "esa persona todavía no está en el directorio: no hay nada que quitar",
                 )?;
-                let esta: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT 1 FROM participaciones p JOIN contratos k ON k.id = p.contrato_id
-                                    LEFT JOIN roles r ON r.id = p.rol_id
-                                    WHERE p.organizacion_id = ? AND p.persona_id = ? AND UPPER(k.codigo) = UPPER(?)
-                                      AND (? IS NULL OR LOWER(r.nombre) = LOWER(?)))",
+                // El rol se compara como al hacerla (`nucleo::texto::simple`: sin tildes ni mayúsculas).
+                let roles: Vec<Option<String>> = sqlx::query_scalar(
+                    "SELECT r.nombre FROM participaciones p JOIN contratos k ON k.id = p.contrato_id
+                     LEFT JOIN roles r ON r.id = p.rol_id
+                     WHERE p.organizacion_id = ? AND p.persona_id = ? AND k.codigo = ?",
                 )
                 .bind(&ctx.org)
                 .bind(id)
                 .bind(&contrato)
-                .bind(&rol)
-                .bind(&rol)
-                .fetch_one(&ctx.pool)
+                .fetch_all(&ctx.pool)
                 .await?;
+                let buscado = rol.as_deref().map(nucleo::texto::simple);
+                let esta = roles.iter().any(|r| {
+                    buscado.is_none() || r.as_deref().map(nucleo::texto::simple) == buscado
+                });
                 if !esta {
                     bail!(
                         "esa persona no está en {contrato}{} (herramienta contratos)",
@@ -913,10 +916,12 @@ async fn persona(ctx: &Contexto, texto: &str) -> Result<Value> {
         .bind(&valor)
         .fetch_one(&ctx.pool)
         .await?;
+        // Revisión 0.4.5: solo un correo o número de lo que Claude lee, aunque ya tenga ficha (una ficha hecha sola de un
+        // contacto personal no le dice su nombre ni deja ponerlo en un contrato).
         anyhow::Ok(match (id, lee) {
-            (Some(id), _) => Some(json!({"persona_id": id})),
+            (_, false) => None,
+            (Some(id), true) => Some(json!({"persona_id": id})),
             (None, true) => Some(json!({ tipo: valor })),
-            (None, false) => None,
         })
     };
     let hallada = if t.contains('@') {

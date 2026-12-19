@@ -6376,7 +6376,7 @@ explica mejor como funciona» e «imagina que todos los usuarios son novatos».
 1002. *Versión 0.4.5, conexión.* **El código de 8 letras dice cuánto le queda** (la biblioteca dice que sirve 180 s, `PairCodeUtils::code_validity`),
      con un reloj de un segundo que solo corre mientras se ve un código vigente, y «Pedir otro». Cada toque de «Pedir el
      código» o «Pedir otro» anula el anterior (`cancel_pair_code`): la biblioteca no da otro mientras el primero sigue
-     vigente, y dos códigos a la vez hacen fallar el celular.
+     vigente, y dos códigos a la vez hacen fallar el celular. (Al día: con la ventana oculta el reloj se apaga, n.º 1050.)
 1003. *Versión 0.4.5, conexión.* **«Demasiados pedidos» no es «número malo»**: WhatsApp contesta `bad-request` también cuando se piden muchos
      seguidos; ese caso (y `rate-overlimit`) dice «espere unos 5 minutos y vuelva a pedirlo» (o lo que diga WhatsApp si
      manda cuánto esperar), y solo después sugiere revisar el número o usar el QR. «No disponible para su número» dice
@@ -6412,14 +6412,16 @@ explica mejor como funciona» e «imagina que todos los usuarios son novatos».
      (`asegurar_roles`): la organización no existe cuando corre la migración (`base::asegurar_organizacion` va
      después). Un rol escrito por el usuario se reconoce sin tildes ni mayúsculas («sst» = «SST») y queda en la lista.
 1010. *Versión 0.4.5, personas y contratos.* **Una persona con el mismo contrato y el mismo rol no se repite**: se cambia (fechas, empresa). Con otro rol sí es
-     otra participación (alguien puede ser Residente y SST del mismo contrato). «Hasta» no puede ser antes de «desde».
+     otra participación (alguien puede ser Residente y SST del mismo contrato). «Hasta» no puede ser antes de «desde». (Al día: sin
+     empresa ni fechas, lo que ya tenía se queda, n.º 1044.)
 1011. *Versión 0.4.5, personas y contratos.* **Un contrato está vigente** para una persona si el contrato está activo y hoy (hora de Colombia) cae entre su
      «desde» y su «hasta» (los vacíos no limitan).
 1012. *Versión 0.4.5, personas y contratos.* **Correo gratis nunca es de una empresa**: Gmail, Hotmail, Outlook, Yahoo, iCloud y 19 más (`CORREO_GRATIS`) no se
      aceptan como dominio ni sirven para reconocer una empresa: los usa cualquiera.
 1013. *Versión 0.4.5, personas y contratos.* Al **juntar dos personas** (`personas::unir`) los contratos de la que se va pasan a la que queda, y la empresa
      habitual se conserva si la que queda no tenía. Una ficha con empresa o en algún contrato **no se borra sola** al
-     separar su último correo o número (`personas::separar`, `borrar.rs`): la puso el usuario.
+     separar su último correo o número (`personas::separar`, `borrar.rs`): la puso el usuario. (Al día: el mismo contrato y rol no queda
+     repetido, n.º 1048.)
 1014. *Versión 0.4.5, personas y contratos.* **Orden del contrato de un correo**, de lo más dicho a mano a lo más adivinado: contrato de la cuenta → regla del
      remitente → **persona del directorio** → regla del dominio → **empresa del dominio** → código en el asunto → regla
      de palabra → pregunta. Lo dicho a mano (cuenta, regla exacta del remitente, regla del dominio) nunca lo pisa el
@@ -6467,7 +6469,9 @@ explica mejor como funciona» e «imagina que todos los usuarios son novatos».
      (sin tildes ni mayúsculas; con dos iguales no adivina) o por un correo o número suyo; sin ficha, ese correo o
      número tiene que ser de lo que Claude lee. Acción «persona»: con poder total se hace en seguida, con «Hecho por
      Claude» y «Deshacer» (vuelve a la foto de antes: empresa y contratos de esa persona; si el usuario cambió algo
-     después, no se pisa y se le dice «Contratos › Directorio»). A Claude no se le devuelven nombres.
+     después, no se pisa y se le dice «Contratos › Directorio»). A Claude no se le devuelven nombres. (Al día: por correo
+     o número solo de lo que Claude lee, aunque tenga ficha, n.º 1046; un solo rol se cambia, n.º 1047; «Deshacer» también
+     devuelve lo ordenado y quita la ficha que creó, n.º 1049.)
 1030. *Versión 0.4.5, personas y contratos.* La lista del principal queda en 31 herramientas, por debajo de las 23.000 letras
      (`cada_herramienta_lleva_sus_marcas_y_la_lista_no_crece`).
 1031. *Versión 0.4.5, edición -a y tema.* **La edición se escoge al armar el programa, con la feature de cargo `edicion-a` de `apps/escritorio`.** Nada en
@@ -6517,3 +6521,34 @@ explica mejor como funciona» e «imagina que todos los usuarios son novatos».
 1041. *Versión 0.4.5, lo que decidió el usuario.* **La 0.4.5 sale en dos ediciones el mismo día y en la misma página de GitHub** (2026-12-19, «Arranca»): la completa (la del usuario) y la **0.4.5-a** para un cliente, con todo lo no construido **oculto, nunca borrado**. En la -a quedan visibles Contratos › Registro y Directorio (con ellos se ordenan correos y chats por contrato) y se ocultan Microsoft 365, Outlook y Hotmail hasta que el usuario registre BuildDesk en Microsoft Entra (sin ese registro no conectan). El rol del Directorio solo dice quién es quién: todavía no limita lo que alguien ve (eso es del plan 0.5 en adelante).
 1042. *Versión 0.4.5, lo que decidió el usuario.* **«Traer historial del celular» a la vista** (2026-12-19: «habilita esa opción, pon un botón de importar»): ya existía desde la versión 3 como un ícono sin texto; ahora es el menú «Importar ▾» de WhatsApp, una línea en Conexiones, en la bienvenida y en Sistema › Cuentas › WhatsApp, y Ctrl K lo encuentra. Va en las dos ediciones.
 1043. *Versión 0.4.5, al juntar.* **Base común antes de los agentes** (commit de la rama v045): `edicionA()` en marco.js y la regla `[data-solo-completa]` al final de app.css, para que los tres agentes marcaran lo que solo va en la completa sin esperarse. Las tres ramas se juntaron sin choques; la migración 0049 (Directorio) quedó con su número.
+1044. *Versión 0.4.5, revisión.* **Volver a poner a alguien en el mismo contrato y rol no borra lo que ya tenía**
+     (`directorio::poner`): sin el id de la participación (otra vez «¿Quién es?», «Agregar persona» de la ficha del
+     contrato, Claude), la empresa, «desde» y «hasta» que no vienen se quedan como estaban; lo que queda tampoco puede
+     tener «hasta» antes de «desde». Con el id (editar desde la ficha de la persona) queda tal cual se escribió, aun
+     vacío. Prueba: `volver_a_ponerla_conserva_empresa_y_fechas` y `quien_es_otra_vez_no_borra_empresa_ni_fecha`.
+1045. *Versión 0.4.5, revisión.* **La persona y la empresa del directorio solo cuentan en lo que llega de otro**
+     (`correo::clasificar`, como dice el n.º 1017): en un enviado o en un correo de la propia cuenta no se miran, así
+     el dominio de la cuenta (si es el de una empresa del directorio) no se lleva sus correos a un contrato. Prueba:
+     `el_directorio_no_cuenta_en_lo_enviado_ni_en_lo_propio` (un enviado con «C002» en el asunto queda en C002).
+1046. *Versión 0.4.5, revisión.* **`cambiar_persona` por correo o número solo con lo que Claude lee**, aunque ese
+     correo o número ya tenga ficha: una ficha hecha sola de un contacto personal no le dice a Claude que existe ni
+     deja ponerlo en un contrato. Por nombre sigue igual (solo conoce los nombres que ve).
+1047. *Versión 0.4.5, revisión.* **Con Claude, un rol nuevo en un contrato donde la persona tiene un solo rol lo
+     cambia** (no suma otro), y la empresa y las fechas se quedan si no las dice; con varios roles se suma, y uno se
+     quita con `quitar` y ese rol. La descripción de la herramienta lo dice así. Al pedir `quitar`, el rol se compara
+     con `nucleo::texto::simple` en Rust, igual que al hacerla.
+1048. *Versión 0.4.5, revisión.* **Al juntar dos fichas no queda repetido el mismo contrato con el mismo rol**
+     (`personas::unir`): queda la participación con más datos (empresa, desde, hasta) y, a iguales, la más vieja; los
+     otros roles se quedan. Prueba: `juntar_dos_fichas_no_repite_el_mismo_rol`.
+1049. *Versión 0.4.5, revisión.* **«Deshacer» de lo que hizo Claude en el directorio lo deshace todo**: además de la
+     empresa y los contratos de la persona, los correos que se ordenaron solos vuelven a quedar sin contrato con su
+     pregunta abierta en Por revisar, y los chats sin contrato (`ordenar` guarda cuáles, uno por uno); lo que el
+     usuario ya cambió a otro contrato no se toca. Si la ficha la creó esa acción, se quita, salvo que haya ganado algo
+     (otro correo o número, equipo, nota, empresa, contratos o correos a cargo). Se escogió deshacer completo (no solo
+     avisarlo) porque era corto: los ids ya se conocían al ordenar.
+1050. *Versión 0.4.5, revisión.* **El reloj del código de WhatsApp se apaga con la ventana oculta o minimizada**
+     (`numeros.js`, n.º 711) y vuelve con «ventana-cambio» si todavía hay un código en la pantalla; antes seguía un
+     intervalo de 1 s vivo.
+1051. *Versión 0.4.5, revisión.* **Los correos y chats de cada persona en la herramienta `contratos` salen de dos
+     consultas para todos** (los remitentes de `claude_correos` que están en el directorio y sus chats de
+     `claude_chats`), cruzadas en Rust, en vez de una búsqueda en `claude_correos` por cada persona.

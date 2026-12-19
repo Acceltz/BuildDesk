@@ -421,6 +421,23 @@ async fn unir(pool: &SqlitePool, org: &str, persona: &str, otra: &str) -> Result
     .bind(otra)
     .execute(&mut *tx)
     .await?;
+    // Revisión 0.4.5: si las dos estaban en el mismo contrato con el mismo rol, queda una sola: la que tiene más datos
+    // (empresa, desde, hasta); a iguales, la más vieja.
+    sqlx::query(
+        "DELETE FROM participaciones AS p WHERE p.organizacion_id = ?1 AND p.persona_id = ?2 AND EXISTS (
+             SELECT 1 FROM participaciones o
+             WHERE o.organizacion_id = p.organizacion_id AND o.persona_id = p.persona_id
+               AND o.contrato_id = p.contrato_id AND COALESCE(o.rol_id, '') = COALESCE(p.rol_id, '') AND o.id <> p.id
+               AND ((o.empresa_id IS NOT NULL) + (o.desde IS NOT NULL) + (o.hasta IS NOT NULL)
+                        > (p.empresa_id IS NOT NULL) + (p.desde IS NOT NULL) + (p.hasta IS NOT NULL)
+                    OR ((o.empresa_id IS NOT NULL) + (o.desde IS NOT NULL) + (o.hasta IS NOT NULL)
+                            = (p.empresa_id IS NOT NULL) + (p.desde IS NOT NULL) + (p.hasta IS NOT NULL)
+                        AND (o.creada < p.creada OR (o.creada = p.creada AND o.id < p.id)))))",
+    )
+    .bind(org)
+    .bind(persona)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query(
         "UPDATE personas SET
              empresa_id = COALESCE(empresa_id, (SELECT empresa_id FROM personas WHERE id = ?2)),

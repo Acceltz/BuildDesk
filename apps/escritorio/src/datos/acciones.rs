@@ -1584,6 +1584,8 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
         }
         // 0.4.5: el directorio, con las mismas funciones de Contratos › Directorio; se deshace con su foto.
         "persona" => {
+            // Revisión 0.4.5: si la ficha la crea esta acción, «Deshacer» la quita (si no ganó nada más).
+            let mut ficha_nueva = false;
             let id = match cadena(x, "persona_id") {
                 Some(id) => id.to_string(),
                 None => {
@@ -1592,6 +1594,11 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
                         (None, Some(w)) => ("wa", w),
                         _ => return Err("falta la persona".into()),
                     };
+                    ficha_nueva = nucleo::personas::ver(&d.pool, org, canal, quien)
+                        .await
+                        .map_err(texto)?
+                        .id
+                        .is_empty();
                     let f = nucleo::personas::ficha(&d.pool, org, canal, quien)
                         .await
                         .map_err(texto)?;
@@ -1614,6 +1621,14 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
                 .await
                 .map_err(texto)?;
             let contrato = cadena(x, "contrato").unwrap_or_default();
+            let mut ordenado = super::directorio::Ordenado {
+                persona_id: id.clone(),
+                correos: 0,
+                chats: 0,
+                contrato_id: None,
+                correos_ids: Vec::new(),
+                chats_ids: Vec::new(),
+            };
             let r = if x["quitar"].as_bool() == Some(true) {
                 let suyas = nucleo::directorio::de_persona(&d.pool, org, &id)
                     .await
@@ -1634,17 +1649,35 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
                 }
                 format!("Listo: salió de {contrato}.")
             } else {
+                // Revisión 0.4.5: con un solo rol en ese contrato, el rol nuevo lo cambia (no se suma); la empresa y
+                // las fechas que tenía se quedan si no vienen.
+                let rol = cadena(x, "rol");
+                let en_el: Vec<_> = nucleo::directorio::de_persona(&d.pool, org, &id)
+                    .await
+                    .map_err(texto)?
+                    .into_iter()
+                    .filter(|p| p.contrato.eq_ignore_ascii_case(contrato))
+                    .collect();
+                let cambia = match (en_el.as_slice(), rol) {
+                    ([p], Some(r))
+                        if p.rol.as_deref().map(nucleo::texto::simple)
+                            != Some(nucleo::texto::simple(r)) =>
+                    {
+                        Some(p)
+                    }
+                    _ => None,
+                };
                 let o = super::directorio::poner_participacion(
                     d,
                     &id,
                     None,
                     None,
-                    None,
+                    cambia.map(|p| p.id.as_str()),
                     contrato,
-                    cadena(x, "rol"),
-                    cadena(x, "empresa"),
-                    None,
-                    None,
+                    rol,
+                    cadena(x, "empresa").or(cambia.and_then(|p| p.empresa.as_deref())),
+                    cambia.and_then(|p| p.desde.as_deref()),
+                    cambia.and_then(|p| p.hasta.as_deref()),
                     "claude",
                 )
                 .await?;
@@ -1655,13 +1688,19 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
                         o.correos, o.chats
                     ));
                 }
+                ordenado = o;
                 r
             };
             Ok((
                 r,
-                Some(
-                    json!({"persona_id": id, "antes": serde_json::to_value(&antes).map_err(texto)?}),
-                ),
+                Some(json!({
+                    "persona_id": id,
+                    "antes": serde_json::to_value(&antes).map_err(texto)?,
+                    "ficha_nueva": ficha_nueva,
+                    "contrato_id": ordenado.contrato_id,
+                    "correos": ordenado.correos_ids,
+                    "chats": ordenado.chats_ids,
+                })),
             ))
         }
         // 0.4.4 claude: lo abre la pantalla (evento `claude-mostrar`); aquí solo se mira que siga.
@@ -2049,17 +2088,98 @@ async fn volver(d: &Datos, tipo: &str, x: &Value) -> R<()> {
         "persona" => {
             let antes: nucleo::directorio::Foto =
                 serde_json::from_value(x["antes"].clone()).map_err(texto)?;
-            nucleo::directorio::volver_a(
-                &d.pool,
-                d.org(),
-                cadena(x, "persona_id").unwrap_or_default(),
-                &antes,
-            )
-            .await
-            .map_err(texto)
+            let persona = cadena(x, "persona_id").unwrap_or_default();
+            nucleo::directorio::volver_a(&d.pool, d.org(), persona, &antes)
+                .await
+                .map_err(texto)?;
+            volver_lo_ordenado(d, x).await?;
+            // La ficha que creó la acción se va, si no ganó nada más (otro correo o número, equipo, nota, contratos,
+            // empresa, correos a cargo).
+            if x["ficha_nueva"].as_bool() == Some(true) {
+                sqlx::query(
+                    "DELETE FROM personas WHERE organizacion_id = ?1 AND id = ?2 AND equipo = 0 AND nota IS NULL
+                       AND empresa_id IS NULL
+                       AND NOT EXISTS (SELECT 1 FROM participaciones WHERE persona_id = ?2)
+                       AND NOT EXISTS (SELECT 1 FROM correos WHERE organizacion_id = ?1 AND a_cargo = ?2)
+                       AND (SELECT COUNT(*) FROM persona_contactos WHERE persona_id = ?2) <= 1",
+                )
+                .bind(d.org())
+                .bind(persona)
+                .execute(&d.pool)
+                .await
+                .map_err(texto)?;
+            }
+            Ok(())
         }
         _ => Err("Esta acción no se puede deshacer.".into()),
     }
+}
+
+/// Revisión 0.4.5: los correos y chats que se ordenaron solos con la acción vuelven a como estaban (sin contrato, y el
+/// correo con su pregunta abierta otra vez), salvo los que el usuario cambió después a otro contrato.
+async fn volver_lo_ordenado(d: &Datos, x: &Value) -> R<()> {
+    let Some(contrato) = cadena(x, "contrato_id") else {
+        return Ok(());
+    };
+    let lista = |k: &str| -> Vec<String> {
+        x[k].as_array()
+            .map(|v| {
+                v.iter()
+                    .filter_map(|i| i.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut tx = d.pool.begin_with("BEGIN IMMEDIATE").await.map_err(texto)?;
+    for id in lista("correos") {
+        let n = sqlx::query(
+            "UPDATE correos SET contrato_id = NULL, contrato_razon = NULL
+             WHERE organizacion_id = ? AND id = ? AND contrato_id = ? AND contrato_razon = 'persona del directorio'",
+        )
+        .bind(d.org())
+        .bind(&id)
+        .bind(contrato)
+        .execute(&mut *tx)
+        .await
+        .map_err(texto)?
+        .rows_affected();
+        if n == 0 {
+            continue;
+        }
+        sqlx::query(
+            "UPDATE plazos SET contrato_id = NULL
+             WHERE organizacion_id = ?1 AND contrato_id = ?3
+               AND id = (SELECT plazo_id FROM correos WHERE organizacion_id = ?1 AND id = ?2)",
+        )
+        .bind(d.org())
+        .bind(&id)
+        .bind(contrato)
+        .execute(&mut *tx)
+        .await
+        .map_err(texto)?;
+        sqlx::query(
+            "UPDATE preguntas SET estado = 'abierta', respuesta = NULL, respondida = NULL
+             WHERE organizacion_id = ? AND objeto_tipo = 'correo' AND objeto_id = ? AND tipo = 'contrato_de_correo'
+               AND estado = 'respondida'",
+        )
+        .bind(d.org())
+        .bind(&id)
+        .execute(&mut *tx)
+        .await
+        .map_err(texto)?;
+    }
+    for id in lista("chats") {
+        sqlx::query(
+            "UPDATE wa_chats SET contrato_id = NULL WHERE organizacion_id = ? AND id = ? AND contrato_id = ?",
+        )
+        .bind(d.org())
+        .bind(&id)
+        .bind(contrato)
+        .execute(&mut *tx)
+        .await
+        .map_err(texto)?;
+    }
+    tx.commit().await.map_err(texto)
 }
 
 /// 0.4.5: el nombre de la persona de una acción del directorio (su ficha, o el correo o número si todavía no tiene).
@@ -2701,6 +2821,24 @@ mod pruebas {
                 .unwrap()
             }
         };
+        // Su correo esperaba el contrato (pregunta abierta) y su chat de trabajo no tenía.
+        d.sql(
+            "INSERT INTO preguntas (id, organizacion_id, tipo, objeto_tipo, objeto_id, texto, creada)
+             VALUES ('q1', ?1, 'contrato_de_correo', 'correo', 'c1', '¿De qué contrato es?', 'x')",
+        )
+        .await;
+        let contrato_de = |tabla: &'static str, id: &'static str| {
+            let pool = d.pool.clone();
+            async move {
+                sqlx::query_scalar::<_, Option<String>>(sqlx::AssertSqlSafe(format!(
+                    "SELECT contrato_id FROM {tabla} WHERE id = ?"
+                )))
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+            }
+        };
         let id = pedida(
             &d,
             "persona",
@@ -2730,12 +2868,68 @@ mod pruebas {
         .unwrap();
         assert_eq!(f.empresa.as_deref(), Some("Ferretería Ejemplo"));
         assert_eq!(donde("persona"), "Contratos › Directorio");
+        assert!(
+            contrato_de("correos", "c1").await.is_some(),
+            "se ordenó solo"
+        );
         deshacer(&d, &id).await.unwrap();
         assert!(ver(&d).await.is_empty());
-        let f = super::super::directorio::ficha_directorio(&d, Some(&f.ficha.id), None, None)
+        // Revisión 0.4.5: lo que se ordenó solo vuelve a esperar su contrato, y la ficha que creó la acción se va.
+        assert!(contrato_de("correos", "c1").await.is_none());
+        let abierta: String = sqlx::query_scalar("SELECT estado FROM preguntas WHERE id = 'q1'")
+            .fetch_one(&d.pool)
             .await
             .unwrap();
-        assert!(f.empresa.is_none(), "la empresa vuelve a como estaba");
+        assert_eq!(abierta, "abierta");
+        assert!(
+            nucleo::personas::ver(&d.pool, d.org(), "correo", "ventas@ferreteria.example")
+                .await
+                .unwrap()
+                .id
+                .is_empty()
+        );
+
+        // Con una ficha que ya estaba y su chat de trabajo: el chat vuelve a quedar sin contrato.
+        d.sql("UPDATE wa_chats SET marca = 'trabajo' WHERE id = 'f1'")
+            .await;
+        let f =
+            super::super::directorio::ficha_directorio(&d, None, Some("wa"), Some("573000000051"))
+                .await
+                .unwrap();
+        let persona = super::super::guardada(&d, "", Some(("wa", "573000000051")))
+            .await
+            .unwrap();
+        assert!(f.ficha.id.is_empty());
+        let id = pedida(
+            &d,
+            "persona",
+            json!({"persona_id": persona, "contrato": "OB-01", "rol": "Residente de obra"}),
+            &[],
+        )
+        .await;
+        responder(&d, &id, true).await.unwrap();
+        assert!(contrato_de("wa_chats", "f1").await.is_some());
+        // Otro rol con Claude: con uno solo en ese contrato, lo cambia (no suma).
+        let id2 = pedida(
+            &d,
+            "persona",
+            json!({"persona_id": persona, "contrato": "OB-01", "rol": "SST"}),
+            &[],
+        )
+        .await;
+        responder(&d, &id2, true).await.unwrap();
+        assert_eq!(
+            ver(&d).await,
+            [("OB-01".to_string(), Some("SST".to_string()))]
+        );
+        deshacer(&d, &id2).await.unwrap();
+        deshacer(&d, &id).await.unwrap();
+        assert!(ver(&d).await.is_empty());
+        assert!(contrato_de("wa_chats", "f1").await.is_none());
+        let f = super::super::directorio::ficha_directorio(&d, Some(&persona), None, None)
+            .await
+            .unwrap();
+        assert!(f.empresa.is_none(), "la ficha que ya estaba se queda");
 
         // Sacarla: y si el usuario la volvió a poner con otro rol, deshacer no lo pisa.
         super::super::directorio::poner_participacion(

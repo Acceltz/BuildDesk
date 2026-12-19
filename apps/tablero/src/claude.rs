@@ -855,15 +855,8 @@ async fn directorio(pool: &SqlitePool, org: &str, contratos: &mut [Value]) -> Re
     let mut gente = filas(
         pool,
         sqlx::query(
-            "SELECT k.codigo AS contrato, x.nombre AS persona, e.nombre AS empresa, r.nombre AS rol, p.desde, p.hasta,
-                    (SELECT GROUP_CONCAT(c.valor, ', ') FROM persona_contactos c
-                     WHERE c.persona_id = x.id AND c.tipo = 'correo' AND EXISTS (SELECT 1 FROM claude_correos m
-                           WHERE m.organizacion_id = ?1 AND LOWER(m.remitente) = c.valor)) AS correos,
-                    (SELECT GROUP_CONCAT(w.id, ', ') FROM claude_chats w
-                     WHERE w.organizacion_id = ?1 AND w.es_grupo = 0
-                       AND SUBSTR(w.canal_id, 1, INSTR(w.canal_id || '@', '@') - 1) IN
-                           (SELECT c.valor FROM persona_contactos c WHERE c.persona_id = x.id AND c.tipo = 'wa'))
-                        AS chats
+            "SELECT k.codigo AS contrato, x.id AS pid, x.nombre AS persona, e.nombre AS empresa, r.nombre AS rol,
+                    p.desde, p.hasta
              FROM participaciones p
              JOIN personas x ON x.id = p.persona_id
              JOIN contratos k ON k.id = p.contrato_id
@@ -874,6 +867,50 @@ async fn directorio(pool: &SqlitePool, org: &str, contratos: &mut [Value]) -> Re
         .bind(org),
     )
     .await?;
+    // Revisión 0.4.5: de lo suyo, solo lo que Claude lee, en dos consultas para todos (no una por persona): sus
+    // correos que son remitentes en `claude_correos` y sus chats individuales de `claude_chats`.
+    let correos: Vec<(String, String)> = sqlx::query_as(
+        "SELECT c.persona_id, c.valor FROM persona_contactos c
+         WHERE c.organizacion_id = ?1 AND c.tipo = 'correo'
+           AND c.persona_id IN (SELECT persona_id FROM participaciones WHERE organizacion_id = ?1)
+           AND c.valor IN (SELECT LOWER(remitente) FROM claude_correos WHERE organizacion_id = ?1)
+         ORDER BY c.valor",
+    )
+    .bind(org)
+    .fetch_all(pool)
+    .await?;
+    let chats: Vec<(String, String)> = sqlx::query_as(
+        "SELECT c.persona_id, w.id FROM claude_chats w
+         JOIN persona_contactos c ON c.organizacion_id = w.organizacion_id AND c.tipo = 'wa'
+              AND c.valor = SUBSTR(w.canal_id, 1, INSTR(w.canal_id || '@', '@') - 1)
+         WHERE w.organizacion_id = ?1 AND w.es_grupo = 0
+           AND c.persona_id IN (SELECT persona_id FROM participaciones WHERE organizacion_id = ?1)
+         ORDER BY w.id",
+    )
+    .bind(org)
+    .fetch_all(pool)
+    .await?;
+    let de = |lista: &[(String, String)], pid: &str| -> Option<String> {
+        let suyos: Vec<&str> = lista
+            .iter()
+            .filter(|(p, _)| p == pid)
+            .map(|(_, v)| v.as_str())
+            .collect();
+        (!suyos.is_empty()).then(|| suyos.join(", "))
+    };
+    for g in &mut gente {
+        let Some(o) = g.as_object_mut() else { continue };
+        let pid = o
+            .remove("pid")
+            .and_then(|v| v.as_str().map(String::from))
+            .unwrap_or_default();
+        if let Some(c) = de(&correos, &pid) {
+            o.insert("correos".into(), c.into());
+        }
+        if let Some(c) = de(&chats, &pid) {
+            o.insert("chats".into(), c.into());
+        }
+    }
     envolver(&mut gente, &["persona"]);
     for c in contratos.iter_mut() {
         let codigo = c["codigo"].clone();
