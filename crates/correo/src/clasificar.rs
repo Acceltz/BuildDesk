@@ -263,7 +263,10 @@ pub fn clasificar(leido: &Leido, carpeta: CarpetaCorreo, ctx: &Contexto<'_>) -> 
     } else if let Some(c) = regla_con_contrato(&del_remitente) {
         (Some(c), Some("regla del remitente".into()))
     } else if let Some((c, por_codigo)) = uno_de(de_la_persona) {
-        (Some(c), Some(razon_con("persona del directorio", por_codigo)))
+        (
+            Some(c),
+            Some(razon_con("persona del directorio", por_codigo)),
+        )
     } else if !de_la_persona.is_empty() {
         // Está en varios contratos y el asunto no dice cuál: se le pregunta al usuario, con sus contratos.
         if carpeta == CarpetaCorreo::Recibidos && !propio {
@@ -469,7 +472,9 @@ mod pruebas {
         );
         d.por_dominio
             .insert("constructora.example".into(), vec!["id-c002".into()]);
-        let de = |quien: &str, asunto: &str| correo(quien, "obra@propia.example", "", asunto, "Hola", "");
+        let de = |quien: &str, asunto: &str| {
+            correo(quien, "obra@propia.example", "", asunto, "Hola", "")
+        };
         // En un solo contrato: ese.
         let c = con_directorio(&de("Ana@Constructora.example", "Acta"), None, &[], &d);
         assert_eq!(
@@ -478,7 +483,12 @@ mod pruebas {
         );
         assert!(c.pregunta.is_none());
         // En varios: el código del asunto escoge entre los suyos; si no, la pregunta con sus contratos.
-        let c = con_directorio(&de("luis@constructora.example", "C002 informe"), None, &[], &d);
+        let c = con_directorio(
+            &de("luis@constructora.example", "C002 informe"),
+            None,
+            &[],
+            &d,
+        );
         assert_eq!(c.contrato_id.as_deref(), Some("id-c002"));
         assert!(c.contrato_razon.unwrap().contains("varios"));
         let c = con_directorio(&de("luis@constructora.example", "Informe"), None, &[], &d);
@@ -487,15 +497,30 @@ mod pruebas {
         assert_eq!(p.opciones, ["C001", "C002"]);
         assert!(p.texto.contains("varios contratos"), "{}", p.texto);
         // Alguien que no está, de un dominio de empresa: por la empresa.
-        let c = con_directorio(&de("nuevo@obra.constructora.example", "Acta"), None, &[], &d);
+        let c = con_directorio(
+            &de("nuevo@obra.constructora.example", "Acta"),
+            None,
+            &[],
+            &d,
+        );
         assert_eq!(
             (c.contrato_id.as_deref(), c.contrato_razon.as_deref()),
             (Some("id-c002"), Some("empresa del dominio"))
         );
         // Lo dicho a mano manda: la cuenta y la regla del remitente.
-        let c = con_directorio(&de("ana@constructora.example", "Acta"), Some("id-c002"), &[], &d);
+        let c = con_directorio(
+            &de("ana@constructora.example", "Acta"),
+            Some("id-c002"),
+            &[],
+            &d,
+        );
         assert_eq!(c.contrato_id.as_deref(), Some("id-c002"));
-        let r = regla("remitente", "ana@constructora.example", Some("id-c002"), None);
+        let r = regla(
+            "remitente",
+            "ana@constructora.example",
+            Some("id-c002"),
+            None,
+        );
         let c = con_directorio(&de("ana@constructora.example", "Acta"), None, &[r], &d);
         assert_eq!(c.contrato_razon.as_deref(), Some("regla del remitente"));
         // La regla del dominio va antes que la empresa del dominio (las dos son del usuario, la regla es más precisa).
@@ -503,7 +528,8 @@ mod pruebas {
         let c = con_directorio(&de("nuevo@constructora.example", "Acta"), None, &[r], &d);
         assert_eq!(c.contrato_id.as_deref(), Some("id-c001"));
         // Correo gratis: nunca por la empresa.
-        d.por_dominio.insert("gmail.com".into(), vec!["id-c001".into()]);
+        d.por_dominio
+            .insert("gmail.com".into(), vec!["id-c001".into()]);
         assert!(
             con_directorio(&de("alguien@gmail.com", "Hola"), None, &[], &d)
                 .contrato_id

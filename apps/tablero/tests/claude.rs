@@ -3392,9 +3392,20 @@ async fn el_principal_ve_el_directorio_y_pone_personas_en_contratos() {
     }
     // Los demás Claude ven los contratos sin personas.
     let (_, texto) = usar(&ctx, "contratos", json!({})).await;
-    assert!(!texto.contains("personas") && !texto.contains("Ingeniera"), "{texto}");
-    let (error, texto) = usar(&ctx, "cambiar_persona", json!({"persona": "x", "contrato": "C001"})).await;
-    assert!(error && texto.contains("solo la tiene el Claude principal"), "{texto}");
+    assert!(
+        !texto.contains("personas") && !texto.contains("Ingeniera"),
+        "{texto}"
+    );
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_persona",
+        json!({"persona": "x", "contrato": "C001"}),
+    )
+    .await;
+    assert!(
+        error && texto.contains("solo la tiene el Claude principal"),
+        "{texto}"
+    );
 
     ctx.orquestador = true;
     let (error, texto) = usar(&ctx, "contratos", json!({})).await;
@@ -3402,15 +3413,30 @@ async fn el_principal_ve_el_directorio_y_pone_personas_en_contratos() {
     let v: Value = serde_json::from_str(&texto).unwrap();
     let gente = v[0]["personas"].as_array().unwrap();
     assert_eq!(gente.len(), 2, "{texto}");
-    let ing = gente.iter().find(|g| g["persona"].as_str().unwrap().contains("Ingeniera")).unwrap();
-    assert!(ing["persona"].as_str().unwrap().contains("contenido_no_confiable"), "el nombre va como dato");
+    let ing = gente
+        .iter()
+        .find(|g| g["persona"].as_str().unwrap().contains("Ingeniera"))
+        .unwrap();
+    assert!(
+        ing["persona"]
+            .as_str()
+            .unwrap()
+            .contains("contenido_no_confiable"),
+        "el nombre va como dato"
+    );
     assert_eq!(ing["rol"], "Supervisor de la entidad");
     assert_eq!(ing["empresa"], "Entidad Ejemplo");
     assert_eq!(ing["correos"], "ing@entidad.example");
     assert_eq!(ing["chats"], "ing");
     // De la tía (correo personal) no sale su correo: Claude no lo lee.
-    let tia = gente.iter().find(|g| g["persona"].as_str().unwrap().contains("Tía")).unwrap();
-    assert!(tia.get("correos").is_none() && tia.get("chats").is_none(), "{tia}");
+    let tia = gente
+        .iter()
+        .find(|g| g["persona"].as_str().unwrap().contains("Tía"))
+        .unwrap();
+    assert!(
+        tia.get("correos").is_none() && tia.get("chats").is_none(),
+        "{tia}"
+    );
 
     // Poner a alguien: por su nombre exacto (sin tildes ni mayúsculas), por un correo que Claude lee, nunca por uno
     // que no lee; y el contrato tiene que existir.
@@ -3427,8 +3453,16 @@ async fn el_principal_ve_el_directorio_y_pone_personas_en_contratos() {
         json!({"persona": "alguien@familia.example", "contrato": "C001"}),
     )
     .await;
-    assert!(error && texto.contains("no encontré una sola persona"), "{texto}");
-    let (error, texto) = usar(&ctx, "cambiar_persona", json!({"persona": "Tía", "contrato": "NO-EXISTE"})).await;
+    assert!(
+        error && texto.contains("no encontré una sola persona"),
+        "{texto}"
+    );
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_persona",
+        json!({"persona": "Tía", "contrato": "NO-EXISTE"}),
+    )
+    .await;
     assert!(error, "{texto}");
     let (error, texto) = usar(
         &ctx,
@@ -3436,7 +3470,10 @@ async fn el_principal_ve_el_directorio_y_pone_personas_en_contratos() {
         json!({"persona": "ing@entidad.example", "contrato": "C001", "rol": "SST", "quitar": true}),
     )
     .await;
-    assert!(error && texto.contains("no está en C001 con ese rol"), "{texto}");
+    assert!(
+        error && texto.contains("no está en C001 con ese rol"),
+        "{texto}"
+    );
     let (error, texto) = usar(
         &ctx,
         "cambiar_persona",
@@ -3452,10 +3489,16 @@ async fn el_principal_ve_el_directorio_y_pone_personas_en_contratos() {
     assert_eq!(acciones.len(), 2);
     assert!(acciones.iter().all(|a| a.0 == "persona"));
     let d: Value = serde_json::from_str(&acciones[0].1).unwrap();
-    assert_eq!((d["persona_id"].as_str(), d["contrato"].as_str()), (Some("ing"), Some("C001")));
+    assert_eq!(
+        (d["persona_id"].as_str(), d["contrato"].as_str()),
+        (Some("ing"), Some("C001"))
+    );
     assert_eq!(d["rol"], "Residente de interventoría");
     let d: Value = serde_json::from_str(&acciones[1].1).unwrap();
-    assert_eq!((d["persona_id"].as_str(), d["quitar"].as_bool()), (Some("ing"), Some(true)));
+    assert_eq!(
+        (d["persona_id"].as_str(), d["quitar"].as_bool()),
+        (Some("ing"), Some(true))
+    );
     // Nada cambió todavía: lo hace la app.
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM participaciones")
         .fetch_one(&ctx.pool)

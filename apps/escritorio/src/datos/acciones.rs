@@ -1020,7 +1020,10 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
             let contrato = cadena(x, "contrato").unwrap_or_default();
             dicho(if x["quitar"].as_bool() == Some(true) {
                 match cadena(x, "rol") {
-                    Some(r) => format!("Sacar a «{quien}» del contrato {contrato} como {}.", limpio(r)),
+                    Some(r) => format!(
+                        "Sacar a «{quien}» del contrato {contrato} como {}.",
+                        limpio(r)
+                    ),
                     None => format!("Sacar a «{quien}» del contrato {contrato}."),
                 }
             } else {
@@ -1593,9 +1596,16 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
                         .await
                         .map_err(texto)?;
                     if let Some(n) = cadena(x, "nombre") {
-                        nucleo::personas::guardar(&d.pool, org, &f.id, n, f.equipo, f.nota.as_deref())
-                            .await
-                            .map_err(texto)?;
+                        nucleo::personas::guardar(
+                            &d.pool,
+                            org,
+                            &f.id,
+                            n,
+                            f.equipo,
+                            f.nota.as_deref(),
+                        )
+                        .await
+                        .map_err(texto)?;
                     }
                     f.id
                 }
@@ -1612,7 +1622,9 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
                 let mut n = 0;
                 for p in suyas.iter().filter(|p| {
                     p.contrato.eq_ignore_ascii_case(contrato)
-                        && rol.as_ref().is_none_or(|r| p.rol.as_deref().map(nucleo::texto::simple).as_ref() == Some(r))
+                        && rol.as_ref().is_none_or(|r| {
+                            p.rol.as_deref().map(nucleo::texto::simple).as_ref() == Some(r)
+                        })
                 }) {
                     super::directorio::quitar_participacion(d, &p.id).await?;
                     n += 1;
@@ -1647,7 +1659,9 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
             };
             Ok((
                 r,
-                Some(json!({"persona_id": id, "antes": serde_json::to_value(&antes).map_err(texto)?})),
+                Some(
+                    json!({"persona_id": id, "antes": serde_json::to_value(&antes).map_err(texto)?}),
+                ),
             ))
         }
         // 0.4.4 claude: lo abre la pantalla (evento `claude-mostrar`); aquí solo se mira que siga.
@@ -2051,20 +2065,24 @@ async fn volver(d: &Datos, tipo: &str, x: &Value) -> R<()> {
 /// 0.4.5: el nombre de la persona de una acción del directorio (su ficha, o el correo o número si todavía no tiene).
 async fn nombre_persona(d: &Datos, x: &Value) -> R<String> {
     if let Some(id) = cadena(x, "persona_id") {
-        return sqlx::query_scalar("SELECT nombre FROM personas WHERE organizacion_id = ? AND id = ?")
-            .bind(d.org())
-            .bind(id)
-            .fetch_optional(&d.pool)
-            .await
-            .map_err(texto)?
-            .ok_or_else(|| "esa persona ya no está".into());
+        return sqlx::query_scalar(
+            "SELECT nombre FROM personas WHERE organizacion_id = ? AND id = ?",
+        )
+        .bind(d.org())
+        .bind(id)
+        .fetch_optional(&d.pool)
+        .await
+        .map_err(texto)?
+        .ok_or_else(|| "esa persona ya no está".into());
     }
-    Ok(match (cadena(x, "nombre"), cadena(x, "correo"), cadena(x, "wa")) {
-        (Some(n), _, _) => n.to_string(),
-        (None, Some(c), _) => c.to_string(),
-        (None, None, Some(w)) => format!("+{w}"),
-        _ => "alguien".into(),
-    })
+    Ok(
+        match (cadena(x, "nombre"), cadena(x, "correo"), cadena(x, "wa")) {
+            (Some(n), _, _) => n.to_string(),
+            (None, Some(c), _) => c.to_string(),
+            (None, None, Some(w)) => format!("+{w}"),
+            _ => "alguien".into(),
+        },
+    )
 }
 
 #[cfg(test)]
@@ -2698,10 +2716,18 @@ mod pruebas {
         );
         let r = responder(&d, &id, true).await.unwrap();
         assert!(r.resultado.unwrap().contains("quedó en OB-01"));
-        assert_eq!(ver(&d).await, [("OB-01".to_string(), Some("Apoyo".to_string()))]);
-        let f = super::super::directorio::ficha_directorio(&d, None, Some("correo"), Some("ventas@ferreteria.example"))
-            .await
-            .unwrap();
+        assert_eq!(
+            ver(&d).await,
+            [("OB-01".to_string(), Some("Apoyo".to_string()))]
+        );
+        let f = super::super::directorio::ficha_directorio(
+            &d,
+            None,
+            Some("correo"),
+            Some("ventas@ferreteria.example"),
+        )
+        .await
+        .unwrap();
         assert_eq!(f.empresa.as_deref(), Some("Ferretería Ejemplo"));
         assert_eq!(donde("persona"), "Contratos › Directorio");
         deshacer(&d, &id).await.unwrap();
@@ -2713,7 +2739,17 @@ mod pruebas {
 
         // Sacarla: y si el usuario la volvió a poner con otro rol, deshacer no lo pisa.
         super::super::directorio::poner_participacion(
-            &d, &f.ficha.id, None, None, None, "OB-01", Some("SST"), None, None, None, "manual",
+            &d,
+            &f.ficha.id,
+            None,
+            None,
+            None,
+            "OB-01",
+            Some("SST"),
+            None,
+            None,
+            None,
+            "manual",
         )
         .await
         .unwrap();
@@ -2727,7 +2763,17 @@ mod pruebas {
         responder(&d, &id, true).await.unwrap();
         assert!(ver(&d).await.is_empty());
         super::super::directorio::poner_participacion(
-            &d, &f.ficha.id, None, None, None, "OB-01", Some("Calidad / laboratorio"), None, None, None, "manual",
+            &d,
+            &f.ficha.id,
+            None,
+            None,
+            None,
+            "OB-01",
+            Some("Calidad / laboratorio"),
+            None,
+            None,
+            None,
+            "manual",
         )
         .await
         .unwrap();

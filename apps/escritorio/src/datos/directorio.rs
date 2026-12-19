@@ -466,45 +466,143 @@ mod pruebas {
         .unwrap();
         let v = directorio(&d).await.unwrap();
         assert_eq!(v.personas.len(), 1);
-        assert_eq!(v.personas[0].empresa.as_deref(), Some("Constructora Ejemplo"), "su empresa habitual");
+        assert_eq!(
+            v.personas[0].empresa.as_deref(),
+            Some("Constructora Ejemplo"),
+            "su empresa habitual"
+        );
         assert_eq!(v.participaciones[0].persona_id, r.persona_id);
         assert_eq!(v.participaciones[0].contrato, "OB-01");
-        assert_eq!(v.participaciones[0].rol.as_deref(), Some("Residente de obra"));
+        assert_eq!(
+            v.participaciones[0].rol.as_deref(),
+            Some("Residente de obra")
+        );
         // Un rol escrito por el usuario queda en la lista.
-        poner_participacion(&d, &r.persona_id, None, None, None, "IN-02", Some("Almacenista"), None, None, None, "manual")
-            .await
-            .unwrap();
+        poner_participacion(
+            &d,
+            &r.persona_id,
+            None,
+            None,
+            None,
+            "IN-02",
+            Some("Almacenista"),
+            None,
+            None,
+            None,
+            "manual",
+        )
+        .await
+        .unwrap();
         let v = directorio(&d).await.unwrap();
-        assert!(v.roles.iter().any(|x| x.nombre == "Almacenista" && !x.de_fabrica));
+        assert!(
+            v.roles
+                .iter()
+                .any(|x| x.nombre == "Almacenista" && !x.de_fabrica)
+        );
         assert_eq!(v.participaciones.len(), 2);
         // Cambiar el rol de una y quitar la otra.
-        let p = v.participaciones.iter().find(|p| p.contrato == "IN-02").unwrap();
-        poner_participacion(&d, &r.persona_id, None, None, Some(&p.id), "IN-02", Some("SST"), None, Some("2026-01-01"), None, "manual")
+        let p = v
+            .participaciones
+            .iter()
+            .find(|p| p.contrato == "IN-02")
+            .unwrap();
+        poner_participacion(
+            &d,
+            &r.persona_id,
+            None,
+            None,
+            Some(&p.id),
+            "IN-02",
+            Some("SST"),
+            None,
+            Some("2026-01-01"),
+            None,
+            "manual",
+        )
+        .await
+        .unwrap();
+        let ficha = ficha_directorio(&d, Some(&r.persona_id), None, None)
             .await
             .unwrap();
-        let ficha = ficha_directorio(&d, Some(&r.persona_id), None, None).await.unwrap();
-        let p = ficha.participaciones.iter().find(|p| p.contrato == "IN-02").unwrap();
-        assert_eq!((p.rol.as_deref(), p.desde.as_deref()), (Some("SST"), Some("2026-01-01")));
+        let p = ficha
+            .participaciones
+            .iter()
+            .find(|p| p.contrato == "IN-02")
+            .unwrap();
+        assert_eq!(
+            (p.rol.as_deref(), p.desde.as_deref()),
+            (Some("SST"), Some("2026-01-01"))
+        );
         quitar_participacion(&d, &p.id).await.unwrap();
         assert!(quitar_participacion(&d, &p.id).await.is_err());
-        assert!(poner_participacion(&d, &r.persona_id, None, None, None, "NO-EXISTE", None, None, None, None, "manual").await.is_err());
-        assert!(poner_participacion(&d, "", None, None, None, "OB-01", None, None, None, None, "manual").await.is_err());
+        assert!(
+            poner_participacion(
+                &d,
+                &r.persona_id,
+                None,
+                None,
+                None,
+                "NO-EXISTE",
+                None,
+                None,
+                None,
+                None,
+                "manual"
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            poner_participacion(
+                &d, "", None, None, None, "OB-01", None, None, None, None, "manual"
+            )
+            .await
+            .is_err()
+        );
 
         // Empresas: NIT, tipo y dominios (nunca correo gratis).
-        let e = guardar_empresa(&d, None, "Consorcio Vial", Some("900000001"), "consorcio").await.unwrap();
-        dominio_empresa(&d, &e, "consorcio.example", true).await.unwrap();
+        let e = guardar_empresa(&d, None, "Consorcio Vial", Some("900000001"), "consorcio")
+            .await
+            .unwrap();
+        dominio_empresa(&d, &e, "consorcio.example", true)
+            .await
+            .unwrap();
         assert!(dominio_empresa(&d, &e, "hotmail.com", true).await.is_err());
         let v = directorio(&d).await.unwrap();
         let cv = v.empresas.iter().find(|x| x.id == e).unwrap();
-        assert_eq!((cv.tipo.as_str(), cv.dominios.as_str()), ("consorcio", "consorcio.example"));
-        dominio_empresa(&d, &e, "consorcio.example", false).await.unwrap();
-        assert!(directorio(&d).await.unwrap().empresas.iter().any(|x| x.id == e && x.dominios.is_empty()));
+        assert_eq!(
+            (cv.tipo.as_str(), cv.dominios.as_str()),
+            ("consorcio", "consorcio.example")
+        );
+        dominio_empresa(&d, &e, "consorcio.example", false)
+            .await
+            .unwrap();
+        assert!(
+            directorio(&d)
+                .await
+                .unwrap()
+                .empresas
+                .iter()
+                .any(|x| x.id == e && x.dominios.is_empty())
+        );
         // La empresa habitual se cambia o se quita.
-        persona_empresa(&d, &r.persona_id, None, Some("Consorcio Vial")).await.unwrap();
-        let f = ficha_directorio(&d, Some(&r.persona_id), None, None).await.unwrap();
+        persona_empresa(&d, &r.persona_id, None, Some("Consorcio Vial"))
+            .await
+            .unwrap();
+        let f = ficha_directorio(&d, Some(&r.persona_id), None, None)
+            .await
+            .unwrap();
         assert_eq!(f.empresa_id.as_deref(), Some(e.as_str()));
-        persona_empresa(&d, &r.persona_id, None, Some(" ")).await.unwrap();
-        assert!(ficha_directorio(&d, Some(&r.persona_id), None, None).await.unwrap().empresa_id.is_none());
+        persona_empresa(&d, &r.persona_id, None, Some(" "))
+            .await
+            .unwrap();
+        assert!(
+            ficha_directorio(&d, Some(&r.persona_id), None, None)
+                .await
+                .unwrap()
+                .empresa_id
+                .is_none()
+        );
     }
 
     /// «¿Quién es?» desde un correo: lo que esperaba su contrato queda en él, sin tocar lo que ya tenía, y un chat solo
@@ -513,8 +611,14 @@ mod pruebas {
     async fn quien_es_ordena_lo_que_esperaba_sin_pisar_nada() {
         let tmp = ::pruebas::carpeta();
         let d = con_contratos(&tmp).await;
-        let ob = nucleo::contratos::por_codigo(&d.pool, d.org(), "OB-01").await.unwrap().unwrap();
-        let inn = nucleo::contratos::por_codigo(&d.pool, d.org(), "IN-02").await.unwrap().unwrap();
+        let ob = nucleo::contratos::por_codigo(&d.pool, d.org(), "OB-01")
+            .await
+            .unwrap()
+            .unwrap();
+        let inn = nucleo::contratos::por_codigo(&d.pool, d.org(), "IN-02")
+            .await
+            .unwrap()
+            .unwrap();
         sqlx::query(
             "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada) VALUES
                  ('cu', ?1, 'obra@propia.example', 'imap', 'x', 'x');
@@ -545,7 +649,10 @@ mod pruebas {
             Some("Ana Ejemplo"),
             Some("Constructora Ejemplo"),
             true,
-            &[EnContrato { contrato: "OB-01".into(), rol: Some("Residente de obra".into()) }],
+            &[EnContrato {
+                contrato: "OB-01".into(),
+                rol: Some("Residente de obra".into()),
+            }],
         )
         .await
         .unwrap();
@@ -553,46 +660,96 @@ mod pruebas {
         let contrato = |id: &'static str| {
             let pool = d.pool.clone();
             async move {
-                sqlx::query_scalar::<_, Option<String>>("SELECT contrato_id FROM correos WHERE id = ?")
-                    .bind(id)
-                    .fetch_one(&pool)
-                    .await
-                    .unwrap()
+                sqlx::query_scalar::<_, Option<String>>(
+                    "SELECT contrato_id FROM correos WHERE id = ?",
+                )
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
             }
         };
         assert_eq!(contrato("c1").await.as_deref(), Some(ob.id.as_str()));
-        assert_eq!(contrato("c2").await.as_deref(), Some(inn.id.as_str()), "lo que ya tenía contrato se queda");
-        let f = ficha_directorio(&d, None, Some("correo"), Some("ana@constructora.example")).await.unwrap();
+        assert_eq!(
+            contrato("c2").await.as_deref(),
+            Some(inn.id.as_str()),
+            "lo que ya tenía contrato se queda"
+        );
+        let f = ficha_directorio(&d, None, Some("correo"), Some("ana@constructora.example"))
+            .await
+            .unwrap();
         assert_eq!(f.ficha.nombre, "Ana Ejemplo");
         assert_eq!(f.empresa.as_deref(), Some("Constructora Ejemplo"));
         assert_eq!(f.dominio.as_deref(), Some("constructora.example"));
-        assert_eq!(f.empresa_del_dominio.map(|x| x.1).as_deref(), Some("Constructora Ejemplo"));
+        assert_eq!(
+            f.empresa_del_dominio.map(|x| x.1).as_deref(),
+            Some("Constructora Ejemplo")
+        );
 
         // Su WhatsApp, juntado a la misma persona desde el chat: el chat de trabajo (y el de su LID) queda del
         // contrato; el que no es de trabajo y el de otra persona, no.
-        let r = quien_es(&d, "wa", "573000000001@s.whatsapp.net", Some(&f.ficha.id), None, None, false, &[])
-            .await
-            .unwrap();
+        let r = quien_es(
+            &d,
+            "wa",
+            "573000000001@s.whatsapp.net",
+            Some(&f.ficha.id),
+            None,
+            None,
+            false,
+            &[],
+        )
+        .await
+        .unwrap();
         assert_eq!(r.chats, 2);
         let chats: Vec<(String, Option<String>)> =
-            sqlx::query_as("SELECT id, contrato_id FROM wa_chats ORDER BY id").fetch_all(&d.pool).await.unwrap();
+            sqlx::query_as("SELECT id, contrato_id FROM wa_chats ORDER BY id")
+                .fetch_all(&d.pool)
+                .await
+                .unwrap();
         assert_eq!(chats[0].1.as_deref(), Some(ob.id.as_str()));
         assert_eq!(chats[1].1, None);
         assert_eq!(chats[2].1.as_deref(), Some(ob.id.as_str()));
         assert_eq!(chats[3].1, None);
-        let marca: String = sqlx::query_scalar("SELECT marca FROM wa_chats WHERE id = 'w2'").fetch_one(&d.pool).await.unwrap();
+        let marca: String = sqlx::query_scalar("SELECT marca FROM wa_chats WHERE id = 'w2'")
+            .fetch_one(&d.pool)
+            .await
+            .unwrap();
         assert_eq!(marca, "sin_decidir", "nunca se marca un chat de trabajo");
 
         // En dos contratos ya no ordena solo (queda la pregunta en Por revisar).
-        sqlx::query("UPDATE wa_chats SET contrato_id = NULL WHERE id = 'w1'").execute(&d.pool).await.unwrap();
-        let r = poner_participacion(&d, &f.ficha.id, None, None, None, "IN-02", None, None, None, None, "manual")
+        sqlx::query("UPDATE wa_chats SET contrato_id = NULL WHERE id = 'w1'")
+            .execute(&d.pool)
             .await
             .unwrap();
+        let r = poner_participacion(
+            &d,
+            &f.ficha.id,
+            None,
+            None,
+            None,
+            "IN-02",
+            None,
+            None,
+            None,
+            None,
+            "manual",
+        )
+        .await
+        .unwrap();
         assert_eq!((r.correos, r.chats), (0, 0));
         // Un correo gratis no deja su dominio en la empresa.
-        quien_es(&d, "correo", "alguien@gmail.com", None, None, Some("Constructora Ejemplo"), true, &[])
-            .await
-            .unwrap();
+        quien_es(
+            &d,
+            "correo",
+            "alguien@gmail.com",
+            None,
+            None,
+            Some("Constructora Ejemplo"),
+            true,
+            &[],
+        )
+        .await
+        .unwrap();
         let v = directorio(&d).await.unwrap();
         assert_eq!(v.empresas[0].dominios, "constructora.example");
     }

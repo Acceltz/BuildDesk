@@ -216,7 +216,10 @@ pub async fn empresa_con_nombre(pool: &SqlitePool, org: &str, nombre: &str) -> R
     .bind(org)
     .fetch_all(pool)
     .await?;
-    if let Some((id, _)) = todas.into_iter().find(|(_, n)| simple(n) == simple(&nombre)) {
+    if let Some((id, _)) = todas
+        .into_iter()
+        .find(|(_, n)| simple(n) == simple(&nombre))
+    {
         return Ok(id);
     }
     let id = uuid::Uuid::new_v4().to_string();
@@ -448,7 +451,8 @@ pub async fn poner_empresa_persona(
     Ok(())
 }
 
-const PARTICIPACION_SQL: &str = "SELECT p.id, p.persona_id, p.contrato_id, k.codigo AS contrato, p.empresa_id,
+const PARTICIPACION_SQL: &str =
+    "SELECT p.id, p.persona_id, p.contrato_id, k.codigo AS contrato, p.empresa_id,
         e.nombre AS empresa, p.rol_id, r.nombre AS rol, p.desde, p.hasta, (:vigente) AS activa
     FROM participaciones p
     JOIN contratos k ON k.id = p.contrato_id
@@ -612,18 +616,21 @@ pub async fn quitar(pool: &SqlitePool, org: &str, id: &str) -> Resultado<bool> {
     )
 }
 
+/// Una participación en la [`Foto`]: (contrato_id, empresa_id, rol_id, desde, hasta).
+pub type EnLaFoto = (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
 /// Cómo está lo de una persona en el directorio (su empresa y sus contratos), para «Deshacer» lo que hizo Claude.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Foto {
     pub empresa_id: Option<String>,
-    /// (contrato_id, empresa_id, rol_id, desde, hasta), en orden.
-    pub participaciones: Vec<(
-        String,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-    )>,
+    /// Sus participaciones, en orden.
+    pub participaciones: Vec<EnLaFoto>,
 }
 
 pub async fn foto(pool: &SqlitePool, org: &str, persona_id: &str) -> Resultado<Foto> {
@@ -804,12 +811,11 @@ mod pruebas {
     async fn la_0049_crea_las_tablas_y_los_roles_de_fabrica_una_vez() {
         let (_tmp, pool) = base().await;
         for t in ["roles", "participaciones", "empresa_dominios"] {
-            let columnas: Vec<String> =
-                sqlx::query_scalar("SELECT name FROM pragma_table_info(?)")
-                    .bind(t)
-                    .fetch_all(&pool)
-                    .await
-                    .unwrap();
+            let columnas: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?)")
+                .bind(t)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
             assert!(columnas.contains(&"organizacion_id".to_string()), "{t}");
         }
         let columnas: Vec<String> =
@@ -819,11 +825,13 @@ mod pruebas {
                 .unwrap();
         assert!(columnas.contains(&"empresa_id".to_string()));
         // Un rol que el usuario ya escribió igual (otra forma de escribirlo) no se repite.
-        sqlx::query("INSERT INTO roles (id, organizacion_id, nombre, creado) VALUES ('r', ?, 'sst', 'x')")
-            .bind(ORG)
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO roles (id, organizacion_id, nombre, creado) VALUES ('r', ?, 'sst', 'x')",
+        )
+        .bind(ORG)
+        .execute(&pool)
+        .await
+        .unwrap();
         let r = roles(&pool, ORG).await.unwrap();
         roles(&pool, ORG).await.unwrap();
         let r2 = roles(&pool, ORG).await.unwrap();
@@ -839,7 +847,10 @@ mod pruebas {
         );
         let r = roles(&pool, ORG).await.unwrap();
         let n = r.iter().position(|x| x.nombre == "Almacenista").unwrap();
-        assert!(!r[n].de_fabrica && n >= ROLES_DE_FABRICA.len() - 1, "los propios van después");
+        assert!(
+            !r[n].de_fabrica && n >= ROLES_DE_FABRICA.len() - 1,
+            "los propios van después"
+        );
         assert_eq!(
             rol_con_nombre(&pool, ORG, "director de interventoria")
                 .await
@@ -857,14 +868,22 @@ mod pruebas {
             dominio_valido(" @Constructora.Example ").unwrap(),
             "constructora.example"
         );
-        assert_eq!(
-            dominio_valido("ana@obra.example").unwrap(),
-            "obra.example"
-        );
-        for malo in ["gmail.com", "HOTMAIL.COM", "outlook.com", "yahoo.com", "", "sinpunto", "a b.com"] {
+        assert_eq!(dominio_valido("ana@obra.example").unwrap(), "obra.example");
+        for malo in [
+            "gmail.com",
+            "HOTMAIL.COM",
+            "outlook.com",
+            "yahoo.com",
+            "",
+            "sinpunto",
+            "a b.com",
+        ] {
             assert!(dominio_valido(malo).is_err(), "{malo}");
         }
-        assert_eq!(dominio_de("Ana <ana@Obra.Example>").as_deref(), Some("obra.example"));
+        assert_eq!(
+            dominio_de("Ana <ana@Obra.Example>").as_deref(),
+            Some("obra.example")
+        );
         assert!(dominio_de("sin arroba").is_none());
     }
 
@@ -889,13 +908,24 @@ mod pruebas {
             .await
             .unwrap()
             .id;
-        let empresa = empresa_con_nombre(&pool, ORG, "Constructora Ejemplo").await.unwrap();
+        let empresa = empresa_con_nombre(&pool, ORG, "Constructora Ejemplo")
+            .await
+            .unwrap();
         assert_eq!(
-            empresa_con_nombre(&pool, ORG, " constructora   EJEMPLO").await.unwrap(),
+            empresa_con_nombre(&pool, ORG, " constructora   EJEMPLO")
+                .await
+                .unwrap(),
             empresa
         );
-        let residente = rol_con_nombre(&pool, ORG, "Residente de obra").await.unwrap();
-        fn de<'a>(persona: &'a str, empresa: &'a str, rol: &'a str, contrato: &'a str) -> Nueva<'a> {
+        let residente = rol_con_nombre(&pool, ORG, "Residente de obra")
+            .await
+            .unwrap();
+        fn de<'a>(
+            persona: &'a str,
+            empresa: &'a str,
+            rol: &'a str,
+            contrato: &'a str,
+        ) -> Nueva<'a> {
             Nueva {
                 persona_id: persona,
                 contrato_id: contrato,
@@ -910,7 +940,10 @@ mod pruebas {
         // El mismo contrato con el mismo rol no se repite: se cambia.
         assert_eq!(poner(&pool, ORG, &nueva(&c1.id)).await.unwrap(), p1);
         let pistas1 = pistas(&pool, ORG).await.unwrap();
-        assert_eq!(pistas1.de_persona("ana@constructora.example"), [c1.id.clone()]);
+        assert_eq!(
+            pistas1.de_persona("ana@constructora.example"),
+            std::slice::from_ref(&c1.id)
+        );
         assert!(pistas1.de_persona("otro@constructora.example").is_empty());
         // En un contrato liquidado no cuenta; en dos activos, las dos.
         poner(&pool, ORG, &nueva(&c3.id)).await.unwrap();
@@ -918,13 +951,20 @@ mod pruebas {
         otra.hasta = Some("2001-01-01");
         let vieja = poner(&pool, ORG, &otra).await.unwrap();
         assert_eq!(
-            pistas(&pool, ORG).await.unwrap().de_persona("ana@constructora.example"),
-            [c1.id.clone()],
+            pistas(&pool, ORG)
+                .await
+                .unwrap()
+                .de_persona("ana@constructora.example"),
+            std::slice::from_ref(&c1.id),
             "lo que ya terminó (hasta) no cuenta"
         );
         assert!(quitar(&pool, ORG, &vieja).await.unwrap());
         poner(&pool, ORG, &nueva(&c2.id)).await.unwrap();
-        let mut dos = pistas(&pool, ORG).await.unwrap().de_persona("ana@constructora.example").to_vec();
+        let mut dos = pistas(&pool, ORG)
+            .await
+            .unwrap()
+            .de_persona("ana@constructora.example")
+            .to_vec();
         dos.sort();
         let mut esperado = vec![c1.id.clone(), c2.id.clone()];
         esperado.sort();
@@ -941,8 +981,14 @@ mod pruebas {
         assert!(poner(&pool, ORG, &mal).await.is_err());
 
         // El dominio de la empresa: de ella es solo OB-01 (contrato suyo) y lo de Ana (por ella).
-        dominio(&pool, ORG, &empresa, "constructora.example", true).await.unwrap();
-        assert!(dominio(&pool, ORG, &empresa, "gmail.com", true).await.is_err());
+        dominio(&pool, ORG, &empresa, "constructora.example", true)
+            .await
+            .unwrap();
+        assert!(
+            dominio(&pool, ORG, &empresa, "gmail.com", true)
+                .await
+                .is_err()
+        );
         let otra_empresa = empresa_con_nombre(&pool, ORG, "Otra").await.unwrap();
         assert!(
             dominio(&pool, ORG, &otra_empresa, "Constructora.example", true)
@@ -971,7 +1017,9 @@ mod pruebas {
 
         // La foto y volver a ella (Deshacer).
         let antes = foto(&pool, ORG, &ana).await.unwrap();
-        poner_empresa_persona(&pool, ORG, &ana, Some(&empresa)).await.unwrap();
+        poner_empresa_persona(&pool, ORG, &ana, Some(&empresa))
+            .await
+            .unwrap();
         quitar(&pool, ORG, &p1).await.unwrap();
         assert_ne!(foto(&pool, ORG, &ana).await.unwrap(), antes);
         volver_a(&pool, ORG, &ana, &antes).await.unwrap();
@@ -981,9 +1029,16 @@ mod pruebas {
     #[tokio::test]
     async fn empresas_con_nit_y_tipo_sin_repetir() {
         let (_tmp, pool) = base().await;
-        let a = guardar_empresa(&pool, ORG, None, "Consorcio Vial", Some("900.000.001-1"), "consorcio")
-            .await
-            .unwrap();
+        let a = guardar_empresa(
+            &pool,
+            ORG,
+            None,
+            "Consorcio Vial",
+            Some("900.000.001-1"),
+            "consorcio",
+        )
+        .await
+        .unwrap();
         assert!(
             guardar_empresa(&pool, ORG, None, "consorcio vial", None, "empresa")
                 .await
@@ -994,14 +1049,28 @@ mod pruebas {
                 .await
                 .is_err()
         );
-        assert!(guardar_empresa(&pool, ORG, None, "Otra", None, "sociedad").await.is_err());
-        assert_eq!(
-            guardar_empresa(&pool, ORG, Some(&a), "Consorcio Vial 2026", Some("900.000.001-1"), "union_temporal")
+        assert!(
+            guardar_empresa(&pool, ORG, None, "Otra", None, "sociedad")
                 .await
-                .unwrap(),
+                .is_err()
+        );
+        assert_eq!(
+            guardar_empresa(
+                &pool,
+                ORG,
+                Some(&a),
+                "Consorcio Vial 2026",
+                Some("900.000.001-1"),
+                "union_temporal"
+            )
+            .await
+            .unwrap(),
             a
         );
         let e = &empresas(&pool, ORG).await.unwrap()[0];
-        assert_eq!((e.nombre.as_str(), e.tipo.as_str()), ("Consorcio Vial 2026", "union_temporal"));
+        assert_eq!(
+            (e.nombre.as_str(), e.tipo.as_str()),
+            ("Consorcio Vial 2026", "union_temporal")
+        );
     }
 }

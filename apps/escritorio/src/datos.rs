@@ -45,8 +45,8 @@ pub mod claude_poder;
 /// Versión 3.8: la cola de envío de las listas (paso 4.7e).
 pub mod cola;
 pub mod copia;
-pub mod directorio; // 0.4.5: Contratos › Directorio y «¿Quién es?»
 pub mod correo_html;
+pub mod directorio; // 0.4.5: Contratos › Directorio y «¿Quién es?»
 pub mod documentos;
 pub mod ediciones;
 pub mod espacio;

@@ -816,7 +816,8 @@ async fn armar(
             )
         }
         "cambiar_persona" => {
-            let c = cadena(args, "contrato").context("falta el contrato (herramienta contratos)")?;
+            let c =
+                cadena(args, "contrato").context("falta el contrato (herramienta contratos)")?;
             let contrato = nucleo::contratos::por_codigo(&ctx.pool, &ctx.org, c)
                 .await?
                 .with_context(|| format!("no hay un contrato «{c}» (herramienta contratos)"))?
@@ -830,8 +831,13 @@ async fn armar(
                     t => Ok(t.map(String::from)),
                 }
             };
-            let (rol, empresa, nombre) = (corto("rol", 60)?, corto("empresa", 120)?, corto("nombre", 120)?);
-            let mut datos = persona(ctx, cadena(args, "persona").context("falta la persona")?).await?;
+            let (rol, empresa, nombre) = (
+                corto("rol", 60)?,
+                corto("empresa", 120)?,
+                corto("nombre", 120)?,
+            );
+            let mut datos =
+                persona(ctx, cadena(args, "persona").context("falta la persona")?).await?;
             if quitar {
                 let id = datos["persona_id"].as_str().context(
                     "esa persona todavía no está en el directorio: no hay nada que quitar",
@@ -850,10 +856,18 @@ async fn armar(
                 .fetch_one(&ctx.pool)
                 .await?;
                 if !esta {
-                    bail!("esa persona no está en {contrato}{} (herramienta contratos)", if rol.is_some() { " con ese rol" } else { "" });
+                    bail!(
+                        "esa persona no está en {contrato}{} (herramienta contratos)",
+                        if rol.is_some() { " con ese rol" } else { "" }
+                    );
                 }
             }
-            for (k, v) in [("contrato", Some(contrato.clone())), ("rol", rol), ("empresa", empresa), ("nombre", nombre)] {
+            for (k, v) in [
+                ("contrato", Some(contrato.clone())),
+                ("rol", rol),
+                ("empresa", empresa),
+                ("nombre", nombre),
+            ] {
                 datos[k] = json!(v);
             }
             datos["quitar"] = quitar.into();

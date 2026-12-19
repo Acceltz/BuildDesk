@@ -2,8 +2,8 @@
 //! `datos::directorio`, con sus pruebas.
 
 use crate::Pedido;
-use crate::datos::directorio::{self as d, EnContrato, Ordenado};
 use crate::datos::R;
+use crate::datos::directorio::{self as d, EnContrato, Ordenado};
 
 fn de_quien(de: &Option<(String, String)>) -> Option<(&str, &str)> {
     de.as_ref().map(|(c, q)| (c.as_str(), q.as_str()))

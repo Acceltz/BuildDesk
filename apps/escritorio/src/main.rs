@@ -26,9 +26,9 @@ mod comandos_celular;
 mod comandos_claude;
 mod comandos_claude_poder; // 0.4.4 claude
 mod comandos_cola;
-mod comandos_directorio; // 0.4.5: Contratos › Directorio
 mod comandos_copia;
 mod comandos_correo;
+mod comandos_directorio; // 0.4.5: Contratos › Directorio
 mod comandos_documentos;
 mod comandos_ediciones;
 mod comandos_evidencia;
