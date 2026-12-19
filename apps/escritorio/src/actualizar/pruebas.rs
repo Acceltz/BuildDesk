@@ -89,6 +89,91 @@ fn las_versiones_se_comparan_como_numeros() {
     assert_eq!(numero("0.4"), None);
     assert_eq!(numero("0.4.2.1"), None);
     assert_eq!(numero("0.4.x"), None);
+    // 0.4.5: la edición -a se compara con el mismo número; otra cosa detrás no es una versión.
+    assert_eq!(numero("0.4.5-a"), Some((0, 4, 5)));
+    assert_eq!(numero("0.4.5-b"), None);
+}
+
+/// 0.4.5: `latest.json` (o `latest-a.json`) y su zip en `servidor`, con esos nombres.
+async fn montar_como(servidor: &MockServer, json: &str, u: &Ultima, zip_en: &str, zip: Vec<u8>) {
+    Mock::given(method("GET"))
+        .and(path(format!("/{json}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(u))
+        .mount(servidor)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/descargas/{zip_en}")))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(zip))
+        .mount(servidor)
+        .await;
+}
+
+/// 0.4.5: las dos ediciones van en la misma versión de GitHub y cada una se pone al día solo con lo suyo: la completa
+/// con `latest.json` y su zip, la -a con `latest-a.json` y el suyo.
+#[tokio::test]
+async fn cada_edicion_se_actualiza_solo_con_lo_suyo() {
+    let tmp = ::pruebas::carpeta();
+    let servidor = MockServer::start().await;
+    let llave = llave_de_prueba();
+    let (zip, zip_a) = (zip_bueno("0.5.0"), zip_bueno("0.5.0-a"));
+    let u = ultima(&llave, "0.5.0", &zip, &servidor);
+    let mut u_a = ultima(&llave, "0.5.0-a", &zip_a, &servidor);
+    u_a.zip = format!("{}/descargas/builddesk-a.zip", servidor.uri());
+    montar_como(&servidor, "latest.json", &u, "builddesk.zip", zip).await;
+    montar_como(&servidor, "latest-a.json", &u_a, "builddesk-a.zip", zip_a).await;
+    for (instalada, debe) in [("0.4.5", "0.5.0"), ("0.4.5-a", "0.5.0-a")] {
+        let carpeta = tmp.path().join(instalada);
+        let Revisado::Lista(l) = revisar_en(&servidor, instalada, &carpeta).await.unwrap() else {
+            panic!("debía quedar lista para la {instalada}");
+        };
+        assert_eq!(l.version, debe);
+        assert_eq!(
+            fs::read(l.carpeta.join("BuildDesk.exe")).unwrap(),
+            format!("app {debe}").as_bytes()
+        );
+        assert!(carpeta.join(format!("builddesk-{debe}-windows.zip")).is_file());
+        // Al día con la misma versión de su edición.
+        assert_eq!(
+            revisar_en(&servidor, debe, &carpeta).await.unwrap(),
+            Revisado::AlDia(debe.into())
+        );
+    }
+}
+
+/// 0.4.5: aunque la descripción de una edición quedara en el archivo de la otra (bien firmada), no se pone: la -a nunca
+/// instala un zip de la completa, ni al revés. Y la firma de una no sirve para la otra.
+#[tokio::test]
+async fn una_edicion_nunca_instala_la_otra() {
+    let tmp = ::pruebas::carpeta();
+    let llave = llave_de_prueba();
+    let servidor = MockServer::start().await;
+    let (zip, zip_a) = (zip_bueno("0.5.0"), zip_bueno("0.5.0-a"));
+    let u = ultima(&llave, "0.5.0", &zip, &servidor);
+    let u_a = ultima(&llave, "0.5.0-a", &zip_a, &servidor);
+    // Cruzadas: la completa en latest-a.json y la -a en latest.json.
+    montar_como(&servidor, "latest-a.json", &u, "builddesk.zip", zip).await;
+    montar_como(&servidor, "latest.json", &u_a, "builddesk.zip", zip_a).await;
+    for instalada in ["0.4.5-a", "0.4.5"] {
+        let carpeta = tmp.path().join(instalada);
+        let e = revisar_en(&servidor, instalada, &carpeta).await.unwrap_err();
+        assert!(e.contains("otra edición"), "{instalada}: {e}");
+        assert!(!carpeta.exists(), "no se bajó nada para la {instalada}");
+    }
+    // Ponerle o quitarle el «-a» a una versión firmada rompe la firma.
+    let publica = llave.verifying_key();
+    assert!(firma_buena(&publica, &u) && firma_buena(&publica, &u_a));
+    for cambiada in [
+        Ultima {
+            version: "0.5.0-a".into(),
+            ..u.clone()
+        },
+        Ultima {
+            version: "0.5.0".into(),
+            ..u_a.clone()
+        },
+    ] {
+        assert!(!firma_buena(&publica, &cambiada), "{cambiada:?}");
+    }
 }
 
 #[test]

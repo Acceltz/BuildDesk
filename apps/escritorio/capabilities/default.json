@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "La ventana principal: lo básico de Tauri y los eventos (el código de Microsoft).",
+  "description": "La ventana principal: lo básico de Tauri y los eventos (el código de Microsoft); 0.4.5: el tema de la barra de título (ui/tema.js).",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:window:allow-set-theme"]
 }

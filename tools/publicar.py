@@ -6,6 +6,14 @@ Uso, desde la carpeta del repositorio y con el árbol limpio (todo guardado en g
     python -I tools\\publicar.py --prueba   # compila, revisa y firma, sin subir nada
     python -I tools\\publicar.py --prueba --llave CARPETA   # lo mismo con una llave de prueba
 
+0.4.5: dos ediciones en la MISMA versión de GitHub (una sola etiqueta, vX.Y.Z), con un solo comando:
+- la completa, como siempre: `latest.json`, `builddesk-X.Y.Z-windows.zip` y `BuildDesk-instalar.exe`;
+- la «-a» (la del cliente: lo que no está construido queda oculto), compilada con la feature `edicion-a`:
+  `latest-a.json`, `builddesk-X.Y.Z-a-windows.zip` y `BuildDesk-instalar-a.exe`. Su versión firmada es «X.Y.Z-a».
+Nunca una versión aparte «vX.Y.Z-a»: sería la «última» de GitHub y las copias completas leerían su latest.json.
+La consola (builddesk-consola.exe) es la misma en las dos. Con `--prueba` todo queda en `prueba\\` dentro de la
+carpeta de trabajo, sin tocar lo de la última publicación de verdad.
+
 Los programas de Rust guardan por dentro las rutas de donde se compilaron (carpeta del usuario, de Rust, del
 repositorio). Para que la versión publicada no lleve nada de este PC:
 1. se compila una copia limpia del código (`git archive`) en una carpeta neutra junto a la raíz del disco;
@@ -51,12 +59,22 @@ PROGRAMAS = ["BuildDesk.exe", "builddesk-consola.exe"]
 INSTALADOR = "BuildDesk-instalar.exe"
 # Lo que se lee primero en la página de la versión (personas nuevas, que no saben de programas).
 PARA_INSTALAR = (
-    "Para instalar: baje BuildDesk-instalar.exe y ábralo.\n\n"
+    "Para instalar: baje el instalador de su edición y ábralo:\n\n"
+    "- **BuildDesk-instalar.exe**: la edición completa (con todo lo que está en construcción a la vista).\n"
+    "- **BuildDesk-instalar-a.exe**: la edición «-a», la de los clientes: correo, WhatsApp, contratos y Claude listos "
+    "para usar, sin lo que todavía está en construcción.\n\n"
     "Windows puede mostrar «Windows protegió su PC» (BuildDesk todavía no tiene firma de un certificado): toque "
     "«Más información» y luego «Ejecutar de todas formas». Después toque «Instalar» y, al final, «Abrir BuildDesk». "
     "No pide permisos de administrador. Sus datos quedan en su carpeta de usuario, en BuildDesk.\n\n"
-    "Si ya tiene BuildDesk, no tiene que hacer nada: se actualiza solo."
+    "Si ya tiene BuildDesk, no tiene que hacer nada: se actualiza solo, siempre con su misma edición."
 )
+# 0.4.5: las dos ediciones: (sufijo, nombre para leer). La completa primero y sin sufijo (como siempre).
+EDICIONES = [("", "completa"), ("-a", "-a (la de los clientes)")]
+
+
+def nombres_de(version, sufijo):
+    """Los tres archivos de una edición en la página de la versión: el zip, el instalador y su latest.json."""
+    return (f"builddesk-{version}{sufijo}-windows.zip", f"BuildDesk-instalar{sufijo}.exe", f"latest{sufijo}.json")
 # El repositorio de GitHub de donde se actualizan las copias instaladas (el mismo de `actualizar::BASE`).
 GITHUB = "Acceltz/BuildDesk"
 
@@ -110,8 +128,9 @@ def cuerpo_de(version, notas):
     largas = notas_largas(version)
     if largas:
         texto += f"{largas}\n\n"
-    return texto + ("También está el zip (descomprima y abra BuildDesk.exe; ver LEAME.txt), para quien no quiera el "
-                    "instalador. Las copias instaladas se actualizan solas.\n")
+    return texto + ("También están los dos zip (descomprima y abra BuildDesk.exe; ver LEAME.txt), para quien no quiera "
+                    "el instalador: el que termina en «-a» es el de la edición -a. Las copias instaladas se actualizan "
+                    "solas, cada una con su edición.\n")
 
 
 # Los pedazos de un PNG que se aceptan en docs/capturas: solo la imagen, sin metadatos (texto, fecha, EXIF…).
@@ -258,6 +277,9 @@ def armar_instalador(solo, zip_ruta, destino):
 
 
 def main():
+    # Sin depender de `-X utf8` ni de la consola: todo lo que se escribe sale en UTF-8 («✓», «…», tildes).
+    for flujo in (sys.stdout, sys.stderr):
+        flujo.reconfigure(encoding="utf-8", errors="replace")
     prueba = "--prueba" in sys.argv
     carpeta_llave = REPO / "local" / "llaves"
     if "--llave" in sys.argv:
@@ -321,30 +343,78 @@ def main():
     entorno = con_cmake(entorno)
     correr(["cargo", "build", "--release", "--locked", "-p", "escritorio", "-p", "tablero", "-p", "instalar"],
            cwd=fuente, env=entorno)
-
-    # 3. Revisar que no quede nada de este PC.
+    # 0.4.5: cada edición en su carpeta (la segunda compilación pisa el BuildDesk.exe de target).
     salida_dir = obra / "target" / "release"
+    lugar = obra / "prueba" if prueba else obra  # la prueba no pisa lo de la última publicación de verdad
+    carpetas = {s: lugar / f"edicion{s or '-completa'}" for s, _ in EDICIONES}
+    for c in carpetas.values():
+        if c.exists():
+            shutil.rmtree(c)
+        c.mkdir(parents=True)
+    for p in PROGRAMAS + [INSTALADOR]:
+        shutil.copy2(salida_dir / p, carpetas[""] / p)
+    correr(["cargo", "build", "--release", "--locked", "-p", "escritorio", "--features", "edicion-a"],
+           cwd=fuente, env=entorno)
+    shutil.copy2(salida_dir / PROGRAMAS[0], carpetas["-a"] / PROGRAMAS[0])
+    for p in PROGRAMAS[1:] + [INSTALADOR]:  # la consola y el instalador son los mismos en las dos
+        shutil.copy2(carpetas[""] / p, carpetas["-a"] / p)
+
+    # 3. Revisar que no quede nada de este PC (en los programas de las dos ediciones).
     textos = prohibidos(rutas)  # la carpeta neutra puede quedar (no dice nada del PC)
     secretos, crudos = secretos_de(semilla)  # n.º 770: y nunca la llave privada
     textos |= secretos
-    problemas = {p: revisar(salida_dir / p, textos, crudos) for p in PROGRAMAS + [INSTALADOR]}
+    problemas = {f"{p} ({n})": revisar(carpetas[s] / p, textos, crudos)
+                 for s, n in EDICIONES for p in PROGRAMAS + [INSTALADOR]}
     if any(problemas.values()):
         for p, h in problemas.items():
             if h:
                 print(f"{p} lleva rastros del PC: {len(h)} distintos, por ejemplo {h[:3]}")
         sys.exit("No se publica nada.")
-    print("Revisado: los programas no llevan rutas, usuarios ni el nombre de este PC.")
+    print("Revisado: los programas de las dos ediciones no llevan rutas, usuarios ni el nombre de este PC.")
+    # Cada BuildDesk.exe dice su edición (el de la -a, «BuildDesk X.Y.Z-a»): no se cruzan.
+    for s, n in EDICIONES:
+        dice = salida([str(carpetas[s] / PROGRAMAS[0]), "--version"])
+        if dice != f"BuildDesk {version}{s}":
+            sys.exit(f"El BuildDesk.exe de la edición {n} dice «{dice}». No se publica nada.")
+    print("Revisado: cada BuildDesk.exe dice su versión y su edición.")
 
+    subir = []
+    for s, n in EDICIONES:
+        subir += armar_edicion(version, s, n, notas, carpetas[s], lugar, etiqueta, llave, semilla, textos, crudos)
+
+    # 0.4.3 instalador: primero cómo instalar (para personas nuevas), luego lo nuevo y el zip para quien lo quiera.
+    # 0.4.3 guía: «lo nuevo» son las notas largas con capturas (docs/versiones/<versión>.md) si las hay.
+    texto = cuerpo_de(version, notas)
+    if prueba:
+        origen = "la fila del 00-LEEME y docs/versiones" if notas_largas(version) else "la fila del 00-LEEME"
+        print(f"Página de la versión ({len(texto)} letras, de {origen}):\n{texto}")
+        print("Se subirían: " + ", ".join(a.name for a in subir))
+        print("Prueba: no se subió nada.")
+        return
+
+    # 6. Subir: primero el código, luego la versión (UNA sola, con las dos ediciones) con sus seis archivos.
+    correr(["git", "push", "origin", "HEAD:main"], cwd=REPO)
+    correr(["gh", "release", "create", etiqueta, *map(str, subir), "--title",
+            f"BuildDesk {version}", "--notes", texto, "--target", salida(["git", "rev-parse", "HEAD"], cwd=REPO)],
+           cwd=REPO)
+    print(f"Publicada {etiqueta} (las dos ediciones).")
+
+
+def armar_edicion(version, sufijo, nombre, notas, programas, lugar, etiqueta, llave, semilla, textos, crudos):
+    """0.4.5: el zip, el instalador y el latest.json firmado de una edición (en `lugar`). Devuelve los tres archivos."""
+    zip_nombre, inst_nombre, json_nombre = nombres_de(version, sufijo)
+    v = f"{version}{sufijo}"
     # 4. El zip: los dos programas y la nota para instalar; nunca la carpeta de datos.
-    zip_ruta = obra / f"builddesk-{version}-windows.zip"
+    zip_ruta = lugar / zip_nombre
     nota = (
-        f"BuildDesk {version}\r\n\r\n"
+        f"BuildDesk {v} (edición {nombre})\r\n\r\n"
         "1. Descomprima en una carpeta propia, fuera de OneDrive o Dropbox (por ejemplo C:\\BuildDesk).\r\n"
-        "   Más fácil: baje BuildDesk-instalar.exe de la misma página y ábralo (instala y crea los accesos).\r\n"
+        f"   Más fácil: baje {inst_nombre} de la misma página y ábralo (instala y crea los accesos).\r\n"
         "2. Abra BuildDesk.exe. Sus datos (la base y las claves) van a la carpeta de su usuario de Windows, en\r\n"
         "   BuildDesk\\datos. Para tenerlos al lado del programa (una memoria USB), cree antes una carpeta\r\n"
         "   llamada datos junto a BuildDesk.exe.\r\n"
-        "3. Desde la 0.4.2 BuildDesk se actualiza solo desde GitHub (Sistema > General > Actualizaciones).\r\n"
+        "3. Desde la 0.4.2 BuildDesk se actualiza solo desde GitHub (Sistema > General > Actualizaciones),\r\n"
+        "   siempre con su misma edición.\r\n"
         "   A mano: cierre la app y cambie solo los dos .exe; la carpeta datos se queda.\r\n"
         "   Si viene de una versión de antes de la 0.3.2 (cuando se llamaba Tablero de obras), copie los dos .exe\r\n"
         "   nuevos en la misma carpeta y borre tablero-app.exe y tablero.exe; la carpeta datos se queda igual.\r\n\r\n"
@@ -354,50 +424,37 @@ def main():
     )
     with zipfile.ZipFile(zip_ruta, "w", zipfile.ZIP_DEFLATED) as z:
         for p in PROGRAMAS:
-            z.write(salida_dir / p, p)
+            z.write(programas / p, p)
         z.writestr("LEAME.txt", nota)
     print(f"Listo: {zip_ruta} ({zip_ruta.stat().st_size // (1024 * 1024)} MB)")
 
     # 4b. 0.4.3 instalador: el instalador con el zip pegado al final (el mismo zip, ya revisado).
-    instalador = armar_instalador(salida_dir / INSTALADOR, zip_ruta, obra / INSTALADOR)
+    instalador = armar_instalador(programas / INSTALADOR, zip_ruta, lugar / inst_nombre)
     if revisar(instalador, textos, crudos):
-        sys.exit(f"{INSTALADOR} lleva rastros del PC. No se publica nada.")
+        sys.exit(f"{inst_nombre} lleva rastros del PC. No se publica nada.")
     print(f"Listo: {instalador} ({instalador.stat().st_size // (1024 * 1024)} MB), revisado")
 
-    # 5. Firmar y escribir latest.json (lo que leen las copias instaladas para actualizarse solas).
+    # 5. Firmar y escribir latest.json (lo que leen las copias instaladas para actualizarse solas). La versión firmada
+    # lleva la edición («X.Y.Z-a»): la firma de una edición no sirve para la otra.
     sha = sha256_de(zip_ruta)
-    mensaje = llave.mensaje(version, sha, notas)
+    mensaje = llave.mensaje(v, sha, notas)
     firma = llave.firmar(semilla, mensaje)
     if not llave.verificar(llave.publica_de(semilla), mensaje, firma):
         sys.exit("La firma no salió bien. No se publica nada.")
     ultima = {
-        "version": version,
+        "version": v,
         "notas": notas,
-        "zip": f"https://github.com/{GITHUB}/releases/download/{etiqueta}/{zip_ruta.name}",
+        "zip": f"https://github.com/{GITHUB}/releases/download/{etiqueta}/{zip_nombre}",
         "sha256": sha,
         "firma": base64.b64encode(firma).decode(),
     }
-    json_ruta = obra / "latest.json"
+    json_ruta = lugar / json_nombre
     json_ruta.write_text(json.dumps(ultima, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     # La misma revisión de rastros que los programas (las notas salen del repositorio, pero por si acaso).
     if revisar(json_ruta, textos, crudos):
-        sys.exit("latest.json lleva rastros del PC. No se publica nada.")
-    print(f"Firmado: {json_ruta} (sha256 {sha[:12]}…)")
-    # 0.4.3 instalador: primero cómo instalar (para personas nuevas), luego lo nuevo y el zip para quien lo quiera.
-    # 0.4.3 guía: «lo nuevo» son las notas largas con capturas (docs/versiones/<versión>.md) si las hay.
-    texto = cuerpo_de(version, notas)
-    if prueba:
-        origen = "la fila del 00-LEEME y docs/versiones" if notas_largas(version) else "la fila del 00-LEEME"
-        print(f"Página de la versión ({len(texto)} letras, de {origen}):\n{texto}")
-        print("Prueba: no se subió nada.")
-        return
-
-    # 6. Subir: primero el código, luego la versión con su instalador, su zip y su latest.json.
-    correr(["git", "push", "origin", "HEAD:main"], cwd=REPO)
-    correr(["gh", "release", "create", etiqueta, str(instalador), str(zip_ruta), str(json_ruta), "--title",
-            f"BuildDesk {version}", "--notes", texto, "--target", salida(["git", "rev-parse", "HEAD"], cwd=REPO)],
-           cwd=REPO)
-    print(f"Publicada {etiqueta}.")
+        sys.exit(f"{json_nombre} lleva rastros del PC. No se publica nada.")
+    print(f"Firmado: {json_ruta} (versión {v}, sha256 {sha[:12]}…)")
+    return [instalador, zip_ruta, json_ruta]
 
 
 if __name__ == "__main__":

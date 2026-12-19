@@ -9,6 +9,10 @@ publish.workspace = true
 name = "BuildDesk"
 path = "src/main.rs"
 
+# 0.4.5: la edición «-a» (la del cliente): oculta lo que no está construido (src/edicion.rs). Se escoge al armar.
+[features]
+edicion-a = []
+
 [build-dependencies]
 tauri-build.workspace = true
 

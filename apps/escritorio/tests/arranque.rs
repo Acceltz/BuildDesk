@@ -28,3 +28,29 @@ fn builddesk_solo_pide_dll_de_windows() {
         );
     }
 }
+
+/// 0.4.5: `BuildDesk.exe --version` y `--probar-arranque` (con el que la versión anterior prueba la nueva) contestan en
+/// seguida, sin ventana ni datos, con la versión y su edición: «BuildDesk 0.4.5» o, en la edición -a, «BuildDesk 0.4.5-a».
+#[test]
+fn builddesk_dice_su_version_y_su_edicion() {
+    let debe = format!(
+        "BuildDesk {}{}",
+        env!("CARGO_PKG_VERSION"),
+        if cfg!(feature = "edicion-a") { "-a" } else { "" }
+    );
+    let tmp = ::pruebas::carpeta();
+    for arg in ["--version", "--probar-arranque"] {
+        let salida = std::process::Command::new(env!("CARGO_BIN_EXE_BuildDesk"))
+            .arg(arg)
+            .env_remove("TABLERO_VERSION_PRUEBA")
+            .env("TABLERO_DATOS", tmp.path())
+            .output()
+            .unwrap();
+        assert!(salida.status.success(), "{arg}");
+        assert_eq!(String::from_utf8_lossy(&salida.stdout).trim(), debe, "{arg}");
+    }
+    assert!(
+        std::fs::read_dir(tmp.path()).unwrap().next().is_none(),
+        "no toca la carpeta de datos"
+    );
+}

@@ -23,7 +23,7 @@ async function verUsuarios() {
           : `<form class="form" id="us-poner">${nueva}<span></span><div class="row"><button class="btn primary">Poner la clave</button></div></form>`
       }
     </div>
-    <div class="card construccion"><h2>Usuarios y permisos: en construcción</h2><p class="muted">Lo demás de esta pestaña llega en una versión próxima.</p></div>
+    <div class="card construccion" data-solo-completa><h2>Usuarios y permisos: en construcción</h2><p class="muted">Lo demás de esta pestaña llega en una versión próxima.</p></div>
   </div>`;
   const valor = (id) => $(id)?.value || "";
   const hecho = (texto) => {

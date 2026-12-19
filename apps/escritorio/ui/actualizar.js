@@ -34,8 +34,12 @@ function puntosNotas(texto) {
     : `<p class="small">${esc(texto)}</p>`;
 }
 
-// La página de la versión en GitHub, con la guía con imágenes (solo con un número de versión de verdad).
-const paginaVersion = (v) => (/^\d+\.\d+\.\d+$/.test(v || "") ? `https://github.com/Acceltz/BuildDesk/releases/tag/v${v}` : "");
+// La página de la versión en GitHub, con la guía con imágenes (solo con un número de versión de verdad). 0.4.5: la
+// edición -a («0.4.5-a») está en la misma página que la completa (v0.4.5).
+const paginaVersion = (v) => {
+  const n = String(v || "").replace(/-a$/, "");
+  return /^\d+\.\d+\.\d+$/.test(n) ? `https://github.com/Acceltz/BuildDesk/releases/tag/v${n}` : "";
+};
 
 // Las notas de la versión, plegadas (vienen firmadas de GitHub; igual van escapadas).
 const notasVersion = (l) => (l.notas ? `<details class="mt"><summary class="small">Qué trae</summary>${puntosNotas(l.notas)}</details>` : "");

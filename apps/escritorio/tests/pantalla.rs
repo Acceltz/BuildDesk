@@ -716,3 +716,75 @@ fn el_historial_se_ve_plegado_y_el_ayudante_queda_quieto() {
     );
     assert!(js.contains("new ResizeObserver("));
 }
+
+/// 0.4.5: en la edición «-a» (la del cliente) lo que no está construido queda oculto, nunca borrado, con UNA regla
+/// general en marco.js (`vistaVisible`): ninguna vista «en construcción» (las siete secciones y toda pestaña que pinta
+/// `verEnConstruccion`, también las que se agreguen después) sale en el menú, las pestañas, las píldoras de Hoy ni la
+/// paleta, e `ir()` a una de ellas lleva a Hoy. Lo suelto que dice «en construcción» lleva `data-solo-completa`.
+#[test]
+fn la_edicion_a_no_muestra_nada_en_construccion() {
+    let marco = ui("marco.js");
+    let regla = cuerpo(&marco, "function vistaVisible(");
+    assert!(regla.contains("if (!edicionA()) return true;"));
+    assert!(regla.contains("fn !== verEnConstruccion") && regla.contains("construccion"));
+    assert!(cuerpo(&marco, "async function ir(").contains("if (!vistaVisible(vista)) vista = \"hoy\";"));
+    assert!(cuerpo(&marco, "function pintarPestanas(").contains("filter(([v]) => vistaVisible(v))"));
+    assert!(cuerpo(&marco, "function destinos(").contains("vistaVisible(d.vista)"));
+    assert!(marco.contains("<details class=\"nav-pronto\" id=\"nav-pronto\" data-solo-completa>"));
+    assert!(ui("hoy.js").contains("HOY_PILDORAS.filter(([v]) => vistaVisible(v))"));
+    assert!(ui("app.css").contains("html[data-edicion=\"a\"] [data-solo-completa]{display:none!important}"));
+    // Nadie pinta «en construcción» por su lado: solo como vista (que la regla esconde) o con data-solo-completa.
+    let mut malos = Vec::new();
+    for e in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui")).unwrap() {
+        let ruta = e.unwrap().path();
+        if ruta.extension().is_none_or(|x| x != "js") {
+            continue;
+        }
+        let archivo = ruta.file_name().unwrap().to_string_lossy().into_owned();
+        let mut texto = std::fs::read_to_string(&ruta).unwrap();
+        if archivo == "marco.js" {
+            let propia = cuerpo(&texto, "function verEnConstruccion(").to_string();
+            texto = texto.replace(&propia, "");
+        }
+        for l in texto.lines() {
+            let llama = l.contains("verEnConstruccion(") && !l.contains("function verEnConstruccion(");
+            let tarjeta = l.contains("class=\"") && l.contains(" construccion") && !l.contains("data-solo-completa");
+            if llama || tarjeta {
+                malos.push(format!("{archivo}: {}", l.trim()));
+            }
+        }
+    }
+    assert!(malos.is_empty(), "«en construcción» a la vista en la -a: {malos:#?}");
+}
+
+/// 0.4.5: el tema (Claro, Oscuro o Como Windows) se pone antes de pintar en las dos páginas, con una sola paleta oscura
+/// (sin `prefers-color-scheme` repetido en el CSS), y se cambia con el botón de arriba o en Sistema › General.
+#[test]
+fn el_tema_se_pone_antes_de_pintar_con_una_sola_paleta() {
+    for pagina in ["index.html", "clave.html"] {
+        let html = ui(pagina);
+        let tema = html
+            .find("<script src=\"tema.js\"></script>")
+            .unwrap_or_else(|| panic!("{pagina} no carga tema.js"));
+        assert!(tema < html.find("</head>").unwrap(), "{pagina}: tema.js va en el <head>");
+        assert!(tema < html.find("rel=\"stylesheet\"").unwrap(), "{pagina}: tema.js antes de los estilos");
+    }
+    assert!(ui("index.html").contains("id=\"tema-boton\""));
+    let css = ui("app.css");
+    assert_eq!(css.matches("html[data-tema=\"oscuro\"]{").count(), 1, "una sola paleta oscura");
+    for e in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui")).unwrap() {
+        let ruta = e.unwrap().path();
+        if ruta.extension().is_some_and(|x| x == "css") {
+            assert!(
+                !std::fs::read_to_string(&ruta).unwrap().contains("prefers-color-scheme"),
+                "{}: el oscuro va con html[data-tema=\"oscuro\"] (tema.js decide)",
+                ruta.display()
+            );
+        }
+    }
+    let tema = ui("tema.js");
+    assert!(tema.contains("matchMedia(\"(prefers-color-scheme: dark)\")"));
+    assert!(tema.contains("localStorage.setItem(TEMA_CLAVE"));
+    assert!(tema.contains("document.documentElement.dataset.edicion = \"a\""));
+    assert!(ui("sistema.js").contains("cardTema();"));
+}

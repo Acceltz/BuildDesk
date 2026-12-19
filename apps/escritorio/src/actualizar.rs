@@ -36,7 +36,8 @@ use tauri::Emitter;
 use crate::datos::{Datos, R};
 use crate::vida::anotar;
 
-/// De dónde se baja `latest.json` (la última versión publicada en GitHub). Las pruebas usan otra dirección.
+/// De dónde se baja `latest.json` (la última versión publicada en GitHub). Las pruebas usan otra dirección. 0.4.5: la
+/// edición -a lee `latest-a.json` de la misma página (`edicion::ultima_json`).
 pub const BASE: &str = "https://github.com/Acceltz/BuildDesk/releases/latest/download";
 /// La llave pública de las versiones (la escribe `tools/llave_actualizar.py`).
 const LLAVE: &str = include_str!("../llave-actualizar.pub");
@@ -67,7 +68,8 @@ pub struct Ultima {
 }
 
 /// Lo que se firma: la versión, el sha256 del zip y las notas (así nadie cambia las notas ni hace pasar un zip viejo
-/// por una versión nueva).
+/// por una versión nueva). 0.4.5: en la edición -a la versión lleva su «-a» («0.4.5-a»), así que su firma no sirve para
+/// la completa ni al revés; el mensaje de la completa no cambia (las 0.4.4 instaladas lo siguen aceptando).
 pub fn mensaje(version: &str, sha256: &str, notas: &str) -> String {
     format!(
         "BuildDesk\n{}\n{}\n{notas}",
@@ -95,9 +97,12 @@ pub enum Revisado {
     Descartada(String),
 }
 
-/// «0.4.2» (o «v0.4.2») como tres números, para comparar.
+/// «0.4.2» (o «v0.4.2») como tres números, para comparar. 0.4.5: la edición («0.4.5-a») no cuenta para comparar; de
+/// qué edición es lo dice `edicion::sufijo_de`.
 pub fn numero(v: &str) -> Option<(u64, u64, u64)> {
-    let mut p = v.trim().trim_start_matches('v').split('.');
+    let mut p = crate::edicion::sin_edicion(v)
+        .trim_start_matches('v')
+        .split('.');
     let n = (
         p.next()?.parse().ok()?,
         p.next()?.parse().ok()?,
@@ -230,7 +235,8 @@ pub fn cliente() -> R<reqwest::Client> {
 
 /// Revisa si hay una versión mayor que `instalada` en `base`; si la hay, la baja a `carpeta`, la revisa y saca sus
 /// programas. `Err` con el porqué en palabras (para el registro y Sistema). 0.4.3: `descartada` (la que no abrió bien
-/// en este PC) no se baja.
+/// en este PC) no se baja. 0.4.5: la edición de `instalada` dice qué se lee (`latest.json` o `latest-a.json`) y solo se
+/// acepta una versión de esa misma edición.
 pub async fn revisar(
     cliente: &reqwest::Client,
     base: &str,
@@ -239,7 +245,12 @@ pub async fn revisar(
     carpeta: &Path,
     descartada: Option<&str>,
 ) -> R<Revisado> {
-    let url = format!("{}/latest.json", base.trim_end_matches('/'));
+    let edicion = crate::edicion::sufijo_de(instalada);
+    let url = format!(
+        "{}/{}",
+        base.trim_end_matches('/'),
+        crate::edicion::ultima_json(edicion)
+    );
     if !direccion_permitida(&url) {
         return Err("la dirección de las versiones no es la de GitHub".into());
     }
@@ -279,6 +290,13 @@ pub async fn revisar(
     let (Some(nueva), Some(actual)) = (numero(&u.version), numero(instalada)) else {
         return Err(format!("número de versión raro: «{}»", u.version));
     };
+    // 0.4.5: nunca la de la otra edición (la versión va firmada: no se le puede quitar ni poner el «-a»).
+    if crate::edicion::sufijo_de(&u.version) != edicion {
+        return Err(format!(
+            "la versión {} es de la otra edición de BuildDesk: se descarta",
+            u.version
+        ));
+    }
     if nueva <= actual {
         return Ok(Revisado::AlDia(u.version));
     }
