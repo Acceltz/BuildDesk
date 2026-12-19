@@ -69,11 +69,11 @@ async function verDirectorio() {
       let vistos = 0;
       document.querySelectorAll("#d-cuerpo tr[data-buscar]").forEach((tr) => {
         const si = !q || tr.dataset.buscar.includes(q);
-        tr.hidden = !si;
+        tr.style.display = si ? "" : "none";
         vistos += si;
       });
       const nada = $("d-nada");
-      if (nada) nada.hidden = vistos > 0;
+      if (nada) nada.style.display = vistos ? "none" : "";
     };
     buscar.addEventListener("input", filtrar);
     filtrar();
@@ -103,7 +103,7 @@ function pintarPersonasDir(v) {
   caja.innerHTML = `<div class="card sinpad">
       <table><thead><tr><th>Persona</th><th>Empresa</th><th>Contratos y rol</th><th>Correos y números</th></tr></thead>
       <tbody>${orden.map(fila).join("")}</tbody></table>
-      <div class="empty" id="d-nada" hidden>Nadie coincide con lo que busca.</div>
+      <div class="empty" id="d-nada" style="display:none">Nadie coincide con lo que busca.</div>
     </div>`;
   caja.querySelectorAll("tr[data-persona]").forEach((tr) => {
     tr.addEventListener("click", () => abrirFichaPersona({ id: tr.dataset.persona }));
@@ -128,7 +128,7 @@ function pintarEmpresasDir(v) {
           <td class="small">${x.contratos ? esc(x.contratos) : `<span class="faint">—</span>`}</td><td>${x.personas}</td></tr>`
         )
         .join("")}</tbody></table>
-      <div class="empty" id="d-nada" hidden>Ninguna empresa coincide con lo que busca.</div>
+      <div class="empty" id="d-nada" style="display:none">Ninguna empresa coincide con lo que busca.</div>
     </div>`;
   caja.querySelectorAll("tr[data-empresa]").forEach((tr) => {
     tr.addEventListener("click", () => abrirEmpresa(tr.dataset.empresa));
@@ -301,7 +301,8 @@ async function abrirFichaPersona(quien) {
 // «Listo… y se ordenaron 3 correos y 1 chat suyos que esperaban su contrato».
 function ordenadoEnPalabras(r, base) {
   const partes = [r.correos ? `${r.correos} correo${r.correos === 1 ? "" : "s"}` : "", r.chats ? `${r.chats} chat${r.chats === 1 ? "" : "s"}` : ""].filter(Boolean);
-  return partes.length ? `${base} ${partes.join(" y ")} que esperaban su contrato ya quedaron en él.` : base;
+  const uno = (r.correos || 0) + (r.chats || 0) === 1;
+  return partes.length ? `${base} ${partes.join(" y ")} que ${uno ? "esperaba su contrato ya quedó" : "esperaban su contrato ya quedaron"} en él.` : base;
 }
 
 // Alguien nuevo desde el directorio: con un correo o número (queda su ficha) o al menos un contrato.
