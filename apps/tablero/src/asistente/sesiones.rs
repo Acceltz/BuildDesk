@@ -118,7 +118,8 @@ pub fn leer(ruta: &Path, desde: &str) -> Vec<Dicho> {
             Some("assistant") => "claude",
             _ => continue,
         };
-        if v["isSidechain"] == true || v["isMeta"] == true {
+        // 0.4.4 historial: el resumen que escribe Claude Code al resumir la conversación no lo dijo el usuario.
+        if v["isSidechain"] == true || v["isMeta"] == true || v["isCompactSummary"] == true {
             continue;
         }
         let Some(cuando) = fecha(&v["timestamp"]) else {

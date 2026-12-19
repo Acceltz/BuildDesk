@@ -67,7 +67,7 @@ pub async fn claude_preguntar(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn claude_otra(e: Pedido<'_>, ambito: String) -> R<()> {
+pub async fn claude_otra(e: Pedido<'_>, ambito: String) -> R<usize> {
     datos::claude::otra(e.datos()?, &ambito).await
 }
 

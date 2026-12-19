@@ -156,6 +156,10 @@
   let ultimaActividad = 0;
   let mirando = "";
   const indice = {};
+  // 0.4.4 historial (pedido del usuario: «no quiero que cambie de consejo o se actualice cada que cambio de pestaña»):
+  // el consejo que se ve es de `deConsejo` y queda igual al cambiar de pestaña y al volver a Sistema; solo «Otro
+  // consejo» lo cambia (por uno de la pestaña que se ve). Saluda una sola vez, la primera vez que aparece.
+  let deConsejo = null;
   const relojes = new Set();
 
   const despues = (ms, fn) => {
@@ -207,6 +211,7 @@
       </div>
       <div class="ay-mascota" aria-hidden="true" title="Otro consejo">${DIBUJO}</div>`;
     document.querySelector("main").appendChild(caja);
+    vigilarVista(); // 0.4.4 historial
     caja.querySelector(".ay-otro").addEventListener("click", otroConsejo);
     caja.querySelector(".ay-mascota").addEventListener("click", otroConsejo);
     caja.addEventListener("mousemove", mirar);
@@ -240,6 +245,7 @@
   }
 
   function pintarGlobo() {
+    deConsejo = clave;
     const lista = CONSEJOS[clave] || [];
     caja.querySelector(".ay-consejo").textContent = lista[indice[clave] % lista.length] || "";
     const ahora = AHORA[clave]?.(estado.inicio) || "";
@@ -340,7 +346,9 @@
       pararRelojes();
       caja.classList.remove("contento", "parpadea", "flota");
     }
-    const arriba = debe && `${$("vista").offsetTop + 16}px`; // a la altura de la primera tarjeta
+    // A la altura de la primera tarjeta. 0.4.4 historial: también cuando algo aparece encima de la vista después de
+    // pintarla (la franja «Hay una versión nueva» llega sola, más tarde): lo avisa `seguirLaVista`.
+    const arriba = debe && `${$("vista").offsetTop + 16}px`;
     if (arriba && caja.style.top !== arriba) caja.style.top = arriba;
     caja.classList.toggle("vivo", debe && !dormido);
   }
@@ -355,12 +363,17 @@
     }
     armar();
     const conPartes = PESTANAS_SISTEMA.find(([v]) => v === estado.vista)?.[2];
-    const nueva = conPartes ? estado.conf : estado.vista;
-    if (nueva !== clave) {
-      clave = nueva;
-      saludar();
-    }
+    clave = conPartes ? estado.conf : estado.vista;
+    if (!deConsejo) saludar(); // la primera vez; después el consejo se queda (0.4.4 historial)
     ajustar();
+  };
+  // 0.4.4 historial: la vista cambia de alto cuando algo aparece o se va encima de ella (la franja de la versión
+  // nueva, la miga): el ayudante se vuelve a poner a la altura de la primera tarjeta y no tapa nada.
+  let seguirLaVista = null;
+  const vigilarVista = () => {
+    if (seguirLaVista || !window.ResizeObserver || !$("vista")) return;
+    seguirLaVista = new ResizeObserver(() => clave && ajustar());
+    seguirLaVista.observe($("vista"));
   };
   ancho.addEventListener("change", ajustar);
   document.addEventListener("ventana-cambio", ajustar); // marco.js: minimizada, oculta o de vuelta

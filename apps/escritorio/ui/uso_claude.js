@@ -81,7 +81,72 @@ setTimeout(pintarPieClaude, 3000);
 
 // ---------------------------------------------------------------- el panel de Sistema › Costos y plazos
 
-const usoVista = { cuenta: "", periodo: "semana" };
+const usoVista = { cuenta: "", periodo: "semana", mes: "" };
+
+// 0.4.4 historial: «2026-11» → «noviembre de 2026».
+const mesLargo = (m) => {
+  const [a, n] = String(m).split("-").map(Number);
+  return a && n ? new Date(a, n - 1, 1).toLocaleDateString("es-CO", { month: "long", year: "numeric" }) : String(m);
+};
+
+// 0.4.4 historial (pedido del usuario: «me gustaria ver hacia atras lo que me he gastado»): todo lo guardado, mes por
+// mes; al tocar un mes, sus días y quién gastó en él. Lo guardado no se borra aunque Claude Code borre sus archivos.
+function barrasDeDias(dias) {
+  const maximo = Math.max(1, ...dias.map((d) => d.total));
+  return dias
+    .map((d) => {
+      const alto = d.total ? Math.max(2, Math.round((d.total / maximo) * 100)) : 0;
+      return `<div class="uso-barra" title="${esc(diaLargo(d.fecha))}: ${milesES(d.total)} tokens${d.total ? ` (≈ ${dolares(d.usd)})` : ""}"><i style="height:${alto}%"></i></div>`;
+    })
+    .join("");
+}
+function filasUso(lista, nombre) {
+  return lista.length
+    ? lista.map((g) => `<tr><td>${esc(nombre(g))}</td><td class="num">${milesES(g.total)}</td><td class="num">${esc(equivale(g)) || "—"}</td></tr>`).join("")
+    : `<tr><td colspan="3" class="faint">Nada en este periodo.</td></tr>`;
+}
+function pintarHistorialUso(u) {
+  const caja = $("uso-historial");
+  if (!caja) return;
+  if (!u.meses.length) {
+    caja.innerHTML = `<p class="small faint">Todavía no hay nada guardado.</p>`;
+    return;
+  }
+  if (!u.meses.some((m) => m.mes === usoVista.mes)) usoVista.mes = "";
+  const filas = u.meses
+    .map((m) => `<tr class="uso-mes${m.mes === usoVista.mes ? " sel" : ""}" data-mes="${esc(m.mes)}" tabindex="0" title="Ver los días de ${esc(mesLargo(m.mes))}"><td>${esc(mesLargo(m.mes))}</td><td class="num">${milesES(m.total)}</td><td class="num">${esc(equivale(m)) || "—"}</td></tr>`)
+    .join("");
+  caja.innerHTML = `
+    <div class="dtw"><table class="uso-tabla"><thead><tr><th>Mes</th><th class="num">Tokens</th><th class="num">Equivaldría a</th></tr></thead><tbody>${filas}</tbody></table></div>
+    <div id="uso-mes"></div>`;
+  caja.querySelectorAll(".uso-mes").forEach((tr) => {
+    const abrir = () => {
+      usoVista.mes = usoVista.mes === tr.dataset.mes ? "" : tr.dataset.mes;
+      pintarHistorialUso(u);
+    };
+    tr.addEventListener("click", abrir);
+    tr.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), abrir()));
+  });
+  if (usoVista.mes) pintarMesUso(usoVista.mes);
+}
+async function pintarMesUso(mes) {
+  const caja = $("uso-mes");
+  caja.innerHTML = `<p class="small faint mt">Contando ${esc(mesLargo(mes))}…</p>`;
+  let m;
+  try {
+    m = await pedir("uso_claude_mes", { cuenta: usoVista.cuenta || null, mes });
+  } catch (e) {
+    caja.innerHTML = `<div class="error">${esc(e)}</div>`;
+    return;
+  }
+  if (usoVista.mes !== mes || !$("uso-mes")) return; // escogió otro mes mientras contaba
+  caja.innerHTML = `
+    <h3 class="mt">${esc(mesLargo(mes))}, día por día</h3>
+    <div class="uso-barras" role="img" aria-label="Tokens por día de ${esc(mesLargo(mes))}">${barrasDeDias(m.dias)}</div>
+    <div class="uso-ejes small faint"><span>${esc(diaLargo(m.dias[0].fecha))}</span><span>${esc(diaLargo(m.dias[m.dias.length - 1].fecha))}</span></div>
+    <h3 class="mt">Quién gastó en ${esc(mesLargo(mes))}</h3>
+    <div class="dtw"><table class="uso-tabla"><thead><tr><th>Quién</th><th class="num">Tokens</th><th class="num">Equivaldría a</th></tr></thead><tbody>${filasUso(m.quien, nombreQuien)}</tbody></table></div>`;
+}
 
 async function verUsoClaude() {
   $("vista").innerHTML = `<div class="card uso"><h2>Uso de tokens de Claude</h2><p class="muted">Contando…</p></div>`;
@@ -99,13 +164,7 @@ async function verUsoClaude() {
     .concat(u.cuentas.map((c) => `<option value="${esc(c.id)}" ${c.id === u.cuenta ? "selected" : ""}>${esc(c.nombre)}${c.id === u.actual ? " (la de ahora)" : ""}</option>`))
     .join("");
   const tarjeta = (titulo, p) => `<div class="uso-dato"><div class="small faint">${titulo}</div><b>${tokensCorto(p.suma.total)}</b><span class="small">tokens</span><div class="small">${esc(equivale(p.suma)) || "&nbsp;"}</div></div>`;
-  const maximo = Math.max(1, ...u.dias.map((d) => d.total));
-  const barras = u.dias
-    .map((d) => {
-      const alto = d.total ? Math.max(2, Math.round((d.total / maximo) * 100)) : 0;
-      return `<div class="uso-barra" title="${esc(diaLargo(d.fecha))}: ${milesES(d.total)} tokens${d.total ? ` (≈ ${dolares(d.usd)})` : ""}"><i style="height:${alto}%"></i></div>`;
-    })
-    .join("");
+  const barras = barrasDeDias(u.dias);
   const limite = pie?.porcentaje != null && (!u.cuenta || u.cuenta === u.actual)
     ? `<p class="small">Límite semanal del plan (${esc(pie.nombre)}): <b>${decimalES(pie.porcentaje, 1)} % usado</b>${pie.renueva ? esc(cerrarFrase(`; se renueva el ${cuandoLargo(pie.renueva)}`)) : "."} ${esc(cerrarFrase(`Lo dijo Claude Code el ${cuandoLargo(pie.visto)}`))}</p>`
     : "";
@@ -124,7 +183,12 @@ async function verUsoClaude() {
       <div id="uso-tablas"></div>
     </div>
     <div class="card uso mt">
-      <p class="small">Cuenta todo lo de Claude Code en esta cuenta de Windows: lo que pide BuildDesk y lo que usted usa en la terminal. Solo guarda números (fecha, modelo y tokens), nunca lo que se habló. Claude Desktop (el chat) no se puede contar, y lo de la otra cuenta de Windows solo se ve cuando BuildDesk se abre allá.</p>
+      <h2 style="margin:0">Todo el historial</h2>
+      <p class="small faint">Mes por mes, desde lo más viejo que tenía Claude Code. Toque un mes para ver sus días y quién gastó.</p>
+      <div id="uso-historial"></div>
+    </div>
+    <div class="card uso mt">
+      <p class="small">Cuenta todo lo de Claude Code en esta cuenta de Windows: lo que pide BuildDesk y lo que usted usa en la terminal. Solo guarda números (fecha, modelo y tokens), nunca lo que se habló, y no los borra: Claude Code borra sus archivos viejos, pero aquí lo gastado se sigue viendo. Claude Desktop (el chat) no se puede contar, y lo de la otra cuenta de Windows solo se ve cuando BuildDesk se abre allá.</p>
       <p class="small">«Equivaldría a» es lo que costaría con el precio público de cada modelo (precios del ${esc(diaLargo(u.precios_fecha, true))}). <b>Su suscripción no le cobra esa cantidad:</b> es solo para darse una idea del tamaño.</p>
     </div>`;
   $("uso-cuenta").addEventListener("change", (e) => {
@@ -134,10 +198,7 @@ async function verUsoClaude() {
   $("uso-otra").addEventListener("click", verUsoClaude);
   const pintarTablas = () => {
     const p = u[usoVista.periodo];
-    const filas = (lista, nombre) =>
-      lista.length
-        ? lista.map((g) => `<tr><td>${esc(nombre(g))}</td><td class="num">${milesES(g.total)}</td><td class="num">${esc(equivale(g)) || "—"}</td></tr>`).join("")
-        : `<tr><td colspan="3" class="faint">Nada en este periodo.</td></tr>`;
+    const filas = filasUso;
     $("uso-tablas").innerHTML = `
       <div class="dtw"><table class="uso-tabla"><thead><tr><th>Quién</th><th class="num">Tokens</th><th class="num">Equivaldría a</th></tr></thead><tbody>${filas(p.quien, nombreQuien)}</tbody></table></div>
       <h3 class="mt">Por modelo</h3>
@@ -148,6 +209,7 @@ async function verUsoClaude() {
     pintarTablas();
   });
   pintarTablas();
+  pintarHistorialUso(u);
   // Lo que falta por leer sale en la próxima vuelta (una sola, y solo si se sigue mirando).
   if (u.falta) setTimeout(() => estado.vista === "sis-costos" && !ventanaOculta() && verUsoClaude(), 8000);
 }

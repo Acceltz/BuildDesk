@@ -410,7 +410,8 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 44,
+            ultima,
+            47, // 0.4.4 historial: el número es provisional (se renumeran al juntar)
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
              0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato, \
@@ -419,7 +420,8 @@ mod pruebas {
              0040 las acciones que el orquestador le pide al usuario, 0041 la clave para abrir, \
              0042 «reabrir sin pedir la clave» atado al BuildDesk que se reabre, \
              0043 qué Claude está conectado y el uso de tokens, \
-             0044 la limpieza (Personal en las vistas, «Bajar» pedido a mano, columnas sin uso)"
+             0044 la limpieza (Personal en las vistas, «Bajar» pedido a mano, columnas sin uso), \
+             0047 el historial de las conversaciones con Claude y el uso de tokens sin borrar"
         );
         // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
         let (archivos, silenciado): (Option<String>, bool) =
@@ -949,6 +951,68 @@ mod pruebas {
             )
             .await
         );
+    }
+
+    /// 0.4.4 historial: la 0047 sobre una base hasta la 0044. Cada .jsonl ya leído se vuelve a leer desde el
+    /// principio (lo guardado se queda), los mensajes quedan en el tema abierto y el historial solo acepta «cerrar» o
+    /// «compactar».
+    #[tokio::test]
+    async fn la_0047_relee_el_uso_y_guarda_el_historial_de_claude() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(44, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO claude_uso_archivos (organizacion_id, ruta, leido, tamano, modificado) VALUES (?1, 'a.jsonl', 500, 500, 'x')",
+            "INSERT INTO claude_uso (id, organizacion_id, fecha, modelo, entrada, tipo)
+             VALUES ('m', ?1, '2026-01-01T10:00:00Z', 'claude-opus-5-5', 3, 'terminal')",
+            "INSERT INTO claude_conversaciones (id, organizacion_id, chat_id, tipo, creada) VALUES ('c', ?1, '', 'principal', 'x')",
+            "INSERT INTO claude_mensajes (id, organizacion_id, conversacion_id, rol, texto, fecha)
+             VALUES ('m1', ?1, 'c', 'usuario', 'hola', 'x')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let leido: i64 = sqlx::query_scalar("SELECT leido FROM claude_uso_archivos")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(leido, 0);
+        let uso: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM claude_uso")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(uso, 1, "lo guardado se queda");
+        let h: Option<String> = sqlx::query_scalar("SELECT historial_id FROM claude_mensajes")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(h, None);
+        let historial = |motivo: &'static str| {
+            let (pool, o) = (pool.clone(), o.clone());
+            async move {
+                sqlx::query(
+                    "INSERT INTO claude_historial (id, organizacion_id, conversacion_id, motivo, archivo, desde, hasta, creado)
+                     VALUES (?2, ?1, 'c', ?2, 'claude-historial/principal/x.md', 'x', 'x', 'x')",
+                )
+                .bind(&o)
+                .bind(motivo)
+                .execute(&pool)
+                .await
+                .is_ok()
+            }
+        };
+        assert!(historial("cerrar").await);
+        assert!(historial("compactar").await);
+        assert!(!historial("borrar").await);
     }
 
     /// Versión 3.8, segunda revisión (n.º 565): la 0039 sobre una base hasta la 0038. Anotar que un teléfono que ya

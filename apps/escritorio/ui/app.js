@@ -951,9 +951,8 @@ async function pintarClaude(c) {
   }
   if (charla.pestana === "regla") return pintarRegla(c, p, cab, enganchar);
 
-  const burbujas = charla.mensajes
-    .map((m) => `<div class="cl-msg ${m.yo ? "yo" : m.error ? "mal" : ""}">${m.yo ? esc(m.texto) : textoClaude(m.texto)}</div>`)
-    .join("");
+  // 0.4.4 historial: lo que pasó al Historial, plegado (claude_historial.js).
+  const burbujas = plegarHistorial(charla.mensajes, (m) => `<div class="cl-msg ${m.yo ? "yo" : m.error ? "mal" : ""}">${m.yo ? esc(m.texto) : textoClaude(m.texto)}</div>`);
   // Versión 3.4: fijo arriba, fuera de lo que se desplaza.
   const escribia = document.activeElement?.id === "cl-texto";
   p.innerHTML = cab + `<div class="cl-leyendo small">Claude está leyendo: <b>${esc(c.nombre || c.canal_id.split("@")[0])}</b></div><div class="cl-cuerpo" id="cl-conv">
@@ -970,7 +969,7 @@ async function pintarClaude(c) {
       <textarea id="cl-texto" rows="2" placeholder="${charla.pensando ? "Escriba otra pregunta: queda en cola y sale sola" : "Pregúntele a Claude (Enter envía, Mayús+Enter salto de línea)"}">${esc(charla.escrito || "")}</textarea>
       <button class="btn primary" id="cl-enviar" title="${charla.pensando ? "Poner en cola" : "Preguntar"}">${ico("enviar")}</button>
     </div>
-    ${charla.mensajes.length && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cl-nueva" title="Es un solo Claude para todos los chats: empieza de cero en todos (esta queda en «Guardadas», en la sección Claude)">Archivar y empezar otra</button></div>` : ""}`;
+    ${hayTemaAbierto(charla.mensajes) && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cl-nueva" title="Lo hablado pasa al Historial y queda plegado aquí (es el mismo Claude de todos sus chats); Claude lo lee solo si usted se lo pide">Cerrar tema</button></div>` : ""}`;
   enganchar();
   engancharNota(c, charla);
   engancharCola(p, charla, () => pintarClaude(c));
@@ -988,7 +987,7 @@ async function pintarClaude(c) {
     }
   });
   p.querySelectorAll("[data-idea]").forEach((b) => b.addEventListener("click", () => preguntar(ideas[b.dataset.idea][1])));
-  if ($("cl-nueva")) conConfirmacion($("cl-nueva"), "Sí, empezar de cero: es el mismo Claude de todos los chats y de la sección Claude (lo de ahora queda guardado)", () => nuevaCharla(c, charla));
+  if ($("cl-nueva")) conConfirmacion($("cl-nueva"), "Sí, cerrar el tema (es el mismo Claude de todos los chats y de la sección Claude; lo hablado queda completo en el Historial)", () => nuevaCharla(c, charla));
   if (!charla.pensando) caja.focus({ preventScroll: true });
   volverACaja(caja, escribia);
   pintarBorradores(c);

@@ -16,7 +16,7 @@
 //!   abre allá.
 
 use super::precios::{self, Tokens};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, SecondsFormat, TimeZone, Utc};
 use nucleo::base::SqlitePool;
 use serde::{Deserialize, Serialize};
@@ -32,8 +32,6 @@ use std::time::SystemTime;
 pub const TOPE_PASADA: u64 = 256 * 1024 * 1024;
 /// Una línea de un .jsonl más larga que esto no se lee (se salta).
 const LINEA_MAXIMA: u64 = 32 * 1024 * 1024;
-/// Cuántos días de uso se guardan.
-const DIAS_GUARDADOS: i64 = 100;
 /// Cada cuánto se mira si hay algo nuevo (solo se lee si algo cambió).
 pub const CADA: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
@@ -426,22 +424,9 @@ fn leer_trozo(ruta: &Path, desde: u64, hasta: u64) -> std::io::Result<Vec<u8>> {
     Ok(v)
 }
 
-/// Lo más viejo que se cuenta: el primero del mes o hace 8 días, lo que sea antes (el panel muestra hoy, 7 días, el
-/// mes y 30 días de barras; lo de antes ya está en la base).
-pub fn corte(ahora: DateTime<Local>) -> DateTime<Utc> {
-    let mes = Local
-        .from_local_datetime(
-            &NaiveDate::from_ymd_opt(ahora.year(), ahora.month(), 1)
-                .unwrap_or_default()
-                .and_hms_opt(0, 0, 0)
-                .unwrap_or_default(),
-        )
-        .earliest()
-        .map(|d| d.with_timezone(&Utc))
-        .unwrap_or_else(Utc::now);
-    let semana = (ahora - Duration::days(31)).with_timezone(&Utc);
-    mes.min(semana)
-}
+/// 0.4.4 historial: se cuenta todo lo que Claude Code tenga en el PC, sin corte (pedido del usuario: «me gustaria
+/// ver hacia atras lo que me he gastado»). Antes solo desde el primero del mes o hace 31 días.
+const SIN_CORTE: DateTime<Utc> = DateTime::<Utc>::MIN_UTC;
 
 async fn guardar_filas(
     pool: &SqlitePool,
@@ -521,9 +506,9 @@ pub async fn pasar(
     .map(|l| (l.ruta.clone(), l))
     .collect();
     let projects = dir.join("projects");
-    let corte = corte(Local::now());
-    let c = tokio::task::spawn_blocking(move || leer_cambios(&projects, &conocidos, corte, tope))
-        .await?;
+    let c =
+        tokio::task::spawn_blocking(move || leer_cambios(&projects, &conocidos, SIN_CORTE, tope))
+            .await?;
     guardar_filas(pool, org, &c.filas, cuenta_de_ahora).await?;
     let mut tx = pool.begin().await?;
     for a in &c.archivos {
@@ -542,13 +527,8 @@ pub async fn pasar(
         .execute(&mut *tx)
         .await?;
     }
-    if !c.archivos.is_empty() {
-        sqlx::query("DELETE FROM claude_uso WHERE organizacion_id = ? AND fecha < ?")
-            .bind(org)
-            .bind(hora(Utc::now() - Duration::days(DIAS_GUARDADOS)))
-            .execute(&mut *tx)
-            .await?;
-    }
+    // 0.4.4 historial: lo guardado no se borra nunca (antes, a los 100 días): Claude Code borra sus .jsonl viejos
+    // (a los 30 días, de fábrica), pero aquí queda.
     tx.commit().await?;
     *ULTIMA_PASADA.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
     Ok(Pasada {
@@ -671,7 +651,26 @@ pub struct Panel {
     pub mes: Periodo,
     /// Los últimos 30 días, del más viejo al de hoy.
     pub dias: Vec<Dia>,
+    /// 0.4.4 historial: todo lo guardado, mes por mes, del más nuevo al más viejo.
+    pub meses: Vec<Mes>,
     pub precios_fecha: &'static str,
+}
+
+/// 0.4.4 historial: lo de un mes de todo el historial («2026-11»).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Mes {
+    pub mes: String,
+    #[serde(flatten)]
+    pub suma: Suma,
+}
+
+/// 0.4.4 historial: un mes escogido: sus días (todos, del 1 al último, o hasta hoy si es el de ahora) y quién gastó.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct DetalleMes {
+    pub mes: String,
+    pub dias: Vec<Dia>,
+    #[serde(flatten)]
+    pub periodo: Periodo,
 }
 
 /// Lo de un periodo mientras se suma: el total, por quién (tipo y carpeta) y por modelo.
@@ -697,75 +696,77 @@ struct Agrupado {
     lectura: i64,
 }
 
-/// El panel de una cuenta de Claude (`None`: todas), con `hoy` como el día de hoy del PC.
-pub async fn panel(
+impl Agrupado {
+    fn tokens(&self) -> Tokens {
+        Tokens {
+            entrada: self.entrada,
+            salida: self.salida,
+            escritura: self.escritura,
+            escritura_1h: self.escritura_1h,
+            lectura: self.lectura,
+        }
+    }
+}
+
+/// El comienzo de un día del PC, en UTC como en la base.
+fn inicio_utc(dia: NaiveDate) -> String {
+    Local
+        .from_local_datetime(&dia.and_hms_opt(0, 0, 0).unwrap_or_default())
+        .earliest()
+        .map(|d| hora(d.with_timezone(&Utc)))
+        .unwrap_or_default()
+}
+
+/// Lo guardado de una cuenta (`None`: todas) desde el día `desde` (`None`: desde siempre) y antes del día `hasta`,
+/// sumado por día del PC, quién y modelo.
+async fn agrupado(
     pool: &SqlitePool,
     org: &str,
     cuenta: Option<&str>,
-    hoy: NaiveDate,
-) -> Result<Panel> {
-    let desde = hoy - Duration::days(30);
-    let primero = NaiveDate::from_ymd_opt(hoy.year(), hoy.month(), 1).unwrap_or(hoy);
-    let desde = desde.min(primero);
-    let desde_utc = Local
-        .from_local_datetime(&desde.and_hms_opt(0, 0, 0).unwrap_or_default())
-        .earliest()
-        .map(|d| hora(d.with_timezone(&Utc)))
-        .unwrap_or_default();
-    let filas: Vec<Agrupado> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    desde: Option<NaiveDate>,
+    hasta: Option<NaiveDate>,
+) -> Result<Vec<Agrupado>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT date(fecha, 'localtime') AS dia, tipo,
                 CASE WHEN tipo = 'terminal' THEN carpeta ELSE '' END AS carpeta, modelo,
                 (modelo LIKE 'claude-haiku-5-5%' AND entrada + cache_escritura + cache_lectura > {lim}) AS grande,
                 SUM(entrada) AS entrada, SUM(salida) AS salida, SUM(cache_escritura) AS escritura,
                 SUM(cache_escritura_1h) AS escritura_1h, SUM(cache_lectura) AS lectura
-         FROM claude_uso WHERE organizacion_id = ?1 AND fecha >= ?2 AND (?3 IS NULL OR cuenta = ?3)
+         FROM claude_uso WHERE organizacion_id = ?1 AND (?2 IS NULL OR fecha >= ?2) AND (?3 IS NULL OR fecha < ?3)
+           AND (?4 IS NULL OR cuenta = ?4)
          GROUP BY dia, tipo, 3, modelo, grande",
         lim = precios::HAIKU_55_LIMITE
     )))
     .bind(org)
-    .bind(desde_utc)
+    .bind(desde.map(inicio_utc))
+    .bind(hasta.map(inicio_utc))
     .bind(cuenta)
     .fetch_all(pool)
-    .await?;
-    let (hoy_t, semana_t, mes_t) = (
-        hoy.to_string(),
-        (hoy - Duration::days(6)).to_string(),
-        primero.to_string(),
-    );
-    let mut periodos: [Sumas; 3] = Default::default();
-    let mut dias: BTreeMap<String, Suma> = BTreeMap::new();
-    for f in &filas {
-        let t = Tokens {
-            entrada: f.entrada,
-            salida: f.salida,
-            escritura: f.escritura,
-            escritura_1h: f.escritura_1h,
-            lectura: f.lectura,
-        };
-        dias.entry(f.dia.clone())
-            .or_default()
-            .sumar(&f.modelo, f.grande, &t);
-        for (i, desde) in [&hoy_t, &semana_t, &mes_t].into_iter().enumerate() {
-            if f.dia.as_str() < desde.as_str() || f.dia.as_str() > hoy_t.as_str() {
-                continue;
-            }
-            let (suma, quien, modelos) = &mut periodos[i];
-            suma.sumar(&f.modelo, f.grande, &t);
-            quien
-                .entry((f.tipo.clone(), f.carpeta.clone()))
-                .or_default()
-                .sumar(&f.modelo, f.grande, &t);
-            modelos
-                .entry(precios::base(&f.modelo).to_string())
-                .or_default()
-                .sumar(&f.modelo, f.grande, &t);
-        }
-    }
+    .await?)
+}
+
+/// Suma una fila en un periodo: el total, por quién y por modelo.
+fn sumar_en(p: &mut Sumas, f: &Agrupado) {
+    let t = f.tokens();
+    let (suma, quien, modelos) = p;
+    suma.sumar(&f.modelo, f.grande, &t);
+    quien
+        .entry((f.tipo.clone(), f.carpeta.clone()))
+        .or_default()
+        .sumar(&f.modelo, f.grande, &t);
+    modelos
+        .entry(precios::base(&f.modelo).to_string())
+        .or_default()
+        .sumar(&f.modelo, f.grande, &t);
+}
+
+/// Un periodo ya sumado, con quién y modelos del que más gastó al que menos.
+fn periodo((suma, quien, modelos): Sumas) -> Periodo {
     let ordenar = |mut v: Vec<Grupo>| {
         v.sort_by(|a, b| b.suma.total.cmp(&a.suma.total).then(a.clave.cmp(&b.clave)));
         v
     };
-    let [hoy_p, semana_p, mes_p] = periodos.map(|(suma, quien, modelos)| Periodo {
+    Periodo {
         suma,
         quien: ordenar(
             quien
@@ -787,11 +788,16 @@ pub async fn panel(
                 })
                 .collect(),
         ),
-    });
-    let dias = (0..30)
-        .rev()
-        .map(|n| {
-            let fecha = (hoy - Duration::days(n)).to_string();
+    }
+}
+
+/// Los días de `dias` (sumados) de `desde` a `hasta` (los dos incluidos), con cero los que no tienen nada.
+fn barras(dias: &BTreeMap<String, Suma>, desde: NaiveDate, hasta: NaiveDate) -> Vec<Dia> {
+    desde
+        .iter_days()
+        .take_while(|d| *d <= hasta)
+        .map(|d| {
+            let fecha = d.to_string();
             let s = dias.get(&fecha).cloned().unwrap_or_default();
             Dia {
                 fecha,
@@ -799,13 +805,91 @@ pub async fn panel(
                 usd: s.usd,
             }
         })
-        .collect();
+        .collect()
+}
+
+/// El panel de una cuenta de Claude (`None`: todas), con `hoy` como el día de hoy del PC.
+pub async fn panel(
+    pool: &SqlitePool,
+    org: &str,
+    cuenta: Option<&str>,
+    hoy: NaiveDate,
+) -> Result<Panel> {
+    let primero = NaiveDate::from_ymd_opt(hoy.year(), hoy.month(), 1).unwrap_or(hoy);
+    let (hoy_t, semana_t, mes_t) = (
+        hoy.to_string(),
+        (hoy - Duration::days(6)).to_string(),
+        primero.to_string(),
+    );
+    let desde_barras = hoy - Duration::days(29);
+    let barras_t = desde_barras.to_string();
+    let mut periodos: [Sumas; 3] = Default::default();
+    let mut dias: BTreeMap<String, Suma> = BTreeMap::new();
+    let mut meses: BTreeMap<String, Suma> = BTreeMap::new();
+    // 0.4.4 historial: todo lo guardado (para los meses); lo de los últimos días sale de las mismas filas.
+    for f in &agrupado(pool, org, cuenta, None, None).await? {
+        let t = f.tokens();
+        meses
+            .entry(f.dia.get(..7).unwrap_or_default().to_string())
+            .or_default()
+            .sumar(&f.modelo, f.grande, &t);
+        if f.dia < barras_t && f.dia < mes_t {
+            continue;
+        }
+        dias.entry(f.dia.clone())
+            .or_default()
+            .sumar(&f.modelo, f.grande, &t);
+        for (i, desde) in [&hoy_t, &semana_t, &mes_t].into_iter().enumerate() {
+            if f.dia.as_str() < desde.as_str() || f.dia.as_str() > hoy_t.as_str() {
+                continue;
+            }
+            sumar_en(&mut periodos[i], f);
+        }
+    }
+    let [hoy_p, semana_p, mes_p] = periodos.map(periodo);
     Ok(Panel {
         hoy: hoy_p,
         semana: semana_p,
         mes: mes_p,
-        dias,
+        dias: barras(&dias, desde_barras, hoy),
+        meses: meses
+            .into_iter()
+            .rev()
+            .map(|(mes, suma)| Mes { mes, suma })
+            .collect(),
         precios_fecha: precios::FECHA,
+    })
+}
+
+/// 0.4.4 historial: un mes de todo el historial (`mes` = «AAAA-MM») de una cuenta (`None`: todas): sus días y quién
+/// gastó. El mes de ahora llega hasta `hoy`.
+pub async fn mes(
+    pool: &SqlitePool,
+    org: &str,
+    cuenta: Option<&str>,
+    mes: &str,
+    hoy: NaiveDate,
+) -> Result<DetalleMes> {
+    let primero = NaiveDate::parse_from_str(&format!("{}-01", mes.trim()), "%Y-%m-%d")
+        .ok()
+        .filter(|d| d.year() >= 2000)
+        .context("Ese mes no se entiende (va como 2026-11).")?;
+    let siguiente = primero
+        .checked_add_months(chrono::Months::new(1))
+        .context("Ese mes no se entiende.")?;
+    let ultimo = (siguiente - Duration::days(1)).min(hoy.max(primero));
+    let mut total: Sumas = Default::default();
+    let mut dias: BTreeMap<String, Suma> = BTreeMap::new();
+    for f in &agrupado(pool, org, cuenta, Some(primero), Some(siguiente)).await? {
+        dias.entry(f.dia.clone())
+            .or_default()
+            .sumar(&f.modelo, f.grande, &f.tokens());
+        sumar_en(&mut total, f);
+    }
+    Ok(DetalleMes {
+        mes: primero.format("%Y-%m").to_string(),
+        dias: barras(&dias, primero, ultimo),
+        periodo: periodo(total),
     })
 }
 
@@ -952,8 +1036,8 @@ mod pruebas {
         );
     }
 
-    /// Solo números, cada mensaje una vez, solo lo nuevo de cada archivo (también los subagentes) y lo de antes del
-    /// corte no cuenta. El texto de la conversación no llega a la base.
+    /// Solo números, cada mensaje una vez, solo lo nuevo de cada archivo (también los subagentes) y, desde la 0.4.4,
+    /// también lo más viejo (sin corte). El texto de la conversación no llega a la base.
     #[tokio::test]
     async fn lee_solo_lo_nuevo_y_cuenta_cada_mensaje_una_vez() {
         let (tmp, _, pool, config) = base(|_| {}).await;
@@ -992,7 +1076,7 @@ mod pruebas {
         let p = pasar(&pool, org, &dir, Some("cuenta-de-ahora"), TOPE_PASADA)
             .await
             .unwrap();
-        assert_eq!(p.mensajes, 3, "{p:?}");
+        assert_eq!(p.mensajes, 4, "{p:?}");
         assert!(!p.falta);
         let filas: Vec<(String, i64, String, String, Option<String>)> =
             sqlx::query_as("SELECT id, salida, tipo, carpeta, cuenta FROM claude_uso ORDER BY id")
@@ -1002,6 +1086,13 @@ mod pruebas {
         assert_eq!(
             filas,
             [
+                (
+                    "m0:r0".into(),
+                    5,
+                    "terminal".into(),
+                    "Obra".into(),
+                    Some("cuenta-del-archivo".into())
+                ),
                 (
                     "m1:r1".into(),
                     50,
@@ -1051,7 +1142,94 @@ mod pruebas {
             .fetch_one(&pool)
             .await
             .unwrap();
+        assert_eq!(n, 4);
+    }
+
+    /// 0.4.4 historial: lo guardado no se pierde aunque Claude Code borre sus .jsonl viejos (a los 30 días, de
+    /// fábrica): el resumen por mes de todo el historial, los días de un mes escogido y quién gastó en él.
+    #[tokio::test]
+    async fn lo_guardado_se_sigue_viendo_aunque_claude_code_borre_sus_archivos() {
+        let (tmp, _, pool, config) = base(|_| {}).await;
+        let org = config.organizacion.id.as_str();
+        let dir = tmp.path().join("casa").join(".claude");
+        let proyecto = dir.join("projects").join("D--Proyectos-Obra");
+        std::fs::create_dir_all(&proyecto).unwrap();
+        let hoy = Local::now().date_naive();
+        let hace = hoy - Duration::days(200);
+        let a_las_doce = |d: NaiveDate| {
+            hora(
+                Local
+                    .from_local_datetime(&d.and_hms_opt(12, 0, 0).unwrap())
+                    .earliest()
+                    .unwrap()
+                    .with_timezone(&Utc),
+            )
+        };
+        let viejo = proyecto.join("vieja.jsonl");
+        std::fs::write(
+            &viejo,
+            [
+                linea_asistente("v1", "r1", r"D:\Proyectos\Obra", &a_las_doce(hace), 40),
+                linea_asistente(
+                    "v2",
+                    "r2",
+                    r"D:\x\datos\claude-fijas\principal",
+                    &a_las_doce(hace),
+                    60,
+                ),
+            ]
+            .join("\n")
+                + "\n",
+        )
+        .unwrap();
+        std::fs::write(
+            proyecto.join("nueva.jsonl"),
+            linea_asistente("n1", "r3", r"D:\Proyectos\Obra", &a_las_doce(hoy), 7) + "\n",
+        )
+        .unwrap();
+        pasar(&pool, org, &dir, None, TOPE_PASADA).await.unwrap();
+        // Claude Code borra el archivo viejo; la próxima pasada no borra nada de la base.
+        std::fs::remove_file(&viejo).unwrap();
+        pasar(&pool, org, &dir, None, TOPE_PASADA).await.unwrap();
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM claude_uso")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(n, 3);
+        let p = panel(&pool, org, None, hoy).await.unwrap();
+        let mes_viejo = hace.format("%Y-%m").to_string();
+        let meses: Vec<(&str, i64)> = p
+            .meses
+            .iter()
+            .map(|m| (m.mes.as_str(), m.suma.salida))
+            .collect();
+        assert_eq!(
+            meses,
+            [
+                (hoy.format("%Y-%m").to_string().as_str(), 7),
+                (mes_viejo.as_str(), 100)
+            ],
+            "del más nuevo al más viejo"
+        );
+        let m = mes(&pool, org, None, &mes_viejo, hoy).await.unwrap();
+        assert_eq!(m.periodo.suma.salida, 100);
+        assert_eq!(
+            m.dias.iter().map(|d| d.total).sum::<i64>(),
+            m.periodo.suma.total
+        );
+        assert_eq!(m.dias[0].fecha, format!("{mes_viejo}-01"));
+        assert!(
+            m.dias
+                .iter()
+                .any(|d| d.fecha == hace.to_string() && d.total > 0)
+        );
+        let quien: Vec<&str> = m.periodo.quien.iter().map(|g| g.clave.as_str()).collect();
+        assert_eq!(quien, ["orquestador", "terminal"]);
+        // El mes de ahora llega hasta hoy.
+        let ahora = mes(&pool, org, None, &hoy.format("%Y-%m").to_string(), hoy)
+            .await
+            .unwrap();
+        assert_eq!(ahora.dias.last().unwrap().fecha, hoy.to_string());
     }
 
     /// Lo de `claude -p` sin sesión, el límite semanal del evento y el aviso de cupo llegan a la base y al pie.

@@ -16,3 +16,7 @@
 .cc-cuenta.principal input{font-weight:700}
 .cc-resalta{outline:3px solid var(--accent);outline-offset:2px;transition:outline-color .6s}
 #est-claude{cursor:pointer}
+/* 0.4.4 historial: «Todo el historial», mes por mes */
+.uso-mes{cursor:pointer}
+.uso-mes.sel td{background:var(--sel)}
+.uso-mes.sel td:first-child{font-weight:700}

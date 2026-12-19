@@ -355,8 +355,7 @@ pub async fn abrir_con(d: &Datos, clave: &str, dir: Option<&Path>) -> R<Abierta>
                         rol: x.rol.to_string(),
                         texto: x.texto,
                         fecha: x.fecha,
-                        chat_id: None,
-                        chat: None,
+                        ..Default::default()
                     })
                     .collect();
             }
@@ -384,7 +383,10 @@ pub async fn archivar(d: &Datos, clave: &str, archivar: bool) -> R<String> {
             {
                 return Err("Claude está contestando: espere a que termine.".into());
             }
-            fijas::nueva(pool, org, &ambito).await.map_err(texto)?;
+            // 0.4.4 historial: archivar la principal o la de una etiqueta es «Cerrar tema».
+            fijas::cerrar_tema(pool, d.carpeta.raiz(), org, &ambito)
+                .await
+                .map_err(texto)?;
             Ok(clave.to_string())
         }
         ("conv", false) => fijas::reabrir(pool, org, id).await.map_err(texto),
@@ -886,13 +888,19 @@ mod pruebas {
         );
         let x = abrir_con(&d, "principal", None).await.unwrap();
         assert_eq!(x.mensajes[0].texto, "Del chat");
+        // 0.4.4 historial: archivar la principal es «Cerrar tema»: lo hablado queda plegado, en el Historial.
         archivar(&d, "principal", true).await.unwrap();
+        let x = abrir_con(&d, "principal", None).await.unwrap().mensajes;
+        assert!(!x.is_empty() && x.iter().all(|m| m.historial.is_some()));
         assert!(
-            abrir_con(&d, "principal", None)
-                .await
+            d.carpeta
+                .raiz()
+                .join("claude-historial")
+                .join("principal")
+                .read_dir()
                 .unwrap()
-                .mensajes
-                .is_empty()
+                .count()
+                == 1
         );
         assert!(archivar(&d, "vigilante:x", true).await.is_err());
         let a = agentes::desplegar(&d.pool, &d.config, "x", None, &["prov".into()])

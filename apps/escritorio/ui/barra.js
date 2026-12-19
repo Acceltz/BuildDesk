@@ -84,7 +84,7 @@ async function pintarBarraOrquestador(caja) {
     <div class="cl-leyendo small">Mirando: <b>${esc(mira.titulo || mira.seccion)}</b>${mira.correo_id ? " · el correo abierto" : ""}</div>
     <div class="cl-cuerpo" id="bc-conv">
       ${charla.mensajes.length ? "" : '<div class="cl-intro small muted">Pídale a Claude lo que necesite de esta sección o de cualquier persona o proyecto. Si algo no está claro, le pregunta; si hace falta, despliega un agente. <b>No envía nada</b>.</div>'}
-      ${charla.mensajes.slice(-40).map(burbuja).join("")}
+      ${plegarHistorial(charla.mensajes.slice(-40), burbuja)}
       ${charla.pensando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span class="cl-paso">${esc(charla.paso || "Claude está leyendo…")}</span></div>` : ""}
       ${colaHtml(charla)}
       <div id="bc-acciones"></div>

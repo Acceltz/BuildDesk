@@ -135,9 +135,10 @@ pub async fn preguntar_con(
     .map_err(texto)
 }
 
-/// «Archivar y empezar otra»: la abierta queda guardada (en «Guardadas» de la sección Claude).
-pub async fn otra(d: &Datos, a: &str) -> R<()> {
-    fijas::nueva(&d.pool, d.org(), &ambito(a)?)
+/// 0.4.4 historial: «Cerrar tema» (antes «Archivar y empezar otra»): lo hablado pasa al Historial y queda plegado en
+/// la misma conversación; la próxima pregunta empieza una sesión nueva. Devuelve cuántos mensajes pasaron.
+pub async fn otra(d: &Datos, a: &str) -> R<usize> {
+    fijas::cerrar_tema(&d.pool, d.carpeta.raiz(), d.org(), &ambito(a)?)
         .await
         .map_err(texto)
 }

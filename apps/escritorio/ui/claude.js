@@ -14,7 +14,8 @@ async function cargarCharla(c, charla) {
     if (!opciones.includes(charla.ambito)) charla.ambito = opciones[0];
     // Versión 3.4: solo lo que se preguntó desde este chat (y lo que Claude contestó a eso); todo, en la sección Claude.
     const mensajes = await pedir("claude_mensajes", { ambito: charla.ambito, chat_id: c.id });
-    charla.mensajes = mensajes.map((m) => ({ yo: m.rol === "usuario", error: m.rol === "error", texto: m.texto }));
+    // 0.4.4 historial: con lo del Historial (se ve plegado).
+    charla.mensajes = mensajes.map((m) => ({ yo: m.rol === "usuario", error: m.rol === "error", texto: m.texto, historial: m.historial, historial_fecha: m.historial_fecha, historial_motivo: m.historial_motivo }));
     charla.nota = p.nota;
     charla.propuestasNota = p.propuestas_nota;
     estado.whatsapp.alertas = { ...(estado.whatsapp.alertas || {}), [c.id]: p.alertas };
@@ -25,10 +26,13 @@ async function cargarCharla(c, charla) {
   pintarClaude(c);
 }
 
+// 0.4.4 historial: «Cerrar tema» (antes «Archivar y empezar» otra conversación): lo hablado pasa al Historial y queda plegado.
 async function nuevaCharla(c, charla) {
   try {
     await pedir("claude_otra", { ambito: charla.ambito || "principal" });
-    Object.assign(charla, { mensajes: [], escrito: "" });
+    charla.escrito = "";
+    Object.values(estado.whatsapp.charlas || {}).forEach((x) => (x.cargada = false));
+    return cargarCharla(c, charla);
   } catch (e) {
     fallo(e);
   }
@@ -190,7 +194,7 @@ async function cardProgramaClaude(c) {
 // ------------------------------------------------------------------ sección Claude (paso 4.5i)
 // Versión 3.7: la vista del orquestador. A un lado la lista de conversaciones con su estado (orquestador.js); al
 // centro la que se escoge. La del orquestador (el Claude principal) y las de cada etiqueta, aquí: cuántas consultas
-// van hoy, «Archivar y empezar otra» (la guarda, no la borra) y «Abrir en terminal».
+// van hoy, «Cerrar tema» (lo pasa al Historial, no lo borra; 0.4.4) y «Abrir en terminal».
 
 const fija = () => (estado.claudeFija ||= { sel: "principal", charlas: {} });
 
@@ -395,7 +399,7 @@ function pintarFija() {
     <div class="cl-cuerpo" id="cf-conv">
       ${principal ? '<div id="cf-pendientes"></div>' : ""}
       ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">${principal ? "El orquestador ve todo lo de trabajo (correos y chats de trabajo, nunca lo Personal). Puede decirle muchas cosas de distintas personas o proyectos: si algo no está claro le pregunta, y cuando entiende despliega un agente por persona, chat o tarea y le cuenta a quién le asignó qué." : queVe(s, ambito) + "."} <b>No envía nada</b>: lo que proponga lo revisa usted.</div>`}
-      ${charla.mensajes.map(burbuja).join("")}
+      ${plegarHistorial(charla.mensajes, burbuja)}
       ${charla.pensando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span class="cl-paso">${esc(charla.paso || "Claude está leyendo…")}</span></div>` : ""}
       ${colaHtml(charla)}
       ${principal ? '<div id="cf-acciones"></div>' : ""}
@@ -407,7 +411,7 @@ function pintarFija() {
       <textarea id="cf-texto" rows="2" placeholder="${charla.pensando ? "Escriba otra pregunta: queda en cola y sale sola" : "Pregúntele a Claude (Enter envía, Mayús+Enter salto de línea)"}">${esc(charla.escrito || "")}</textarea>
       <button class="btn primary" id="cf-enviar" title="${charla.pensando ? "Poner en cola" : "Preguntar"}">${ico("enviar")}</button>
     </div>
-    ${charla.mensajes.length && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cf-otra">Archivar y empezar otra</button> <span>(empieza de cero ${principal ? "el orquestador, también en la barra lateral y en el panel de cada chat" : "este Claude, también en el panel de sus chats"}; esta queda en «Guardadas»)</span></div>` : ""}`;
+    ${hayTemaAbierto(charla.mensajes) && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cf-otra">Cerrar tema</button> <span>(lo hablado pasa al Historial y queda plegado aquí; Claude lo lee solo si usted se lo pide)</span></div>` : ""}`;
   engancharCola(p, charla, pintarFija);
   if (principal) pintarAcciones($("cf-acciones"), (t) => preguntarFija("principal", t));
   const conv = $("cf-conv");
@@ -423,11 +427,11 @@ function pintarFija() {
     }
   });
   if ($("cf-otra"))
-    conConfirmacion($("cf-otra"), "Sí, archivar y empezar de cero (en todos los chats; lo de ahora queda guardado)", async () => {
+    conConfirmacion($("cf-otra"), "Sí, cerrar el tema (lo hablado queda completo en el Historial; nada se borra)", async () => {
       try {
         await pedir("claude_otra", { ambito });
-        charla.mensajes = [];
-        // Los paneles de los chats se vuelven a leer (quedan vacíos).
+        // 0.4.4 historial: lo de ahora queda plegado (se vuelve a leer); los paneles de los chats también.
+        charla.cargadaBarra = false;
         Object.values(estado.whatsapp.charlas || {}).forEach((x) => (x.cargada = false));
       } catch (e) {
         fallo(e);
