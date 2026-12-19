@@ -62,32 +62,31 @@ pub fn herramientas() -> Vec<Value> {
         herramienta(
             "archivos_del_chat",
             "Los archivos de un chat (fotos, PDF, Word, Excel, audios…): id, quién lo mandó, fecha, nombre, tipo, si \
-             está en el PC y, si ya se leyó, su resumen guardado (úselo en vez de leerlo otra vez). Los audios pasados \
-             a texto traen lo que dicen. Sin «desde», los del último día con mensajes de ese chat.",
+             está en el PC y, si ya se leyó, su resumen guardado (úselo en vez de leerlo otra vez). Sin «desde», los \
+             del último día con mensajes de ese chat. Para adjuntos de correos, leer_correo da sus nombres.",
             json!({
                 "chat_id": texto("El id que da la herramienta chats o buscar."),
-                "desde": texto("Opcional: fecha ISO, por ejemplo 2026-12-01: los archivos desde ese día."),
+                "desde": texto("Fecha AAAA-MM-DD (UTC): los archivos desde ese día."),
             }),
             &["chat_id"],
         ),
         herramienta(
             "leer_archivo",
-            "Lee un archivo de un chat (id de archivos_del_chat). Por defecto SOLO las primeras páginas (3 páginas, o \
-             las primeras filas de cada hoja de un Excel); dice cuántas tiene en total y cómo pedir más. Fotos y PDF \
-             escaneados llegan como imágenes. Después de leerlo, guarde un resumen corto con anotar_archivo. Más \
-             páginas solo si el usuario lo pide.",
+            "Lee un archivo de un chat (id de archivos_del_chat): por defecto SOLO las 3 primeras páginas (o las \
+             primeras filas de cada hoja de un Excel) y dice cuántas tiene y cómo pedir más; más solo si el usuario lo \
+             pide. Fotos y PDF escaneados llegan como imágenes. Si no está en el PC, lo pide y dice cuándo volver.",
             json!({
                 "id": texto("El id del archivo."),
-                "desde_pagina": numero("Opcional: desde qué página (1 es la primera)."),
-                "paginas": numero("Opcional: cuántas páginas (3 si no se dice, hasta 10)."),
+                "desde_pagina": numero("Desde qué página (1 es la primera)."),
+                "paginas": numero("Cuántas páginas (3 si no se dice, hasta 10)."),
             }),
             &["id"],
         ),
         herramienta(
             "anotar_archivo",
-            "Guarda un resumen corto de un archivo ya leído (hasta 1.000 letras): de qué es, quién lo manda, fechas, \
-             valores y lo importante para el usuario. Así no hay que leerlo otra vez: lo verán todas las \
-             conversaciones de Claude que pueden ver ese chat. Si ya tenía uno, lo reemplaza.",
+            "Después de leer un archivo, guarda su resumen corto (hasta 1.000 letras): de qué es, quién lo manda, \
+             fechas, valores y lo importante. Así no hay que leerlo otra vez (lo ven las conversaciones de Claude que \
+             ven ese chat). Reemplaza el anterior.",
             json!({
                 "id": texto("El id del archivo."),
                 "resumen": texto("El resumen, en español sencillo."),
@@ -146,7 +145,9 @@ async fn archivos_del_chat(ctx: &Contexto, args: &Value) -> Result<String> {
     .fetch_optional(pool)
     .await?;
     let Some(ultimo) = ultimo else {
-        bail!("no hay un chat de trabajo con ese id");
+        bail!(
+            "no hay un chat de trabajo con ese id: búsquelo con chats (por su nombre) o con buscar"
+        );
     };
     let (desde, pedido) = match (cadena(args, "desde"), &ultimo) {
         (Some(d), _) => (d.to_string(), true),
@@ -225,7 +226,7 @@ async fn archivos_del_chat(ctx: &Contexto, args: &Value) -> Result<String> {
             }
         ));
     }
-    Ok(serde_json::to_string_pretty(&json!({
+    Ok(serde_json::to_string(&json!({
         "chat_id": chat,
         "desde": desde,
         "archivos": lista,

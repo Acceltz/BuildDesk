@@ -38,16 +38,17 @@ pub fn herramientas() -> Vec<Value> {
     let texto = |d: &str| json!({"type": "string", "description": d});
     vec![herramienta(
         "enviar",
-        "Envía un WhatsApp o un correo que el usuario te pidió. Si el pedido es suyo (copiado tal cual) y la persona \
-         es conocida, sale después de 30 segundos «Por salir»; si no, le queda una tarjeta para que diga si se envía. \
-         Pasa por la cola de envío y el interruptor del usuario.",
+        "Envía un WhatsApp, un correo o una nota de voz (como_audio) cuando el usuario le PIDE escribirle a alguien. \
+         Si el pedido está tal cual en su mensaje y la persona es conocida, sale tras 30 s «Por salir» (puede \
+         cancelarlo); si no, le queda una tarjeta para que decida. Pasa por la cola y el interruptor del envío. Un \
+         borrador para que el usuario solo revise: proponer (respuesta).",
         json!({
             "canal": {"type": "string", "enum": ["whatsapp", "correo"], "description": "Por dónde."},
-            "a": texto("WhatsApp: el id del chat (herramienta chats), su nombre o el número con indicativo (573…). Correo: la dirección."),
+            "a": texto("WhatsApp: id del chat (herramienta chats), su nombre exacto o el número con indicativo (57…). Correo: la dirección."),
             "texto": texto("El mensaje, tal cual sale."),
             "asunto": texto("Para un correo: el asunto."),
-            "pedido": texto("Las palabras del usuario con que te pidió enviarlo, copiadas tal cual de su mensaje."),
-            "como_audio": {"type": "boolean", "description": "Si el usuario pidió un audio o nota de voz: «texto» sale dicho con la voz de Claude, como nota de voz de WhatsApp (solo a un chat que ya existe)."},
+            "pedido": texto("Las palabras con que el usuario lo pidió, copiadas tal cual de su mensaje."),
+            "como_audio": {"type": "boolean", "description": "true si pidió un audio o nota de voz: «texto» sale dicho con la voz de Claude (solo WhatsApp, a un chat que ya existe)."},
         }),
         &["canal", "a", "texto", "pedido"],
     )]
@@ -181,6 +182,14 @@ pub async fn llamar(ctx: &Contexto, args: &Value) -> Result<String> {
         bail!("el mensaje es muy largo (más de {LARGO_MAXIMO} letras)");
     }
     let a = cadena(args, "a").context("falta «a»: a quién")?;
+    // 0.4.4 conector (n.º 976): un Claude mandó `"como_audio": "texto"` y habría salido como mensaje escrito.
+    let como_audio = match args.get("como_audio") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => {
+            bail!("«como_audio» va true (nota de voz) o false (mensaje escrito), sin comillas")
+        }
+    };
     let config = Config::cargar(&ctx.carpeta.config())?;
     if !config.envio_actual().prendido {
         bail!(
@@ -198,7 +207,7 @@ pub async fn llamar(ctx: &Contexto, args: &Value) -> Result<String> {
         bail!("falta el asunto del correo");
     }
     let pidio = lo_pidio(ctx, cadena(args, "pedido").unwrap_or_default()).await?;
-    if args["como_audio"].as_bool() == Some(true) {
+    if como_audio {
         return audio(ctx, &m, pidio && conocido).await;
     }
     if pidio && conocido {

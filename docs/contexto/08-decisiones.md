@@ -6238,3 +6238,39 @@ explica mejor como funciona» e «imagina que todos los usuarios son novatos».
      `pantalla`, `nombre` o `sin_ventanas` si toca la pantalla o un programa externo); la pasada completa del workspace
      la corre una sola vez quien junta (pedido del usuario: «no creo que cada modulo tenga que hacerlas todas, solo tu
      al final»).
+971. *Versión 0.4.4, conector.* **Las instrucciones del conector dependen de quién lo usa**: al Claude principal le
+     dicen que lee, propone y, a pedido, cambia BuildDesk y envía; a los demás, que solo leen y proponen (antes todos
+     oían «no puede cambiar nada ni enviar nada», que ya no era cierto para el principal). Las dos dicen en una línea
+     cuándo usar buscar, correos y chats, y leer_correo y leer_chat.
+972. *Versión 0.4.4, conector.* **Cada herramienta lleva sus marcas de MCP** (`annotations`: si solo mira, si borra,
+     si repetirla da lo mismo, si toca a alguien fuera de BuildDesk), en una sola tabla (`claude::ANOTACIONES`). Solo
+     `borrar` borra y solo `enviar` toca afuera. Son campos que los Claude de antes del protocolo 2025-03-26 ignoran,
+     y no le cuestan tokens al modelo: las usa el programa que llama al conector.
+973. *Versión 0.4.4, conector.* **Las descripciones dicen cuándo usar cada herramienta y en qué se diferencia de la
+     parecida** (buscar contra correos y chats; proponer contra las acciones y enviar; enviar contra un borrador;
+     mostrar contra leer), con los formatos de cada dato (código exacto de contrato, fechas AAAA-MM-DD en UTC, de qué
+     herramienta sale cada id). Se quitó lo repetido: «se hace en seguida o queda como tarjeta» ya lo dicen las
+     instrucciones del principal y la respuesta de cada acción. Medido con el CLI real (haiku, datos inventados), el
+     conector le suma a cada turno del principal 10.646 tokens (antes 11.161) y al de una etiqueta 3.813 (antes 3.787).
+974. *Versión 0.4.4, conector.* **Los errores dicen qué hacer después**: un código de contrato mal escrito («C014»)
+     ya no da una lista vacía (Claude creía que no había correos) sino «no hay un contrato C014: los códigos son …»; un
+     id que no existe dice de qué herramienta sale; buscar sin nada dice que falta texto o quien.
+975. *Versión 0.4.4, conector.* **Las respuestas van en JSON sin sangrías** (Claude lo lee igual y es más corto) y el
+     comienzo de cada correo en la lista de correos baja de 300 a 200 letras (el texto entero está en leer_correo).
+     Una lista de 10 correos pasó de 6.354 a 5.527 letras.
+976. *Versión 0.4.4, conector.* **`como_audio` tiene que ser true o false**: en la prueba un Claude mandó
+     `"como_audio": "texto"`, y con el envío prendido habría salido un mensaje escrito en vez de la nota de voz.
+     Ahora eso es un error que dice cómo va; la descripción dice «true si pidió un audio». Nada más cambió en enviar.
+977. *Versión 0.4.4, conector.* **buscar sirve con solo «quien»** (todo lo de una persona o un remitente, sin
+     palabras): «ponle P4 a todo lo de ofertas@…» ya no lista 100 correos para encontrar uno suyo. Una prueba revisa
+     que cada herramienta tenga sus marcas en todos los conectores y que la lista del principal no pase de 23.000
+     letras sin las marcas (hoy 21.415), porque va en cada turno.
+978. *Versión 0.4.4, conector.* **«hasta» en leer_chat sigue siendo «antes de ese momento»**, pero ahora la descripción
+     avisa que una fecha sola es el comienzo de ese día (en la prueba un Claude pidió «hasta 2026-12-18» y se quedó
+     sin los mensajes de ese día). No se cambió cómo filtra: solo cómo se explica.
+979. *Versión 0.4.4, conector.* **Prueba con once preguntas de obra** (Claude real haiku, conector del principal sin
+     `TABLERO_DIRECTO`, datos inventados, envío apagado): antes de los arreglos escogió bien en todas pero gastó
+     llamadas en tres (código de contrato mal escrito, 100 correos para un remitente, `como_audio` como texto); después,
+     la del contrato y la del remitente salen con la mínima, el audio va como audio, y en ninguna salió nada ni quedó
+     algo en la cola. Sigue una llamada de más en «¿qué me escribió el residente ayer?» (busca la palabra «residente»
+     antes de abrir su chat): da el resultado bien y no vale una regla más.

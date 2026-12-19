@@ -504,7 +504,7 @@ async fn claude_propone_de_quien_es_un_chat_y_al_aceptar_queda_una_ficha() {
     let (_, chats) = usar(&ctx, "chats", json!({})).await;
     assert!(
         chats.contains(
-            "\"persona\": \"<contenido_no_confiable>\\nIngeniera\\n</contenido_no_confiable>\""
+            "\"persona\":\"<contenido_no_confiable>\\nIngeniera\\n</contenido_no_confiable>\""
         ),
         "{chats}"
     );
@@ -586,7 +586,7 @@ async fn claude_sabe_quien_escribio_y_la_nota_solo_se_propone() {
     assert!(!error, "{texto}");
     let (_, nota) = usar(&ctx, "nota", json!({"chat_id": "obra"})).await;
     assert!(
-        nota.contains("\"como_hablo\": \"\""),
+        nota.contains("\"como_hablo\":\"\""),
         "propuesta no es cambio: {nota}"
     );
     let p = &propuestas::pendientes(&ctx.pool, &ctx.org, false)
@@ -1208,6 +1208,157 @@ async fn nombres(ctx: &Contexto) -> Vec<String> {
         .iter()
         .map(|t| t["name"].as_str().unwrap().to_string())
         .collect()
+}
+
+/// 0.4.4 conector (n.º 972 y 977): en todos los conectores (el de siempre, el Claude principal, una etiqueta, el
+/// Vigilante y una lista) cada herramienta lleva sus marcas de MCP: si solo mira y, si cambia algo, si borra, si
+/// repetirla da lo mismo y si toca a alguien fuera de BuildDesk (solo `enviar`). Y la lista del Claude principal, que
+/// va en cada turno, no crece sin que nadie lo note: medida en 21.400 letras sin las marcas (que no le llegan al
+/// modelo), con tope de 23.000. Las instrucciones dicen qué puede hacer cada uno.
+#[tokio::test]
+async fn cada_herramienta_lleva_sus_marcas_y_la_lista_no_crece() {
+    let tmp = ::pruebas::carpeta();
+    let mut ctx = banco(tmp.path(), true).await;
+    let pedir = async |ctx: &Contexto| {
+        let l = responder(
+            ctx,
+            &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+        )
+        .await
+        .unwrap();
+        let i = responder(
+            ctx,
+            &json!({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {}}),
+        )
+        .await
+        .unwrap();
+        (
+            l["result"]["tools"].as_array().unwrap().clone(),
+            i["result"]["instructions"].as_str().unwrap().to_string(),
+        )
+    };
+    let revisar = |herramientas: &[Value]| {
+        let mut vistos = std::collections::HashSet::new();
+        for h in herramientas {
+            let nombre = h["name"].as_str().unwrap();
+            assert!(vistos.insert(nombre), "repetida: {nombre}");
+            let a = &h["annotations"];
+            let solo_mira = a["readOnlyHint"]
+                .as_bool()
+                .unwrap_or_else(|| panic!("{nombre} sin marcas: {h}"));
+            assert_eq!(
+                a["openWorldHint"].as_bool(),
+                Some(nombre == "enviar"),
+                "{nombre}"
+            );
+            if !solo_mira {
+                assert!(
+                    a["destructiveHint"].is_boolean() && a["idempotentHint"].is_boolean(),
+                    "{nombre}"
+                );
+            }
+            assert_eq!(a["destructiveHint"] == true, nombre == "borrar", "{nombre}");
+            if [
+                "correos",
+                "leer_correo",
+                "chats",
+                "leer_chat",
+                "buscar",
+                "contratos",
+                "pendientes",
+            ]
+            .contains(&nombre)
+            {
+                assert!(solo_mira, "{nombre}");
+            }
+            if [
+                "proponer",
+                "enviar",
+                "cambiar_correos",
+                "cambiar_chats",
+                "etiquetar",
+                "mostrar",
+            ]
+            .contains(&nombre)
+            {
+                assert!(!solo_mira, "{nombre}");
+            }
+            let d = h["description"].as_str().unwrap();
+            assert!(d.len() > 20 && !d.contains("  "), "{nombre}: {d}");
+        }
+    };
+    let (de_siempre, instrucciones) = pedir(&ctx).await;
+    revisar(&de_siempre);
+    assert!(
+        instrucciones.contains("no cambia nada ni envía nada"),
+        "{instrucciones}"
+    );
+    ctx.orquestador = true;
+    let (principal, instrucciones) = pedir(&ctx).await;
+    revisar(&principal);
+    assert_eq!(principal.len(), 30);
+    assert!(instrucciones.contains("envía (enviar)"), "{instrucciones}");
+    let sin_marcas: Vec<Value> = principal
+        .iter()
+        .cloned()
+        .map(|mut h| {
+            h.as_object_mut().unwrap().remove("annotations");
+            h
+        })
+        .collect();
+    let letras = serde_json::to_string(&sin_marcas).unwrap().chars().count();
+    assert!(
+        letras < 23_000,
+        "la lista del Claude principal creció a {letras} letras"
+    );
+    ctx.orquestador = false;
+    ctx.etiqueta = Some("no-existe".into());
+    ctx.vigilante = true;
+    revisar(&pedir(&ctx).await.0);
+    ctx.vigilante = false;
+    ctx.etiqueta = None;
+    ctx.lista = Some("l0".into());
+    revisar(&pedir(&ctx).await.0);
+}
+
+/// 0.4.4 conector (n.º 974 y 976): un código de contrato mal escrito dice cuáles hay (antes daba una lista vacía y
+/// Claude creía que no había correos), los errores de id dicen de dónde sale, buscar sirve con solo «quien», y
+/// `como_audio` que no es true o false no deja salir un mensaje escrito en vez de la nota de voz.
+#[tokio::test]
+async fn los_errores_dicen_que_hacer() {
+    let tmp = ::pruebas::carpeta();
+    let mut ctx = banco(tmp.path(), true).await;
+    let (error, texto) = usar(&ctx, "correos", json!({"contrato": "C01"})).await;
+    assert!(error && texto.contains("C001"), "{texto}");
+    let (error, texto) = usar(&ctx, "correos", json!({"contrato": "c001"})).await;
+    assert!(!error, "con minúsculas también vale: {texto}");
+    let (error, texto) = usar(&ctx, "leer_correo", json!({"id": "x"})).await;
+    assert!(error && texto.contains("correos o buscar"), "{texto}");
+    let (error, texto) = usar(&ctx, "leer_chat", json!({"chat_id": "x"})).await;
+    assert!(error && texto.contains("chats"), "{texto}");
+    let (error, texto) = usar(&ctx, "buscar", json!({"quien": "ing@entidad.example"})).await;
+    assert!(!error && texto.contains("\"id\":\"trabajo\""), "{texto}");
+    let (error, texto) = usar(&ctx, "buscar", json!({})).await;
+    assert!(error && texto.contains("quien"), "{texto}");
+    ctx.orquestador = true;
+    let mut config = Config::cargar(&ctx.carpeta.config()).unwrap();
+    config.envio.prendido = true;
+    config.guardar(&ctx.carpeta.config()).unwrap();
+    let (error, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "whatsapp", "a": "obra", "texto": "Mañana llega la volqueta",
+               "pedido": "dile a la obra que mañana llega la volqueta", "como_audio": "texto"}),
+    )
+    .await;
+    assert!(error && texto.contains("como_audio"), "{texto}");
+    let (cola, acciones): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM envio_cola), (SELECT COUNT(*) FROM claude_acciones)",
+    )
+    .fetch_one(&ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!((cola, acciones), (0, 0), "nada quedó para salir");
 }
 
 /// Versión 3.7: el Claude principal es el orquestador. Solo su conector (`orquestador`) tiene `desplegar_agente`,
@@ -2396,7 +2547,7 @@ async fn el_orquestador_agrega_archivos_de_chats_a_una_lista() {
     assert!(pedido.is_some());
     assert_eq!(copiados, 2);
     let (_, texto) = usar(&ctx, "listas", json!({})).await;
-    assert!(texto.contains("\"por_leer\": 2"), "{texto}");
+    assert!(texto.contains("\"por_leer\":2"), "{texto}");
 }
 
 /// Versión 3.9: las acciones (cambiar BuildDesk con el «sí» del usuario) solo las tiene el orquestador, y ninguna

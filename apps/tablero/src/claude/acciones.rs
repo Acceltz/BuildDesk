@@ -24,8 +24,8 @@ pub const INSTRUCCION: &str = "Además de leer y proponer, tú cambias BuildDesk
      contrato, su nivel P1 a P4, «Terminado» o «Archivado»), el tipo, los avisos y los archivos de los chats, dejar \
      que Claude lea un chat, el Vigilante y las carpetas de referencia de una etiqueta, ajustes de Sistema, borrar \
      y mostrarle un chat o un correo en su pantalla, con las herramientas cambiar_etiqueta, etiquetar, \
-     cambiar_correos, cambiar_chats, cambiar_etiqueta_claude, cambiar_ajuste, borrar y mostrar (mira cómo está todo \
-     con ajustes). Cuando el usuario te habla desde BuildDesk, lo que pides se hace en seguida y queda en su \
+     cambiar_correos, cambiar_chats, cambiar_etiqueta_claude, cambiar_ajuste, borrar y mostrar (antes de \
+     cambiar un ajuste o el Vigilante, mira cómo están con ajustes). Cuando el usuario te habla desde BuildDesk, lo que pides se hace en seguida y queda en su \
      conversación como «Hecho por Claude», con «Deshacer»: la herramienta te dice «Hecho» y tú se lo cuentas en una \
      línea. Borrar, y lo que deja que Claude lea más (marcar un chat de trabajo, dejar que Claude lo lea, prender \
      el Vigilante, agregar una carpeta), no se hace solo: le queda al usuario una tarjeta con «Sí, hazlo» y «No» \
@@ -102,30 +102,29 @@ pub fn herramientas() -> Vec<Value> {
     let texto = |d: &str| json!({"type": "string", "description": d});
     let lista = |d: &str| json!({"type": "array", "items": {"type": "string"}, "description": d});
     let enumerado = |v: &[&str], d: &str| json!({"type": "string", "enum": v, "description": d});
-    let pide = "Desde BuildDesk se hace en seguida, con «Deshacer» (desde la terminal, queda como tarjeta para que el \
-                usuario diga sí o no).";
+    // 0.4.4 conector (n.º 973): si se hace en seguida o queda como tarjeta lo dice la respuesta de cada una (y las
+    // instrucciones del Claude principal): no se repite en cada descripción.
     vec![
         herramienta(
             "ajustes",
             "Cómo está BuildDesk ahora: el modelo de cada uso, los avisos, el horario del envío poco a poco, si los \
-             archivos se bajan solos, el Vigilante general y cada etiqueta (id, nombre, madre, si tiene su Claude, si \
-             el Vigilante la mira y sus carpetas de referencia). Úsela antes de pedir un cambio.",
+             archivos se bajan solos, el Vigilante y cada etiqueta (id, nombre, madre, su Claude, el Vigilante y sus \
+             carpetas de referencia). Úsela antes de cambiar_ajuste o cambiar_etiqueta_claude (para correos y chats \
+             no hace falta).",
             json!({}),
             &[],
         ),
         herramienta(
             "acciones",
-            "Las acciones que le pidió al usuario (las 30 más nuevas) y cómo quedó cada una: esperando, sí, no, \
-             vencida (a las 24 horas o al empezar otra conversación), falló o deshecha.",
+            "Las acciones que usted pidió (las 30 más nuevas) y cómo quedó cada una: esperando, sí, no, vencida (a \
+             las 24 horas o al empezar otra conversación), falló o deshecha.",
             json!({}),
             &[],
         ),
         herramienta(
             "cambiar_etiqueta",
-            &format!(
-                "Crea una etiqueta o una subetiqueta (con madre), le cambia el nombre o la mueve (dentro de otra, o \
-                 de primer nivel con madre vacía). Las subetiquetas son de un nivel. {pide}"
-            ),
+            "Crea una etiqueta o una subetiqueta (con madre), le cambia el nombre o la mueve (dentro de otra, o \
+             de primer nivel con madre vacía). Las subetiquetas son de un nivel.",
             json!({
                 "accion": enumerado(&["crear", "renombrar", "mover"], "Qué hacer."),
                 "etiqueta": texto("Para renombrar o mover: el id o el nombre de la etiqueta («Madre › Sub»)."),
@@ -136,13 +135,11 @@ pub fn herramientas() -> Vec<Value> {
         ),
         herramienta(
             "etiquetar",
-            &format!(
-                "Pone o quita una etiqueta en unos chats y correos. Si la etiqueta no existe y es para poner, la crea \
-                 (con «madre», como subetiqueta). Para marcar un chat personal use cambiar_chats. {pide}"
-            ),
+            "Pone o quita una etiqueta en unos chats y correos. Si la etiqueta no existe y es para poner, la crea \
+             (con «madre», como subetiqueta). Para marcar un chat personal use cambiar_chats.",
             json!({
                 "etiqueta": texto("El id o el nombre de la etiqueta."),
-                "madre": texto("Opcional, si se crea: la etiqueta madre."),
+                "madre": texto("Si se crea: la etiqueta madre."),
                 "poner": {"type": "boolean", "description": "true: ponerla; false: quitarla."},
                 "chats": lista("Ids de chats (herramienta chats) o sus nombres."),
                 "correos": lista("Ids de correos (herramientas correos o buscar)."),
@@ -151,16 +148,13 @@ pub fn herramientas() -> Vec<Value> {
         ),
         herramienta(
             "cambiar_correos",
-            &format!(
-                "Marca unos correos: hecho (con lo anterior de su conversación, como el botón «Hecho»), no_hecho, \
-                 contrato (con «contrato»; vacío lo quita), nivel (con «nivel»: P1 urgente, P2 hoy, P3 para saber, P4 \
-                 ruido; así cambian de vista en Correo), nivel_remitente (con «nivel»: ese nivel para todo lo de quien lo \
-                 envió, también lo que llegue después; vacío vuelve a como lo decida BuildDesk) y en lo de hoy \
-                 terminado, archivado, pendiente o descartado (sale de Hoy sin contarlo como hecho; en Correo sigue \
-                 igual). {pide}"
-            ),
+            "Cambia unos correos (por id, de correos o buscar): hecho (con lo anterior de su conversación, como el \
+             botón «Hecho») o no_hecho; contrato (con «contrato»; vacío lo quita); nivel (con «nivel»: P1 urgente, \
+             P2 hoy, P3 para saber, P4 ruido); nivel_remitente (con «nivel»: para todo lo de quien lo envió, también \
+             lo que llegue después; basta un correo suyo; sin «nivel», vuelve a lo que decida BuildDesk), y en Hoy: \
+             terminado, archivado, pendiente o descartado (sale de Hoy sin contarlo como hecho).",
             json!({
-                "correos": lista("Ids de los correos."),
+                "correos": lista("Ids de los correos (como mucho 200)."),
                 "cambio": enumerado(&CAMBIOS_CORREOS, "Qué marcar."),
                 "contrato": texto("Para contrato: el código (herramienta contratos); vacío lo quita."),
                 "nivel": enumerado(&["P1", "P2", "P3", "P4"], "Para nivel y nivel_remitente: el nivel nuevo."),
@@ -169,29 +163,24 @@ pub fn herramientas() -> Vec<Value> {
         ),
         herramienta(
             "cambiar_chats",
-            &format!(
-                "Cambia unos chats: el tipo (trabajo, con contrato opcional; personal; sin_decidir, solo desde \
-                 personal), los avisos de Windows (avisos_cada_mensaje, avisos_como_configuracion, silenciar), sus \
-                 archivos (archivos_siempre: se bajan solos; archivos_a_pedido; archivos_como_configuracion), si \
-                 Claude lo puede leer aunque no sea de trabajo (claude_lee, claude_no_lee) o en lo de hoy (terminado, \
-                 archivado, pendiente, descartado: sale de Hoy sin contarlo como hecho y vuelve si le escriben algo \
-                 que pide respuesta). Marcarlo de trabajo o claude_lee deja que Claude lo lea: eso siempre queda \
-                 como tarjeta para el usuario; lo demás: {pide}"
-            ),
+            "Cambia unos chats (por id o nombre): el tipo (trabajo, con contrato opcional; personal; sin_decidir, \
+             solo desde personal), los avisos de Windows (avisos_cada_mensaje, avisos_como_configuracion, \
+             silenciar), sus archivos (archivos_siempre, archivos_a_pedido, archivos_como_configuracion), si \
+             Claude lo lee aunque no sea de trabajo (claude_lee, claude_no_lee) o en Hoy (terminado, archivado, \
+             pendiente; descartado: sale de Hoy sin contarlo como hecho y vuelve si le escriben algo que pide \
+             respuesta). trabajo y claude_lee siempre quedan como tarjeta para el usuario.",
             json!({
-                "chats": lista("Ids de chats (herramienta chats) o sus nombres (también los que usted no puede leer)."),
+                "chats": lista("Ids de chats (herramienta chats) o sus nombres; uno que usted no lee, solo por su nombre exacto o su número. Como mucho 200."),
                 "cambio": enumerado(&CAMBIOS_CHATS, "Qué cambiar."),
-                "contrato": texto("Opcional, con trabajo: el código del contrato."),
+                "contrato": texto("Con trabajo: el código del contrato."),
             }),
             &["chats", "cambio"],
         ),
         herramienta(
             "cambiar_etiqueta_claude",
-            &format!(
-                "El Vigilante de una etiqueta (prender o apagar) o sus carpetas de referencia (agregar una carpeta \
-                 del PC que nombró el usuario, o quitarla). Prender el Vigilante o agregar una carpeta deja que Claude \
-                 lea más: eso siempre queda como tarjeta para el usuario; lo demás: {pide}"
-            ),
+            "El Vigilante de una etiqueta (prender o apagar) o sus carpetas de referencia (agregar una carpeta \
+             del PC que nombró el usuario, o quitarla). Prender el Vigilante o agregar una carpeta deja que Claude \
+             lea más: siempre queda como tarjeta para el usuario.",
             json!({
                 "etiqueta": texto("El id o el nombre de la etiqueta."),
                 "cambio": enumerado(&CAMBIOS_ETIQUETA_CLAUDE, "Qué cambiar."),
@@ -204,9 +193,8 @@ pub fn herramientas() -> Vec<Value> {
             &format!(
                 "Un ajuste de Sistema: modelo (con «uso»: {}; valor opus, sonnet, haiku o claude_code), \
                  avisos_whatsapp (todos, trabajo, vigilados o ninguno), avisos_correo (personas, urgentes o ninguno), \
-                 bajar_archivos (si o no: los archivos de los chats de trabajo se bajan solos), avisos_windows (si o \
-                 no: los avisos de Windows de BuildDesk) u horario_envio (con «horario»). El interruptor del envío y la \
-                 clave para abrir BuildDesk no se cambian aquí: solo los toca el usuario. {pide}",
+                 bajar_archivos (si o no), avisos_windows (si o no) u horario_envio (con «horario»). El interruptor \
+                 del envío y la clave para abrir no están aquí: solo los toca el usuario.",
                 USOS.join(", ")
             ),
             json!({
@@ -240,11 +228,11 @@ pub fn herramientas() -> Vec<Value> {
         // 0.4.4 claude: «muéstrame…».
         herramienta(
             "mostrar",
-            "Le abre al usuario, en su pantalla de BuildDesk, un chat o un correo (cuando le dice «muéstrame…», «ábreme \
-             …»). Solo cuando te habla desde BuildDesk (no desde la terminal). No cambia nada.",
+            "Le abre al usuario en su pantalla de BuildDesk un chat o un correo («muéstrame…», «ábreme…»); no cambia \
+             nada. Para leerlo usted, use leer_chat o leer_correo. Solo cuando le habla desde BuildDesk.",
             json!({
                 "que": enumerado(&["chat", "correo"], "Qué abrir."),
-                "id": texto("El id (o el nombre exacto o el número de un chat)."),
+                "id": texto("El id (de correos, chats o buscar), o el nombre exacto o el número de un chat."),
             }),
             &["que", "id"],
         ),
@@ -440,7 +428,7 @@ pub async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String
     match nombre {
         "ajustes" => return ajustes(ctx, &config).await,
         "acciones" => {
-            return Ok(serde_json::to_string_pretty(
+            return Ok(serde_json::to_string(
                 &a::para_claude(&ctx.pool, &ctx.org).await?,
             )?);
         }
@@ -452,7 +440,8 @@ pub async fn llamar(ctx: &Contexto, nombre: &str, args: &Value) -> Result<String
     let directa = ctx.directo && se_hace_sola(tipo, &datos);
     if tipo == "mostrar" && !directa {
         bail!(
-            "mostrar solo funciona cuando el usuario le habla desde BuildDesk: dígale dónde está (o que use «Ir a…»)"
+            "mostrar solo funciona cuando el usuario le habla desde BuildDesk (no desde la terminal): dígale dónde \
+             está (Correo o WhatsApp) o léalo usted con leer_correo o leer_chat"
         );
     }
     let id = a::dejar_como(&ctx.pool, &ctx.org, tipo, &datos, &objetos, directa).await?;
@@ -948,7 +937,7 @@ async fn ajustes(ctx: &Contexto, config: &Config) -> Result<String> {
     };
     let m = config.modelos();
     let envio = config.envio_actual();
-    Ok(serde_json::to_string_pretty(&json!({
+    Ok(serde_json::to_string(&json!({
         "modelos": {
             "principal": modelo(&m.principal), "agentes": modelo(&m.agentes),
             "vigilante_filtro": modelo(&m.vigilante_filtro), "vigilante_borrador": modelo(&m.vigilante_borrador),
