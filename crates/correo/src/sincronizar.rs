@@ -37,6 +37,8 @@ pub struct Entorno<'a> {
     pub config: &'a CorreoConfig,
     pub contratos: Vec<Contrato>,
     pub reglas: Vec<Regla>,
+    /// 0.4.5: quién es quién (Contratos › Directorio), para ordenar solo lo que llega.
+    pub directorio: nucleo::directorio::Pistas,
     pub calendario: Calendario,
 }
 
@@ -55,6 +57,7 @@ impl<'a> Entorno<'a> {
             config,
             contratos: contratos::lista(pool, org).await?,
             reglas: cuentas::reglas_activas(pool, org).await?,
+            directorio: nucleo::directorio::pistas(pool, org).await?,
             calendario: Calendario::desde_base(pool, org).await?,
         })
     }
@@ -77,6 +80,7 @@ pub async fn sincronizar<B: Buzon>(
         cuenta_contrato: cuenta.contrato_id.as_deref(),
         contratos: &e.contratos,
         reglas: &e.reglas,
+        directorio: &e.directorio,
         palabras_p1: &e.config.palabras_p1,
         palabras_p2: &e.config.palabras_p2,
         calendario: &e.calendario,

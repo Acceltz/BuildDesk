@@ -213,6 +213,7 @@ async fn reclasificar(d: &Datos, remitente: &str, nivel: Option<&str>) -> R<Vec<
     let calendario = Calendario::desde_base(&d.pool, d.org())
         .await
         .map_err(texto)?;
+    let sin_directorio = nucleo::directorio::Pistas::default();
     let mut cambios = Vec::new();
     for c in lista {
         let (nueva, razon) = match nivel {
@@ -223,6 +224,8 @@ async fn reclasificar(d: &Datos, remitente: &str, nivel: Option<&str>) -> R<Vec<
                     cuenta_contrato: c.cuenta_contrato.as_deref(),
                     contratos: &contratos,
                     reglas: &reglas,
+                    // Solo cambia el nivel: el contrato no se mira aquí.
+                    directorio: &sin_directorio,
                     palabras_p1: &d.config.correo.palabras_p1,
                     palabras_p2: &d.config.correo.palabras_p2,
                     calendario: &calendario,

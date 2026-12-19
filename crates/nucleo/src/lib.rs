@@ -12,6 +12,7 @@
 //! - [`etiquetas`]: etiquetas propias (Personal, Bancos…) y sus reglas, para correos y chats.
 //! - [`busqueda`]: buscador de texto en todos los correos y mensajes.
 //! - [`personas`]: fichas que juntan el correo y el WhatsApp de alguien; el equipo y sus correos a cargo.
+//! - [`directorio`]: quién es quién en cada contrato: roles, participaciones y dominios de empresa (0.4.5).
 //! - [`propuestos`]: chats propuestos como de trabajo por reglas fijas, sin IA (paso 4.5c).
 //! - [`texto`]: comparar sin tildes y los caracteres invisibles (una sola forma, 0.4.3).
 
@@ -23,6 +24,7 @@ pub mod claves;
 pub mod config;
 pub mod contratos;
 pub mod dias_habiles;
+pub mod directorio;
 pub mod disco;
 pub mod etiquetas;
 pub mod personas;

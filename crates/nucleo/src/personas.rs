@@ -412,8 +412,18 @@ async fn unir(pool: &SqlitePool, org: &str, persona: &str, otra: &str) -> Result
         .bind(otra)
         .execute(&mut *tx)
         .await?;
+    // 0.4.5: sus contratos en el directorio pasan a la que queda (si no, se irían con ella).
+    sqlx::query(
+        "UPDATE participaciones SET persona_id = ? WHERE organizacion_id = ? AND persona_id = ?",
+    )
+    .bind(persona)
+    .bind(org)
+    .bind(otra)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query(
         "UPDATE personas SET
+             empresa_id = COALESCE(empresa_id, (SELECT empresa_id FROM personas WHERE id = ?2)),
              equipo = MAX(equipo, (SELECT equipo FROM personas WHERE id = ?2)),
              nota = CASE WHEN (SELECT nota FROM personas WHERE id = ?2) IS NULL THEN nota
                          WHEN nota IS NULL THEN (SELECT nota FROM personas WHERE id = ?2)
@@ -457,10 +467,13 @@ pub async fn separar(pool: &SqlitePool, org: &str, tipo: &str, valor: &str) -> R
     .bind(&valor)
     .execute(pool)
     .await?;
-    // Una ficha que se quedó sin nada (sin contactos, fuera del equipo y sin nota) sobra.
+    // Una ficha que se quedó sin nada (sin contactos, fuera del equipo, sin nota y, desde la 0.4.5, sin empresa ni
+    // contratos en el directorio) sobra.
     sqlx::query(
         "DELETE FROM personas WHERE organizacion_id = ? AND id = ? AND equipo = 0 AND nota IS NULL
-           AND NOT EXISTS (SELECT 1 FROM persona_contactos WHERE persona_id = personas.id)",
+           AND empresa_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM persona_contactos WHERE persona_id = personas.id)
+           AND NOT EXISTS (SELECT 1 FROM participaciones WHERE persona_id = personas.id)",
     )
     .bind(org)
     .bind(&antes)

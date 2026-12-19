@@ -958,6 +958,7 @@ fn plazos_en_fin_de_ano_festivos_y_asuntos_raros() {
         cuenta_contrato: None,
         contratos: &contratos,
         reglas: &[],
+        directorio: &Default::default(),
         palabras_p1: &p1,
         palabras_p2: &p2,
         calendario: &cal,

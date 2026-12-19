@@ -1299,8 +1299,9 @@ async fn contactos_quitar(c: &mut SqliteConnection, org: &str) -> Result<()> {
     }
     sqlx::query(
         "DELETE FROM personas WHERE organizacion_id = ? AND id IN (SELECT id FROM temp.b_personas)
-           AND equipo = 0 AND nota IS NULL
-           AND NOT EXISTS (SELECT 1 FROM persona_contactos WHERE persona_id = personas.id)",
+           AND equipo = 0 AND nota IS NULL AND empresa_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM persona_contactos WHERE persona_id = personas.id)
+           AND NOT EXISTS (SELECT 1 FROM participaciones WHERE persona_id = personas.id)",
     )
     .bind(org)
     .execute(&mut *c)

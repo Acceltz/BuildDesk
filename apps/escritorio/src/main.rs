@@ -26,6 +26,7 @@ mod comandos_celular;
 mod comandos_claude;
 mod comandos_claude_poder; // 0.4.4 claude
 mod comandos_cola;
+mod comandos_directorio; // 0.4.5: Contratos › Directorio
 mod comandos_copia;
 mod comandos_correo;
 mod comandos_documentos;
@@ -630,6 +631,15 @@ fn main() {
             comandos_hoy::hoy_tabla,
             comandos_hoy::registro_contratos,
             comandos_hoy::poner_empresa,
+            // 0.4.5: Contratos › Directorio y «¿Quién es?»
+            comandos_directorio::directorio,
+            comandos_directorio::ficha_directorio,
+            comandos_directorio::persona_empresa,
+            comandos_directorio::poner_participacion,
+            comandos_directorio::quitar_participacion,
+            comandos_directorio::guardar_empresa,
+            comandos_directorio::dominio_empresa,
+            comandos_directorio::quien_es,
             // 0.4.4 hoy: Descartar en Hoy y el nivel de un remitente
             comandos_hoy::hoy_descartar,
             comandos_hoy::hoy_deshacer_descarte,
