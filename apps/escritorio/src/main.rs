@@ -588,6 +588,7 @@ fn main() {
             comandos_uso::claude_reconectar,
             comandos_uso::uso_claude,
             comandos_uso::uso_claude_pie,
+            comandos_uso::uso_claude_mes, // 0.4.4 historial
             comandos_orquestador::orquestador_lista,
             comandos_orquestador::orquestador_abrir,
             comandos_orquestador::orquestador_archivar,

@@ -31,6 +31,16 @@ pub async fn uso_claude(e: Pedido<'_>, cuenta: Option<String>) -> R<datos::uso::
     datos::uso::panel(e.datos()?, cuenta).await
 }
 
+/// 0.4.4 historial: un mes de todo el historial de tokens («AAAA-MM»): sus días y quién gastó.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn uso_claude_mes(
+    e: Pedido<'_>,
+    cuenta: Option<String>,
+    mes: String,
+) -> R<tablero::asistente::uso::DetalleMes> {
+    datos::uso::mes(e.datos()?, cuenta, &mes).await
+}
+
 /// La línea «Claude» del pie del menú.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn uso_claude_pie(e: Pedido<'_>) -> R<Pie> {

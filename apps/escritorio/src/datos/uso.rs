@@ -109,6 +109,20 @@ async fn panel_sin_leer(d: &Datos, cuenta_escogida: Option<String>, falta: bool)
     hecho.await.map_err(texto)
 }
 
+/// 0.4.4 historial: un mes de todo el historial (`AAAA-MM`) de una cuenta (`""` o `None`: todas). Solo la base.
+pub async fn mes(d: &Datos, cuenta: Option<String>, mes: &str) -> R<uso::DetalleMes> {
+    let escogida = cuenta.filter(|c| !c.is_empty());
+    uso::mes(
+        &d.pool,
+        d.org(),
+        escogida.as_deref(),
+        mes,
+        Local::now().date_naive(),
+    )
+    .await
+    .map_err(texto)
+}
+
 /// La línea «Claude» del pie del menú (cada minuto, con los demás estados): solo la base, sin leer archivos.
 pub async fn pie(d: &Datos) -> R<Pie> {
     let actual = cuenta::de_ahora().map(|c| c.id);
@@ -169,5 +183,10 @@ mod pruebas {
         let pie = pie(&d).await.unwrap();
         assert_eq!((pie.porcentaje, pie.semana.total), (None, 0));
         assert_eq!(de_hoy(&d).await.unwrap().0, "Claude");
+        // 0.4.4 historial: un mes sin nada sale con sus días en cero; un mes mal escrito, error.
+        let m = mes(&d, None, "2026-02").await.unwrap();
+        assert_eq!((m.dias.len(), m.periodo.suma.total), (28, 0));
+        assert!(mes(&d, None, "febrero").await.is_err());
+        assert!(p.panel.meses.is_empty());
     }
 }

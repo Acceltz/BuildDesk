@@ -1,0 +1,6 @@
+/* 0.4.4 historial: lo que pasó al Historial de una conversación con Claude, plegado (claude_historial.js). Con los
+   colores de siempre (app.css). */
+.cl-historial{border:1px dashed var(--line);border-radius:var(--r);padding:6px 10px;color:var(--muted);flex-shrink:0}
+.cl-historial>summary{cursor:pointer;font-size:12px;overflow-wrap:anywhere}
+.cl-historial[open]{display:flex;flex-direction:column;gap:8px;color:inherit}
+.cl-historial[open]>summary{color:var(--muted)}

@@ -20,6 +20,7 @@ pub mod consultas;
 pub mod cuenta;
 pub mod errores;
 pub mod fijas;
+pub mod historial; // 0.4.4 historial
 pub mod listas;
 mod nota;
 pub mod pendientes;
@@ -93,7 +94,7 @@ pub struct Charla {
 }
 
 /// Un mensaje de la conversación guardada: `usuario`, `claude` o `error`.
-#[derive(Debug, Serialize, sqlx::FromRow, PartialEq)]
+#[derive(Debug, Default, Serialize, sqlx::FromRow, PartialEq)]
 pub struct MensajeClaude {
     pub rol: String,
     pub texto: String,
@@ -105,6 +106,17 @@ pub struct MensajeClaude {
     /// El nombre de ese chat, como en su cabecera (lo puso otra persona o la agenda: la pantalla lo escapa).
     #[sqlx(default)]
     pub chat: Option<String>,
+    /// 0.4.4 historial: si ya pasó al Historial (`claude_historial.id`), cuándo y por qué (`cerrar` o `compactar`):
+    /// la pantalla lo muestra plegado, «Tema cerrado el …».
+    #[sqlx(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub historial: Option<String>,
+    #[sqlx(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub historial_fecha: Option<String>,
+    #[sqlx(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub historial_motivo: Option<String>,
 }
 
 /// Las herramientas de Claude Code que tiene en la charla. Sin Bash ni PowerShell (n.º 151).

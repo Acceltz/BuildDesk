@@ -234,10 +234,13 @@ async fn correr_y_esperar(
             let mut lineas = tokio::io::BufReader::new(stdout).lines();
             let mut todo = String::new();
             let mut resultado = None;
+            let mut resumio = false;
             while let Ok(Some(linea)) = lineas.next_line().await {
                 if let Ok(evento) = serde_json::from_str::<Value>(&linea) {
                     // Versión 0.4.3: el límite semanal del plan, si Claude Code lo dice.
                     super::uso::anotar_evento(&evento);
+                    // 0.4.4 historial: Claude Code resumió la conversación (se le llenó).
+                    resumio |= super::historial::es_compactacion(&evento);
                     describir(&evento).into_iter().for_each(paso);
                     if evento["type"] == "result" {
                         resultado = Some(evento);
@@ -245,6 +248,9 @@ async fn correr_y_esperar(
                 }
                 todo.push_str(&linea);
                 todo.push('\n');
+            }
+            if resumio && let Some(r) = resultado.as_mut() {
+                r[super::historial::MARCA] = true.into();
             }
             (resultado, todo)
         };
@@ -402,7 +408,7 @@ pub fn patron(ruta: &Path) -> String {
 }
 
 /// Lo que hay en `datos\` aunque todavía no exista (se niega por su nombre): lo privado de BuildDesk.
-const EN_DATOS: [&str; 21] = [
+const EN_DATOS: [&str; 22] = [
     "claves",
     "respaldos",
     "correo",
@@ -411,6 +417,7 @@ const EN_DATOS: [&str; 21] = [
     "claude",
     "claude-agentes",
     "claude-fijas",
+    super::historial::CARPETA, // 0.4.4 historial
     "claude-terminal",
     "claude-vigilante",
     CARPETA_PERMISOS,
@@ -525,9 +532,11 @@ fn cerrar_nivel(
 /// Las carpetas de `datos\` donde cada conversación tiene la suya, con un nombre que pone BuildDesk. Versión 3.8:
 /// también `listas` (los documentos de cada lista, con su id): el agente de una lista abre la de su lista y las de
 /// las demás quedan negadas aunque se creen después.
-const DE_CADA_CONVERSACION: [&str; 5] = [
+/// 0.4.4 historial: también `claude-historial` (el de cada conversación fija, que solo ella lee).
+const DE_CADA_CONVERSACION: [&str; 6] = [
     "claude-agentes",
     "claude-fijas",
+    super::historial::CARPETA,
     "claude-terminal",
     "claude-vigilante",
     "listas",
@@ -927,9 +936,14 @@ pub struct Fija<'a> {
 
 /// Los permisos de una conversación fija (la maneja el usuario): control total menos la carpeta del programa, con su
 /// carpeta abierta y las de las demás conversaciones cerradas (el Claude de una etiqueta no ve lo que escribió otro).
+/// 0.4.4 historial: además lee su historial (`datos\claude-historial\<clave>`, lo de los temas cerrados), que no
+/// puede cambiar ni borrar; el de las demás conversaciones sigue cerrado.
 pub fn permisos_fija(programa: &Path, datos: &Path, config: &Config, fija: &Fija) -> Value {
     let propia = carpeta_fija(datos, fija.clave);
-    control_total(negado(programa, datos, config, Some(&propia)))
+    let historial = super::historial::carpeta(datos, fija.clave);
+    let mut niega = negado_con(programa, datos, config, Some(&propia), &[&historial]);
+    niega.push(format!("Edit({}/**)", patron(&historial)));
+    control_total(niega)
 }
 
 /// Versión 3.5 (n.º 401 y 403): el Opus del Vigilante. Lo despierta el mensaje de otra persona, no el usuario: por eso
@@ -1233,6 +1247,45 @@ mod pruebas {
         let otro = tmp.path().join("otro.cmd");
         std::fs::write(&otro, "@exit /b 3\r\n").unwrap();
         assert!(version(&desde_archivo(&otro, None)).await.is_err());
+    }
+
+    /// 0.4.4 historial: un Claude Code inventado (un .cmd que escribe un stream-json guardado, sin Claude) que resume la
+    /// conversación a mitad de la vuelta: el resultado lleva la marca; sin el evento, no.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn el_resumen_de_claude_code_queda_marcado_en_el_resultado() {
+        let tmp = ::pruebas::carpeta();
+        let cmd = tmp.path().join("claude.cmd");
+        std::fs::write(&cmd, "@type \"%~dp0salida.jsonl\"\r\n").unwrap();
+        let p = desde_archivo(&cmd, None);
+        let salida = |con_resumen: bool| {
+            let mut l = vec![
+                json!({"type": "system", "subtype": "init", "session_id": "s"}).to_string(),
+                json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Hola"}]}}).to_string(),
+            ];
+            if con_resumen {
+                l.insert(
+                    1,
+                    json!({"type": "system", "subtype": "compact_boundary", "session_id": "s",
+                    "compact_metadata": {"trigger": "auto", "pre_tokens": 190000}})
+                    .to_string(),
+                );
+            }
+            l.push(json!({"type": "result", "subtype": "success", "is_error": false, "result": "Hola", "session_id": "s"}).to_string());
+            std::fs::write(tmp.path().join("salida.jsonl"), l.join("\n") + "\n").unwrap();
+        };
+        let espera = Duration::from_secs(60);
+        salida(true);
+        let r = correr(&p, tmp.path(), &[], "", espera, &|_| {})
+            .await
+            .unwrap();
+        assert_eq!(r["result"], "Hola");
+        assert!(super::super::historial::compactado(&r));
+        salida(false);
+        let r = correr(&p, tmp.path(), &[], "", espera, &|_| {})
+            .await
+            .unwrap();
+        assert!(!super::super::historial::compactado(&r));
     }
 
     #[test]
@@ -1674,6 +1727,60 @@ mod pruebas {
         )
         .unwrap();
         assert_eq!(escrito, carpeta);
+    }
+
+    /// 0.4.4 historial: cada conversación fija lee su historial (`datos\claude-historial\<clave>`) y no lo cambia ni lo
+    /// borra; no lee el de otra conversación (tampoco uno que se cree después), y los agentes, el Vigilante y las
+    /// listas no leen ninguno. Lo mismo en los ajustes de su carpeta (terminal y Claude Desktop).
+    #[test]
+    fn cada_conversacion_lee_solo_su_historial_y_no_lo_cambia() {
+        let (_tmp, programa, datos) = pc_falso();
+        std::fs::create_dir_all(datos.join("claude-historial").join("principal")).unwrap();
+        std::fs::create_dir_all(datos.join("claude-historial").join("etiqueta-cot")).unwrap();
+        let config = Config::de_fabrica();
+        let h = |clave: &str| {
+            datos
+                .join("claude-historial")
+                .join(clave)
+                .join("2026-12-18-tema.md")
+        };
+        for v in [
+            permisos_fija(&programa, &datos, &config, &Fija { clave: "principal" }),
+            ajustes_de_carpeta(&programa, &datos, &config, &Fija { clave: "principal" }),
+        ] {
+            assert!(!niega_(&v, "Read", &h("principal")), "lee su historial");
+            assert!(
+                niega_(&v, "Edit", &h("principal")),
+                "no lo cambia ni lo borra"
+            );
+            assert!(!niega_(
+                &v,
+                "Edit",
+                &carpeta_fija(&datos, "principal").join("nota.md")
+            ));
+            for otra in ["etiqueta-cot", "etiqueta-nueva", "princip", "principal2"] {
+                assert!(
+                    niega_(&v, "Read", &h(otra)),
+                    "no lee el historial de {otra}"
+                );
+            }
+            assert!(niega_(
+                &v,
+                "Read",
+                &datos.join("claude-historial").join("x.md")
+            ));
+        }
+        let agente = carpeta_agente(&datos, "a1");
+        let vigilante = carpeta_vigilante(&datos, "etiqueta-cot");
+        for v in [
+            permisos_agente(&programa, &datos, &config, &agente),
+            permisos_vigilante(&programa, &datos, &config, &vigilante, &[]),
+            permisos(&programa, &datos, &config),
+        ] {
+            for clave in ["principal", "etiqueta-cot"] {
+                assert!(niega_(&v, "Read", &h(clave)), "{clave}");
+            }
+        }
     }
 
     /// Decisión 403: el Opus del Vigilante solo lee (sus carpetas de referencia y la suya) y solo escribe en su

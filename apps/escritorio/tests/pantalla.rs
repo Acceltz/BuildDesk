@@ -681,3 +681,38 @@ fn anchos_ajustables_y_menus_que_se_cierran_con_una_sola_regla() {
     assert!(ui("menu.js").contains("sub: () => itemsNivelRemitente(x)"));
     assert!(ui("sistema.js").contains("await confNivelesRemitente();"));
 }
+
+/// 0.4.4 historial: lo que pasó al Historial se ve plegado en los tres sitios donde se habla con Claude (la sección,
+/// el panel de cada chat y la barra lateral), con «Cerrar tema» en vez de «Archivar y empezar otra»; el ayudante de
+/// Sistema no cambia de consejo al cambiar de pestaña y se vuelve a ubicar cuando algo aparece encima de la vista.
+#[test]
+fn el_historial_se_ve_plegado_y_el_ayudante_queda_quieto() {
+    let html = ui("index.html");
+    let pos = |a: &str| {
+        html.find(&format!("src=\"{a}\""))
+            .unwrap_or_else(|| panic!("index.html no carga {a}"))
+    };
+    assert!(pos("claude_historial.js") < pos("app.js"));
+    assert!(html.contains("<link rel=\"stylesheet\" href=\"claude_historial.css\">"));
+    for archivo in ["claude.js", "app.js", "barra.js"] {
+        let t = ui(archivo);
+        assert!(
+            t.contains("plegarHistorial("),
+            "{archivo} no pliega el Historial"
+        );
+        assert!(!t.contains(">Archivar y empezar otra<"), "{archivo}");
+    }
+    assert!(ui("claude.js").contains(">Cerrar tema</button>"));
+    assert!(ui("app.js").contains(">Cerrar tema</button>"));
+    let h = ui("claude_historial.js");
+    assert!(h.contains("${esc(tituloHistorial("));
+
+    let js = ui("ayudante.js");
+    let sigue = &js[js.find("window.ayudanteSigue = () => {").unwrap()..];
+    let sigue = &sigue[..sigue.find("\n  };").unwrap()];
+    assert!(
+        sigue.contains("if (!deConsejo) saludar();"),
+        "solo saluda (y escoge consejo) la primera vez"
+    );
+    assert!(js.contains("new ResizeObserver("));
+}
