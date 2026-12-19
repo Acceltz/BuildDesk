@@ -40,7 +40,7 @@ pub fn empezar(registro: &Path) {
     }));
     anotar(&format!(
         "La app abre (versión {}).",
-        env!("CARGO_PKG_VERSION")
+        crate::edicion::version()
     ));
 }
 

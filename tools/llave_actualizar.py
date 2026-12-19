@@ -207,10 +207,17 @@ def probar():
     f = firmar(semilla, m)
     assert verificar(publica_de(semilla), m, f)
     assert not verificar(publica_de(semilla), m + b"x", f)
+    # 0.4.5: la edición -a firma su versión con el «-a»: la firma de una edición no sirve para la otra.
+    m_a = mensaje("0.5.0-a", "ab" * 32, "Notas")
+    assert not verificar(publica_de(semilla), m_a, f)
+    assert verificar(publica_de(semilla), m_a, firmar(semilla, m_a))
     print("Ed25519: bien (RFC 8032).")
 
 
 def main():
+    # 0.4.5: siempre en UTF-8 (las tildes salían dañadas al pasar la salida a otro programa).
+    for flujo in (sys.stdout, sys.stderr):
+        flujo.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
     if "--probar" in args:
         return probar()

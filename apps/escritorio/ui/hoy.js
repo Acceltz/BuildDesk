@@ -41,7 +41,7 @@ function pildorasHoy() {
     arriba.classList.add("on");
     arriba.setAttribute("aria-selected", "true");
   }
-  pildoras(caja, HOY_PILDORAS, actual, (v) => v !== estado.vista && ir(v)); // marco.js
+  pildoras(caja, HOY_PILDORAS.filter(([v]) => vistaVisible(v)), actual, (v) => v !== estado.vista && ir(v)); // marco.js (0.4.5: la -a sin «en construcción»)
   const revisar = caja.querySelector('[data-pildora="preguntas"]');
   revisar.insertAdjacentHTML("beforeend", ` <span class="n" data-espejo="b-preguntas"></span>`);
   copiarContadores(); // marco.js: el número de Por revisar, el mismo del menú

@@ -46,6 +46,7 @@ const partesSistema = {
   // 0.4.2 actualizar: debajo de lo de siempre, el bloque «Actualizaciones» (actualizar.js).
   general: async () => {
     await confGeneral();
+    cardTema(); // tema.js (0.4.5): Claro, Oscuro o Como Windows
     await confActualizar();
   },
   claude: async () => {

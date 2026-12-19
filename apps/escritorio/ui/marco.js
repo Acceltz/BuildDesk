@@ -21,6 +21,16 @@ function edicionA() {
   return document.documentElement.dataset.edicion === "a";
 }
 
+// 0.4.5: la regla de la edición -a: ahí no existe ninguna vista «en construcción»: ni las siete secciones ni ninguna
+// pestaña que pinte verEnConstruccion (también las que se agreguen después). No sale en el menú, las pestañas, las
+// píldoras ni la paleta, e ir() a una de ellas lleva a Hoy. En la -a, una pestaña cuya vista todavía no está registrada
+// (el primer ir("hoy") de app.js corre antes de DOMContentLoaded) tampoco sale hasta que lo está.
+function vistaVisible(v) {
+  if (!edicionA()) return true;
+  const fn = vistas[v]; // app.js
+  return typeof fn === "function" && fn !== verEnConstruccion && !seccionDe(v)?.construccion;
+}
+
 // Las secciones del menú, en orden. `pestanas`: [vista, nombre, id del contador]. `construccion`: solo los nombres de
 // sus pestañas (llegan en una versión próxima). `contador`: el número de la sección en el menú.
 const SECCIONES = [
@@ -100,10 +110,11 @@ function construirMarco() {
     `<button class="nav-item ${s.construccion ? "pronto" : ""}" data-seccion="${s.id}" title="${esc(s.nombre + atajo(s))}">${ico(s.icono)}<span class="nombre">${esc(s.nombre)}</span>${s.contador ? `<span class="badge ${s.fuerte ? "fuerte" : ""}" id="${s.contador}"></span>` : ""}</button>`;
   // Pedido del usuario (0.4.0 y 0.4.1, n.º 710): el menú no se desplaza. Las secciones que funcionan arriba; las siete
   // «En construcción» en un grupo plegable, plegado al abrir; el pie (estados y Sistema) siempre a la vista.
+  // 0.4.5: en la edición -a el grupo «En construcción» no se ve (data-solo-completa, app.css).
   $("nav").innerHTML = `
     <div class="brand"><i>B</i><span>BuildDesk<small>Correo y WhatsApp de obra</small></span></div>
     <div class="nav-lista">${SECCIONES.filter((s) => s.id !== "sistema" && !s.construccion).map(boton).join("")}
-      <details class="nav-pronto" id="nav-pronto"><summary class="nav-item pronto" title="Las secciones que todavía están en construcción">${ico("mas")}<span class="nombre">En construcción</span></summary>${SECCIONES.filter((s) => s.construccion).map(boton).join("")}</details></div>
+      <details class="nav-pronto" id="nav-pronto" data-solo-completa><summary class="nav-item pronto" title="Las secciones que todavía están en construcción">${ico("mas")}<span class="nombre">En construcción</span></summary>${SECCIONES.filter((s) => s.construccion).map(boton).join("")}</details></div>
     <div class="navpie" id="pie">
       <div class="estado-linea" id="est-correo"><span class="punto"></span><span>Correo</span><span></span></div>
       <div class="estado-linea" id="est-wa"><span class="punto"></span><span>WhatsApp</span><span></span></div>
@@ -128,6 +139,8 @@ function construirMarco() {
     if (abrir) pintarCrear();
   });
   armarPaleta();
+  // 0.4.5: en la -a, ya con todas las vistas registradas, las pestañas del primer ir("hoy") sin lo que está en construcción.
+  document.addEventListener("DOMContentLoaded", () => edicionA() && pintarPestanas(seccionDe(estado.vista), estado.vista));
 }
 
 // ------------------------------------------------------------------ ir a una vista
@@ -149,6 +162,7 @@ async function ir(vista) {
     pedir("anotar_pantalla", { texto: `ir(): sección desconocida «${String(vista).slice(0, 40)}»` }).catch(() => {});
     vista = "hoy";
   }
+  if (!vistaVisible(vista)) vista = "hoy"; // 0.4.5: en la -a, lo que está en construcción no existe
   cerrarPaleta();
   estado.vista = vista;
   const s = seccionDe(vista);
@@ -183,13 +197,14 @@ function tituloActual() {
 
 function pintarPestanas(s, vista) {
   const caja = $("pestanas");
-  if (!s || s.pestanas.length < 2) {
+  const pestanas = (s?.pestanas || []).filter(([v]) => vistaVisible(v)); // 0.4.5: la -a sin «en construcción»
+  if (pestanas.length < 2) {
     caja.innerHTML = "";
     caja.hidden = true;
     return;
   }
   caja.hidden = false;
-  caja.innerHTML = s.pestanas
+  caja.innerHTML = pestanas
     .map(([v, n, cuenta]) => `<button class="${v === vista ? "on" : ""}" data-pestana="${esc(v)}" role="tab" aria-selected="${v === vista}">${esc(n)}${cuenta ? `<span class="n" data-espejo="${cuenta}"></span>` : ""}</button>`)
     .join("");
   caja.querySelectorAll("[data-pestana]").forEach((b) => b.addEventListener("click", () => ir(b.dataset.pestana)));
@@ -389,7 +404,7 @@ function destinos() {
   // Las partes de Sistema (sistema.js) que no tienen ya una pestaña con el mismo nombre.
   for (const [k, n] of secciones) if (!lista.some((d) => d.texto === `Sistema › ${n}`)) lista.push({ texto: `Sistema › ${n}`, vista: "configuracion", conf: k, nombres: [n] });
   lista.push({ texto: "Buscar en todo", vista: "buscar", nombres: ["Buscar"] });
-  return lista;
+  return lista.filter((d) => d.conf || vistaVisible(d.vista)); // 0.4.5: la -a no ofrece nada en construcción
 }
 
 function pintarPaleta() {

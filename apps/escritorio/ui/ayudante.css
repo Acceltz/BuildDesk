@@ -33,7 +33,7 @@
 .ay-flota .ay-z{left:62px;top:-24px;width:24px;height:26px;fill:var(--faint);visibility:hidden}
 .ay-piso{display:flex;justify-content:center;margin-top:5px}
 .ay-sombra{width:46px;height:6px;border-radius:50%;background:rgba(16,24,40,.16)}
-@media (prefers-color-scheme: dark){.ay-sombra{background:rgba(0,0,0,.55)}}
+html[data-tema="oscuro"] .ay-sombra{background:rgba(0,0,0,.55)} /* 0.4.5: con el tema (tema.js) */
 
 /* Las caras: los ojos abiertos, cerrados (parpadeo y sueño) o contentos «> <». Con visibility y no con opacity:
    cambiar opacity de 0 a 1 recoloca la página (medido), visibility no. Mira hacia el mouse: un pixel. */

@@ -1,7 +1,8 @@
 /* BuildDesk: el diseño del prototipo del usuario (versión 0.4.0): menú lateral oscuro, contenido claro, tarjetas
-   redondeadas, botones en píldora, pestañas subrayadas y en píldora. Sigue el modo claro u oscuro de Windows. */
+   redondeadas, botones en píldora, pestañas subrayadas y en píldora. 0.4.5: tema Claro, Oscuro o Como Windows (ui/tema.js pone
+   <html data-tema="claro"|"oscuro"> antes de pintar); la paleta oscura está una sola vez, abajo. */
 :root{
-  color-scheme:light dark;
+  color-scheme:light;
   /* 0.4.4: la paleta «Oficina» (la escogió el usuario): azul petróleo y grises calmados, todo texto a 4,5:1 o más. */
   --bg:#EAEFF2; --card:#FFFFFF; --panel:#F5F8F9; --line:#D0DAE0; --row:#E3EAEE; --cab:#F1F5F7; --card-borde:#CCD7DD;
   --text:#13232B; --muted:#465863; --faint:#56666F;
@@ -22,7 +23,9 @@
   --r:16px; --r-sm:10px;
   --mono:"Cascadia Mono",Consolas,monospace;
 }
-@media (prefers-color-scheme: dark){:root{
+/* 0.4.5: la paleta oscura, la misma para «Oscuro» y para «Como Windows» con Windows en oscuro (tema.js). */
+html[data-tema="oscuro"]{
+  color-scheme:dark;
   --bg:#0B1418; --card:#13212A; --panel:#0F1B22; --line:#28414C; --row:#1A2C35; --cab:#17282F; --card-borde:#28414C;
   --text:#E6EEF1; --muted:#A8BBC3; --faint:#8FA4AD;
   --side:#061014; --side-2:rgba(255,255,255,.07); --side-text:#D0DCE0; --side-faint:#8FA4AD; --side-line:rgba(255,255,255,.09);
@@ -38,7 +41,7 @@
   --claude-suave:#221C1A; --claude-borde:#563A2D; --info-bg:#113740; --info-text:#CDEBEF; --info-banda:#62C5D2;
   --nuevo-bg:#0F3524; --nuevo-banda:#72D99C;
   --scrim:rgba(0,0,0,.6); --sombra:none; --sombra-alta:0 12px 32px rgba(0,0,0,.6);
-}}
+}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{font:13px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--text);background:var(--bg);display:grid;grid-template-columns:236px 1fr;overflow:hidden;-webkit-font-smoothing:antialiased}

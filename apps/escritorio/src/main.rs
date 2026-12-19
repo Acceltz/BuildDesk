@@ -41,6 +41,8 @@ mod comandos_stickers;
 mod comandos_uso;
 mod comandos_visor;
 mod datos;
+// 0.4.5: la edición completa o la «-a» (la del cliente), escogida al armar el programa.
+mod edicion;
 #[cfg(windows)]
 mod elegir;
 mod importar;
@@ -377,8 +379,12 @@ fn main() {
         actualizar::prueba::al_abrir_proceso(c);
     }
     // ---- fin 0.4.3 actualizar
-    let app = tauri::Builder::default()
-        .plugin(comandos_visor::solo_la_app())
+    let mut app = tauri::Builder::default().plugin(comandos_visor::solo_la_app());
+    // 0.4.5: en la edición -a, la marca de la edición en cada página, antes de pintar.
+    if let Some(p) = edicion::plugin() {
+        app = app.plugin(p);
+    }
+    let app = app
         // ---- 0.4.3 actualizar: la ventana cargó index.html o clave.html.
         .on_page_load(|_, p| {
             if p.event() == tauri::webview::PageLoadEvent::Finished {

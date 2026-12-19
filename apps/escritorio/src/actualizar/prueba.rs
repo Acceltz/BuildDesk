@@ -32,6 +32,8 @@ pub const ARCHIVO: &str = "actualizar.json";
 /// El argumento con el que la versión anterior prueba que `BuildDesk.exe` nuevo arranca (sale en seguida, sin ventana
 /// ni datos). Toda versión desde la 0.4.3 lo tiene que entender.
 pub const PROBAR_ARRANQUE: &str = "--probar-arranque";
+/// 0.4.5: también `BuildDesk.exe --version` contesta lo mismo y sale («BuildDesk 0.4.5» o «BuildDesk 0.4.5-a»).
+pub const VERSION_ARG: &str = "--version";
 /// Lo que escribe `BuildDesk.exe --probar-arranque` (y `builddesk-consola.exe --version` empieza por su nombre).
 const RESPUESTA: &str = "BuildDesk";
 /// Solo en la copia de pruebas (debug): la versión que dice ser (para probar el cambio con programas iguales).
@@ -129,7 +131,8 @@ fn ahora_utc() -> String {
     chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
-/// La versión de este programa. Solo en la copia de pruebas (debug), `TABLERO_VERSION_PRUEBA` la cambia.
+/// La versión de este programa, con su edición (0.4.5: «0.4.5-a» en la edición -a, `crate::edicion`). Solo en la copia
+/// de pruebas (debug), `TABLERO_VERSION_PRUEBA` la cambia.
 pub fn version() -> String {
     if cfg!(debug_assertions)
         && let Ok(v) = std::env::var(VERSION_PRUEBA)
@@ -137,7 +140,7 @@ pub fn version() -> String {
     {
         return v;
     }
-    env!("CARGO_PKG_VERSION").to_string()
+    crate::edicion::version()
 }
 
 fn sabe_volver(version: Option<&str>) -> bool {
@@ -322,9 +325,13 @@ static NO_CONTAR: AtomicBool = AtomicBool::new(false);
 /// Ya quedó bien en este proceso.
 static CONFIRMADA: AtomicBool = AtomicBool::new(false);
 
-/// Lo primero de `main`: si la versión anterior está probando que este programa arranca, responde y sale.
+/// Lo primero de `main`: si la versión anterior está probando que este programa arranca (o se pidió `--version`),
+/// responde y sale.
 pub fn es_prueba_de_arranque() -> bool {
-    if std::env::args().nth(1).as_deref() != Some(PROBAR_ARRANQUE) {
+    if !matches!(
+        std::env::args().nth(1).as_deref(),
+        Some(PROBAR_ARRANQUE | VERSION_ARG)
+    ) {
         return false;
     }
     let _ = writeln!(io::stdout(), "{RESPUESTA} {}", version());
@@ -612,13 +619,16 @@ fn correr(exe: &Path, arg: &str) -> Result<String, String> {
 }
 
 /// ¿Arrancan los dos programas recién puestos en `programa`? (`BuildDesk.exe --probar-arranque` y
-/// `builddesk-consola.exe --version`, sin ventana).
+/// `builddesk-consola.exe --version`, sin ventana). 0.4.5: y el BuildDesk nuevo es de la misma edición que este.
 pub fn probar(programa: &Path) -> Result<(), String> {
-    probar_con(programa, &correr)
+    probar_con(programa, crate::edicion::sufijo_de(&version()), &correr)
 }
 
+/// `edicion`: la que debe tener el BuildDesk nuevo («-a» o «»): una copia -a nunca se queda con un programa de la
+/// completa, ni al revés (aunque llegara a publicarse mal), porque si no es la suya vuelven los de antes.
 pub fn probar_con(
     programa: &Path,
+    edicion: &str,
     correr: &dyn Fn(&Path, &str) -> Result<String, String>,
 ) -> Result<(), String> {
     for (p, arg, debe) in [
@@ -626,8 +636,14 @@ pub fn probar_con(
         (PROGRAMAS[1], "--version", "builddesk-consola"),
     ] {
         let salida = correr(&programa.join(p), arg).map_err(|e| format!("{p} {e}"))?;
-        if !salida.trim_start().starts_with(debe) {
+        let salida = salida.trim();
+        if !salida.starts_with(debe) {
             return Err(format!("{p} no respondió como BuildDesk"));
+        }
+        // «BuildDesk 0.4.5-a»: la edición va en el número.
+        let numero = salida.split_whitespace().nth(1).unwrap_or_default();
+        if p == PROGRAMAS[0] && crate::edicion::sufijo_de(numero) != edicion {
+            return Err(format!("{p} es de la otra edición de BuildDesk"));
         }
     }
     Ok(())
@@ -686,7 +702,7 @@ pub fn notas_de(m: &Marca, version: &str) -> String {
     {
         return n.texto.trim().to_string();
     }
-    let t = notas_del_leeme(LEEME, version);
+    let t = notas_del_leeme(LEEME, crate::edicion::sin_edicion(version));
     if t.is_empty() {
         "Esta versión trae arreglos y mejoras.".into()
     } else {
@@ -1066,7 +1082,22 @@ mod pruebas {
                 "builddesk-consola 0.5.0".into()
             })
         };
-        assert_eq!(probar_con(tmp.path(), &bien), Ok(()));
+        assert_eq!(probar_con(tmp.path(), "", &bien), Ok(()));
+        // 0.4.5: una copia de la edición -a no se queda con el BuildDesk de la completa, ni al revés.
+        assert!(
+            probar_con(tmp.path(), "-a", &bien)
+                .unwrap_err()
+                .contains("otra edición")
+        );
+        let bien_a = |_: &Path, arg: &str| -> Result<String, String> {
+            Ok(if arg == PROBAR_ARRANQUE {
+                "BuildDesk 0.5.0-a".into()
+            } else {
+                "builddesk-consola 0.5.0".into()
+            })
+        };
+        assert_eq!(probar_con(tmp.path(), "-a", &bien_a), Ok(()));
+        assert!(probar_con(tmp.path(), "", &bien_a).is_err());
         let consola_rara = |_: &Path, arg: &str| -> Result<String, String> {
             Ok(if arg == PROBAR_ARRANQUE {
                 "BuildDesk".into()
@@ -1074,10 +1105,10 @@ mod pruebas {
                 "otra cosa".into()
             })
         };
-        assert!(probar_con(tmp.path(), &consola_rara).is_err());
+        assert!(probar_con(tmp.path(), "", &consola_rara).is_err());
         let no_arranca = |_: &Path, _: &str| -> Result<String, String> { Err("no arranca".into()) };
         assert!(
-            probar_con(tmp.path(), &no_arranca)
+            probar_con(tmp.path(), "", &no_arranca)
                 .unwrap_err()
                 .contains("BuildDesk.exe")
         );
