@@ -86,3 +86,28 @@ fn todo_programa_externo_se_abre_sin_ventana() {
         "estos programas externos abrirían una ventana negra; agregar creation_flags(0x0800_0000) // CREATE_NO_WINDOW: {sin_bandera:?}"
     );
 }
+
+/// 0.4.4 voz: builddesk-consola.exe solo pide DLL de Windows al abrir (una actualización trae solo los dos programas;
+/// la voz de Claude se carga al usarla). La de BuildDesk.exe está en `apps/escritorio/tests/arranque.rs`.
+#[cfg(windows)]
+#[test]
+fn la_consola_solo_pide_dll_de_windows() {
+    let exe = Path::new(env!("CARGO_BIN_EXE_builddesk-consola"));
+    let dlls = pruebas::pe::dlls(exe)
+        .expect("builddesk-consola.exe no se pudo leer como programa de Windows");
+    assert!(dlls.iter().any(|d| d == "kernel32.dll"), "{dlls:?}");
+    let ajenas: Vec<&String> = dlls
+        .iter()
+        .filter(|d| !pruebas::pe::es_de_windows(d))
+        .collect();
+    assert!(
+        ajenas.is_empty(),
+        "builddesk-consola.exe pide DLL que no son de Windows: {ajenas:?}"
+    );
+    assert!(
+        !dlls
+            .iter()
+            .any(|d| ["sherpa", "onnx", "opus"].iter().any(|p| d.contains(p))),
+        "la voz no se enlaza al abrir: {dlls:?}"
+    );
+}

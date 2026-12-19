@@ -5,6 +5,9 @@
 //! miles de carpetas `.tmp*` con copias de `tablero.db` (pedido del usuario del 2026-12-16). Aquí, lo que no se
 //! pudo borrar se anota y un PowerShell sin ventana lo borra cuando termina el proceso de pruebas.
 
+/// 0.4.4 voz: qué DLL pide un ejecutable al abrir.
+pub mod pe;
+
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};

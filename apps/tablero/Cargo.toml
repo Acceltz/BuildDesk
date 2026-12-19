@@ -42,6 +42,11 @@ cfb.workspace = true
 zune-heic.workspace = true
 lopdf.workspace = true
 flate2 = { workspace = true, features = ["rust_backend"] }
+# 0.4.4 voz: la voz de Claude (voz_claude.rs).
+opus.workspace = true
+libloading.workspace = true
+tar.workspace = true
+bzip2.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true

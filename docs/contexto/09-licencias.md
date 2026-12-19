@@ -192,3 +192,32 @@ código de los RFC: se conserva el aviso en el archivo), sin librerías de afuer
 El modelo de voz que la app baja sola es el mismo de antes (`ggml-large-v3-turbo-q5_0.bin`, MIT, arriba). WebView2, que
 el instalador baja de Microsoft solo si falta, es un componente de Windows con su propia licencia de Microsoft: no va
 dentro de BuildDesk.
+
+## 0.4.4 — voz de Claude
+
+Para que Claude mande una nota de voz de WhatsApp cuando el usuario se lo pide (`apps/tablero/src/voz_claude.rs`;
+decisiones en `decisiones-v44-voz.md`), revisado el 2026-12-18:
+
+| Librería | Versión | Licencia | Para qué |
+|---|---|---|---|
+| opus | 0.3.1 | MIT o Apache-2.0 | codificar la nota en Opus (dentro del programa) |
+| audiopus_sys | 0.2.2 | ISC | compila libopus dentro del programa (estático, con cmake) |
+| libopus (dentro de audiopus_sys) | la que trae audiopus_sys (serie 1.3) | BSD-3-Clause | el codificador Opus de Xiph.Org |
+| libloading | 0.9.1 | ISC | cargar las DLL de la voz solo al usarla (ya estaba en el árbol por otra librería) |
+| tar | 0.4.47 | MIT o Apache-2.0 | sacar los archivos de los paquetes .tar.bz2 de la voz (sin funciones extra) |
+| filetime | 0.2.30 | MIT o Apache-2.0 | la usa `tar` |
+| bzip2 | 0.6.1 | MIT o Apache-2.0 | descomprimir los .tar.bz2 |
+| libbz2-rs-sys | 0.2.8 | bzip2-1.0.6 (permisiva, tipo BSD) | bzip2 escrito en Rust (sin C) |
+
+**Lo que BuildDesk baja, no va dentro del programa** (solo cuando el usuario toca «Bajar la voz» o pide el primer
+audio; fuente fija en GitHub, con su tamaño y su sha256):
+
+| Qué | Versión | Licencia | Para qué |
+|---|---|---|---|
+| sherpa-onnx (`sherpa-onnx-c-api.dll`, versión «MT»: no pide el Visual C++ Redistributable) | 2.0.4 | Apache-2.0 | el motor de texto a voz |
+| ONNX Runtime (`onnxruntime.dll`, dentro del mismo paquete) | la de sherpa-onnx 2.0.4 | MIT | corre el modelo |
+| Supertonic 3 (Supertone), int8, en el paquete de sherpa-onnx | 2026-05-11 | BigScience OpenRAIL-M (el código del paquete, MIT) | la voz: 10 voces, español |
+
+OpenRAIL-M permite el uso comercial, pero prohíbe ciertos usos (entre otros, engañar o hacerse pasar por otra
+persona). Sistema › Claude lo dice en palabras sencillas, con el enlace a la licencia; cada nota sale solo cuando el
+usuario la pide y pasa «Por salir» para escucharla antes.

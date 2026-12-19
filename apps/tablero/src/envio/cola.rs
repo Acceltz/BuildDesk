@@ -31,6 +31,8 @@ use whatsapp::motor::salida::PorMotor;
 
 /// 0.4.4 claude: lo que el Claude principal envía a pedido del usuario (por esta misma cola).
 pub mod de_claude;
+/// 0.4.4 voz: las notas de voz de Claude, por esta misma cola.
+pub mod voz;
 
 /// Cuántos fallos seguidos frenan la cola.
 pub const FALLOS_PARA_FRENAR: i64 = 3;
@@ -551,7 +553,7 @@ pub async fn cancelar_lo_que_falta(pool: &SqlitePool, org: &str) -> Result<u64> 
 /// Un mensaje «dudoso» (¿salió?) que el usuario vio en el chat o en Enviados: queda enviado, y su fila también.
 pub async fn marcar_enviado(pool: &SqlitePool, org: &str, id: &str) -> Result<()> {
     let mut tx = pool.begin().await?;
-    // 0.4.4 claude: lo de Claude no tiene fila.
+    // 0.4.4 claude y voz: lo de Claude y las notas de voz no tienen fila.
     let fila: Option<(Option<String>, String)> = sqlx::query_as(
         "UPDATE envio_cola SET estado = 'enviado', enviado = COALESCE(intentado, ?1), error = NULL
          WHERE organizacion_id = ?2 AND id = ?3 AND estado = 'dudoso' RETURNING fila_id, enviado",
@@ -575,13 +577,19 @@ pub async fn marcar_enviado(pool: &SqlitePool, org: &str, id: &str) -> Result<()
 /// seguir lista (si el usuario cambió el mensaje o ya se envió, no vuelve).
 pub async fn volver_a_la_cola(pool: &SqlitePool, org: &str, id: &str) -> Result<()> {
     let hecho = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE envio_cola SET estado = 'en_cola', error = NULL, creado = ?1, sale = NULL
+        "UPDATE envio_cola SET estado = 'en_cola', error = NULL, creado = ?1,
+                sale = CASE WHEN origen = 'voz' THEN ?1 ELSE NULL END
          WHERE organizacion_id = ?2 AND id = ?3 AND estado IN ('dudoso', 'fallo')
-           AND (envio_cola.origen = 'claude'
-                OR EXISTS (SELECT 1 FROM lista_filas f WHERE f.id = envio_cola.fila_id AND f.estado = 'listo'
-                           AND TRIM(COALESCE(f.mensaje, '')) = envio_cola.texto))
-           AND NOT EXISTS (SELECT 1 FROM envio_cola o WHERE o.fila_id = envio_cola.fila_id AND o.id <> envio_cola.id
-                           AND o.estado IN {ACTIVOS})"
+           AND (origen = 'claude'
+                OR (origen = 'lista'
+                    AND EXISTS (SELECT 1 FROM lista_filas f WHERE f.id = envio_cola.fila_id AND f.estado = 'listo'
+                                AND TRIM(COALESCE(f.mensaje, '')) = envio_cola.texto)
+                    AND NOT EXISTS (SELECT 1 FROM envio_cola o WHERE o.fila_id = envio_cola.fila_id
+                                    AND o.id <> envio_cola.id AND o.estado IN {ACTIVOS}))
+                -- 0.4.4 voz: una nota de voz vuelve si la nota sigue y no está ya en la cola.
+                OR (origen = 'voz' AND audio_id IS NOT NULL
+                    AND NOT EXISTS (SELECT 1 FROM envio_cola o WHERE o.audio_id = envio_cola.audio_id
+                                    AND o.id <> envio_cola.id AND o.estado IN {ACTIVOS})))"
     )))
     .bind(base::ahora())
     .bind(org)
@@ -649,6 +657,18 @@ pub trait Canales: Sync {
         cuenta_id: &str,
         b: &Borrador,
     ) -> impl Future<Output = Result<()>> + Send;
+    /// 0.4.4 voz: una nota de voz de Claude (`archivo`: el .ogg dentro de `datos`), siempre por
+    /// `envio::por_cola_nota`. Quien no la sabe mandar dice que no.
+    fn whatsapp_nota(
+        &self,
+        _config: &Config,
+        _jid: &str,
+        _archivo: &str,
+        _segundos: u32,
+        _forma: &[u8],
+    ) -> impl Future<Output = Result<()>> + Send {
+        async { bail!("Este canal no manda notas de voz.") }
+    }
 }
 
 /// Los canales de verdad: el motor de WhatsApp y las cuentas de correo, siempre por `tablero::envio`.
@@ -730,6 +750,25 @@ impl Canales for Reales<'_> {
             None,
         )
         .await?;
+        Ok(())
+    }
+
+    // 0.4.4 voz.
+    async fn whatsapp_nota(
+        &self,
+        config: &Config,
+        jid: &str,
+        archivo: &str,
+        segundos: u32,
+        forma: &[u8],
+    ) -> Result<()> {
+        let nota = voz::leer(self.carpeta.raiz(), archivo, segundos, forma)?;
+        let salida = PorMotor {
+            pool: self.pool,
+            org: self.org,
+            panel: self.panel,
+        };
+        super::por_cola_nota(self.pool, config, &salida, jid, &nota).await?;
         Ok(())
     }
 }
@@ -819,8 +858,12 @@ pub async fn una_vuelta<C: Canales>(
     if m.pausa.is_some() {
         return Ok(Vuelta::EnPausa);
     }
-    // 0.4.4 claude: lo que Claude envía a pedido del usuario sale primero, cuando le toca.
+    // 0.4.4 claude y voz: lo que Claude envía a pedido del usuario y sus notas de voz salen primero, cuando termina
+    // su «Por salir» (sin el horario ni la espera de las listas).
     if let Some(v) = de_claude::una(pool, config, canales, utc).await? {
+        return Ok(v);
+    }
+    if let Some(v) = voz::una(pool, config, canales, utc).await? {
         return Ok(v);
     }
     let turno: Option<Turno> = sqlx::query_as(
@@ -1046,8 +1089,12 @@ pub async fn trabajar(pool: SqlitePool, config: Arc<Config>, carpeta: Carpeta, p
                 PULSO * 4
             }
         };
-        // 0.4.4 claude: no dormir más allá de cuando le toca a uno de Claude.
+        // 0.4.4 claude y voz: no dormir más allá de cuando le toca a uno de Claude o a una nota de voz.
         let dormir = match de_claude::proxima(&pool, &org).await {
+            Ok(Some(t)) => dormir.min((t - Utc::now()).to_std().unwrap_or_default()),
+            _ => dormir,
+        };
+        let dormir = match voz::proxima(&pool, &org).await {
             Ok(Some(t)) => dormir.min((t - Utc::now()).to_std().unwrap_or_default()),
             _ => dormir,
         };
@@ -1099,8 +1146,11 @@ pub struct Vista {
     pub espera_tope: u32,
 }
 
+// 0.4.4 claude y voz: lo de Claude y sus notas de voz no tienen lista.
 const LINEA: &str = "SELECT c.id, COALESCE(c.lista_id, '') AS lista_id,
-                            CASE WHEN c.origen = 'claude' THEN 'Claude, a pedido suyo' ELSE COALESCE(l.nombre, '') END
+                            CASE c.origen WHEN 'claude' THEN 'Claude, a pedido suyo'
+                                          WHEN 'voz' THEN 'Nota de voz de Claude'
+                                          ELSE COALESCE(l.nombre, '') END
                               AS lista, c.nombre, c.canal, c.destino, c.estado, c.error, c.intentado, c.enviado, c.origen
                      FROM envio_cola c LEFT JOIN listas l ON l.id = c.lista_id
                      WHERE c.organizacion_id = ?1";

@@ -65,6 +65,8 @@ pub mod sesion;
 pub mod stickers;
 pub mod uso;
 pub mod visor;
+/// 0.4.4 voz: la voz de Claude y sus notas de voz.
+pub mod voz_claude;
 
 /// Error para mostrar en pantalla.
 pub type R<T> = Result<T, String>;

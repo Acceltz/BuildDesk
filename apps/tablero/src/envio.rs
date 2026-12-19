@@ -126,6 +126,36 @@ pub async fn por_cola<S: Salida>(
     Ok(s)
 }
 
+/// 0.4.4 voz: una nota de voz de Claude que el usuario pidió, al chat `jid`. Como [`por_cola`]: la llama solo la cola
+/// (`cola::voz`), de a una, y mira el interruptor y el motor.
+pub async fn por_cola_nota<S: Salida>(
+    pool: &SqlitePool,
+    config: &Config,
+    salida: &S,
+    jid: &str,
+    nota: &crate::voz_claude::Nota,
+) -> Result<Salio> {
+    permitido(config)?;
+    if !config.whatsapp.motor {
+        bail!("Sin el motor propio de WhatsApp no sale nada.");
+    }
+    if nota.segundos > crate::voz_claude::TOPE_SEGUNDOS {
+        bail!("La nota de voz es muy larga.");
+    }
+    let s = salida
+        .nota_de_voz(jid, &nota.ogg, nota.segundos, &nota.forma, None)
+        .await?;
+    anotar(
+        pool,
+        &config.organizacion.id,
+        "claude",
+        "voz_claude_enviada",
+        jid,
+    )
+    .await;
+    Ok(s)
+}
+
 /// La auditoría de algo que ya salió: si falla, se avisa en el registro, pero el envío no se da por fallido.
 async fn anotar(pool: &SqlitePool, org: &str, actor: &str, accion: &str, detalle: &str) {
     if let Err(e) = base::auditar(pool, org, actor, accion, Some(detalle)).await {

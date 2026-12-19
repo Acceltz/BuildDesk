@@ -410,7 +410,7 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 47,
+            ultima, 48,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
              0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato, \
@@ -421,7 +421,8 @@ mod pruebas {
              0043 qué Claude está conectado y el uso de tokens, \
              0044 la limpieza (Personal en las vistas, «Bajar» pedido a mano, columnas sin uso), \
              0045 «Descartar» en Hoy, \
-             0047 el historial de las conversaciones con Claude y el uso de tokens sin borrar"
+             0047 el historial de las conversaciones con Claude y el uso de tokens sin borrar, \
+             0048 la voz de Claude (notas de voz por la cola de envío)"
         );
         // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
         let (archivos, silenciado): (Option<String>, bool) =
@@ -2095,5 +2096,101 @@ mod pruebas {
         ] {
             assert!(sqlx::query(malo).execute(&pool).await.is_err(), "{malo}");
         }
+    }
+
+    /// 0.4.4 voz (0048): la cola de envío se rehace sin perder lo que tenía (una fila de una lista sigue igual y su
+    /// disparador sigue cancelando si cambia el contacto); acepta notas de voz (`origen` 'voz', sin lista ni fila,
+    /// solo por WhatsApp) y lo de Claude ('claude', como la 0046); una de una lista sigue pidiendo su lista y su fila.
+    /// Borrar el chat borra sus notas y la cola se queda sin la nota.
+    #[tokio::test]
+    async fn la_0048_rehace_la_cola_para_las_notas_de_voz() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(44, &pool).await.unwrap();
+        let o = org().id;
+        let correr = |sql: &'static str| {
+            let (pool, o) = (pool.clone(), o.clone());
+            async move { sqlx::query(sql).bind(&o).execute(&pool).await }
+        };
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO listas (id, organizacion_id, nombre, etiqueta_id, modelo, columnas, caminos, creada)
+             VALUES ('l', ?1, 'Proveedores', 'e', 'cotizacion', '[]', '[]', 'x')",
+            "INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, telefonos, creada)
+             VALUES ('f', ?1, 'l', 'Ferretería', '573000000001', 'x')",
+            "INSERT INTO envio_cola (id, organizacion_id, lista_id, fila_id, canal, destino, nombre, texto, creado, desde)
+             VALUES ('c1', ?1, 'l', 'f', 'whatsapp', '573000000001@s.whatsapp.net', 'Ferretería', 'Hola', 'x',
+                     '573000000099')",
+            "INSERT INTO wa_chats (id, organizacion_id, canal_id, es_grupo, creado)
+             VALUES ('w', ?1, '573000000002@s.whatsapp.net', 0, 'x')",
+        ] {
+            correr(sql).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let antes: (String, String, String, Option<String>, String) = sqlx::query_as(
+            "SELECT origen, lista_id, texto, desde, estado FROM envio_cola WHERE id = 'c1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            antes,
+            (
+                "lista".into(),
+                "l".into(),
+                "Hola".into(),
+                Some("573000000099".into()),
+                "en_cola".into()
+            )
+        );
+        for sql in [
+            "INSERT INTO voz_audios (id, organizacion_id, chat_id, archivo, texto, voz, velocidad, segundos, forma, creado)
+             VALUES ('a', ?1, 'w', 'voz-claude/audios/a.ogg', 'Buenos días', 0, 1.0, 3, x'00', 'x')",
+            "INSERT INTO envio_cola (id, organizacion_id, origen, canal, destino, chat_id, texto, creado, sale, audio_id)
+             VALUES ('v', ?1, 'voz', 'whatsapp', '573000000002@s.whatsapp.net', 'w', 'Buenos días', 'x', 'x', 'a')",
+            "INSERT INTO envio_cola (id, organizacion_id, origen, canal, destino, texto, creado, sale)
+             VALUES ('k', ?1, 'claude', 'correo', 'a@b.example', 'Hola', 'x', 'x')",
+        ] {
+            correr(sql).await.unwrap();
+        }
+        for sql in [
+            // Una nota de voz no sale por correo; una de una lista necesita su lista y su fila.
+            "INSERT INTO envio_cola (id, organizacion_id, origen, canal, destino, texto, creado)
+             VALUES ('m1', ?1, 'voz', 'correo', 'a@b.example', 'x', 'x')",
+            "INSERT INTO envio_cola (id, organizacion_id, canal, destino, texto, creado)
+             VALUES ('m2', ?1, 'whatsapp', '573000000002@s.whatsapp.net', 'x', 'x')",
+            "INSERT INTO envio_cola (id, organizacion_id, origen, canal, destino, texto, creado)
+             VALUES ('m3', ?1, 'otro', 'whatsapp', '573000000002@s.whatsapp.net', 'x', 'x')",
+        ] {
+            assert!(correr(sql).await.is_err(), "{sql}");
+        }
+        // El disparador de la 0039 sigue: cambia el contacto de la fila y lo que esperaba se cancela.
+        correr("UPDATE lista_filas SET telefonos = '573000000003' WHERE id = 'f'")
+            .await
+            .unwrap();
+        let estado: String = sqlx::query_scalar("SELECT estado FROM envio_cola WHERE id = 'c1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(estado, "cancelado");
+        // Borrar el chat borra su nota; la fila de la cola queda sin ella.
+        correr("DELETE FROM wa_chats WHERE id = 'w'").await.unwrap();
+        let notas: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM voz_audios")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let audio: Option<String> =
+            sqlx::query_scalar("SELECT audio_id FROM envio_cola WHERE id = 'v'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!((notas, audio), (0, None));
     }
 }

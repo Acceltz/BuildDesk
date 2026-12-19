@@ -18,6 +18,8 @@ pub mod propuestas;
 pub mod servicio;
 pub mod sesion;
 pub mod stickers;
+/// 0.4.4 voz: la voz de Claude (notas de voz de WhatsApp).
+pub mod voz_claude;
 pub mod whisper;
 
 /// Versión 0.4.1: lo que repetían las pruebas de este paquete (una base vacía en una carpeta de `::pruebas`).
