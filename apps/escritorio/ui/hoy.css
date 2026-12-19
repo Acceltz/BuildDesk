@@ -5,6 +5,8 @@
 #hoy-pildoras { margin-top: 12px }
 #hoy-pildoras[hidden] { display: none }
 #hoy-pildoras .pildoras { margin: 0 }
+/* 0.4.4: el resumen del día lo escribe Claude: va en su tono, con su raya. */
+#h-resumen > .card { background: var(--claude-suave); border-color: var(--claude-borde); border-left: 4px solid var(--banda-claude) }
 
 /* Los números de arriba: la línea del prototipo, cada uno se puede tocar. */
 .hoy-numeros .kl { border: 0; background: none; padding: 2px 0; color: inherit; font: inherit; cursor: pointer; text-align: left }
@@ -18,12 +20,24 @@
 .hoy-tabla th { position: sticky; top: 0; z-index: 2 }
 .hoy-tabla td { vertical-align: top; overflow-wrap: normal }
 .hoy-tabla .h-que { overflow-wrap: anywhere }
-.hoy-tabla tr.rP1 td:first-child { box-shadow: inset 3px 0 0 #E5484D }
-.hoy-tabla tr.rP2 td:first-child { box-shadow: inset 3px 0 0 #F79009 }
+.hoy-tabla tr.rP1 td:first-child { box-shadow: inset 4px 0 0 var(--banda-p1) }
+.hoy-tabla tr.rP2 td:first-child { box-shadow: inset 4px 0 0 var(--banda-p2) }
+/* 0.4.4 (pedido del usuario: «los contenedores se ven todos iguales»): la fila urgente o vencida en rojo suave, la que
+   vence pronto en ámbar y la propuesta de Claude en el tono de Claude; lo importante (qué, contrato, plazo) más
+   fuerte y la descripción de abajo más suave. */
+.hoy-tabla tr.rP1 td { background: var(--fila-p1) }
+.hoy-tabla tr.rP2 td { background: var(--fila-p2) }
+.hoy-tabla tr[data-clave^="p:"] td { background: var(--fila-claude) }
+.hoy-tabla tr[data-clave^="p:"] td:first-child { box-shadow: inset 4px 0 0 var(--banda-claude) }
+.hoy-tabla tr.clic:hover td { background: var(--hover) }
+.hoy-tabla .h-que-t { font-weight: 600; color: var(--text) }
+.hoy-tabla tr.rP1 .h-que-t { font-weight: 700 }
+.hoy-tabla .h-contrato { font-weight: 650 }
+.hoy-tabla .h-fecha b { font-weight: 600 }
 .hoy-tabla tr.clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
 /* La fila escogida con las flechas o J y K (app.js, n.º 654): como la del correo; no queda debajo de los títulos. */
 .hoy-tabla tr.sel td { background: var(--sel) }
-.hoy-tabla tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent) }
+.hoy-tabla tr.sel td:first-child { box-shadow: inset 4px 0 0 var(--accent) }
 .hoy-tabla tr[data-n] { scroll-margin-top: 38px }
 .hoy-tabla .h-fecha { white-space: nowrap }
 .hoy-tabla .h-que { min-width: 200px }

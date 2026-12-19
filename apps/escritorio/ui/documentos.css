@@ -17,7 +17,7 @@
 .doc-tabla td .doc-p{margin:0}
 .doc-tabla td.doc-sigue,.doc-tabla tbody tr:last-child td.doc-sigue{border-top-style:hidden}
 .doc-img{max-width:100%;height:auto;vertical-align:middle;margin:4px 0}
-.doc-falta{color:#8a94a6;font-size:12px}
+.doc-falta{color:#5b6577;font-size:12px}
 .doc-salto{border:0;border-top:2px dashed #c8ced8;margin:24px -56px}
 .doc-aviso{background:#fef0c7;color:#7a2e0e;border-radius:6px;padding:6px 10px;margin:0 0 10px;font-size:12.5px}
 .doc-pre{margin:0;white-space:pre-wrap;font:12.5px/1.5 var(--mono)}
@@ -46,7 +46,7 @@
 /* PowerPoint. */
 .docv-diapos{display:flex;flex-direction:column;gap:16px;width:100%;max-width:960px;margin:0 auto}
 .docv-diapo{background:#fff;color:#1d2433;border-radius:6px;box-shadow:0 1px 3px rgba(16,24,40,.12);padding:20px 28px;user-select:text}
-.docv-diapo-n{font-size:11px;color:#8a94a6;margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em}
+.docv-diapo-n{font-size:11px;color:#5b6577;margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em}
 .docv-diapo h3{font-size:20px;margin:0 0 10px;color:#0b2a55}
 .docv-diapo img{max-width:100%;max-height:480px;display:block;margin:10px auto 0}
 

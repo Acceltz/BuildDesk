@@ -8,7 +8,7 @@ body.pantalla-clave{display:block;overflow:auto}
 .clave-caja input{width:100%}
 .clave-caja label{color:var(--muted);font-weight:500;display:grid;gap:4px}
 .clave-marca{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px}
-.clave-marca i{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#3B82F6,#1565C0);display:grid;place-items:center;color:#fff;font-style:normal;font-weight:800;font-size:13px;flex:none}
+.clave-marca i{width:28px;height:28px;border-radius:8px;background:var(--logo);display:grid;place-items:center;color:var(--side-on-text);font-style:normal;font-weight:800;font-size:13px;flex:none}
 .clave-botones{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .clave-botones .grow{flex:1}
 .clave-enlace{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;text-align:left;justify-self:start}
