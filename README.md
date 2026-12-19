@@ -30,7 +30,7 @@ cuando usted se lo pide**, y antes de salir le da 30 segundos para cancelarlo.
 Necesita un PC con **Windows 10 u 11**. No hace falta saber de programas ni ser administrador del PC.
 
 1. Entre a la página de la última versión: **[github.com/Acceltz/BuildDesk/releases/latest](https://github.com/Acceltz/BuildDesk/releases/latest)**.
-2. Más abajo, en «Assets», toque **`BuildDesk-instalar.exe`** para bajarlo.
+2. Más abajo, en «Assets», toque el instalador de la edición que quiere (ver abajo, «¿Cuál bajo?») para bajarlo.
 3. Abra el archivo que bajó (doble clic; suele quedar en la carpeta «Descargas»).
 4. Windows puede mostrar un cuadro azul que dice **«Windows protegió su PC»**. Sale porque BuildDesk todavía no
    tiene la firma de un certificado de pago, no porque tenga algo malo. Toque **«Más información»** y luego
@@ -41,6 +41,18 @@ Necesita un PC con **Windows 10 u 11**. No hace falta saber de programas ni ser 
 
 6. Al terminar, toque **«Abrir BuildDesk»**. Desde ahí, lo abre con el acceso **«BuildDesk»** del escritorio o del
    menú Inicio.
+
+**¿Cuál bajo?** Desde la 0.4.5 hay dos ediciones, en la misma página:
+
+| | `BuildDesk-instalar.exe` (completa) | `BuildDesk-instalar-a.exe` (edición -a) |
+|---|---|---|
+| Secciones | Hoy, Correo, WhatsApp, Contratos, Claude, Sistema y las siete «En construcción» | Solo lo terminado: Hoy, Correo, WhatsApp, Contratos, Claude y Sistema |
+| Correo | Gmail, hosting y Microsoft 365 (Outlook) | Gmail y hosting (Microsoft 365, Outlook y Hotmail todavía no) |
+
+Cada copia se actualiza sola con su misma edición. En la -a, la versión (Sistema › Cuentas › General) termina en
+«-a», y el menú es más corto:
+
+![La edición -a: el menú solo con Hoy, Correo, WhatsApp, Contratos y Claude](docs/capturas/edicion-a.png)
 
 Si a su PC le falta una pieza de Microsoft que BuildDesk necesita (WebView2, que ya viene en Windows al día), el
 instalador la baja y la instala solo, después de revisar que viene firmada por Microsoft.
@@ -57,31 +69,41 @@ Puede ponerla o quitarla después en **Sistema › Usuarios y permisos**.
 |---|---|
 | ![BuildDesk pregunta si quiere ponerle una clave](docs/capturas/clave-primera.png) | ![BuildDesk pide la clave para abrir](docs/capturas/clave.png) |
 
-### 2. Conectar su WhatsApp y su correo
+### 2. Conectar el correo, WhatsApp y Claude
 
-En **Hoy** le aparece «Bienvenido a BuildDesk» con los pasos que faltan:
+En **Hoy** le aparece «Bienvenido a BuildDesk» con tres pasos. Cada uno dice si «Funciona», si «Falta» o si tiene un
+problema, y trae su botón. Los hace en el orden que quiera; si la cierra con «Ahora no», la vuelve a ver en
+**Sistema › Cuentas › Conexiones**.
 
-![La bienvenida con «Conecte su WhatsApp», «Agregue su correo» y Claude](docs/capturas/bienvenida.png)
+![La bienvenida con los tres pasos: Correo, WhatsApp y Claude](docs/capturas/bienvenida.png)
 
-- **Conecte su WhatsApp:** toque «Conectar WhatsApp». BuildDesk se cierra y se abre solo, y le muestra un código
-  cuadrado (QR). En su celular abra WhatsApp › **Dispositivos vinculados** › **Vincular un dispositivo** y apunte la
-  cámara al código, igual que con WhatsApp Web. Sus chats empiezan a llegar a BuildDesk.
+- **Correo:** escriba su dirección y su contraseña. Con **Gmail** hace falta una «contraseña de aplicación»: BuildDesk
+  le muestra los 4 pasos, con botones que abren la página justa de su cuenta de Google. Con el correo de su empresa
+  (hosting) pídale al proveedor el servidor IMAP. Con **Outlook o Microsoft 365** de una empresa se inicia sesión en la
+  página de Microsoft (solo en la edición completa). Puede agregar varias cuentas.
+- **WhatsApp:** toque «Conectar WhatsApp» (BuildDesk se cierra y se abre solo). Después hay dos caminos, uno al lado
+  del otro: **leer el código QR** con el celular (WhatsApp › **Dispositivos vinculados** › **Vincular un
+  dispositivo**), o **escribir su número** y BuildDesk le da un código de 8 letras para escribir en el celular («Vincular
+  con el número de teléfono»; dura unos 3 minutos y puede pedir otro). Sus chats empiezan a llegar a BuildDesk.
   Ojo: BuildDesk no es un programa oficial de WhatsApp. WhatsApp (Meta) podría suspender una cuenta que usa
   programas que no son suyos; BuildDesk se porta como WhatsApp Web, pero el riesgo existe.
-- **Agregue su correo:** escriba su dirección y su contraseña. Con **Gmail** hace falta una «contraseña de
-  aplicación» (se crea en su cuenta de Google, en Seguridad); con **Outlook o Microsoft 365** de una empresa se
-  inicia sesión en la página de Microsoft. Puede agregar varias cuentas.
-- **Claude:** la bienvenida revisa si Claude está instalado en su PC y con su sesión abierta, y le dice qué falta.
-  Si usa Claude Desktop (la app de chat), el enlace **«Conectar BuildDesk a Claude Desktop»** lo conecta con un
-  toque (antes guarda una copia de la configuración de Claude Desktop). Es opcional.
 
-Cuando los pasos estén listos, la bienvenida se va sola. Abajo a la izquierda siempre ve si el correo, el WhatsApp y
-Claude están al día (un punto verde) o si algo necesita su atención.
+  ![Vincular WhatsApp: el código QR a la izquierda y el código de 8 letras a la derecha](docs/capturas/whatsapp-vincular.png)
+- **Claude:** la bienvenida revisa si Claude está instalado en su PC y con su sesión abierta, y le dice qué falta en
+  palabras sencillas. Si usa Claude Desktop (la app de chat), **«Conectar BuildDesk a Claude Desktop»** lo conecta con
+  un toque (antes guarda una copia de la configuración de Claude Desktop). Es opcional.
+
+Cuando los tres están listos, la bienvenida se va sola. En **Sistema › Cuentas › Conexiones** ve los tres de un
+vistazo, cada uno con **«Probar»** (entra y sale sin bajar ni enviar nada, y sin gastar consultas de Claude). Abajo a
+la izquierda siempre ve si el correo, el WhatsApp y Claude están al día (un punto verde) o si algo necesita su
+atención.
+
+![Sistema › Cuentas › Conexiones con el correo, WhatsApp y Claude en «Funciona»](docs/capturas/conexiones.png)
 
 ## Lo que hay en cada sección
 
 El menú de la izquierda tiene las secciones que ya funcionan: **Hoy, Correo, WhatsApp, Contratos y Claude**. Las que
-dicen «En construcción» (obra, financiero, jurídico…) son lo que viene. Arriba está el filtro **Contrato** (para ver
+dicen «En construcción» (obra, financiero, jurídico…) son lo que viene (la edición -a no las muestra). Arriba está el filtro **Contrato** (para ver
 solo uno), el buscador (**Ctrl + K**: busca y lleva a cualquier parte) y **Crear**.
 
 ### Hoy: lo que tiene pendiente
@@ -135,19 +157,41 @@ chat como evidencia.
 
 ![WhatsApp › Chats con el grupo del comité de obra abierto](docs/capturas/whatsapp-chats.png)
 
+**Importar ▾.** Arriba de la lista de chats, el menú **«Importar»** trae lo que ya estaba en su celular:
+**«Traer historial del celular»** (años de mensajes y fotos, desde la copia de WhatsApp de un celular **Android**, con
+el cable o desde una carpeta copiada al PC) e **«Importar un chat exportado»** (el .zip o .txt de «Exportar chat»).
+Lo que llega por varios caminos no se repite.
+
+![WhatsApp con el menú «Importar» abierto](docs/capturas/whatsapp-importar.png)
+
 **Listas.** Para pedir lo mismo a varias personas: cotizaciones a proveedores, hojas de vida… Usted (o Claude) arma
 la lista, revisa el mensaje y aprueba; BuildDesk los envía **de a uno, en horario de oficina**, y anota quién
 respondió y qué dijo (por ejemplo, el precio).
 
 ![Una lista para cotizar tubería con cuatro proveedores](docs/capturas/whatsapp-listas.png)
 
-### Contratos: la ficha de cada obra
+### Contratos: la ficha de cada obra y el Directorio
 
-El registro de sus contratos (de obra o de interventoría). Cada uno tiene su **ficha**: lo pendiente de ese contrato,
-sus correos y chats, sus cuentas de correo y las **reglas** que mandan correos a ese contrato (por ejemplo, todo lo
-que llega de un dominio).
+**Registro.** Sus contratos (de obra o de interventoría). Cada uno tiene su **ficha**: lo pendiente de ese contrato,
+sus correos y chats, sus **personas** (con su rol y su empresa), sus cuentas de correo y las **reglas** que mandan
+correos a ese contrato (por ejemplo, todo lo que llega de un dominio).
 
-![La ficha del contrato C-014 con lo pendiente](docs/capturas/contratos.png)
+![La ficha del contrato C-014 con «Personas del contrato» y «Chats del contrato»](docs/capturas/contratos.png)
+
+**Directorio.** Quién es quién en cada contrato. En **Personas** está cada una con su empresa, sus correos y números,
+y en qué contratos está y con qué rol (Residente de obra, SST, Supervisor de la entidad… o uno que usted escriba); un
+clic abre su ficha para ponerla en otro contrato, cambiarle el rol o juntarla con otra ficha. En **Empresas**, cada
+empresa con su NIT y sus dominios de correo. **Quién le escribe** muestra quién le escribe más, por contrato y por
+etiqueta. El rol, por ahora, solo dice quién es quién: no cambia lo que cada persona puede ver.
+
+![Contratos › Directorio con las personas, su empresa y su rol en cada contrato](docs/capturas/directorio.png)
+
+**«¿Quién es?».** En un correo abierto (debajo del remitente) o en el chat de una persona, toque **«¿Quién es?»** y
+diga una sola vez quién es, de qué empresa y en qué contratos está. Desde ahí, lo que llegue de esa persona **se
+ordena solo en su contrato**; si está en varios, BuildDesk le pregunta en Hoy › Por revisar, con solo los suyos.
+También puede pedírselo a Claude («pon a Diana Torres como SST del C-014»), con «Deshacer».
+
+![«¿Quién es?» desde un correo: alguien nuevo, su empresa y su contrato con el rol](docs/capturas/quien-es.png)
 
 ### Claude: su asistente
 
@@ -250,9 +294,11 @@ pestaña que está mirando. No gasta nada: sus consejos vienen escritos en el pr
 
 ![El ayudante de Sistema con un consejo](docs/capturas/ayudante.png)
 
-**Colores y modo oscuro.** Desde la 0.4.4 BuildDesk usa los colores «Oficina»: azul petróleo y grises calmados,
-pensados para muchas horas de pantalla, con cabeceras propias en tarjetas y tablas. Sigue el tema de Windows (claro
-u oscuro).
+**Claro u oscuro.** BuildDesk usa los colores «Oficina»: azul petróleo y grises calmados, pensados para muchas horas
+de pantalla. El botón del sol y la luna, arriba a la derecha, cambia el tema: **Claro**, **Oscuro** o **Como
+Windows** (así viene); también está en Sistema › Cuentas › General, en «Tema de la pantalla».
+
+![«Tema de la pantalla» en Sistema › Cuentas › General](docs/capturas/tema.png)
 
 | Hoy | WhatsApp |
 |---|---|
@@ -362,6 +408,9 @@ Requisitos: Windows 10/11, Rust (edición 2024), Visual Studio Build Tools con C
 .\instalar.cmd                 # con la app cerrada; deja programa\BuildDesk.exe y programa\builddesk-consola.exe
 programa\BuildDesk.exe         # la app; sus datos quedan en programa\datos
 ```
+
+La edición -a (solo lo terminado) se compila con `cargo build -p escritorio --features edicion-a`;
+`tools/publicar.py` arma y publica las dos.
 
 Pruebas (todas usan una carpeta temporal, nunca datos reales):
 
