@@ -6,7 +6,8 @@ y supervisores que reciben actas, requerimientos y cronogramas por correo, y ade
 
 Es un programa para Windows. Todo lo que lee queda guardado **en su PC**, no en internet. Si usted tiene Claude (la
 inteligencia artificial de Anthropic), BuildDesk lo pone a trabajar para usted: le resume el día, le propone
-respuestas y le arma listas de cotización. **Claude nunca envía nada por su cuenta.**
+respuestas, le arma listas de cotización y hace en BuildDesk lo que usted le pida. **Claude solo envía un mensaje
+cuando usted se lo pide**, y antes de salir le da 30 segundos para cancelarlo.
 
 ![La pantalla Hoy de BuildDesk: lo pendiente de todos los contratos en una tabla](docs/capturas/hoy.png)
 
@@ -58,9 +59,9 @@ Puede ponerla o quitarla después en **Sistema › Usuarios y permisos**.
 
 ### 2. Conectar su WhatsApp y su correo
 
-En **Hoy** le aparece «Bienvenido a BuildDesk» con los dos pasos que faltan:
+En **Hoy** le aparece «Bienvenido a BuildDesk» con los pasos que faltan:
 
-![La bienvenida con «Conecte su WhatsApp» y «Agregue su correo»](docs/capturas/bienvenida.png)
+![La bienvenida con «Conecte su WhatsApp», «Agregue su correo» y Claude](docs/capturas/bienvenida.png)
 
 - **Conecte su WhatsApp:** toque «Conectar WhatsApp». BuildDesk se cierra y se abre solo, y le muestra un código
   cuadrado (QR). En su celular abra WhatsApp › **Dispositivos vinculados** › **Vincular un dispositivo** y apunte la
@@ -70,8 +71,11 @@ En **Hoy** le aparece «Bienvenido a BuildDesk» con los dos pasos que faltan:
 - **Agregue su correo:** escriba su dirección y su contraseña. Con **Gmail** hace falta una «contraseña de
   aplicación» (se crea en su cuenta de Google, en Seguridad); con **Outlook o Microsoft 365** de una empresa se
   inicia sesión en la página de Microsoft. Puede agregar varias cuentas.
+- **Claude:** la bienvenida revisa si Claude está instalado en su PC y con su sesión abierta, y le dice qué falta.
+  Si usa Claude Desktop (la app de chat), el enlace **«Conectar BuildDesk a Claude Desktop»** lo conecta con un
+  toque (antes guarda una copia de la configuración de Claude Desktop). Es opcional.
 
-Cuando los dos estén listos, la bienvenida se va sola. Abajo a la izquierda siempre ve si el correo, el WhatsApp y
+Cuando los pasos estén listos, la bienvenida se va sola. Abajo a la izquierda siempre ve si el correo, el WhatsApp y
 Claude están al día (un punto verde) o si algo necesita su atención.
 
 ## Lo que hay en cada sección
@@ -84,7 +88,15 @@ solo uno), el buscador (**Ctrl + K**: busca y lleva a cualquier parte) y **Crear
 
 Una tabla con todo lo que pide algo de usted, de todos los contratos: correos que piden respuesta, **plazos en días
 hábiles** (con festivos de Colombia), chats esperando su respuesta y borradores que Claude le dejó. Cada fila se abre
-con «Abrir» y se da por hecha con ✓.
+con «Abrir» y se da por hecha con ✓. Lo urgente va en rojo suave, lo que vence pronto en ámbar y lo que propone
+Claude en naranja suave, cada fila con su raya de color a la izquierda.
+
+**Descartar.** Si algo no le toca a usted, tóquele el botón del círculo tachado (al lado del ✓): sale de Hoy sin
+contar como hecho, y en Correo y WhatsApp sigue igual. Abajo sale un aviso con **«Deshacer»** por si se equivocó. Lo
+descartado queda debajo de la tabla, en **«Descartados»**, con «Devolver a Hoy». Si en ese chat le vuelven a escribir
+algo que pide respuesta, vuelve solo a Hoy.
+
+![Hoy con «Descartados» abierto debajo de la tabla y el aviso «Deshacer»](docs/capturas/hoy-descartar.png)
 
 Después de cada actualización, arriba sale una tarjeta **«BuildDesk se actualizó»** con lo nuevo en una lista (la de
 la primera imagen de esta guía); «Ver la guía con imágenes» abre la página de la versión, con capturas. Más abajo está el **Resumen del día** que hace Claude cada mañana: qué le pidieron, qué vence y
@@ -100,6 +112,20 @@ BuildDesk lo decide por palabras del correo («requerimiento», «póliza», «s
 si se equivoca, usted lo cambia con un clic. «Hecho» lo saca de lo pendiente.
 
 ![El correo en tres columnas, con un acta de avance abierta](docs/capturas/correo.png)
+
+**Nivel del remitente.** Si BuildDesk clasificó mal a alguien (por ejemplo, la oficina de movilidad siempre le llega
+como P3 y para usted es P2), abra uno de sus correos y en **«Nivel del remitente»** escoja el nivel. Cambia sus
+correos por hacer y también los que lleguen después. El aviso de abajo trae «Deshacer», y la lista de los remitentes
+que usted cambió está en **Sistema › Etiquetas** («Quitar» deja que BuildDesk vuelva a decidir).
+
+![Un correo con «Nivel del remitente» en P2 y el aviso «Deshacer»](docs/capturas/correo-nivel.png)
+
+**Anchos a su gusto.** Arrastre con el ratón el borde entre dos columnas para hacer más angosta la lista de correos
+o más ancho el correo que está leyendo. Sirve en Correo, en WhatsApp, en la barra de Claude, en las fichas y en
+cualquier tabla. BuildDesk lo recuerda, y con **doble clic** en el borde vuelve a como venía. El menú de la izquierda
+no se mueve.
+
+![Arrastrando el borde entre la lista de correos y el correo abierto](docs/capturas/anchos.png)
 
 ### WhatsApp: chats y listas
 
@@ -125,12 +151,42 @@ que llega de un dominio).
 
 ### Claude: su asistente
 
-La conversación con el **Claude principal** (el «orquestador»), que ve todo lo de trabajo. Cuando Claude quiere
-cambiar algo en BuildDesk (crear una etiqueta, marcar correos…), le deja una tarjeta con **«Sí, hazlo»** y **«No»**:
-nada cambia hasta que usted toca «Sí, hazlo», y lo hecho se puede deshacer. También hay un Claude por cada etiqueta
-que usted quiera (por ejemplo, uno solo para «Proveedores») y los agentes que Claude despliega para tareas largas.
+La conversación con **Claude**, que ve todo lo de trabajo. A la izquierda están también un Claude por cada etiqueta
+que usted quiera (por ejemplo, uno solo para «Proveedores») y los agentes que trabajan en paralelo en tareas largas.
 
-![La sección Claude con una tarjeta «Sí, hazlo» esperando su respuesta](docs/capturas/claude.png)
+**Claude hace lo que usted le pide.** Si le dice «crea la etiqueta Actas C-014 y ponle el acta n.º 7», «pon este
+remitente en P2» o «quita esto de Hoy», lo hace en seguida y queda un recuadro **«Hecho por Claude»** con
+**«Deshacer»**. Hay cosas que siempre le pregunta primero con una tarjeta de **«Sí, hazlo»** y **«No»**: borrar
+(con dos toques) y todo lo que le deja leer más de lo que ya lee, como un chat que no es de trabajo o una carpeta
+nueva. Nada de eso pasa hasta que usted toca «Sí, hazlo».
+
+![La sección Claude con una tarjeta «Sí, hazlo» para leer un chat que no es de trabajo](docs/capturas/claude.png)
+
+**Claude envía cuando usted se lo pide.** Si le escribe, por ejemplo, «escríbele al residente del C-014 que ya revisé
+el acta», Claude prepara el mensaje y queda **«Por salir»** 30 segundos, con **«Cancelar»**. Para que salga así,
+directo, tienen que cumplirse tres cosas en **su último mensaje**: que diga que envíe («escríbele», «mándale»,
+«dile»…), que nombre a la persona (su nombre, su número o su correo) y que sea alguien conocido (un chat que Claude
+ya lee, o un correo al que usted ya le escribió). Si falta algo de eso, o es alguien nuevo, Claude no lo envía: le
+deja una tarjeta para que usted decida. Todo pasa por la cola de envío, que respeta el interruptor de **Sistema ›
+Envío**, y queda anotado en el Registro.
+
+![«Hecho por Claude» con «Deshacer» y un mensaje «Por salir» con «Cancelar»](docs/capturas/claude-hecho.png)
+
+**«Pensando…».** Mientras Claude trabaja, la burbuja dice qué está haciendo («Leyendo 3 archivos»), cuánto lleva y
+cuántos pasos va. Si escribe otra pregunta mientras tanto, queda en cola y sale sola cuando Claude termine.
+
+![Claude pensando: «Leyendo 3 archivos · 8 s · 3 pasos»](docs/capturas/claude-pensando.png)
+
+**Cerrar tema.** Cuando termine un asunto, toque **«Cerrar tema»** (debajo de donde escribe). Lo hablado no se
+borra: queda completo en el Historial y en pantalla se ve plegado, como «Tema cerrado el …», que se abre con un clic.
+Claude solo lo vuelve a leer si usted se lo pide («revisa lo que hablamos de…»), así cada conversación nueva arranca
+liviana.
+
+![Un tema cerrado, abierto con un clic, encima de la conversación de hoy](docs/capturas/claude-historial.png)
+
+**Agregar agente.** Junto a «Agentes y Vigilante» está el botón **«Agregar agente»**: escriba la tarea, escoja una
+etiqueta o unos chats, y un agente se pone a trabajar en paralelo, igual que los que abre Claude. Lee, deja
+propuestas y nunca envía.
 
 Desde cualquier pantalla, **Ctrl + J** abre la **barra de Claude** a la derecha: le pregunta sin salir de lo que está
 mirando, y Claude sabe qué tiene abierto.
@@ -141,8 +197,15 @@ mirando, y Claude sabe qué tiene abierto.
 
 - **Lee solo lo de trabajo.** Los correos con la etiqueta «Personal» y los chats que no son de trabajo no los ve
   nunca.
-- **Propone, usted decide.** Claude deja borradores de respuesta, propone contrato, prioridad o etiqueta, arma listas
-  y resúmenes. **Nunca envía un mensaje ni un correo por su cuenta**: enviar es siempre un clic suyo.
+- **Usted manda.** Claude deja borradores de respuesta, propone contrato, prioridad o etiqueta, arma listas y
+  resúmenes, y hace en BuildDesk lo que usted le pide (con «Deshacer»). **Nunca envía por su cuenta**: solo cuando
+  usted se lo pide en su último mensaje, y aun así le da 30 segundos para cancelar.
+- **Notas de voz.** Pídale «mándale un audio a…» y la respuesta sale como nota de voz de WhatsApp, con la voz de
+  Claude (también queda «Por salir», para escucharla o cancelarla). En **Sistema › Claude › «Voz de Claude»** escoge
+  entre 10 voces y la velocidad. La voz se baja una sola vez (unos 131 MB), y solo cuando usted toca «Bajar la voz» o
+  pide el primer audio. Puede usarse para el trabajo, pero no para hacerse pasar por otra persona.
+
+  ![Sistema › Claude › «Voz de Claude» con las 10 voces y la velocidad](docs/capturas/sistema-voz.png)
 - **El Vigilante** (abajo a la izquierda) mira los chats de las etiquetas que usted escoja y, cuando alguien espera
   respuesta, le deja un borrador listo.
 - **Usa el Claude de su PC.** BuildDesk trabaja con **Claude Code**, instalado en su PC con **su** cuenta de Claude
@@ -164,6 +227,12 @@ cobra eso). Abajo a la izquierda, la línea **Claude** dice cuánto lleva del l�
 
 ![Sistema › Costos y plazos: el uso de tokens de Claude](docs/capturas/sistema-costos.png)
 
+Más abajo, **«Todo el historial»** muestra el gasto mes por mes, desde lo más viejo que tenga Claude Code; toque un
+mes para ver sus días y quién gastó. BuildDesk no borra nunca ese registro, aunque Claude Code borre sus archivos
+viejos.
+
+![«Todo el historial»: los tokens de Claude mes por mes](docs/capturas/sistema-costos-meses.png)
+
 ## Sistema: los ajustes
 
 El botón **Sistema** (abajo a la izquierda, en letras anaranjadas) tiene todos los ajustes: cuentas de correo y de
@@ -181,7 +250,9 @@ pestaña que está mirando. No gasta nada: sus consejos vienen escritos en el pr
 
 ![El ayudante de Sistema con un consejo](docs/capturas/ayudante.png)
 
-**Modo oscuro.** BuildDesk sigue el tema de Windows (claro u oscuro).
+**Colores y modo oscuro.** Desde la 0.4.4 BuildDesk usa los colores «Oficina»: azul petróleo y grises calmados,
+pensados para muchas horas de pantalla, con cabeceras propias en tarjetas y tablas. Sigue el tema de Windows (claro
+u oscuro).
 
 | Hoy | WhatsApp |
 |---|---|
@@ -203,7 +274,8 @@ solo, buscar una versión nueva ya y ver qué trajo la última.
 - **Todo queda en su PC.** Correos, chats, claves y respaldos se guardan en la carpeta
   `C:\Users\<su usuario>\BuildDesk\datos`. No hay nube ni servidor de BuildDesk.
 - **Nada sale sin su permiso.** El **envío** viene **apagado**: mientras no lo prenda en **Sistema › Envío**,
-  BuildDesk no envía ningún mensaje ni correo. Aun prendido, Claude no puede enviar: solo usted.
+  BuildDesk no envía ningún mensaje ni correo. Prendido, Claude solo envía lo que usted le pide (y le da 30 segundos
+  para cancelarlo); el interruptor del envío no lo puede tocar Claude.
 - **Lo que lee Claude** (solo lo de trabajo) viaja a los servidores de Anthropic, como cualquier conversación con
   Claude. Si no quiere eso, deje Claude apagado.
 - Las contraseñas del correo se guardan cifradas por Windows.
@@ -234,12 +306,13 @@ qué avisa: solo los chats de trabajo, todos o ninguno, y en el correo solo lo q
 urgente.
 
 **¿BuildDesk o Claude envían mensajes solos?**
-No. El envío viene apagado. Prendido, sale lo que usted aprueba: una respuesta que usted envía o una lista que usted
-revisó (de a uno y en horario). Claude solo deja borradores.
+No. El envío viene apagado. Prendido, sale lo que usted aprueba: una respuesta que usted envía, una lista que usted
+revisó (de a uno y en horario) o un mensaje que usted le pidió a Claude con sus palabras («escríbele a…»), que
+espera 30 segundos «Por salir» con «Cancelar». Si no se lo pidió así, o es alguien nuevo, Claude le pregunta antes.
 
 **¿Necesito Claude?**
 No. Sin Claude tiene el correo y el WhatsApp juntos, ordenados por contrato, con prioridades, plazos y avisos. Claude
-agrega el resumen del día, los borradores, las listas y la conversación.
+agrega el resumen del día, los borradores, las listas, la conversación y las notas de voz.
 
 **¿Cómo paso los audios de WhatsApp a texto?**
 Solo. La primera vez BuildDesk baja por detrás su modelo de voz (574 MB, una sola vez; si se corta, sigue después
