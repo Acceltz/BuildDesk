@@ -17,6 +17,12 @@
   // Los consejos de cada parte de Sistema (las claves de `secciones` en sistema.js) y de las pestañas sin partes
   // (su vista). De 3 a 5 cada una; tests/pantalla.rs revisa que estén todas.
   const CONSEJOS = {
+    conexiones: [
+      "Aquí ve de un vistazo si el correo, WhatsApp y Claude están conectados, y qué falta.",
+      "«Probar» entra a cada cuenta de correo y sale, sin bajar ni enviar nada.",
+      "WhatsApp se vincula con el código QR o con el número de teléfono: escoja el que le quede más fácil.",
+      "Probar Claude no le hace ninguna pregunta: no gasta.",
+    ],
     cuentas: [
       "Si una cuenta pide «Volver a conectar», no se pierde nada: los correos se quedan y, al reconectar, sigue donde iba.",
       "BuildDesk lee el correo y WhatsApp solo mientras su ventana está abierta. Al cerrarla hace un respaldo.",
@@ -115,6 +121,7 @@
   };
   // «Ahora:» de cada parte, con lo que la pantalla ya tiene. Sin dato a mano: nada.
   const AHORA = {
+    conexiones: (i) => (i ? `${cuantos(i.cuentas.length, "cuenta", "cuentas")} de correo y WhatsApp ${i.whatsapp ? "prendido" : "apagado"}` : ""),
     cuentas: (i) => {
       if (!i) return "";
       if (!i.cuentas.length) return "todavía no hay cuentas de correo";

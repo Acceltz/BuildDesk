@@ -147,27 +147,59 @@ fn error_smtp(servidor: &str, e: &str, a_tiempo_no: bool) -> String {
 
 /// Envía por SMTP: 465 con cifrado desde el saludo, 587 con STARTTLS. Sin cifrar solo hacia este PC (pruebas).
 pub async fn por_smtp(s: &Smtp, usuario: &str, clave: &str, correo: &Message) -> Resultado<()> {
-    let malo = |e: lettre::transport::smtp::Error| {
-        Error::Conexion(error_smtp(&s.servidor, &e.to_string(), e.is_timeout()))
-    };
-    let transporte = if es_local(&s.servidor) {
-        AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&s.servidor)
-            .port(s.puerto)
-            .build()
-    } else {
-        let base = if s.puerto == 587 {
-            AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&s.servidor)
-        } else {
-            AsyncSmtpTransport::<Tokio1Executor>::relay(&s.servidor)
-        }
-        .map_err(malo)?;
-        base.port(s.puerto)
-            .credentials(Credentials::new(usuario.to_string(), clave.to_string()))
-            .timeout(Some(Duration::from_secs(120)))
-            .build()
-    };
-    transporte.send(correo.clone()).await.map_err(malo)?;
+    transporte(s, usuario, clave, Duration::from_secs(120))?
+        .send(correo.clone())
+        .await
+        .map_err(|e| malo(s, e))?;
     Ok(())
+}
+
+/// 0.4.5 conexión («Probar» de Sistema): entra al servidor de salida con la clave y sale, sin enviar nada. `espera`:
+/// el tiempo máximo por paso.
+pub async fn probar_smtp(s: &Smtp, usuario: &str, clave: &str, espera: Duration) -> Resultado<()> {
+    if transporte(s, usuario, clave, espera)?
+        .test_connection()
+        .await
+        .map_err(|e| malo(s, e))?
+    {
+        Ok(())
+    } else {
+        Err(Error::Conexion(error_smtp(
+            &s.servidor,
+            "no contestó como un servidor de correo",
+            false,
+        )))
+    }
+}
+
+fn malo(s: &Smtp, e: lettre::transport::smtp::Error) -> Error {
+    Error::Conexion(error_smtp(&s.servidor, &e.to_string(), e.is_timeout()))
+}
+
+fn transporte(
+    s: &Smtp,
+    usuario: &str,
+    clave: &str,
+    espera: Duration,
+) -> Resultado<AsyncSmtpTransport<Tokio1Executor>> {
+    if es_local(&s.servidor) {
+        return Ok(
+            AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&s.servidor)
+                .port(s.puerto)
+                .build(),
+        );
+    }
+    let base = if s.puerto == 587 {
+        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&s.servidor)
+    } else {
+        AsyncSmtpTransport::<Tokio1Executor>::relay(&s.servidor)
+    }
+    .map_err(|e| malo(s, e))?;
+    Ok(base
+        .port(s.puerto)
+        .credentials(Credentials::new(usuario.to_string(), clave.to_string()))
+        .timeout(Some(espera))
+        .build())
 }
 
 /// Cómo salió.

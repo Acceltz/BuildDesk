@@ -77,7 +77,7 @@ function conPasos(m) {
 function pasosVinculo(m) {
   const vinculado = m.fase === "conectado" || (m.fase === "arrancando" && /vinculado/.test(m.detalle || ""));
   const pasos = [
-    ["Esperando que lea el código con el celular", m.fase === "qr", vinculado || m.fase === "conectado"],
+    ["Esperando el celular: que lea el código QR o que escriba el código de 8 letras", m.fase === "qr", vinculado || m.fase === "conectado"],
     ["Vinculado", vinculado && m.fase !== "conectado", m.fase === "conectado"],
     [m.historial ? `Recibiendo el historial (${m.historial} mensajes hasta ahora; puede seguir unos minutos)` : "Recibiendo el historial", m.fase === "conectado" && !m.historial, m.fase === "conectado" && m.historial > 0],
     ["Listo: los mensajes llegan al momento", false, m.fase === "conectado"],
@@ -90,12 +90,99 @@ function pasosVinculo(m) {
 function botonesNumero(m) {
   return `<button class="btn sm ${m.fase === "desvinculado" || m.fase === "reemplazado" ? "primary" : ""}" data-revincular="${esc(m.id)}" title="Cierra la sesión de este número en BuildDesk y muestra un código nuevo para leer con el celular. Los chats y mensajes se quedan.">Volver a vincular</button>${botonBorrar("numero", m.id)}`;
 }
-function codigoNumero(m) {
-  if (m.fase !== "qr") return "";
-  return `<details class="mt"><summary class="small">¿No puede leer el código? Vincular con el número de teléfono</summary>
-      <div class="row wrap mt"><input data-telefono="${esc(m.id)}" placeholder="Número del celular con 57, ej. 57 300 123 4567" style="flex:1;min-width:240px"><button class="btn sm" data-codigo="${esc(m.id)}">Pedir el código</button></div>
-      <div data-codigo-ver="${esc(m.id)}"></div></details>`;
+// 0.4.5 conexión: vincular con el código QR o con el número de teléfono, dos caminos iguales y lado a lado (en Sistema ›
+// Cuentas › WhatsApp, al «Volver a vincular» y en la bienvenida de Hoy). El código de 8 letras vence: se dice cuánto
+// le queda (lo dice WhatsApp: unos 3 minutos) y «Pedir otro». Lo pedido se guarda aquí, por número, para que siga al
+// repintar (el QR cambia cada pocos segundos).
+const codigosWa = {};
+let relojCodigoWa = null;
+
+function vincularDosCaminos(m) {
+  const c = codigosWa[m.id] || {};
+  return `<div class="vincular-dos">
+      <div class="vincular-camino">
+        <h3>Con el código QR</h3>
+        <div class="qr">${m.qr_svg || ""}</div>
+        <ol class="small">
+          <li>Abra WhatsApp en el celular de ese número.</li>
+          <li>Toque <b>⋮ Más opciones</b> (o <b>Configuración</b> en iPhone) y luego <b>Dispositivos vinculados</b>.</li>
+          <li>Toque <b>Vincular un dispositivo</b> y apunte la cámara a este código.</li>
+        </ol>
+        <p class="small muted">El código cambia cada pocos segundos; si vence, aparece otro solo.</p>
+      </div>
+      <div class="vincular-camino">
+        <h3>Con el número de teléfono</h3>
+        <p class="small muted">Sirve si la cámara no lee el código o si el celular es este mismo equipo. Escriba el número del celular que va a vincular, con el indicativo del país (57 en Colombia).</p>
+        <div class="row wrap"><input data-telefono="${esc(m.id)}" value="${esc(c.telefono || "")}" inputmode="tel" placeholder="Ej. 57 300 123 4567" aria-label="Número del celular con el indicativo del país" style="flex:1;min-width:180px"><button class="btn sm ${c.codigo ? "" : "primary"}" data-codigo="${esc(m.id)}">${c.codigo ? "Pedir otro" : "Pedir el código"}</button></div>
+        <div data-codigo-ver="${esc(m.id)}">${verCodigoWa(m.id)}</div>
+      </div>
+    </div>`;
 }
+
+// El código pedido (con lo que le queda), o el error de pedirlo.
+function verCodigoWa(id) {
+  const c = codigosWa[id];
+  if (!c) return "";
+  if (c.error) return `<div class="error mt">${esc(c.error.charAt(0).toUpperCase() + c.error.slice(1))}</div>`;
+  if (!c.codigo) return "";
+  return `<p class="codigo-wa">${esc(c.codigo)}</p>
+    <p class="small" data-codigo-resta="${esc(id)}">${esc(restaCodigoWa(c))}</p>
+    <ol class="small"><li>En el celular de ese número abra WhatsApp → <b>Dispositivos vinculados</b> → <b>Vincular un dispositivo</b>.</li>
+    <li>Abajo toque <b>Vincular con el número de teléfono</b> y escriba este código.</li></ol>`;
+}
+
+function restaCodigoWa(c) {
+  const s = Math.ceil((c.vence - Date.now()) / 1000);
+  return s > 0 ? `Le quedan ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} para escribirlo en el celular.` : "Este código ya venció: toque «Pedir otro».";
+}
+
+// Una vez por segundo, solo mientras se ve un código que no ha vencido (en reposo no trabaja): cambia solo ese texto.
+function seguirCodigosWa() {
+  clearInterval(relojCodigoWa);
+  relojCodigoWa = setInterval(() => {
+    const vivos = [...document.querySelectorAll("[data-codigo-resta]")].filter((el) => codigosWa[el.dataset.codigoResta]?.codigo);
+    if (!vivos.length) return clearInterval(relojCodigoWa);
+    if (ventanaOculta()) return; // marco.js
+    let alguno = false;
+    for (const el of vivos) {
+      const c = codigosWa[el.dataset.codigoResta];
+      const t = restaCodigoWa(c);
+      if (el.textContent !== t) el.textContent = t;
+      alguno ||= c.vence > Date.now();
+    }
+    if (!alguno) clearInterval(relojCodigoWa);
+  }, 1000);
+}
+
+// Los botones de «Con el número de teléfono» dentro de `raiz`.
+function engancharCodigoWa(raiz) {
+  raiz.querySelectorAll("[data-telefono]").forEach((campo) =>
+    campo.addEventListener("input", () => ((codigosWa[campo.dataset.telefono] ||= {}).telefono = campo.value))
+  );
+  raiz.querySelectorAll("[data-codigo]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const id = b.dataset.codigo;
+      const ver = raiz.querySelector(`[data-codigo-ver="${CSS.escape(id)}"]`);
+      const telefono = raiz.querySelector(`[data-telefono="${CSS.escape(id)}"]`).value;
+      b.disabled = true;
+      ver.innerHTML = `<p class="small muted">Pidiendo el código a WhatsApp…</p>`;
+      try {
+        const r = await pedir("codigo_numero", { id, telefono });
+        codigosWa[id] = { telefono, codigo: r.codigo, vence: Date.now() + r.segundos * 1000 };
+        b.textContent = "Pedir otro";
+        b.classList.remove("primary");
+      } catch (e) {
+        codigosWa[id] = { telefono, error: String(e) };
+      } finally {
+        b.disabled = false;
+      }
+      if (ver.isConnected) ver.innerHTML = verCodigoWa(id);
+      seguirCodigosWa();
+    })
+  );
+  if (raiz.querySelector("[data-codigo-resta]")) seguirCodigosWa();
+}
+
 function engancharNumeros(raiz, repintar) {
   raiz.querySelectorAll("[data-revincular]").forEach((b) =>
     conConfirmacion(b, "Sí, mostrar un código nuevo (los chats se quedan)", async () => {
@@ -108,19 +195,5 @@ function engancharNumeros(raiz, repintar) {
       }
     })
   );
-  raiz.querySelectorAll("[data-codigo]").forEach((b) => b.addEventListener("click", async () => {
-    const id = b.dataset.codigo;
-    const ver = raiz.querySelector(`[data-codigo-ver="${CSS.escape(id)}"]`);
-    b.disabled = true;
-    try {
-      const codigo = await pedir("codigo_numero", { id, telefono: raiz.querySelector(`[data-telefono="${CSS.escape(id)}"]`).value });
-      ver.innerHTML = `<p style="font-size:28px;letter-spacing:4px;font-weight:700;margin:12px 0">${esc(codigo)}</p>
-        <ol class="small"><li>En el celular de ese número abra WhatsApp → <b>Dispositivos vinculados</b> → <b>Vincular un dispositivo</b>.</li>
-        <li>Toque <b>Vincular con el número de teléfono</b> y escriba este código.</li></ol>`;
-    } catch (e) {
-      fallo(e);
-    } finally {
-      b.disabled = false;
-    }
-  }));
+  engancharCodigoWa(raiz); // 0.4.5 conexión
 }

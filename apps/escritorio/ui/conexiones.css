@@ -1,0 +1,22 @@
+/* 0.4.5 conexión: correo, WhatsApp y Claude (la bienvenida de Hoy y Sistema › Cuentas › Conexiones), los dos caminos
+   para vincular WhatsApp (QR o número de teléfono) y la guía de Gmail. Siguen las reglas de fondo de app.css: nada se
+   sale de la pantalla (min-width:0, columnas que bajan solas cuando no caben). */
+.conexion-fila{display:flex;gap:12px;align-items:flex-start;margin-top:14px}
+.conexion-fila>.grow{min-width:0}
+.conexion-fila .numero{min-width:28px;text-align:center}
+.conexion-botones{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;max-width:45%}
+.conexion-detalle{margin:6px 0 0;padding-left:18px}
+.conexion-detalle li{margin:3px 0}
+.conexion-ok{color:var(--ok)}
+.conexion-mal{color:var(--p1)}
+
+.vincular-dos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px 20px;align-items:start;margin-top:10px}
+.vincular-camino{min-width:0;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel)}
+.vincular-camino h3{margin:0 0 8px;font-size:14px}
+.vincular-camino .qr svg{max-width:100%;height:auto;aspect-ratio:1}
+.codigo-wa{font:700 28px/1.2 var(--mono);letter-spacing:4px;margin:12px 0 4px}
+
+.form .ayuda.guia{color:var(--muted);font-size:12.5px;margin-top:0}
+.guia ol{margin:4px 0 0;padding-left:18px}
+.guia li{margin:6px 0}
+.guia .btn{margin-top:4px}

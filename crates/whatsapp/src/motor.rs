@@ -19,7 +19,6 @@ use serde::Serialize;
 use tokio::sync::Notify;
 use tracing::{error, info, warn};
 use whatsapp_rust::download::Downloadable;
-use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::prelude::*;
 use whatsapp_rust::proto_helpers::MessageExt;
 use whatsapp_rust::wacore::types::events::LazyHistorySync;
@@ -35,8 +34,11 @@ use crate::numeros;
 pub mod fotos;
 pub mod historial;
 mod nombres;
+// 0.4.5 conexión: vincular con el código de 8 letras, como camino igual al QR.
+mod codigo;
 use crate::contactos::{self, Contacto};
 use crate::{Canal, Chat, Error, Medio, Mensaje, Resultado};
+pub use codigo::{Codigo, pedir_codigo};
 
 pub mod salida;
 
@@ -1879,42 +1881,6 @@ impl Canal for Buzon {
             Err(e) => Err(Error::Canal(format!("no se pudo bajar el archivo: {e}"))),
         }
     }
-}
-
-/// Paso 4.5b: «Vincular con el número de teléfono», solo cuando el usuario lo toca. Mientras el número muestra su
-/// QR, WhatsApp da un código de 8 letras que se escribe en el celular (Dispositivos vinculados → Vincular con el
-/// número de teléfono). `telefono`: el del celular que se vincula, con el indicativo del país.
-pub async fn pedir_codigo(panel: &Panel, cuenta_id: &str, telefono: &str) -> Resultado<String> {
-    let digitos: String = telefono.chars().filter(char::is_ascii_digit).collect();
-    let raro = telefono
-        .chars()
-        .any(|c| !(c.is_ascii_digit() || " +-()".contains(c)));
-    if raro || !(10..=15).contains(&digitos.len()) {
-        return Err(Error::Datos(
-            "escriba el número del celular con el indicativo del país (57 en Colombia), por ejemplo 57 300 123 4567"
-                .into(),
-        ));
-    }
-    let cliente = panel
-        .tablilla(cuenta_id)
-        .vinculando
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-        .ok_or_else(|| {
-            Error::Canal(
-                "espere a que este número muestre su código QR y vuelva a intentarlo".into(),
-            )
-        })?;
-    let codigo = cliente
-        .pair_with_code(PairCodeOptions {
-            phone_number: digitos,
-            ..Default::default()
-        })
-        .await
-        .map_err(|e| Error::Canal(format!("WhatsApp no dio el código: {e}")))?;
-    info!("WhatsApp: se pidió un código para vincular un número");
-    Ok(codigo)
 }
 
 #[cfg(test)]
