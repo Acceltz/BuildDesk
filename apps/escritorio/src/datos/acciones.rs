@@ -70,7 +70,8 @@ pub async fn pendientes(d: &Datos) -> R<Vec<Accion>> {
         .await
         .map_err(texto)?;
     let filas: Vec<Fila> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNAS} WHERE organizacion_id = ? AND estado = 'pendiente' AND resuelta IS NULL ORDER BY creada, rowid"
+        "SELECT {COLUMNAS} WHERE organizacion_id = ? AND estado = 'pendiente' AND resuelta IS NULL AND directa = 0
+         ORDER BY creada, rowid"
     )))
     .bind(d.org())
     .fetch_all(&d.pool)
@@ -155,6 +156,12 @@ async fn una(d: &Datos, id: &str) -> R<Fila> {
 /// «Sí, hazlo» (`si`) o «No». Solo una vez: si ya se respondió (otro clic, otra ventana) o venció, no hace nada y lo
 /// dice. Con «Sí» la hace la app con las funciones de la pantalla; si falla, queda «fallo» con el motivo.
 pub async fn responder(d: &Datos, id: &str, si: bool) -> R<Accion> {
+    responder_con(d, id, si, false).await
+}
+
+/// 0.4.4 claude: `solo_directa`: la toma solo si sigue siendo directa (si el conector ya la volvió tarjeta porque la
+/// app tardó, espera el clic del usuario).
+async fn responder_con(d: &Datos, id: &str, si: bool, solo_directa: bool) -> R<Accion> {
     tablero::acciones::vencer(&d.pool, d.org())
         .await
         .map_err(texto)?;
@@ -183,12 +190,13 @@ pub async fn responder(d: &Datos, id: &str, si: bool) -> R<Accion> {
             &ahora,
             &descripcion,
             Some("El usuario dijo que no."),
+            false,
         )
         .await?;
         return Ok(vista(&una(d, id).await?, None));
     }
     // Se toma primero (dos clics seguidos: solo uno la hace); queda «pendiente» con `resuelta` mientras se hace.
-    tomar(d, id, "pendiente", &ahora, &descripcion, None).await?;
+    tomar(d, id, "pendiente", &ahora, &descripcion, None, solo_directa).await?;
     let (estado, resultado, deshacer) = match ejecutar(d, &f.tipo, &datos).await {
         Ok((r, Some(mut x))) => {
             // N.º 593: cómo quedó, para que «Deshacer» no pise lo que el usuario cambie después.
@@ -220,10 +228,12 @@ async fn tomar(
     ahora: &str,
     descripcion: &str,
     resultado: Option<&str>,
+    solo_directa: bool,
 ) -> R<()> {
     let n = sqlx::query(
         "UPDATE claude_acciones SET estado = ?, resuelta = ?, descripcion = ?, resultado = ?, avisada = 0
-         WHERE organizacion_id = ? AND id = ? AND estado = 'pendiente' AND resuelta IS NULL",
+         WHERE organizacion_id = ? AND id = ? AND estado = 'pendiente' AND resuelta IS NULL
+           AND (? = 0 OR directa = 1)",
     )
     .bind(estado)
     .bind(ahora)
@@ -231,6 +241,7 @@ async fn tomar(
     .bind(resultado)
     .bind(d.org())
     .bind(id)
+    .bind(solo_directa)
     .execute(&d.pool)
     .await
     .map_err(texto)?
@@ -254,6 +265,72 @@ pub async fn responder_todas(d: &Datos, ids: &[String]) -> R<Vec<Accion>> {
         }
     }
     Ok(hechas)
+}
+
+// ---------------------------------------------------------------- 0.4.4 claude: las directas
+
+/// Lo que la app hizo sola porque el usuario se lo pidió a Claude desde BuildDesk.
+#[derive(Debug, Serialize, Clone, PartialEq)]
+pub struct Directa {
+    pub accion: Accion,
+    /// Para «mostrar»: qué abrir (`chat` o `correo`) y su id.
+    pub mostrar: Option<(String, String)>,
+}
+
+/// «Todo, menos borrar para siempre» (lo escogió el usuario): mientras el Claude principal contesta desde BuildDesk, la
+/// app hace en seguida las acciones que él pide (`directa` = 1, `tablero::acciones::esperar`), con las mismas
+/// funciones que el «Sí, hazlo» y con «Deshacer». Borrar y lo que deja que Claude lea más nunca llegan aquí (quedan
+/// como tarjeta: `tablero::claude::acciones::se_hace_sola`), y aquí se vuelve a mirar.
+pub async fn hacer_directas(d: &Datos) -> R<Vec<Directa>> {
+    let ids = tablero::acciones::directas_por_hacer(&d.pool, d.org())
+        .await
+        .map_err(texto)?;
+    let mut hechas = Vec::new();
+    for id in ids {
+        let f = una(d, &id).await?;
+        let datos = datos_de(&f)?;
+        if !tablero::claude::acciones::se_hace_sola(&f.tipo, &datos) {
+            // No debería pasar (el conector no la deja así): queda como tarjeta.
+            sqlx::query("UPDATE claude_acciones SET directa = 0 WHERE id = ? AND resuelta IS NULL")
+                .bind(&id)
+                .execute(&d.pool)
+                .await
+                .map_err(texto)?;
+            continue;
+        }
+        // Otro BuildDesk o la otra vuelta ya la tomó: no pasa nada.
+        let Ok(accion) = responder_con(d, &id, true, true).await else {
+            continue;
+        };
+        let mostrar = (f.tipo == "mostrar" && accion.estado == "hecha").then(|| {
+            (
+                cadena(&datos, "que").unwrap_or_default().to_string(),
+                cadena(&datos, "id").unwrap_or_default().to_string(),
+            )
+        });
+        hechas.push(Directa { accion, mostrar });
+    }
+    Ok(hechas)
+}
+
+/// «Hecho por Claude» en la conversación abierta con el Claude principal: lo que la app hizo sola (sin «mostrar»), de
+/// lo más viejo a lo más nuevo, de las últimas 24 horas y como mucho 20.
+pub async fn directas_de_la_conversacion(d: &Datos) -> R<Vec<Accion>> {
+    let desde = (chrono::Utc::now() - chrono::Duration::hours(24))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let filas: Vec<Fila> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNAS} WHERE organizacion_id = ?1 AND directa = 1 AND tipo <> 'mostrar'
+           AND estado IN ('hecha', 'fallo', 'deshecha') AND resuelta >= ?2
+           AND resuelta >= COALESCE((SELECT MAX(c.creada) FROM claude_conversaciones c
+                                     WHERE c.organizacion_id = ?1 AND c.tipo = 'principal' AND c.cerrada IS NULL), '')
+         ORDER BY resuelta DESC, rowid DESC LIMIT 20"
+    )))
+    .bind(d.org())
+    .bind(desde)
+    .fetch_all(&d.pool)
+    .await
+    .map_err(texto)?;
+    Ok(filas.iter().rev().map(|f| vista(f, None)).collect())
 }
 
 /// «Deshacer» de una acción hecha: vuelve a como estaba con las mismas funciones. Claude lo sabe en su próxima
@@ -504,8 +581,8 @@ fn objetos_en_palabras(chats: usize, correos: usize) -> String {
 }
 
 const USOS: [(&str, &str); 7] = [
-    ("principal", "el orquestador y el Claude de cada etiqueta"),
-    ("agentes", "los agentes del orquestador"),
+    ("principal", "Claude y el Claude de cada etiqueta"),
+    ("agentes", "los agentes de Claude"),
     ("vigilante_filtro", "el Vigilante: leer lo nuevo"),
     ("vigilante_borrador", "el Vigilante: escribir el borrador"),
     ("resumen", "el resumen del día"),
@@ -656,6 +733,11 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
                 },
                 "terminado" => "Marcar «Terminado» en lo de hoy".to_string(),
                 "archivado" => "Archivar en lo de hoy".to_string(),
+                // 0.4.4 claude.
+                "nivel" => format!(
+                    "Poner el nivel {} a",
+                    cadena(x, "nivel").unwrap_or_default()
+                ),
                 _ => "Volver a pendiente en lo de hoy".to_string(),
             };
             dicho(format!(
@@ -796,6 +878,14 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
                     aviso_en_palabras(&c.avisos.correo),
                     aviso_en_palabras(valor)
                 ),
+                // 0.4.4 claude.
+                "avisos_windows" => {
+                    if x["valor"].as_bool().unwrap_or(true) {
+                        "Sistema › Avisos: prender los avisos de Windows de BuildDesk.".into()
+                    } else {
+                        "Sistema › Avisos: apagar los avisos de Windows de BuildDesk (no sale ninguno).".into()
+                    }
+                }
                 "bajar_archivos" => {
                     if x["valor"].as_bool().unwrap_or(true) {
                         "Sistema › Cuentas › WhatsApp: prender «Bajar archivos solos» (los de los chats de trabajo).".into()
@@ -912,6 +1002,47 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
                 descripcion,
                 aviso,
                 borra: true,
+            }
+        }
+        // 0.4.4 claude: abrir algo en la pantalla del usuario.
+        "mostrar" => {
+            let id = cadena(x, "id").unwrap_or_default();
+            if cadena(x, "que") == Some("chat") {
+                dicho(format!(
+                    "Mostrarle el chat «{}».",
+                    nombre_chat(d, id).await?
+                ))
+            } else {
+                dicho(format!(
+                    "Mostrarle el correo:{}",
+                    renglones(&nombres_correos(d, &[id.to_string()]).await?)
+                ))
+            }
+        }
+        // 0.4.4 claude: «Claude quiere enviar esto: ¿Enviar?».
+        "enviar" => {
+            let por = if cadena(x, "canal") == Some("correo") {
+                format!(
+                    "un correo a {} (asunto «{}»)",
+                    limpio(cadena(x, "nombre").unwrap_or_default()),
+                    limpio(cadena(x, "asunto").unwrap_or_default())
+                )
+            } else {
+                format!(
+                    "un WhatsApp a «{}»",
+                    limpio(cadena(x, "nombre").unwrap_or_default())
+                )
+            };
+            Dicho {
+                descripcion: format!(
+                    "Claude quiere enviar esto: {por}:\n«{}»",
+                    limpio(cadena(x, "texto").unwrap_or_default())
+                ),
+                aviso: Some(format!(
+                    "Sale por la cola de envío si toca «Sí». No salió solo porque {}.",
+                    cadena(x, "motivo").unwrap_or("usted no se lo pidió")
+                )),
+                borra: false,
             }
         }
         otro => return Err(format!("no se sabe hacer «{otro}»")),
@@ -1135,6 +1266,12 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
                         super::contrato_correo(d, &id, cadena(x, "contrato")).await?;
                         antes.push(json!({"id": id, "contrato": contrato}));
                     }
+                    // 0.4.4 claude: el nivel P1-P4 (así cambia de vista en Correo).
+                    "nivel" => {
+                        let (nivel, razon) = nivel_de(d, &id).await?;
+                        poner_nivel(d, &id, cadena(x, "nivel"), Some(RAZON_NIVEL)).await?;
+                        antes.push(json!({"id": id, "nivel": nivel, "razon": razon}));
+                    }
                     _ => {
                         let marca = tablero::asistente::pendientes::esperando::marca(
                             &d.pool, org, "correo", &id,
@@ -1312,6 +1449,15 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
                         .await?;
                     json!({"ajuste": "bajar_archivos", "valor": c.whatsapp.bajar_archivos})
                 }
+                // 0.4.4 claude.
+                "avisos_windows" => {
+                    super::avisos::poner_avisos_windows(
+                        d,
+                        x["valor"].as_bool().unwrap_or(true),
+                        None,
+                    )?;
+                    json!({"ajuste": "avisos_windows", "valor": c.avisos.prendidos})
+                }
                 _ => {
                     let h: nucleo::config::Cola =
                         serde_json::from_value(x["horario"].clone()).map_err(texto)?;
@@ -1370,8 +1516,72 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
             };
             Ok((r, None))
         }
+        // 0.4.4 claude: lo abre la pantalla (evento `claude-mostrar`); aquí solo se mira que siga.
+        "mostrar" => {
+            let id = cadena(x, "id").unwrap_or_default();
+            if cadena(x, "que") == Some("chat") {
+                chat(d, id).await?;
+            } else {
+                nombres_correos(d, &[id.to_string()]).await?;
+            }
+            Ok(("Listo: ya lo tiene en su pantalla.".into(), None))
+        }
+        // 0.4.4 claude: con el «Sí» del usuario, a la cola (sale en seguida, sin «Por salir»: ya lo vio).
+        "enviar" => {
+            if !config_ahora(d)?.envio_actual().prendido {
+                return Err("El envío está apagado (Sistema › Envío): no salió nada.".into());
+            }
+            let m = tablero::envio::cola::de_claude::Mensaje {
+                canal: cadena(x, "canal").unwrap_or_default().into(),
+                destino: cadena(x, "destino").unwrap_or_default().into(),
+                chat_id: cadena(x, "chat_id").map(str::to_string),
+                cuenta_id: None,
+                nombre: cadena(x, "nombre").unwrap_or_default().into(),
+                asunto: cadena(x, "asunto").map(str::to_string),
+                texto: cadena(x, "texto").unwrap_or_default().into(),
+            };
+            tablero::envio::cola::de_claude::encolar(&d.pool, org, &m, chrono::Utc::now())
+                .await
+                .map_err(texto)?;
+            Ok((
+                "Listo: quedó en la cola de envío y sale en seguida.".into(),
+                None,
+            ))
+        }
         otro => Err(format!("no se sabe hacer «{otro}»")),
     }
+}
+
+/// 0.4.4 claude: lo que queda como razón del nivel que puso Claude a pedido del usuario.
+const RAZON_NIVEL: &str = "lo cambió usted (con Claude)";
+
+async fn nivel_de(d: &Datos, id: &str) -> R<(Option<String>, Option<String>)> {
+    sqlx::query_as(
+        "SELECT prioridad, prioridad_razon FROM correos WHERE organizacion_id = ? AND id = ?",
+    )
+    .bind(d.org())
+    .bind(id)
+    .fetch_optional(&d.pool)
+    .await
+    .map_err(texto)?
+    .ok_or_else(|| "uno de esos correos ya no está".into())
+}
+
+async fn poner_nivel(d: &Datos, id: &str, nivel: Option<&str>, razon: Option<&str>) -> R<()> {
+    if let Some(n) = nivel
+        && !["P1", "P2", "P3", "P4"].contains(&n)
+    {
+        return Err(format!("«{n}» no es un nivel"));
+    }
+    sqlx::query("UPDATE correos SET prioridad = ?, prioridad_razon = ? WHERE organizacion_id = ? AND id = ?")
+        .bind(nivel)
+        .bind(razon)
+        .bind(d.org())
+        .bind(id)
+        .execute(&d.pool)
+        .await
+        .map_err(texto)?;
+    Ok(())
 }
 
 fn poner_modelo(d: &Datos, c: &nucleo::config::Config, uso: &str, valor: &str) -> R<()> {
@@ -1425,6 +1635,7 @@ async fn foto(d: &Datos, tipo: &str, x: &Value) -> R<Value> {
                 v.push(match cambio {
                     "hecho" | "no_hecho" => json!(estado == "hecho"),
                     "contrato" => json!(contrato),
+                    "nivel" => json!(nivel_de(d, id).await?.0),
                     _ => json!(
                         tablero::asistente::pendientes::esperando::marca(
                             &d.pool, org, "correo", id
@@ -1496,6 +1707,7 @@ async fn foto(d: &Datos, tipo: &str, x: &Value) -> R<Value> {
                 "avisos_whatsapp" => json!(c.avisos.whatsapp),
                 "avisos_correo" => json!(c.avisos.correo),
                 "bajar_archivos" => json!(c.whatsapp.bajar_archivos),
+                "avisos_windows" => json!(c.avisos.prendidos),
                 _ => serde_json::to_value(&c.envio.cola).map_err(texto)?,
             }
         }
@@ -1554,6 +1766,7 @@ async fn volver(d: &Datos, tipo: &str, x: &Value) -> R<()> {
                         super::hecho_correo(d, id, a["hecho"].as_bool().unwrap_or(false)).await?;
                     }
                     "contrato" => super::contrato_correo(d, id, cadena(&a, "contrato")).await?,
+                    "nivel" => poner_nivel(d, id, cadena(&a, "nivel"), cadena(&a, "razon")).await?,
                     _ => {
                         super::resumen::estado_fuente(d, "correo", id, cadena(&a, "estado")).await?
                     }
@@ -1634,6 +1847,12 @@ async fn volver(d: &Datos, tipo: &str, x: &Value) -> R<()> {
                     super::archivos::poner_bajar_solos(d, x["valor"].as_bool().unwrap_or(true))
                         .await
                 }
+                "avisos_windows" => super::avisos::poner_avisos_windows(
+                    d,
+                    x["valor"].as_bool().unwrap_or(true),
+                    None,
+                )
+                .map(drop),
                 _ => super::cola::guardar_horario(
                     d,
                     serde_json::from_value(x["horario"].clone()).map_err(texto)?,

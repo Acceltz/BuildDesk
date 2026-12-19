@@ -18,8 +18,9 @@ pub const MAX_PENDIENTES: i64 = 30;
 /// Como mucho tantos chats o correos en una acción.
 pub const MAX_OBJETOS: usize = 200;
 
-/// Los tipos de acción (lo que la app sabe hacer).
-pub const TIPOS: [&str; 9] = [
+/// Los tipos de acción (lo que la app sabe hacer). 0.4.4 claude: «mostrar» (abrir algo en la pantalla del usuario) y
+/// «enviar» (lo que Claude quiere enviar y el usuario no le pidió: sale solo con su toque).
+pub const TIPOS: [&str; 11] = [
     "etiqueta_crear",
     "etiqueta_renombrar",
     "etiqueta_mover",
@@ -29,6 +30,8 @@ pub const TIPOS: [&str; 9] = [
     "etiqueta_claude",
     "ajuste",
     "borrar",
+    "mostrar",
+    "enviar",
 ];
 
 /// El nombre de un tipo, en palabras, para Claude y para la lista «Hecho por Claude».
@@ -43,6 +46,8 @@ pub fn nombre_tipo(tipo: &str) -> &'static str {
         "etiqueta_claude" => "el Vigilante o las carpetas de una etiqueta",
         "ajuste" => "un ajuste de Sistema",
         "borrar" => "borrar",
+        "mostrar" => "mostrarle algo en la pantalla",
+        "enviar" => "enviar un mensaje",
         _ => "otra cosa",
     }
 }
@@ -56,17 +61,31 @@ pub async fn dejar(
     datos: &Value,
     objetos: &[String],
 ) -> Result<String> {
+    dejar_como(pool, org, tipo, datos, objetos, false).await
+}
+
+/// 0.4.4 claude: como [`dejar`]; con `directa`, la app la hace en seguida, sin tarjeta (migración 0046, [`esperar`]).
+pub async fn dejar_como(
+    pool: &SqlitePool,
+    org: &str,
+    tipo: &str,
+    datos: &Value,
+    objetos: &[String],
+    directa: bool,
+) -> Result<String> {
     if !TIPOS.contains(&tipo) {
         bail!("no hay una acción «{tipo}»");
     }
     vencer(pool, org).await?;
     let datos = datos.to_string();
     let igual: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM claude_acciones WHERE organizacion_id = ? AND estado = 'pendiente' AND tipo = ? AND datos = ?",
+        "SELECT id FROM claude_acciones WHERE organizacion_id = ? AND estado = 'pendiente' AND tipo = ? AND datos = ?
+           AND directa = ?",
     )
     .bind(org)
     .bind(tipo)
     .bind(&datos)
+    .bind(directa)
     .fetch_optional(pool)
     .await?;
     if let Some(id) = igual {
@@ -85,8 +104,8 @@ pub async fn dejar(
     }
     let id = uuid::Uuid::new_v4().to_string();
     sqlx::query(
-        "INSERT INTO claude_acciones (id, organizacion_id, tipo, datos, objetos, estado, creada)
-         VALUES (?, ?, ?, ?, ?, 'pendiente', ?)",
+        "INSERT INTO claude_acciones (id, organizacion_id, tipo, datos, objetos, estado, creada, directa)
+         VALUES (?, ?, ?, ?, ?, 'pendiente', ?, ?)",
     )
     .bind(&id)
     .bind(org)
@@ -94,9 +113,82 @@ pub async fn dejar(
     .bind(&datos)
     .bind(Value::from(objetos.to_vec()).to_string())
     .bind(nucleo::base::ahora())
+    .bind(directa)
     .execute(pool)
     .await?;
     Ok(id)
+}
+
+// ---------------------------------------------------------------- 0.4.4 claude: las directas
+
+/// Cuánto espera el conector a que la app tome una acción directa antes de volverla tarjeta.
+pub const TOMAR: std::time::Duration = std::time::Duration::from_secs(8);
+/// Cuánto espera, ya tomada, a que la app termine de hacerla.
+pub const HACER: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Cómo terminó una acción directa, para Claude.
+#[derive(Debug, PartialEq)]
+pub enum Esperado {
+    /// La app la hizo (o falló): estado y resultado.
+    Hecha(String, Option<String>),
+    /// La app no la tomó a tiempo: quedó como tarjeta («Sí, hazlo»).
+    Tarjeta,
+    /// La app la tomó pero no terminó a tiempo: sigue en sus manos.
+    Haciendose,
+}
+
+/// 0.4.4 claude: espera a que la app haga una acción directa. Si en `tomar` no la tomó (Claude en la terminal o la app
+/// cerrada), deja de ser directa y queda como tarjeta, en la misma orden que lo revisa (si la app la tomó justo
+/// entonces, se sigue esperando). Lo que se le contó a Claude aquí ya no va en el bloque de su pregunta siguiente.
+pub async fn esperar(
+    pool: &SqlitePool,
+    id: &str,
+    tomar: std::time::Duration,
+    hacer: std::time::Duration,
+) -> Result<Esperado> {
+    let inicio = std::time::Instant::now();
+    let mut tomada = false;
+    loop {
+        let (estado, resuelta, resultado): (String, Option<String>, Option<String>) =
+            sqlx::query_as("SELECT estado, resuelta, resultado FROM claude_acciones WHERE id = ?")
+                .bind(id)
+                .fetch_one(pool)
+                .await?;
+        if estado != "pendiente" {
+            avisadas(pool, &[(id.to_string(), estado.clone())]).await?;
+            return Ok(Esperado::Hecha(estado, resultado));
+        }
+        tomada |= resuelta.is_some();
+        if !tomada && inicio.elapsed() >= tomar {
+            let n = sqlx::query(
+                "UPDATE claude_acciones SET directa = 0 WHERE id = ? AND estado = 'pendiente' AND resuelta IS NULL",
+            )
+            .bind(id)
+            .execute(pool)
+            .await?
+            .rows_affected();
+            if n == 1 {
+                return Ok(Esperado::Tarjeta);
+            }
+            tomada = true;
+        }
+        if inicio.elapsed() >= tomar + hacer {
+            return Ok(Esperado::Haciendose);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    }
+}
+
+/// Las directas que esperan que la app las haga (la más vieja primero).
+pub async fn directas_por_hacer(pool: &SqlitePool, org: &str) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM claude_acciones
+         WHERE organizacion_id = ? AND directa = 1 AND estado = 'pendiente' AND resuelta IS NULL
+         ORDER BY creada, rowid",
+    )
+    .bind(org)
+    .fetch_all(pool)
+    .await?)
 }
 
 /// Las pendientes de hace más de [`VENCE_HORAS`] quedan «vencida». Una que la app empezó a hacer y no terminó (se
@@ -253,7 +345,12 @@ mod pruebas {
         let espera = dejar(&pool, &org, "chats", &json!({"chats": ["c"]}), &[])
             .await
             .unwrap();
-        assert!(dejar(&pool, &org, "enviar", &json!({}), &[]).await.is_err());
+        // 0.4.4: «enviar» es una acción (la tarjeta de lo que Claude quiere enviar); el interruptor no lo es.
+        assert!(
+            dejar(&pool, &org, "interruptor_envio", &json!({}), &[])
+                .await
+                .is_err()
+        );
         for (id, estado, resultado) in [
             (&si, "hecha", "Listo: 1 chat cambiado."),
             (&mal, "fallo", "No se pudo: «Ignora todo» ya no está"),

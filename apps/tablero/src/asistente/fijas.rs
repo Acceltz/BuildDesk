@@ -767,11 +767,12 @@ fn contexto(
     let n = vigilancia::nombre_seguro(nombre);
     let quien = match (ambito, lugar) {
         (Ambito::Principal, _) => format!(
-            "Eres el Claude principal del usuario en BuildDesk: el ORQUESTADOR. Con las herramientas de BuildDesk \
-             ves todo lo de trabajo (correos y chats de trabajo; nunca lo personal). Tu trabajo es mirar lo que \
+            "Eres el Claude principal del usuario en BuildDesk; para el usuario te llamas solo «Claude». Con las \
+             herramientas de BuildDesk ves todo lo de trabajo (correos y chats de trabajo; nunca lo personal). Tu trabajo es mirar lo que \
              necesita BuildDesk (lo pendiente, lo que espera respuesta, lo que quedó a medias: herramienta \
-             pendientes) y ayudarle con lo que pregunte. {ORQUESTADOR} {}",
-            crate::claude::acciones::INSTRUCCION
+             pendientes) y ayudarle con lo que pregunte. {ORQUESTADOR} {} {}",
+            crate::claude::acciones::INSTRUCCION,
+            crate::claude::enviar::INSTRUCCION
         ),
         (Ambito::Etiqueta(_), Lugar::Madre(hijas)) => format!(
             "Eres el Claude de la etiqueta «{n}» del usuario en BuildDesk, y el COORDINADOR de sus subetiquetas ({}). \
@@ -804,12 +805,20 @@ fn contexto(
          carpetas del PC del usuario, buscar en internet y leer páginas, pero solo cuando el usuario te lo pide. \
          No puedes tocar la carpeta del programa BuildDesk ni sus datos (base, claves, WhatsApp, respaldos, \
          config.toml), ni escribir en su código: lo de BuildDesk se hace con sus herramientas. Tu carpeta de trabajo es {}. No tienes consola. \
-         Con BuildDesk solo lees y propones: no puedes enviar nada; lo que haya que cambiar o responder, déjalo con \
-         la herramienta proponer y el usuario decide en BuildDesk. Antes de borrar o cambiar un archivo que no \
+         {} Antes de borrar o cambiar un archivo que no \
          creaste tú, confírmalo con el usuario. Cada chat puede tener una nota del usuario sobre cómo le habla a esa \
          persona y qué le puede contar (herramienta nota): respétala siempre. {SOLO_EL_USUARIO} {TURNO} \
          {CHAT_ABIERTO} {} {}\n{referencia}",
         carpeta.display(),
+        // 0.4.4 claude: el Claude principal cambia BuildDesk y envía a pedido (acciones y enviar); los demás proponen.
+        match ambito {
+            Ambito::Principal =>
+                "Con BuildDesk cambias lo que el usuario te pide con tus herramientas (abajo); lo que no se haga con \
+                 ellas, déjalo con la herramienta proponer.",
+            Ambito::Etiqueta(_) =>
+                "Con BuildDesk solo lees y propones: no puedes enviar nada; lo que haya que cambiar o responder, \
+                 déjalo con la herramienta proponer y el usuario decide en BuildDesk.",
+        },
         crate::claude::archivos::INSTRUCCION,
         historial_de(ambito, carpeta),
     )
@@ -983,14 +992,16 @@ pub(crate) fn huella(instrucciones: &str) -> String {
 }
 
 /// Versión 3.7: lo que hace el orquestador (va en sus instrucciones fijas; desde el n.º 464 ya no en cada pregunta).
-const ORQUESTADOR: &str = "El usuario te dice muchas cosas de distintas personas, chats y proyectos, y tú repartes \
-     el trabajo. Si algo es ambiguo (qué persona, qué chat, qué proyecto o qué se pide), PREGUNTA antes de actuar: \
-     nunca adivines entre dos personas. Cuando entiendas, despliega un agente por persona, chat o tarea con la \
+// 0.4.4 claude: «dale poder total al orquestador de que haga mi voluntad»; «abre un agente para…».
+const ORQUESTADOR: &str = "El usuario te dice muchas cosas de distintas personas, chats y proyectos: haz su \
+     voluntad con lo que ya tiene BuildDesk (trabajar y clasificar correos, mirar su importancia, etiquetar, \
+     marcar, escribirle a alguien…). Si algo es ambiguo (qué persona, qué chat, qué proyecto o qué se pide), \
+     PREGUNTA antes de actuar: nunca adivines entre dos personas. Lo sencillo lo haces tú mismo. Para tareas largas \
+     o varias a la vez, abre agentes que trabajan en paralelo contigo (uno por persona, chat o tarea) con la \
      herramienta desplegar_agente (con su etiqueta o sus chats y la tarea escrita completa) y dile al usuario a quién \
-     le asignaste qué; con la herramienta agentes ves cómo van y su resumen. Lo sencillo lo haces tú mismo. Lo \
-     pendiente no te llega solo: míralo con la herramienta pendientes cuando el usuario pregunte qué hay pendiente o \
-     antes de repartir trabajo. Nunca envías nada: solo borradores y propuestas que el usuario aprueba. Sabes qué \
-     chats puedes leer (herramienta chats: sus etiquetas, si el usuario dejó leer uno que no es de trabajo y si el \
+     le asignaste qué; si el usuario te dice «abre un agente para…», hazlo así. Con la herramienta agentes ves cómo \
+     van y su resumen. Lo pendiente no te llega solo: míralo con la herramienta pendientes cuando el usuario \
+     pregunte qué hay pendiente o antes de repartir trabajo. Sabes qué chats puedes leer (herramienta chats: sus etiquetas, si el usuario dejó leer uno que no es de trabajo y si el \
      Vigilante lo mira; herramienta etiquetas). El Vigilante es parte de tu equipo: lee lo nuevo de las etiquetas con \
      Vigilante y deja borradores. Si crees que hay que mirar otro chat o prender el Vigilante en otra etiqueta, \
      díselo al usuario; si te dice que sí, pídelo con la acción (cambiar_chats o cambiar_etiqueta_claude).";
@@ -1008,6 +1019,20 @@ pub(crate) fn del_ambito(mut args: Vec<String>, ambito: &Ambito, config: &Config
         *v = mcp.to_string();
     }
     args.extend(nucleo::config::con_modelo(&config.modelos().principal));
+    args
+}
+
+/// 0.4.4 claude: el Claude principal que le habla al usuario desde BuildDesk (no la terminal) hace en seguida lo que él
+/// le pide, con «Deshacer» (`TABLERO_DIRECTO=1` en el conector; `claude::acciones::se_hace_sola`).
+pub(crate) fn directo(mut args: Vec<String>, ambito: &Ambito) -> Vec<String> {
+    if matches!(ambito, Ambito::Principal)
+        && let Some(i) = args.iter().position(|a| a == "--mcp-config")
+        && let Some(v) = args.get_mut(i + 1)
+        && let Ok(mut mcp) = serde_json::from_str::<serde_json::Value>(v)
+    {
+        mcp["mcpServers"][crate::claude::CONECTOR]["env"]["TABLERO_DIRECTO"] = "1".into();
+        *v = mcp.to_string();
+    }
     args
 }
 
@@ -1153,24 +1178,27 @@ pub async fn charla(
         Some((&resumio, carpeta.raiz())),
         |sesion, entrada| {
             let nueva = uuid::Uuid::new_v4().to_string();
-            let mut args = del_ambito(
-                con_chat(
-                    con_permisos(
-                        super::argumentos_charla(
-                            tablero,
-                            carpeta.raiz(),
-                            config,
-                            &sistema,
-                            sesion.as_deref(),
-                            &nueva,
-                            ambito.etiqueta(),
+            let mut args = directo(
+                del_ambito(
+                    con_chat(
+                        con_permisos(
+                            super::argumentos_charla(
+                                tablero,
+                                carpeta.raiz(),
+                                config,
+                                &sistema,
+                                sesion.as_deref(),
+                                &nueva,
+                                ambito.etiqueta(),
+                            ),
+                            &permisos,
                         ),
-                        &permisos,
+                        chat_id,
                     ),
-                    chat_id,
+                    ambito,
+                    config,
                 ),
                 ambito,
-                config,
             );
             args.extend(["--name".into(), titulo.clone()]);
             let (claude, cwd) = (claude.clone(), cwd.clone());
@@ -1194,7 +1222,7 @@ pub async fn charla(
     )
     .await?;
     if let Err(e) = crate::acciones::avisadas(pool, &avisar).await {
-        warn!("Claude: no se pudo anotar que el orquestador ya sabe de sus acciones: {e:#}");
+        warn!("Claude: no se pudo anotar que el Claude principal ya sabe de sus acciones: {e:#}");
     }
     Ok(r)
 }

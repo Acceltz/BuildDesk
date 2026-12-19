@@ -43,6 +43,9 @@ function colaCuando(iso) {
 }
 const colaQuien = (l) => `<b>${esc(l.nombre || "Sin nombre")}</b> <span class="small muted">· ${esc(l.lista)} · por ${colaCanal(l.canal)} (${esc(l.canal === "correo" ? l.destino : "+" + l.destino.split("@")[0])})</span>`;
 
+// 0.4.4 claude: «Cancelar» de un mensaje que Claude envía a pedido del usuario.
+const colaCancelarClaude = (l) => (l?.origen === "claude" ? ` <button class="btn sm" data-cola-claude="${esc(l.id)}">Cancelar</button>` : "");
+
 // Lo que cambia solo (cómo va la cola): se pone al día cada 10 segundos mientras se ve Sistema › Envío.
 async function colaEstado(caja) {
   const v = await pedir("cola_vista");
@@ -73,13 +76,13 @@ async function colaEstado(caja) {
   caja.innerHTML = `
     <div class="row"><h2 style="margin:0">Envío poco a poco (listas)</h2><span class="grow"></span>${pill}</div>
     <p class="small muted">Los mensajes de las listas salen de a uno, solo en el horario de abajo y con una espera al azar entre uno y otro, por el mismo interruptor de arriba. No hay tope de mensajes por día (así lo pidió usted).</p>
-    ${v.faltan ? `<p>Faltan <b>${v.faltan}</b> mensaje${v.faltan === 1 ? "" : "s"}. El próximo: ${colaQuien(primero)}</p>` : ""}
+    ${v.faltan ? `<p>Faltan <b>${v.faltan}</b> mensaje${v.faltan === 1 ? "" : "s"}. El próximo: ${colaQuien(primero)}${colaCancelarClaude(primero)}</p>` : ""}
     ${dice}
     ${botones ? `<div class="row mt">${botones}</div>` : ""}
     ${v.dudosos.length ? `<h3 class="mt">${v.dudosos.length === 1 ? "¿Salió?" : "¿Salieron?"}</h3>
       <p class="small muted">BuildDesk se cerró (o WhatsApp no respondió) mientras ${v.dudosos.length === 1 ? "este salía: no se sabe si llegó" : "estos salían: no se sabe si llegaron"}. Mire el chat en el celular o la carpeta Enviados del correo, y diga qué pasó. ${v.dudosos.length === 1 ? "No se vuelve a enviar solo." : "No se vuelven a enviar solos."}</p>
       ${v.dudosos.map((l) => `<div class="cola-linea"><span class="grow">${colaQuien(l)}<span class="small muted" style="display:block">Intentado ${esc(fechaLarga(l.intentado))}</span></span><button class="btn sm" data-cola-salio="${esc(l.id)}">Sí salió</button><button class="btn sm" data-cola-volver="${esc(l.id)}">No salió: volver a la cola</button></div>`).join("")}` : ""}
-    ${v.faltan > 1 ? `<details class="mt"><summary class="small">Ver los que siguen${v.faltan > v.siguen.length ? ` (los primeros ${v.siguen.length})` : ""}</summary><div class="cola-lista">${v.siguen.map((l) => `<div class="cola-linea"><span class="grow">${colaQuien(l)}</span></div>`).join("")}</div></details>` : ""}
+    ${v.faltan > 1 ? `<details class="mt"><summary class="small">Ver los que siguen${v.faltan > v.siguen.length ? ` (los primeros ${v.siguen.length})` : ""}</summary><div class="cola-lista">${v.siguen.map((l) => `<div class="cola-linea"><span class="grow">${colaQuien(l)}</span>${colaCancelarClaude(l)}</div>`).join("")}</div></details>` : ""}
     <h3 class="mt">Lo último</h3>
     ${v.ultimos.length ? `<div class="cola-lista">${v.ultimos
       .map((l) => {
@@ -98,6 +101,8 @@ async function colaEstado(caja) {
     }
     await colaEstado(caja);
   };
+  // 0.4.4 claude: lo que Claude envía a pedido suyo se cancela uno por uno.
+  caja.querySelectorAll("[data-cola-claude]").forEach((b) => b.addEventListener("click", () => hacer(b, "claude_cancelar_envio", { id: b.dataset.colaClaude }, "Cancelado: ese mensaje no sale.")));
   caja.querySelector("#cola-seguir")?.addEventListener("click", (e) => hacer(e.currentTarget, "cola_seguir", {}, "Listo: la cola sigue."));
   caja.querySelector("#cola-pausar")?.addEventListener("click", (e) => hacer(e.currentTarget, "cola_pausar", {}, "La cola quedó en pausa."));
   const cancelar = caja.querySelector("#cola-cancelar");

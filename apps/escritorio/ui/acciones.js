@@ -36,16 +36,20 @@ function tarjetaAccion(a) {
 // Pinta las tarjetas pendientes en `caja`; `preguntar(texto)` le escribe al orquestador en esa misma conversación.
 async function pintarAcciones(caja, preguntar) {
   if (!caja) return;
-  let lista;
+  // 0.4.4 claude: arriba, lo que Claude hizo en seguida y lo que envía «Por salir» (poder.js).
+  caja.dataset.acciones = "1";
+  caja.preguntarAccion = preguntar;
+  let lista, poder;
   try {
-    lista = await pedir("acciones_pendientes");
+    [lista, poder] = await Promise.all([pedir("acciones_pendientes"), htmlPoder()]);
   } catch (e) {
     caja.innerHTML = `<div class="small error">${esc(e)}</div>`;
     return;
   }
   if (!caja.isConnected) return;
   if (!lista.length) {
-    caja.innerHTML = "";
+    caja.innerHTML = poder;
+    engancharPoder(caja);
     if (tandaAcciones.si) {
       tandaAcciones.si = false;
       preguntar("Listo: ya respondí lo que me preguntaste.");
@@ -53,13 +57,14 @@ async function pintarAcciones(caja, preguntar) {
     return;
   }
   const borra = lista.some((a) => a.borra);
-  caja.innerHTML = `<div class="acc-caja">
+  caja.innerHTML = `${poder}<div class="acc-caja">
       ${lista.length > 1 ? `<div class="acc-todas small"><b class="grow">Claude le pregunta ${lista.length} cosas</b><button class="btn sm ${borra ? "" : "primary"}" id="acc-todas-${caja.id}">Sí a todas</button></div>` : ""}
       ${lista.map(tarjetaAccion).join("")}
     </div>`;
   // Llegan después de pintar la conversación: se baja para que se vean.
   const conv = caja.closest(".cl-cuerpo");
   if (conv) conv.scrollTop = conv.scrollHeight;
+  engancharPoder(caja);
   const repintar = () => pintarAcciones(caja, preguntar);
   const responder = async (id, si) => {
     try {
@@ -104,7 +109,7 @@ async function pintarAcciones(caja, preguntar) {
 function itemHecho(sel) {
   return `<div class="mitem orq-item ${sel === "hecho" ? "sel" : ""}" data-clave="hecho" style="display:block">
       <div class="row" style="gap:6px"><b class="grow orq-nombre">Hecho por Claude</b></div>
-      <div class="small faint orq-tema">Lo que usted aprobó, con «Deshacer»</div>
+      <div class="small faint orq-tema">Lo que Claude hizo o usted aprobó, con «Deshacer»</div>
     </div>`;
 }
 
@@ -134,8 +139,8 @@ async function pintarHecho(p) {
   };
   p.innerHTML = `<div class="cl-cab">${ico("claude")}<b>Hecho por Claude</b></div>
     <div class="cl-cuerpo">
-      <div class="cl-intro small muted">Lo que el orquestador le pidió y usted aprobó con «Sí, hazlo». Lo que se puede deshacer (etiquetas, marcas, el tipo, los avisos y los archivos de un chat, los ajustes) tiene «Deshacer»; lo borrado no vuelve. Claude se entera de lo que deshaga en su próxima pregunta.</div>
-      ${lista.length ? lista.map(fila).join("") : vacio("claude", "Todavía nada", "Cuando le pida al orquestador un cambio (por ejemplo, «ponle la etiqueta Ferretería a estos chats») y usted diga que sí, queda aquí.")}
+      <div class="cl-intro small muted">Lo que Claude hizo en BuildDesk a pedido suyo (o le preguntó y usted aprobó). Lo que se puede deshacer (etiquetas, marcas, el tipo, los avisos y los archivos de un chat, los ajustes) tiene «Deshacer»; lo borrado no vuelve. Claude se entera de lo que deshaga en su próxima pregunta.</div>
+      ${lista.length ? lista.map(fila).join("") : vacio("claude", "Todavía nada", "Cuando le pida a Claude un cambio (por ejemplo, «ponle la etiqueta Ferretería a estos chats»), queda aquí.")}
     </div>`;
   p.querySelectorAll("[data-deshacer]").forEach((b) =>
     b.addEventListener("click", async () => {

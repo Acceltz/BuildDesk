@@ -24,6 +24,7 @@ mod comandos_cable;
 mod comandos_cada_chat;
 mod comandos_celular;
 mod comandos_claude;
+mod comandos_claude_poder; // 0.4.4 claude
 mod comandos_cola;
 mod comandos_copia;
 mod comandos_correo;
@@ -572,6 +573,14 @@ fn main() {
             comandos_claude::claude_seccion,
             comandos_claude::claude_mensajes,
             comandos_claude::claude_preguntar,
+            // 0.4.4 claude
+            comandos_claude_poder::acciones_directas,
+            comandos_claude_poder::claude_por_salir,
+            comandos_claude_poder::claude_cancelar_envio,
+            comandos_claude_poder::agregar_agente,
+            comandos_claude_poder::claude_progreso,
+            comandos_claude_poder::claude_listo,
+            comandos_claude_poder::conectar_claude_desktop,
             comandos_claude::claude_otra,
             comandos_claude::claude_etiqueta,
             comandos_claude::claude_de_chat,

@@ -152,7 +152,7 @@ pub async fn lista_con(d: &Datos, dir: Option<&Path>) -> R<Lista> {
                 "etiquetas"
             },
             nombre: if principal {
-                "Orquestador (Claude principal)".into()
+                "Claude".into()
             } else {
                 format!("Claude de {}", c.nombre)
             },

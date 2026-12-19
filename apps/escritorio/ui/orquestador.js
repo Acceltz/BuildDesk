@@ -34,14 +34,16 @@ function listaConversaciones(l, sel) {
   return gruposConversacion
     .map(([g, titulo]) => {
       const suyos = l.items.filter((i) => i.grupo === g);
-      if (!suyos.length) return g === "agentes" ? `<h3 class="small" style="margin:14px 12px 4px">${titulo}</h3><p class="small faint" style="margin:0 12px 6px">Cuando le pida al orquestador varias cosas, despliega un agente para cada persona o tarea y aparece aquí.</p>` : "";
+      // 0.4.4 claude: «Agregar agente» junto a la lista de agentes (poder.js).
+      if (!suyos.length) return g === "agentes" ? `<h3 class="small row" style="margin:14px 12px 4px"><span class="grow">${titulo}</span>${botonAgregarAgente()}</h3><p class="small faint" style="margin:0 12px 6px">Cuando le pida a Claude varias cosas, abre un agente para cada persona o tarea y aparece aquí. También puede abrir uno usted con «Agregar agente».</p>` : "";
       // Versión 3.9: «Hecho por Claude» (acciones.js), debajo del orquestador.
-      return `${titulo ? `<h3 class="small" style="margin:14px 12px 4px">${titulo}</h3>` : ""}${suyos.map(item).join("")}${g === "orquestador" ? itemHecho(sel) : ""}`;
+      return `${titulo ? `<h3 class="small row" style="margin:14px 12px 4px"><span class="grow">${titulo}</span>${g === "agentes" ? botonAgregarAgente() : ""}</h3>` : ""}${suyos.map(item).join("")}${g === "orquestador" ? itemHecho(sel) : ""}`;
     })
     .join("");
 }
 
 function engancharLista() {
+  engancharAgregarAgente(); // 0.4.4 claude (poder.js)
   document.querySelectorAll("#cf-lista [data-clave]").forEach((b) =>
     b.addEventListener("click", () => {
       const f = fija();
@@ -74,6 +76,7 @@ function vigilarConversaciones() {
     $("cf-lista").scrollTop = bajado;
     engancharLista();
     if (antes && ahora && (antes.estado !== ahora.estado || antes.detalle !== ahora.detalle) && !f.sel.startsWith("principal") && !f.sel.startsWith("etiqueta:")) pintarOtra(f.sel);
+    else progresoAgentes(); // 0.4.4 claude (poder.js)
     vigilarConversaciones();
   }, 4000);
 }
@@ -104,8 +107,8 @@ async function pintarOtra(clave) {
   if (a.agente) {
     const ag = a.agente;
     const chats = JSON.parse(ag.chats || "[]");
-    const alcance = ag.etiqueta ? `la etiqueta «${esc(ag.etiqueta)}»` : (chats.length === 1 ? "el chat que le dio el orquestador" : `los ${chats.length} chats que le dio el orquestador`);
-    intro = `<div class="cl-intro small muted">Lo desplegó el orquestador. De BuildDesk solo ve ${alcance}; puede leer archivos del PC, pero solo escribe en su propia carpeta; deja propuestas (nunca envía). ${ag.modelo ? `Modelo: <b>${esc(ag.modelo)}</b>.` : ""}</div>`;
+    const alcance = ag.etiqueta ? `la etiqueta «${esc(ag.etiqueta)}»` : (chats.length === 1 ? "el chat que se le dio" : `los ${chats.length} chats que se le dieron`);
+    intro = `<div class="cl-intro small muted">Lo abrió Claude (o usted, con «Agregar agente»). De BuildDesk solo ve ${alcance}; puede leer archivos del PC, pero solo escribe en su propia carpeta; deja propuestas (nunca envía). ${ag.modelo ? `Modelo: <b>${esc(ag.modelo)}</b>.` : ""}</div>`;
   } else if (tipo === "vigilante") {
     intro = `<div class="cl-intro small muted">El Vigilante leyó un mensaje nuevo de este chat y escribió este borrador. El borrador está en el chat y en «Propuestas»; no se envía solo.</div>`;
   } else if (tipo === "conv") {
@@ -120,13 +123,14 @@ async function pintarOtra(clave) {
       ${intro}
       ${a.mensajes.map(burbuja).join("") || (a.borrador ? "" : '<p class="small faint">(vacía)</p>')}
       ${borrador}
-      ${trabajando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span>${i.detalle === "En fila" ? "En fila: empieza cuando haya cupo (dos a la vez)…" : "Trabajando…"}</span></div>` : ""}
+      ${trabajando ? `<div class="cl-msg pensando" ${i.detalle === "En fila" ? "" : `data-progreso="${esc(clave)}"`}><span class="carga-puntos"><i></i><i></i><i></i></span> <span class="cl-paso">${i.detalle === "En fila" ? "En fila: empieza cuando haya cupo (dos a la vez)…" : "Pensando…"}</span><span class="cl-cuenta small faint"></span></div>` : ""}
     </div>
     ${i.escribir ? `<div class="cl-escribir">
       <textarea id="cf-texto-otra" rows="2" placeholder="Escríbale al agente (Enter envía, Mayús+Enter salto de línea)"></textarea>
       <button class="btn primary" id="cf-enviar-otra">${ico("enviar")}</button></div>` : ""}`;
   const conv = $("cf-conv");
   conv.scrollTop = conv.scrollHeight;
+  progresoAgentes(); // 0.4.4 claude (poder.js)
   const volver = () => verClaude();
   if ($("cf-detener"))
     conConfirmacion($("cf-detener"), "Sí, detener este agente", async () => {
@@ -210,8 +214,8 @@ const modelosClaude = [
 ];
 
 const usosClaude = [
-  ["principal", "El orquestador y el Claude de cada etiqueta"],
-  ["agentes", "Los agentes que despliega el orquestador"],
+  ["principal", "Claude y el Claude de cada etiqueta"],
+  ["agentes", "Los agentes que abre Claude"],
   ["vigilante_filtro", "Vigilante: leer lo nuevo y decidir si hay que responder"],
   ["vigilante_borrador", "Vigilante: escribir el borrador"],
   ["resumen", "El resumen del día"],

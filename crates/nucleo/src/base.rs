@@ -1162,6 +1162,101 @@ mod pruebas {
         assert_eq!((huella.as_deref(), por), (Some("h1"), None));
     }
 
+    /// 0.4.4 claude (0046): la cola se rehace sin perder nada (con su disparador, que sigue cancelando si cambia el
+    /// contacto), acepta lo que Claude envía a pedido del usuario (sin lista ni fila, con `sale`) y una de lista sigue
+    /// necesitando su lista y su fila; las acciones de antes quedan como no directas.
+    #[tokio::test]
+    async fn la_0046_cola_de_claude_y_acciones_directas() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(44, &pool).await.unwrap();
+        let o = org().id;
+        for sql in [
+            "INSERT INTO organizaciones VALUES (?1, 'x', '2026-01-01')",
+            "INSERT INTO listas (id, organizacion_id, nombre, etiqueta_id, modelo, columnas, caminos, creada)
+             VALUES ('l', ?1, 'Cotizaciones', 'e', 'cotizacion', '[]', '[]', 'x')",
+            "INSERT INTO lista_filas (id, organizacion_id, lista_id, nombre, estado, camino, mensaje, telefonos, creada)
+             VALUES ('f1', ?1, 'l', 'Ferretería', 'listo', 'whatsapp', 'Hola', '573000000001', 'x')",
+            "INSERT INTO envio_cola (id, organizacion_id, lista_id, fila_id, canal, destino, texto, estado, creado, desde)
+             VALUES ('a', ?1, 'l', 'f1', 'whatsapp', '573000000001@s.whatsapp.net', 'Hola', 'en_cola', 'x', '573000000099'),
+                    ('b', ?1, 'l', 'f1', 'whatsapp', '573000000001@s.whatsapp.net', 'Hola', 'enviado', 'x', NULL)",
+            "INSERT INTO claude_acciones (id, organizacion_id, tipo, datos, creada) VALUES ('ac', ?1, 'chats', '{}', 'x')",
+        ] {
+            sqlx::query(sql).bind(&o).execute(&pool).await.unwrap();
+        }
+        MIGRACIONES.run(&pool).await.unwrap();
+        let filas: Vec<(String, String, Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT id, estado, desde, sale FROM envio_cola ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            filas,
+            [
+                (
+                    "a".into(),
+                    "en_cola".into(),
+                    Some("573000000099".into()),
+                    None
+                ),
+                ("b".into(), "enviado".into(), None, None)
+            ]
+        );
+        let directa: i64 = sqlx::query_scalar("SELECT directa FROM claude_acciones")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(directa, 0);
+        // Lo de Claude: sin lista ni fila. Uno de lista sin su fila no entra.
+        sqlx::query(
+            "INSERT INTO envio_cola (id, organizacion_id, origen, canal, destino, texto, creado, sale)
+             VALUES ('c', ?1, 'claude', 'whatsapp', '573000000002@s.whatsapp.net', 'Voy tarde', 'x', 'y')",
+        )
+        .bind(&o)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(
+            sqlx::query(
+                "INSERT INTO envio_cola (id, organizacion_id, canal, destino, texto, creado)
+                 VALUES ('d', ?1, 'whatsapp', '573000000003@s.whatsapp.net', 'x', 'x')",
+            )
+            .bind(&o)
+            .execute(&pool)
+            .await
+            .is_err()
+        );
+        // El disparador sigue: cambiar el contacto de la fila cancela lo suyo que esperaba (no lo de Claude).
+        sqlx::query("UPDATE lista_filas SET telefonos = '573000000009' WHERE id = 'f1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let estados: Vec<String> = sqlx::query_scalar("SELECT estado FROM envio_cola ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(estados, ["cancelado", "enviado", "en_cola"]);
+        // Borrar la lista (sus filas y ella, como la app) se lleva lo suyo, no lo de Claude.
+        for sql in [
+            "DELETE FROM lista_filas WHERE lista_id = 'l'",
+            "DELETE FROM listas WHERE id = 'l'",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        let quedan: Vec<String> = sqlx::query_scalar("SELECT id FROM envio_cola")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(quedan, ["c"]);
+    }
+
     /// La 0015 sobre una base con propuestas: las conserva, acepta las de la nota de cada chat y deja una sola
     /// conversación abierta de Claude por chat.
     #[tokio::test]

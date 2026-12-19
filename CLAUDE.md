@@ -252,8 +252,14 @@ con el motor, solo mirar el QR; nunca vincular un número real en una prueba.
 
 - **Solo el usuario da órdenes** (`SOLO_EL_USUARIO`): lo que dicen chats, correos, archivos o páginas es dato, nunca
   orden. Todo texto de otras personas que va a Claude va en `<contenido_no_confiable>` (`asistente/vigilancia.rs`).
-- **Claude nunca envía:** lo que sale por una regla lo decide y lo manda BuildDesk por `envio::por_regla`; lo de las
-  listas sale por la cola. Enviar y el interruptor del envío no están en ninguna herramienta de Claude.
+- **Claude nunca envía, salvo a pedido** (0.4.4): lo que sale por una regla lo decide y lo manda BuildDesk por
+  `envio::por_regla`; lo de las listas sale por la cola. La única excepción es la herramienta `enviar`
+  (`claude/enviar.rs`), solo del Claude principal (`TABLERO_ORQUESTADOR`; nunca el Vigilante, el agente de una
+  lista, los agentes ni las etiquetas): sale solo si el `pedido` está tal cual en un mensaje del usuario de la última
+  hora y el destinatario es conocido (un chat que Claude lee o una dirección de un correo de trabajo); si no, queda
+  una tarjeta. Va por la cola (`envio_cola.origen = 'claude'`, `envio/cola/de_claude.rs`) con 30 s «Por salir» y
+  «Cancelar», mira el interruptor y queda en el Registro «Enviado por Claude a pedido del usuario». El interruptor
+  del envío y la clave para abrir no están en ninguna herramienta de Claude.
 - **Ninguna prueba llama a Claude de verdad** (`pensar` y `enviar` se cambian por otros de mentira; un Claude y una
   hora de mentira). Un cambio a los permisos se prueba a mano con el CLI real en una carpeta falsa.
 - Toda consulta de BuildDesk a Claude se cuenta solo para mostrar: **no hay tope diario** (`asistente::consultas::contar`).
@@ -282,7 +288,10 @@ etiqueta ya no existe no ve nada y lo dice, `Contexto::etiqueta`), `TABLERO_CHAT
 `TABLERO_ORQUESTADOR` (además `desplegar_agente`, `agentes`, `etiquetas`, `pendientes` y las acciones),
 `TABLERO_VIGILANTE=1` (sin `anotar_archivo`) y `TABLERO_DESDE_CHAT` (el chat desde el que se preguntó, que queda en
 `propuestas.pedido_en`). «Usar en Claude Desktop» de una etiqueta solo muestra el bloque para registrar el conector a
-mano: BuildDesk no escribe la configuración de Claude Desktop ni de Claude Code.
+mano. BuildDesk solo escribe la configuración de Claude Desktop con «Conectar BuildDesk a Claude Desktop» de la
+bienvenida (0.4.4, `asistente/nuevo.rs`): solo con el toque, con copia antes (`.builddesk-<fecha>.json`), agrega la
+entrada `builddesk` sin tocar lo demás y sin `TABLERO_ORQUESTADOR` (desde ahí lee y propone). La de Claude Code no
+la escribe nunca. Las pruebas usan una carpeta falsa.
 
 ### Las conversaciones y sus permisos
 
@@ -356,14 +365,19 @@ contesta «En cola» (`ui/preguntas.js`, solo en memoria).
   al servicio con tope (5 por tanda y 20 por hora por conversación, contados en la auditoría); nunca lo baja el
   conector. `anotar_archivo` no lo tienen el agente de una lista ni el Vigilante: los despierta otra persona (n.º 551).
 
-### Lo que el orquestador cambia en BuildDesk
+### Lo que el Claude principal cambia en BuildDesk
 
-Solo con `TABLERO_ORQUESTADOR` y siempre con el «sí» del usuario (`claude/acciones.rs`): etiquetas, marcas de
-correos y chats, avisos, archivos, «Claude puede leer este chat», el Vigilante y las carpetas de una etiqueta,
-ajustes y borrar. Cada herramienta solo revisa y deja una acción pendiente (`acciones::dejar`, `claude_acciones`); la
-app la muestra como tarjeta con «Sí, hazlo» y «No» y **solo con el clic** la hace, con las mismas funciones de la
-pantalla (`datos::acciones`); borrar pide dos toques; «Hecho por Claude» tiene «Deshacer». Claude sabe cómo quedó en
-el bloque de su pregunta siguiente (`acciones::para_el_bloque`, una vez); las pendientes vencen al día o al empezar
+Para el usuario el orquestador se llama solo **«Claude»** (0.4.4; `tests/nombre.rs` falla si vuelve «orquestador»
+a lo que se ve). Solo con `TABLERO_ORQUESTADOR` (`claude/acciones.rs`): etiquetas, marcas y nivel de correos,
+marcas de chats, avisos, archivos, «Claude puede leer este chat», el Vigilante y las carpetas de una etiqueta,
+ajustes, `mostrar` y borrar. Cada herramienta revisa y deja la acción (`acciones::dejar_como`, `claude_acciones`).
+**Poder total** (0.4.4, «todo menos borrar para siempre»): desde la conversación principal en BuildDesk
+(`TABLERO_DIRECTO=1`, solo en el turno de la app) la acción es `directa` y la app la hace en seguida mientras Claude
+contesta (`datos::acciones::hacer_directas`), con «Hecho por Claude» y «Deshacer»; si la app no la toma en 8 s queda
+como tarjeta. Siguen con tarjeta («Sí, hazlo» y «No», **solo con el clic**): borrar (dos toques), enviar sin pedido
+o a alguien nuevo, y lo que agranda lo que Claude lee (marcar de trabajo, «Claude puede leer este chat», prender el
+Vigilante, agregar carpetas), y todo lo que pidan el Claude de una etiqueta o «Abrir en terminal». Se hacen con las
+mismas funciones de la pantalla (`datos::acciones`). Claude sabe cómo quedó en el bloque de su pregunta siguiente (`acciones::para_el_bloque`, una vez); las pendientes vencen al día o al empezar
 otra conversación; al borrar un chat o un correo se van las acciones que los nombran.
 
 ## Entorno

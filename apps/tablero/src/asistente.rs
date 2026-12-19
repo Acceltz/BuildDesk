@@ -23,9 +23,13 @@ pub mod fijas;
 pub mod historial; // 0.4.4 historial
 pub mod listas;
 mod nota;
+/// 0.4.4 claude: lo que necesita un usuario nuevo (Claude Code con sesión; conectar Claude Desktop).
+pub mod nuevo;
 pub mod pendientes;
 pub mod precios;
 pub(crate) mod programa;
+/// 0.4.4 claude: «Pensando…» con lo que Claude va haciendo.
+pub mod progreso;
 pub mod resumen;
 pub mod sesiones;
 pub mod terminal;

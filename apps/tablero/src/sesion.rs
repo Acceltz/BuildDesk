@@ -186,6 +186,8 @@ pub async fn para_claude() -> Result<crate::claude::Contexto> {
         etiqueta: etiqueta.filter(|_| lista.is_none()),
         // Versión 3.8 (n.º 551): el Opus del Vigilante (lo despierta otra persona) no guarda resúmenes de archivos.
         vigilante: std::env::var("TABLERO_VIGILANTE").is_ok_and(|v| v.trim() == "1"),
+        // 0.4.4 claude: solo el Claude principal, cuando le habla desde BuildDesk (la app pone la variable).
+        directo: std::env::var("TABLERO_DIRECTO").is_ok_and(|v| v.trim() == "1"),
         lista,
     })
 }

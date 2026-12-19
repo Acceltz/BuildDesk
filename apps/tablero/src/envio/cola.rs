@@ -29,6 +29,9 @@ use tracing::{error, info, warn};
 use whatsapp::motor::Panel;
 use whatsapp::motor::salida::PorMotor;
 
+/// 0.4.4 claude: lo que el Claude principal envía a pedido del usuario (por esta misma cola).
+pub mod de_claude;
+
 /// Cuántos fallos seguidos frenan la cola.
 pub const FALLOS_PARA_FRENAR: i64 = 3;
 /// Cada cuánto mira la cola como mucho (así «Seguir», lo nuevo y el horario se ven pronto).
@@ -548,7 +551,8 @@ pub async fn cancelar_lo_que_falta(pool: &SqlitePool, org: &str) -> Result<u64> 
 /// Un mensaje «dudoso» (¿salió?) que el usuario vio en el chat o en Enviados: queda enviado, y su fila también.
 pub async fn marcar_enviado(pool: &SqlitePool, org: &str, id: &str) -> Result<()> {
     let mut tx = pool.begin().await?;
-    let fila: Option<(String, String)> = sqlx::query_as(
+    // 0.4.4 claude: lo de Claude no tiene fila.
+    let fila: Option<(Option<String>, String)> = sqlx::query_as(
         "UPDATE envio_cola SET estado = 'enviado', enviado = COALESCE(intentado, ?1), error = NULL
          WHERE organizacion_id = ?2 AND id = ?3 AND estado = 'dudoso' RETURNING fila_id, enviado",
     )
@@ -560,7 +564,9 @@ pub async fn marcar_enviado(pool: &SqlitePool, org: &str, id: &str) -> Result<()
     let Some((fila, cuando)) = fila else {
         bail!("Ese mensaje ya no está en duda.");
     };
-    fila_enviada(&mut tx, &fila, &cuando).await?;
+    if let Some(fila) = fila {
+        fila_enviada(&mut tx, &fila, &cuando).await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -569,10 +575,11 @@ pub async fn marcar_enviado(pool: &SqlitePool, org: &str, id: &str) -> Result<()
 /// seguir lista (si el usuario cambió el mensaje o ya se envió, no vuelve).
 pub async fn volver_a_la_cola(pool: &SqlitePool, org: &str, id: &str) -> Result<()> {
     let hecho = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE envio_cola SET estado = 'en_cola', error = NULL, creado = ?1
+        "UPDATE envio_cola SET estado = 'en_cola', error = NULL, creado = ?1, sale = NULL
          WHERE organizacion_id = ?2 AND id = ?3 AND estado IN ('dudoso', 'fallo')
-           AND EXISTS (SELECT 1 FROM lista_filas f WHERE f.id = envio_cola.fila_id AND f.estado = 'listo'
-                       AND TRIM(COALESCE(f.mensaje, '')) = envio_cola.texto)
+           AND (envio_cola.origen = 'claude'
+                OR EXISTS (SELECT 1 FROM lista_filas f WHERE f.id = envio_cola.fila_id AND f.estado = 'listo'
+                           AND TRIM(COALESCE(f.mensaje, '')) = envio_cola.texto))
            AND NOT EXISTS (SELECT 1 FROM envio_cola o WHERE o.fila_id = envio_cola.fila_id AND o.id <> envio_cola.id
                            AND o.estado IN {ACTIVOS})"
     )))
@@ -812,9 +819,14 @@ pub async fn una_vuelta<C: Canales>(
     if m.pausa.is_some() {
         return Ok(Vuelta::EnPausa);
     }
+    // 0.4.4 claude: lo que Claude envía a pedido del usuario sale primero, cuando le toca.
+    if let Some(v) = de_claude::una(pool, config, canales, utc).await? {
+        return Ok(v);
+    }
     let turno: Option<Turno> = sqlx::query_as(
         "SELECT id, fila_id, canal, destino, cuenta_id, asunto, texto, desde FROM envio_cola
-         WHERE organizacion_id = ? AND estado = 'en_cola' ORDER BY creado, rowid LIMIT 1",
+         WHERE organizacion_id = ? AND estado = 'en_cola' AND origen = 'lista' AND fila_id IS NOT NULL
+         ORDER BY creado, rowid LIMIT 1",
     )
     .bind(org)
     .fetch_optional(pool)
@@ -1034,6 +1046,11 @@ pub async fn trabajar(pool: SqlitePool, config: Arc<Config>, carpeta: Carpeta, p
                 PULSO * 4
             }
         };
+        // 0.4.4 claude: no dormir más allá de cuando le toca a uno de Claude.
+        let dormir = match de_claude::proxima(&pool, &org).await {
+            Ok(Some(t)) => dormir.min((t - Utc::now()).to_std().unwrap_or_default()),
+            _ => dormir,
+        };
         tokio::time::sleep(dormir.max(std::time::Duration::from_secs(1))).await;
     }
 }
@@ -1044,6 +1061,7 @@ pub async fn trabajar(pool: SqlitePool, config: Arc<Config>, carpeta: Carpeta, p
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Linea {
     pub id: String,
+    /// Vacío en lo que envía Claude (0.4.4 claude).
     pub lista_id: String,
     pub lista: String,
     pub nombre: String,
@@ -1053,6 +1071,8 @@ pub struct Linea {
     pub error: Option<String>,
     pub intentado: Option<String>,
     pub enviado: Option<String>,
+    /// 0.4.4 claude: «lista» o «claude» (lo que Claude envía a pedido del usuario: tiene «Cancelar»).
+    pub origen: String,
 }
 
 /// Sistema › Envío, «Envío poco a poco».
@@ -1079,8 +1099,9 @@ pub struct Vista {
     pub espera_tope: u32,
 }
 
-const LINEA: &str = "SELECT c.id, c.lista_id, COALESCE(l.nombre, '') AS lista, c.nombre, c.canal, c.destino, c.estado,
-                            c.error, c.intentado, c.enviado
+const LINEA: &str = "SELECT c.id, COALESCE(c.lista_id, '') AS lista_id,
+                            CASE WHEN c.origen = 'claude' THEN 'Claude, a pedido suyo' ELSE COALESCE(l.nombre, '') END
+                              AS lista, c.nombre, c.canal, c.destino, c.estado, c.error, c.intentado, c.enviado, c.origen
                      FROM envio_cola c LEFT JOIN listas l ON l.id = c.lista_id
                      WHERE c.organizacion_id = ?1";
 

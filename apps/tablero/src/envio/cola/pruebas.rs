@@ -1153,3 +1153,78 @@ async fn un_chat_que_ya_existe_sale_desde_su_numero() {
             .unwrap();
     assert_eq!(anotados, 0);
 }
+
+/// 0.4.4 claude: lo que Claude envía a pedido del usuario espera su «Por salir» (y se puede cancelar), sale primero
+/// que las listas sin mirar el horario, nunca con el interruptor apagado, y queda en el Registro.
+#[tokio::test]
+async fn lo_de_claude_espera_su_hora_y_respeta_el_interruptor() {
+    let (_tmp, pool, mut config, p) = base().await;
+    let org = config.organizacion.id.clone();
+    encolar_lista(&pool, &config, "l1").await.unwrap();
+    let ahora = a("2026-12-18T21:00:00"); // fuera del horario de las listas
+    let utc = ahora.with_timezone(&Utc);
+    let m = de_claude::Mensaje {
+        canal: "whatsapp".into(),
+        destino: CHAT.into(),
+        chat_id: Some("c1".into()),
+        nombre: "Concretos del Norte".into(),
+        texto: "Mañana paso por la obra.".into(),
+        ..Default::default()
+    };
+    let id = de_claude::encolar(&pool, &org, &m, utc + de_claude::POR_SALIR)
+        .await
+        .unwrap();
+    let cancelado = de_claude::encolar(&pool, &org, &m, utc + de_claude::POR_SALIR)
+        .await
+        .unwrap();
+    de_claude::cancelar(&pool, &org, &cancelado).await.unwrap();
+    // Antes de su hora no sale (y lo de las listas está fuera de horario).
+    assert!(matches!(
+        una_vuelta(&pool, &config, &p, ahora).await.unwrap(),
+        Vuelta::FueraDeHorario(_)
+    ));
+    assert_eq!(
+        de_claude::proxima(&pool, &org).await.unwrap(),
+        Some(utc + de_claude::POR_SALIR)
+    );
+    let despues = ahora + Duration::seconds(31);
+    // Con el envío apagado, tampoco.
+    config.envio.prendido = false;
+    assert_eq!(
+        una_vuelta(&pool, &config, &p, despues).await.unwrap(),
+        Vuelta::Apagado
+    );
+    assert!(p.whatsapps().is_empty());
+    config.envio.prendido = true;
+    assert_eq!(
+        una_vuelta(&pool, &config, &p, despues).await.unwrap(),
+        Vuelta::Salio(id.clone())
+    );
+    assert_eq!(
+        p.whatsapps(),
+        [(CHAT.to_string(), "Mañana paso por la obra.".to_string())]
+    );
+    // Lo cancelado no sale nunca; lo de las listas sigue esperando su horario.
+    assert!(matches!(
+        una_vuelta(&pool, &config, &p, despues).await.unwrap(),
+        Vuelta::FueraDeHorario(_)
+    ));
+    assert_eq!(p.whatsapps().len(), 1);
+    let registro: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM auditoria WHERE accion = 'enviado_por_claude'
+           AND detalle LIKE 'Enviado por Claude a pedido del usuario%'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(registro, 1);
+    // En la cola de la pantalla se ve como de Claude.
+    let v = vista(&pool, &config, despues).await.unwrap();
+    let linea = v.ultimos.iter().find(|l| l.id == id).unwrap();
+    assert_eq!(
+        (linea.origen.as_str(), linea.lista.as_str()),
+        ("claude", "Claude, a pedido suyo")
+    );
+    let lista = de_claude::por_salir(&pool, &org, 24).await.unwrap();
+    assert_eq!(lista.len(), 2);
+}

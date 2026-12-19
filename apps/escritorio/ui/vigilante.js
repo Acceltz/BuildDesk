@@ -37,7 +37,7 @@ async function pintarVigilante(soloSiCambio) {
     enlace = "conf";
   } else if (!b.prendido) dice = "Vigilante: apagado";
   else if (b.haciendo === "leyendo") [punto, dice] = ["azul", `Vigilante: leyendo ${b.chat}…`];
-  else if (b.haciendo === "escribiendo") [punto, dice] = ["azul", `Vigilante: escribiendo borrador para ${b.chat}…`];
+  else if (b.haciendo === "escribiendo") [punto, dice] = ["azul", `Vigilante: escribiendo borrador para ${b.chat}…${b.progreso ? ` (${b.progreso})` : ""}`]; // 0.4.4 claude: lo que va haciendo
   else if (!b.etiquetas) {
     [punto, dice] = ["medio", "Vigilante: ninguna etiqueta prendida"];
     enlace = "claude";

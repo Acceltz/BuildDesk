@@ -956,11 +956,11 @@ async function pintarClaude(c) {
   // Versión 3.4: fijo arriba, fuera de lo que se desplaza.
   const escribia = document.activeElement?.id === "cl-texto";
   p.innerHTML = cab + `<div class="cl-leyendo small">Claude está leyendo: <b>${esc(c.nombre || c.canal_id.split("@")[0])}</b></div><div class="cl-cuerpo" id="cl-conv">
-      ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">Pregúntele a Claude sobre este chat. Lee los mensajes (y, si hace falta, el correo y los otros chats de trabajo) y le responde aquí. <b>No envía nada</b>: si le pide un mensaje, para este chat o para otro, se lo deja abajo para que usted lo revise. Aquí se ve solo lo que pregunte desde este chat; todo junto, en la sección Claude.</div>
+      ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">Pregúntele a Claude sobre este chat. Lee los mensajes (y, si hace falta, el correo y los otros chats de trabajo) y le responde aquí. <b>No envía nada que usted no le haya pedido</b> (0.4.4: lo que sí le pide sale a los 30 s, con «Cancelar»); si le pide un borrador, se lo deja abajo para que usted lo revise. Aquí se ve solo lo que pregunte desde este chat; todo junto, en la sección Claude.</div>
         <div class="cl-ideas">${ideas.map(([t], i) => `<button class="btn sm" data-idea="${i}">${esc(t)}</button>`).join("")}</div>`}
       ${notaClaude(charla)}
       ${burbujas}
-      ${charla.pensando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span class="cl-paso">${esc(charla.paso || "Claude está leyendo el chat…")}</span></div>` : ""}
+      ${pensandoHtml(charla, c.id) /* 0.4.4 claude (poder.js) */}
       ${colaHtml(charla)}
       ${charla.ambito === "principal" ? '<div id="cl-acciones"></div>' : ""}
       <div id="cl-borradores"></div>
@@ -1593,7 +1593,7 @@ async function verPropuestas() {
       </div>
     </div>`;
   $("vista").innerHTML = `
-    <p class="sub">Lo que Claude sugiere después de leer el correo y los chats de trabajo. Nada cambia hasta que usted lo acepta, y Claude nunca envía nada: un borrador de respuesta se copia${envio ? ", o lo envía usted con «Enviar» (un chat) o «Escribirla para enviar» (un correo)" : ""}.</p>
+    <p class="sub">Lo que Claude sugiere después de leer el correo y los chats de trabajo. Nada cambia hasta que usted lo acepta, y estas propuestas no salen solas: un borrador de respuesta se copia${envio ? ", o lo envía usted con «Enviar» (un chat) o «Escribirla para enviar» (un correo)" : ""}.</p>
     ${lista.length ? lista.map(tarjeta).join("") : `<div class="empty">No hay propuestas por revisar. Claude las deja aquí cuando usted le pide, desde Claude, que revise BuildDesk (se prende en Sistema › Claude).</div>`}`;
   lista.forEach((p) => {
     const caja = document.querySelector(`[data-id="${CSS.escape(p.id)}"]`);
@@ -1657,7 +1657,7 @@ async function confClaude() {
       <p>Claude (en Claude Desktop o en Claude Code) puede leer el correo y los chats <b>de trabajo</b> y dejarle propuestas: de qué contrato es un correo, qué prioridad tiene, qué etiqueta ponerle o un borrador de respuesta. Usted las acepta o las descarta en <b>Propuestas de Claude</b>.</p>
       <ul class="small">
         <li>Solo ve lo de trabajo: los correos sin la etiqueta <b>Personal</b> y los chats marcados de trabajo. Lo personal y lo sin decidir no lo ve.</li>
-        <li>No cambia nada por sí solo y <b>no envía nada</b>.</li>
+        <li>No cambia ni <b>envía nada por sí solo</b>: solo lo que usted le pide (con «Deshacer»; un mensaje espera 30 s «Por salir», con «Cancelar»).</li>
         <li>Lo que Claude lee sí viaja a los servidores de Anthropic, como cualquier conversación con Claude.</li>
       </ul>
       <div class="row mt">

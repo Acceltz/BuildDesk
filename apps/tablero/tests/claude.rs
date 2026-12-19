@@ -40,6 +40,7 @@ async fn banco(datos: &Path, leer: bool) -> Contexto {
         orquestador: false,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     for q in [
         "INSERT INTO contratos (id, organizacion_id, codigo, nombre, lado, creado)
@@ -733,6 +734,7 @@ async fn un_chat_personal_con_permiso_lo_lee_claude() {
         orquestador: false,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     let (_, chats) = usar(&sin, "chats", json!({})).await;
     assert!(!ve(&chats), "{chats}");
@@ -756,6 +758,7 @@ async fn un_chat_personal_con_permiso_lo_lee_claude() {
         orquestador: false,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     let (_, chats) = usar(&con, "chats", json!({})).await;
     assert!(ve(&chats), "{chats}");
@@ -812,6 +815,7 @@ async fn el_conector_de_una_etiqueta_solo_ve_lo_de_esa_etiqueta() {
         orquestador: false,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     let (_, chats) = usar(&etiqueta, "chats", json!({})).await;
     assert!(
@@ -933,6 +937,7 @@ async fn el_claude_de_la_madre_ve_sus_subetiquetas_y_el_de_la_sub_solo_lo_suyo()
                 orquestador: false,
                 lista: None,
                 vigilante: false,
+                directo: false,
             }
         }
     };
@@ -1130,6 +1135,7 @@ async fn el_conector_de_una_etiqueta_borrada_no_ve_nada() {
         orquestador: false,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     for (herramienta, args) in [
         ("chats", json!({})),
@@ -1340,6 +1346,7 @@ async fn el_conector_de_un_agente_solo_ve_sus_chats() {
         orquestador: false,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     let (_, chats) = usar(&agente, "chats", json!({})).await;
     assert!(
@@ -1521,6 +1528,7 @@ async fn el_orquestador_arma_una_lista_y_su_agente_solo_ve_esa_lista() {
         orquestador: false,
         lista: Some(id.clone()),
         vigilante: false,
+        directo: false,
     };
     let mut suyas = nombres(&agente).await;
     suyas.sort();
@@ -1990,6 +1998,7 @@ async fn los_archivos_solo_de_lo_que_claude_puede_leer_y_se_van_al_borrar() {
         orquestador: false,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     for (herramienta, args) in [
         ("archivos_del_chat", json!({"chat_id": "obra"})),
@@ -2117,6 +2126,7 @@ async fn los_resumenes_dicen_quien_y_de_que_version_y_lo_pedido_tiene_tope() {
         orquestador: false,
         lista: None,
         vigilante: true,
+        directo: false,
     };
     assert!(
         !nombres(&vigilante)
@@ -2321,6 +2331,7 @@ async fn lista_respuestas_salta_lo_anotado_y_dice_si_hay_mas() {
         orquestador: false,
         lista: Some(id.clone()),
         vigilante: false,
+        directo: false,
     };
     let (error, texto) = usar(&agente, "lista_respuestas", json!({})).await;
     assert!(!error, "{texto}");
@@ -2640,4 +2651,301 @@ async fn las_acciones_solo_las_pide_el_orquestador_y_no_cambian_nada() {
         ajustes["etiquetas"].as_array().unwrap().is_empty(),
         "{ajustes}"
     );
+}
+
+// ---------------------------------------------------------------- 0.4.4 claude
+
+/// El Claude principal desde BuildDesk, con la conversación abierta y lo que el usuario le escribió hace un momento.
+async fn principal(datos: &Path, envio: bool, dijo: &str) -> Contexto {
+    let mut ctx = banco(datos, true).await;
+    let mut config = Config::cargar(&ctx.carpeta.config()).unwrap();
+    config.envio.prendido = envio;
+    config.guardar(&ctx.carpeta.config()).unwrap();
+    ctx.orquestador = true;
+    ctx.directo = true;
+    sql(
+        &ctx,
+        "INSERT INTO claude_conversaciones (id, organizacion_id, chat_id, tipo, creada)
+         VALUES ('conv', ?1, '', 'principal', '2026-01-01T00:00:00Z')",
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO claude_mensajes (id, organizacion_id, conversacion_id, rol, texto, fecha)
+         VALUES ('u1', ?, 'conv', 'usuario', ?, ?)",
+    )
+    .bind(&ctx.org)
+    .bind(dijo)
+    .bind(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+    .execute(&ctx.pool)
+    .await
+    .unwrap();
+    ctx
+}
+
+async fn en_cola(ctx: &Contexto) -> Vec<(String, String, Option<String>)> {
+    sqlx::query_as("SELECT origen, destino, sale FROM envio_cola ORDER BY creado")
+        .fetch_all(&ctx.pool)
+        .await
+        .unwrap()
+}
+
+async fn tarjetas(ctx: &Contexto, tipo: &str) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM claude_acciones WHERE tipo = ? AND estado = 'pendiente' AND directa = 0",
+    )
+    .bind(tipo)
+    .fetch_one(&ctx.pool)
+    .await
+    .unwrap()
+}
+
+/// «Sale solo si yo se lo pedí»: con el pedido tal cual en lo que escribió el usuario y a alguien conocido, va a la
+/// cola «Por salir» 30 segundos (nada sale aquí: la cola de verdad no corre en esta prueba).
+#[tokio::test]
+async fn enviar_con_el_pedido_del_usuario_va_a_la_cola_por_salir() {
+    let tmp = ::pruebas::carpeta();
+    let ctx = principal(
+        tmp.path(),
+        true,
+        "Por favor escríbele a la Ing. de la entidad que el acta va el viernes",
+    )
+    .await;
+    assert!(nombres(&ctx).await.contains(&"enviar".to_string()));
+    let antes = chrono::Utc::now();
+    let (error, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "whatsapp", "a": "ing", "texto": "Buenas tardes, el acta va el viernes.",
+               "pedido": "escríbele a la  Ing. de la entidad que el acta va el viernes"}),
+    )
+    .await;
+    assert!(!error && texto.contains("Por salir"), "{texto}");
+    let cola = en_cola(&ctx).await;
+    assert_eq!(cola.len(), 1);
+    assert_eq!(
+        (cola[0].0.as_str(), cola[0].1.as_str()),
+        ("claude", "573001112233@s.whatsapp.net")
+    );
+    let sale = chrono::DateTime::parse_from_rfc3339(cola[0].2.as_deref().unwrap()).unwrap();
+    let falta = (sale.with_timezone(&chrono::Utc) - antes).num_seconds();
+    assert!((28..=31).contains(&falta), "{falta}");
+    assert_eq!(tarjetas(&ctx, "enviar").await, 0);
+    // «Cancelar» mientras está «Por salir».
+    let id: String = sqlx::query_scalar("SELECT id FROM envio_cola")
+        .fetch_one(&ctx.pool)
+        .await
+        .unwrap();
+    tablero::envio::cola::de_claude::cancelar(&ctx.pool, &ctx.org, &id)
+        .await
+        .unwrap();
+    assert!(
+        tablero::envio::cola::de_claude::cancelar(&ctx.pool, &ctx.org, &id)
+            .await
+            .is_err()
+    );
+}
+
+/// Un pedido que el usuario no escribió (Claude lo inventó o lo decidió solo) no sale: queda una tarjeta.
+#[tokio::test]
+async fn enviar_con_un_pedido_inventado_deja_una_tarjeta() {
+    let tmp = ::pruebas::carpeta();
+    let ctx = principal(tmp.path(), true, "¿Qué dijo la ingeniera del acta?").await;
+    let (error, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "whatsapp", "a": "ing", "texto": "Listo, el viernes.",
+               "pedido": "escríbele a la ingeniera que listo"}),
+    )
+    .await;
+    assert!(!error && texto.contains("NO se envió"), "{texto}");
+    assert!(en_cola(&ctx).await.is_empty());
+    assert_eq!(tarjetas(&ctx, "enviar").await, 1);
+    // Un pedido muy corto tampoco vale (aunque esté en lo que escribió).
+    let (_, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "whatsapp", "a": "ing", "texto": "Otra cosa.", "pedido": "acta"}),
+    )
+    .await;
+    assert!(texto.contains("NO se envió"), "{texto}");
+    assert!(en_cola(&ctx).await.is_empty());
+}
+
+/// A alguien nuevo (un número sin chat, una dirección que no está en los correos que Claude lee) no sale solo, aunque
+/// el usuario lo haya pedido.
+#[tokio::test]
+async fn enviar_a_alguien_nuevo_deja_una_tarjeta() {
+    let tmp = ::pruebas::carpeta();
+    let ctx = principal(
+        tmp.path(),
+        true,
+        "escríbele al 573000000077 que mañana paso y a nuevo@proveedor.example también",
+    )
+    .await;
+    let (error, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "whatsapp", "a": "573000000077", "texto": "Mañana paso.",
+               "pedido": "escríbele al 573000000077 que mañana paso"}),
+    )
+    .await;
+    assert!(!error && texto.contains("NO se envió"), "{texto}");
+    let (error, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "correo", "a": "nuevo@proveedor.example", "asunto": "Visita", "texto": "Mañana paso.",
+               "pedido": "a nuevo@proveedor.example también"}),
+    )
+    .await;
+    assert!(!error && texto.contains("NO se envió"), "{texto}");
+    assert!(en_cola(&ctx).await.is_empty());
+    assert_eq!(tarjetas(&ctx, "enviar").await, 2);
+    // Una dirección de los correos que Claude lee sí es conocida; la de un correo personal, no.
+    let (_, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "correo", "a": "tia@familia.example", "asunto": "Hola", "texto": "Hola.",
+               "pedido": "a nuevo@proveedor.example también"}),
+    )
+    .await;
+    assert!(texto.contains("NO se envió"), "{texto}");
+    let (_, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "correo", "a": "ing@entidad.example", "asunto": "Acta", "texto": "Va el viernes.",
+               "pedido": "a nuevo@proveedor.example también"}),
+    )
+    .await;
+    assert!(texto.contains("Por salir"), "{texto}");
+}
+
+/// Con el envío apagado no hace nada (el interruptor solo lo toca el usuario).
+#[tokio::test]
+async fn enviar_con_el_envio_apagado_no_hace_nada() {
+    let tmp = ::pruebas::carpeta();
+    let ctx = principal(
+        tmp.path(),
+        false,
+        "escríbele a la Ing. de la entidad que el acta va el viernes",
+    )
+    .await;
+    let (error, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "whatsapp", "a": "ing", "texto": "El acta va el viernes.",
+               "pedido": "escríbele a la Ing. de la entidad que el acta va el viernes"}),
+    )
+    .await;
+    assert!(error && texto.contains("apagado"), "{texto}");
+    assert!(en_cola(&ctx).await.is_empty());
+    assert_eq!(tarjetas(&ctx, "enviar").await, 0);
+}
+
+/// Solo el Claude principal tiene `enviar`: ni un agente (que es otro conector, sin `TABLERO_ORQUESTADOR`), ni el
+/// Claude de una etiqueta, ni el Vigilante, ni el agente de una lista.
+#[tokio::test]
+async fn enviar_solo_lo_tiene_el_claude_principal() {
+    let tmp = ::pruebas::carpeta();
+    let mut ctx = principal(
+        tmp.path(),
+        true,
+        "escríbele a la Ing. de la entidad que el acta va el viernes",
+    )
+    .await;
+    let args = json!({"canal": "whatsapp", "a": "ing", "texto": "El acta va el viernes.",
+                      "pedido": "escríbele a la Ing. de la entidad que el acta va el viernes"});
+    ctx.orquestador = false;
+    for (etiqueta, vigilante) in [
+        (None, false),
+        (Some("e1".to_string()), false),
+        (Some("e1".to_string()), true),
+    ] {
+        ctx.etiqueta = etiqueta;
+        ctx.vigilante = vigilante;
+        assert!(!nombres(&ctx).await.contains(&"enviar".to_string()));
+        let (error, texto) = usar(&ctx, "enviar", args.clone()).await;
+        assert!(error, "{texto}");
+    }
+    assert!(en_cola(&ctx).await.is_empty());
+}
+
+/// «Todo, menos borrar para siempre»: desde BuildDesk, lo que pide el Claude principal lo hace la app en seguida (aquí
+/// la hace una app de mentira) y Claude oye «Hecho»; si la app no la toma, queda tarjeta; borrar y lo que deja que
+/// Claude lea más siempre quedan tarjeta.
+#[tokio::test]
+async fn desde_buildesk_las_acciones_se_hacen_en_seguida_salvo_borrar() {
+    tablero::claude::acciones::ESPERA_TOMAR.poner(std::time::Duration::from_millis(1500));
+    let tmp = ::pruebas::carpeta();
+    let ctx = principal(tmp.path(), true, "pon el correo del acta en P1").await;
+    // La app de mentira: toma las directas y las deja hechas.
+    let (pool, org) = (ctx.pool.clone(), ctx.org.clone());
+    let app = tokio::spawn(async move {
+        loop {
+            for id in tablero::acciones::directas_por_hacer(&pool, &org)
+                .await
+                .unwrap()
+            {
+                sqlx::query(
+                    "UPDATE claude_acciones SET estado = 'hecha', resuelta = 'x', resultado = 'Listo: 1 correo con el cambio.'
+                     WHERE id = ?",
+                )
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    });
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_correos",
+        json!({"correos": ["trabajo"], "cambio": "nivel", "nivel": "P1"}),
+    )
+    .await;
+    assert!(
+        !error && texto.starts_with("Hecho") && texto.contains("Deshacer"),
+        "{texto}"
+    );
+    let (error, texto) = usar(&ctx, "borrar", json!({"que": "chat", "id": "obra"})).await;
+    assert!(!error && texto.contains("Todavía NO está hecho"), "{texto}");
+    let (_, texto) = usar(
+        &ctx,
+        "cambiar_chats",
+        json!({"chats": ["Familia"], "cambio": "claude_lee"}),
+    )
+    .await;
+    assert!(texto.contains("Todavía NO está hecho"), "{texto}");
+    let (_, texto) = usar(&ctx, "mostrar", json!({"que": "chat", "id": "obra"})).await;
+    assert!(texto.starts_with("Hecho"), "{texto}");
+    app.abort();
+    // Sin la app (Claude en la terminal o BuildDesk cerrado): queda tarjeta.
+    let (_, texto) = usar(
+        &ctx,
+        "cambiar_correos",
+        json!({"correos": ["trabajo"], "cambio": "nivel", "nivel": "P3"}),
+    )
+    .await;
+    assert!(texto.contains("Todavía NO está hecho"), "{texto}");
+    let (directas, tarjetas): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM claude_acciones WHERE directa = 1),
+                (SELECT COUNT(*) FROM claude_acciones WHERE directa = 0 AND estado = 'pendiente')",
+    )
+    .fetch_one(&ctx.pool)
+    .await
+    .unwrap();
+    assert_eq!((directas, tarjetas), (2, 3));
+    // Desde la terminal (sin `directo`) todo es tarjeta, y «mostrar» no se puede.
+    let mut terminal = ctx;
+    terminal.directo = false;
+    let (error, texto) = usar(&terminal, "mostrar", json!({"que": "chat", "id": "obra"})).await;
+    assert!(error && texto.contains("desde BuildDesk"), "{texto}");
+    // Un nivel que no existe no llega a la app.
+    let (error, _) = usar(
+        &terminal,
+        "cambiar_correos",
+        json!({"correos": ["trabajo"], "cambio": "nivel", "nivel": "P9"}),
+    )
+    .await;
+    assert!(error);
 }
