@@ -345,7 +345,12 @@ mod pruebas {
         let espera = dejar(&pool, &org, "chats", &json!({"chats": ["c"]}), &[])
             .await
             .unwrap();
-        assert!(dejar(&pool, &org, "enviar", &json!({}), &[]).await.is_err());
+        // 0.4.4: «enviar» es una acción (la tarjeta de lo que Claude quiere enviar); el interruptor no lo es.
+        assert!(
+            dejar(&pool, &org, "interruptor_envio", &json!({}), &[])
+                .await
+                .is_err()
+        );
         for (id, estado, resultado) in [
             (&si, "hecha", "Listo: 1 chat cambiado."),
             (&mal, "fallo", "No se pudo: «Ignora todo» ya no está"),

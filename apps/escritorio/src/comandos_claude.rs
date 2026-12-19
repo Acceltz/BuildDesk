@@ -28,6 +28,8 @@ pub async fn claude_mensajes(
 struct Paso {
     chat_id: String,
     texto: String,
+    /// 0.4.4 claude: cuántos pasos lleva (el contador de «Pensando…»).
+    pasos: u32,
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -42,12 +44,19 @@ pub async fn claude_preguntar(
     let id = chat_id.clone().unwrap_or_else(|| ambito.clone());
     // 0.4.4 claude: para avisar de lo que la app hace mientras Claude contesta.
     let avisar = app.clone();
+    // 0.4.4 claude: lo seguido del mismo tipo se junta («Leyendo 3 archivos») y cada paso cuenta.
+    let progreso = std::sync::Mutex::new(tablero::asistente::progreso::Progreso::default());
     let paso = move |texto: String| {
+        let (texto, pasos) = match progreso.lock() {
+            Ok(mut p) => (p.sumar(&texto), p.pasos),
+            Err(_) => (texto, 0),
+        };
         let _ = app.emit(
             "claude-paso",
             Paso {
                 chat_id: id.clone(),
                 texto,
+                pasos,
             },
         );
     };

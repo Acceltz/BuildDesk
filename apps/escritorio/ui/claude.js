@@ -396,7 +396,7 @@ function pintarFija() {
       ${principal ? '<div id="cf-pendientes"></div>' : ""}
       ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">${principal ? "Claude ve todo lo de trabajo (correos y chats de trabajo, nunca lo Personal) y hace lo que usted le pida en BuildDesk: clasificar y marcar correos, ponerles el nivel, etiquetar, mostrarle un chat o un correo, cambiar ajustes… Lo hace en seguida y queda con «Deshacer»; solo borrar le pide un toque. Si le pide escribirle a alguien, el mensaje queda 30 segundos «Por salir», con «Cancelar». Para tareas largas abre agentes que trabajan en paralelo." : queVe(s, ambito) + ". <b>No envía nada</b>: lo que proponga lo revisa usted."}</div>`}
       ${charla.mensajes.map(burbuja).join("")}
-      ${charla.pensando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span class="cl-paso">${esc(charla.paso || "Claude está leyendo…")}</span></div>` : ""}
+      ${pensandoHtml(charla, ambito) /* 0.4.4 claude (poder.js) */}
       ${colaHtml(charla)}
       ${principal ? '<div id="cf-acciones"></div>' : ""}
       <details class="small faint"><summary>Seguirla en la terminal o en Claude Desktop</summary>

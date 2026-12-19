@@ -85,7 +85,10 @@ async fn destinatario(ctx: &Contexto, canal: &str, a: &str) -> Result<(Mensaje, 
     let a = a.trim();
     if canal == "correo" {
         let d = a.trim_matches(['<', '>']).to_lowercase();
-        if d.contains(char::is_whitespace) || d.matches('@').count() != 1 || d.starts_with('@') || d.ends_with('@')
+        if d.contains(char::is_whitespace)
+            || d.matches('@').count() != 1
+            || d.starts_with('@')
+            || d.ends_with('@')
         {
             bail!("«a» debe ser una dirección de correo");
         }
@@ -103,7 +106,9 @@ async fn destinatario(ctx: &Contexto, canal: &str, a: &str) -> Result<(Mensaje, 
         let conocido = candidatos.iter().any(|(de, para, cc)| {
             [de, para, cc].iter().any(|x| {
                 x.to_lowercase()
-                    .split(|c: char| c == ',' || c == ';' || c == '<' || c == '>' || c.is_whitespace())
+                    .split(|c: char| {
+                        c == ',' || c == ';' || c == '<' || c == '>' || c.is_whitespace()
+                    })
                     .any(|y| y.trim_matches(['"', '\'']) == d)
             })
         });
@@ -192,13 +197,8 @@ pub async fn llamar(ctx: &Contexto, args: &Value) -> Result<String> {
     }
     let pidio = lo_pidio(ctx, cadena(args, "pedido").unwrap_or_default()).await?;
     if pidio && conocido {
-        let id = de_claude::encolar(
-            &ctx.pool,
-            &ctx.org,
-            &m,
-            Utc::now() + de_claude::POR_SALIR,
-        )
-        .await?;
+        let id =
+            de_claude::encolar(&ctx.pool, &ctx.org, &m, Utc::now() + de_claude::POR_SALIR).await?;
         return Ok(format!(
             "Listo (mensaje {id}): queda «Por salir» {} segundos en la conversación del usuario, con «Cancelar», y \
              luego sale por la cola de envío. Dígaselo en una línea.",
@@ -213,11 +213,7 @@ pub async fn llamar(ctx: &Contexto, args: &Value) -> Result<String> {
         "canal": m.canal, "destino": m.destino, "chat_id": m.chat_id, "nombre": m.nombre,
         "asunto": m.asunto, "texto": m.texto, "motivo": motivo,
     });
-    let objetos: Vec<String> = m
-        .chat_id
-        .iter()
-        .map(|c| format!("wa_chat:{c}"))
-        .collect();
+    let objetos: Vec<String> = m.chat_id.iter().map(|c| format!("wa_chat:{c}")).collect();
     let id = crate::acciones::dejar(&ctx.pool, &ctx.org, "enviar", &datos, &objetos).await?;
     Ok(format!(
         "No salió solo ({motivo}): le dejé al usuario una tarjeta «Claude quiere enviar esto: ¿Enviar?» (acción {id}). \
@@ -231,7 +227,10 @@ mod pruebas {
 
     #[test]
     fn el_pedido_se_compara_sin_espacios_de_mas_ni_mayusculas() {
-        assert_eq!(igualar("  Escríbele   a Pedro\n que voy"), "escríbele a pedro que voy");
+        assert_eq!(
+            igualar("  Escríbele   a Pedro\n que voy"),
+            "escríbele a pedro que voy"
+        );
         // Nada más: una tilde distinta ya no es lo mismo (tiene que ser lo que escribió).
         assert_ne!(igualar("Escribele"), igualar("Escríbele"));
     }

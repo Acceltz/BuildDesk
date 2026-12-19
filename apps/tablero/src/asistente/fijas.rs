@@ -1102,23 +1102,23 @@ pub async fn charla(
             let nueva = uuid::Uuid::new_v4().to_string();
             let mut args = directo(
                 del_ambito(
-                con_chat(
-                    con_permisos(
-                        super::argumentos_charla(
-                            tablero,
-                            carpeta.raiz(),
-                            config,
-                            &sistema,
-                            sesion.as_deref(),
-                            &nueva,
-                            ambito.etiqueta(),
+                    con_chat(
+                        con_permisos(
+                            super::argumentos_charla(
+                                tablero,
+                                carpeta.raiz(),
+                                config,
+                                &sistema,
+                                sesion.as_deref(),
+                                &nueva,
+                                ambito.etiqueta(),
+                            ),
+                            &permisos,
                         ),
-                        &permisos,
+                        chat_id,
                     ),
-                    chat_id,
-                ),
-                ambito,
-                config,
+                    ambito,
+                    config,
                 ),
                 ambito,
             );

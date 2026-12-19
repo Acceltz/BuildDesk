@@ -1136,7 +1136,12 @@ mod pruebas {
         assert_eq!(
             filas,
             [
-                ("a".into(), "en_cola".into(), Some("573000000099".into()), None),
+                (
+                    "a".into(),
+                    "en_cola".into(),
+                    Some("573000000099".into()),
+                    None
+                ),
                 ("b".into(), "enviado".into(), None, None)
             ]
         );
@@ -1169,17 +1174,18 @@ mod pruebas {
             .execute(&pool)
             .await
             .unwrap();
-        let estados: Vec<String> =
-            sqlx::query_scalar("SELECT estado FROM envio_cola ORDER BY id")
-                .fetch_all(&pool)
-                .await
-                .unwrap();
-        assert_eq!(estados, ["cancelado", "enviado", "en_cola"]);
-        // Borrar la lista se lleva lo suyo, no lo de Claude.
-        sqlx::query("DELETE FROM listas WHERE id = 'l'")
-            .execute(&pool)
+        let estados: Vec<String> = sqlx::query_scalar("SELECT estado FROM envio_cola ORDER BY id")
+            .fetch_all(&pool)
             .await
             .unwrap();
+        assert_eq!(estados, ["cancelado", "enviado", "en_cola"]);
+        // Borrar la lista (sus filas y ella, como la app) se lleva lo suyo, no lo de Claude.
+        for sql in [
+            "DELETE FROM lista_filas WHERE lista_id = 'l'",
+            "DELETE FROM listas WHERE id = 'l'",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
         let quedan: Vec<String> = sqlx::query_scalar("SELECT id FROM envio_cola")
             .fetch_all(&pool)
             .await

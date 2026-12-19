@@ -156,6 +156,12 @@ async fn una(d: &Datos, id: &str) -> R<Fila> {
 /// «Sí, hazlo» (`si`) o «No». Solo una vez: si ya se respondió (otro clic, otra ventana) o venció, no hace nada y lo
 /// dice. Con «Sí» la hace la app con las funciones de la pantalla; si falla, queda «fallo» con el motivo.
 pub async fn responder(d: &Datos, id: &str, si: bool) -> R<Accion> {
+    responder_con(d, id, si, false).await
+}
+
+/// 0.4.4 claude: `solo_directa`: la toma solo si sigue siendo directa (si el conector ya la volvió tarjeta porque la
+/// app tardó, espera el clic del usuario).
+async fn responder_con(d: &Datos, id: &str, si: bool, solo_directa: bool) -> R<Accion> {
     tablero::acciones::vencer(&d.pool, d.org())
         .await
         .map_err(texto)?;
@@ -184,12 +190,13 @@ pub async fn responder(d: &Datos, id: &str, si: bool) -> R<Accion> {
             &ahora,
             &descripcion,
             Some("El usuario dijo que no."),
+            false,
         )
         .await?;
         return Ok(vista(&una(d, id).await?, None));
     }
     // Se toma primero (dos clics seguidos: solo uno la hace); queda «pendiente» con `resuelta` mientras se hace.
-    tomar(d, id, "pendiente", &ahora, &descripcion, None).await?;
+    tomar(d, id, "pendiente", &ahora, &descripcion, None, solo_directa).await?;
     let (estado, resultado, deshacer) = match ejecutar(d, &f.tipo, &datos).await {
         Ok((r, Some(mut x))) => {
             // N.º 593: cómo quedó, para que «Deshacer» no pise lo que el usuario cambie después.
@@ -221,10 +228,12 @@ async fn tomar(
     ahora: &str,
     descripcion: &str,
     resultado: Option<&str>,
+    solo_directa: bool,
 ) -> R<()> {
     let n = sqlx::query(
         "UPDATE claude_acciones SET estado = ?, resuelta = ?, descripcion = ?, resultado = ?, avisada = 0
-         WHERE organizacion_id = ? AND id = ? AND estado = 'pendiente' AND resuelta IS NULL",
+         WHERE organizacion_id = ? AND id = ? AND estado = 'pendiente' AND resuelta IS NULL
+           AND (? = 0 OR directa = 1)",
     )
     .bind(estado)
     .bind(ahora)
@@ -232,6 +241,7 @@ async fn tomar(
     .bind(resultado)
     .bind(d.org())
     .bind(id)
+    .bind(solo_directa)
     .execute(&d.pool)
     .await
     .map_err(texto)?
@@ -289,7 +299,7 @@ pub async fn hacer_directas(d: &Datos) -> R<Vec<Directa>> {
             continue;
         }
         // Otro BuildDesk o la otra vuelta ya la tomó: no pasa nada.
-        let Ok(accion) = responder(d, &id, true).await else {
+        let Ok(accion) = responder_con(d, &id, true, true).await else {
             continue;
         };
         let mostrar = (f.tipo == "mostrar" && accion.estado == "hecha").then(|| {
@@ -998,7 +1008,10 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
         "mostrar" => {
             let id = cadena(x, "id").unwrap_or_default();
             if cadena(x, "que") == Some("chat") {
-                dicho(format!("Mostrarle el chat «{}».", nombre_chat(d, id).await?))
+                dicho(format!(
+                    "Mostrarle el chat «{}».",
+                    nombre_chat(d, id).await?
+                ))
             } else {
                 dicho(format!(
                     "Mostrarle el correo:{}",
@@ -1438,7 +1451,11 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
                 }
                 // 0.4.4 claude.
                 "avisos_windows" => {
-                    super::avisos::poner_avisos_windows(d, x["valor"].as_bool().unwrap_or(true), None)?;
+                    super::avisos::poner_avisos_windows(
+                        d,
+                        x["valor"].as_bool().unwrap_or(true),
+                        None,
+                    )?;
                     json!({"ajuste": "avisos_windows", "valor": c.avisos.prendidos})
                 }
                 _ => {
@@ -1526,7 +1543,10 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
             tablero::envio::cola::de_claude::encolar(&d.pool, org, &m, chrono::Utc::now())
                 .await
                 .map_err(texto)?;
-            Ok(("Listo: quedó en la cola de envío y sale en seguida.".into(), None))
+            Ok((
+                "Listo: quedó en la cola de envío y sale en seguida.".into(),
+                None,
+            ))
         }
         otro => Err(format!("no se sabe hacer «{otro}»")),
     }
@@ -1536,13 +1556,15 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
 const RAZON_NIVEL: &str = "lo cambió usted (con Claude)";
 
 async fn nivel_de(d: &Datos, id: &str) -> R<(Option<String>, Option<String>)> {
-    sqlx::query_as("SELECT prioridad, prioridad_razon FROM correos WHERE organizacion_id = ? AND id = ?")
-        .bind(d.org())
-        .bind(id)
-        .fetch_optional(&d.pool)
-        .await
-        .map_err(texto)?
-        .ok_or_else(|| "uno de esos correos ya no está".into())
+    sqlx::query_as(
+        "SELECT prioridad, prioridad_razon FROM correos WHERE organizacion_id = ? AND id = ?",
+    )
+    .bind(d.org())
+    .bind(id)
+    .fetch_optional(&d.pool)
+    .await
+    .map_err(texto)?
+    .ok_or_else(|| "uno de esos correos ya no está".into())
 }
 
 async fn poner_nivel(d: &Datos, id: &str, nivel: Option<&str>, razon: Option<&str>) -> R<()> {
@@ -1825,10 +1847,12 @@ async fn volver(d: &Datos, tipo: &str, x: &Value) -> R<()> {
                     super::archivos::poner_bajar_solos(d, x["valor"].as_bool().unwrap_or(true))
                         .await
                 }
-                "avisos_windows" => {
-                    super::avisos::poner_avisos_windows(d, x["valor"].as_bool().unwrap_or(true), None)
-                        .map(drop)
-                }
+                "avisos_windows" => super::avisos::poner_avisos_windows(
+                    d,
+                    x["valor"].as_bool().unwrap_or(true),
+                    None,
+                )
+                .map(drop),
                 _ => super::cola::guardar_horario(
                     d,
                     serde_json::from_value(x["horario"].clone()).map_err(texto)?,

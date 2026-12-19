@@ -16,7 +16,7 @@ use nucleo::config::Config;
 use serde::Serialize;
 use tracing::{error, info};
 
-use super::{Canales, Vuelta, fecha, freno, frenar, leer_fecha, quiza_salio};
+use super::{Canales, Vuelta, fecha, frenar, freno, leer_fecha, quiza_salio};
 
 /// Cuánto queda «Por salir» lo que Claude envía a pedido del usuario.
 pub const POR_SALIR: Duration = Duration::seconds(30);
@@ -129,14 +129,7 @@ pub async fn cancelar(pool: &SqlitePool, org: &str, id: &str) -> Result<()> {
     if n == 0 {
         bail!("Ese mensaje ya salió, se está enviando o ya se canceló.");
     }
-    let _ = base::auditar(
-        pool,
-        org,
-        "usuario",
-        "claude_envio_cancelado",
-        Some(id),
-    )
-    .await;
+    let _ = base::auditar(pool, org, "usuario", "claude_envio_cancelado", Some(id)).await;
     Ok(())
 }
 
@@ -193,7 +186,9 @@ pub async fn una<C: Canales>(
         return Ok(Some(Vuelta::Frenada(motivo)));
     }
     let cuenta = match (&t.canal[..], &t.cuenta_id) {
-        ("correo", None) => super::cuenta_para(&mut *pool.acquire().await?, org, &t.destino).await?,
+        ("correo", None) => {
+            super::cuenta_para(&mut *pool.acquire().await?, org, &t.destino).await?
+        }
         _ => t.cuenta_id.clone(),
     };
     let apartado = sqlx::query(
@@ -227,11 +222,13 @@ pub async fn una<C: Canales>(
     };
     match r {
         Ok(()) => {
-            sqlx::query("UPDATE envio_cola SET estado = 'enviado', enviado = ?, error = NULL WHERE id = ?")
-                .bind(fecha(ahora))
-                .bind(&t.id)
-                .execute(pool)
-                .await?;
+            sqlx::query(
+                "UPDATE envio_cola SET estado = 'enviado', enviado = ?, error = NULL WHERE id = ?",
+            )
+            .bind(fecha(ahora))
+            .bind(&t.id)
+            .execute(pool)
+            .await?;
             let _ = base::auditar(
                 pool,
                 org,
@@ -268,7 +265,10 @@ pub async fn una<C: Canales>(
                 .bind(&t.id)
                 .execute(pool)
                 .await?;
-            error!("Cola de envío: un mensaje de Claude no salió por {}", t.canal);
+            error!(
+                "Cola de envío: un mensaje de Claude no salió por {}",
+                t.canal
+            );
             Ok(Some(Vuelta::NoSalio(t.id)))
         }
     }

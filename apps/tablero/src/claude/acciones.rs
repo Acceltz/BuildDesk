@@ -627,7 +627,10 @@ async fn armar(
             };
             // 0.4.4 claude: el nivel P1-P4 de un correo.
             let nivel = if cambio == "nivel" {
-                let n = cadena(args, "nivel").unwrap_or_default().trim().to_uppercase();
+                let n = cadena(args, "nivel")
+                    .unwrap_or_default()
+                    .trim()
+                    .to_uppercase();
                 if !["P1", "P2", "P3", "P4"].contains(&n.as_str()) {
                     bail!("«nivel» debe ser P1, P2, P3 o P4");
                 }
@@ -880,7 +883,7 @@ fn ajuste(args: &Value) -> Result<(Value, String)> {
         }
         _ => bail!(
             "«ajuste» debe ser modelo, avisos_whatsapp, avisos_correo, bajar_archivos, avisos_windows u horario_envio (el \
-             interruptor del envío y la clave para abrir solo los toca el usuario)"
+             envío no se cambia aquí: su interruptor y la clave para abrir solo los toca el usuario)"
         ),
     })
 }

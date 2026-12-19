@@ -446,7 +446,7 @@ const ESPERA_ESTADO: Duration = Duration::from_secs(30);
 
 /// ¿Claude Code responde y tiene la sesión iniciada? Corre `claude auth status` (no llama a Claude ni gasta) y solo
 /// mira `loggedIn`: lo demás que dice (como el correo) no se guarda.
-async fn con_sesion(p: &super::Programa) -> Result<bool> {
+pub(crate) async fn con_sesion(p: &super::Programa) -> Result<bool> {
     let mut orden = tokio::process::Command::new(&p.exe);
     orden
         .args(&p.antes)

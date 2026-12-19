@@ -190,6 +190,8 @@ pub struct Barra {
     pub haciendo: Option<String>,
     /// El nombre del chat (lo puso otra persona o la agenda: la pantalla lo escapa).
     pub chat: Option<String>,
+    /// 0.4.4 claude: lo que va haciendo al escribir el borrador («Leyendo acta.pdf · 3 pasos»).
+    pub progreso: Option<String>,
 }
 
 pub async fn barra(pool: &SqlitePool, config: &Config) -> Result<Barra> {
@@ -215,6 +217,10 @@ pub async fn barra(pool: &SqlitePool, config: &Config) -> Result<Barra> {
         etiquetas,
         haciendo: ahora.as_ref().map(|(q, _)| q.to_string()),
         chat: ahora.map(|(_, c)| c),
+        progreso: super::progreso::en_curso()
+            .into_iter()
+            .find(|e| e.clave.starts_with("vigilante:"))
+            .map(|e| format!("{} · {} pasos", e.texto, e.pasos)),
     })
 }
 
@@ -407,9 +413,13 @@ async fn preguntar(
                 datos,
                 &format!("vigilante-{}", clave(&b.etiqueta)),
             )?;
-            programa::correr(&claude, &cwd, &args, &pedido, ESPERA_BORRADOR, &|_| {})
-                .await
-                .context("el borrador no terminó (se canceló a los 5 minutos o falló)")?
+            // 0.4.4 claude: lo que va haciendo, para su vista («Pensando…»).
+            let progreso = super::progreso::Mientras::de(format!("vigilante:{}", b.etiqueta));
+            programa::correr(&claude, &cwd, &args, &pedido, ESPERA_BORRADOR, &|p| {
+                progreso.paso(p)
+            })
+            .await
+            .context("el borrador no terminó (se canceló a los 5 minutos o falló)")?
         }
     };
     super::salida_json(&r)

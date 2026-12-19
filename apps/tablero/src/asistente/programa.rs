@@ -326,7 +326,8 @@ pub fn describir(evento: &Value) -> Vec<String> {
                     .and_then(|x| x.strip_prefix(crate::claude::CONECTOR))
                     .and_then(|x| x.strip_prefix("__"))
                 {
-                    Some(h) => format!("Consultando BuildDesk ({h})"),
+                    // 0.4.4 claude: en palabras, no el nombre de la herramienta.
+                    Some(h) => super::progreso::amable(h),
                     None => format!("Usando {otra}"),
                 },
             }
@@ -1249,7 +1250,7 @@ mod pruebas {
             [
                 "Leyendo acta.pdf",
                 "Buscando en internet: norma INVIAS",
-                "Consultando BuildDesk (leer_chat)",
+                "Leyendo chats de WhatsApp",
                 "Usando mcp__tablero__leer_chat"
             ]
         );
