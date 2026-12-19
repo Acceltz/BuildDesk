@@ -196,7 +196,7 @@ dentro de BuildDesk.
 ## 0.4.4 — voz de Claude
 
 Para que Claude mande una nota de voz de WhatsApp cuando el usuario se lo pide (`apps/tablero/src/voz_claude.rs`;
-decisiones en `decisiones-v44-voz.md`), revisado el 2026-12-18:
+decisiones n.º 953-963 de `08-decisiones.md`), revisado el 2026-12-18:
 
 | Librería | Versión | Licencia | Para qué |
 |---|---|---|---|

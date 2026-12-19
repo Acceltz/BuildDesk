@@ -20,7 +20,7 @@ pub const MAX_OBJETOS: usize = 200;
 
 /// Los tipos de acción (lo que la app sabe hacer). 0.4.4 claude: «mostrar» (abrir algo en la pantalla del usuario) y
 /// «enviar» (lo que Claude quiere enviar y el usuario no le pidió: sale solo con su toque).
-pub const TIPOS: [&str; 11] = [
+pub const TIPOS: [&str; 12] = [
     "etiqueta_crear",
     "etiqueta_renombrar",
     "etiqueta_mover",
@@ -32,6 +32,7 @@ pub const TIPOS: [&str; 11] = [
     "borrar",
     "mostrar",
     "enviar",
+    "audio",
 ];
 
 /// El nombre de un tipo, en palabras, para Claude y para la lista «Hecho por Claude».
@@ -48,6 +49,7 @@ pub fn nombre_tipo(tipo: &str) -> &'static str {
         "borrar" => "borrar",
         "mostrar" => "mostrarle algo en la pantalla",
         "enviar" => "enviar un mensaje",
+        "audio" => "mandar una nota de voz",
         _ => "otra cosa",
     }
 }

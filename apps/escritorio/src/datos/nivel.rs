@@ -441,4 +441,57 @@ mod pruebas {
         );
         assert!(nivel_remitente(&d, "  ", Some("P1")).await.is_err());
     }
+    /// 0.4.4: lo mismo pedido a Claude (acción `correos` con `nivel_remitente`, directa desde BuildDesk): una regla
+    /// por remitente aunque nombre dos correos suyos, y «Deshacer» la quita y devuelve sus niveles. «descartado»
+    /// saca el correo de Hoy y «Deshacer» lo devuelve.
+    #[tokio::test]
+    async fn claude_pone_el_nivel_del_remitente_y_descarta_con_deshacer() {
+        let tmp = ::pruebas::carpeta();
+        let d = Datos::de_prueba(&tmp, |_| {}).await;
+        d.sql(
+            "INSERT INTO cuentas_correo (id, organizacion_id, direccion, proveedor, clave, creada)
+                 VALUES ('cu1', ?, 'obra@propia.example', 'imap', 'correo-x', 'x')",
+        )
+        .await;
+        correo_de(&d, "a1", "ana@tienda.example", "Ofertas", "P3", "nuevo").await;
+        correo_de(&d, "a2", "ana@tienda.example", "Más ofertas", "P3", "nuevo").await;
+        correo_de(&d, "b1", "otro@tienda.example", "Otro", "P2", "nuevo").await;
+        let hacer = |datos: serde_json::Value| {
+            let d = &d;
+            async move {
+                let id =
+                    tablero::acciones::dejar_como(&d.pool, d.org(), "correos", &datos, &[], true)
+                        .await
+                        .unwrap();
+                let hechas = super::super::acciones::hacer_directas(d).await.unwrap();
+                assert_eq!(hechas.len(), 1);
+                assert_eq!(hechas[0].accion.estado, "hecha", "{:?}", hechas[0].accion);
+                id
+            }
+        };
+        let nivel = hacer(serde_json::json!(
+            {"correos": ["a1", "a2"], "cambio": "nivel_remitente", "nivel": "P4"}
+        ))
+        .await;
+        assert_eq!(nivel_de(&d, "a1").await.0, "P4");
+        assert_eq!(nivel_de(&d, "a2").await.0, "P4");
+        assert_eq!(remitentes_con_nivel(&d).await.unwrap().len(), 1);
+        super::super::acciones::deshacer(&d, &nivel).await.unwrap();
+        assert_eq!(nivel_de(&d, "a1").await.0, "P3");
+        assert_eq!(nivel_de(&d, "a2").await.0, "P3");
+        assert!(remitentes_con_nivel(&d).await.unwrap().is_empty());
+
+        let marca = || async {
+            tablero::asistente::pendientes::esperando::marca(&d.pool, d.org(), "correo", "b1")
+                .await
+                .unwrap()
+                .map(|m| m.0)
+        };
+        let descarte = hacer(serde_json::json!({"correos": ["b1"], "cambio": "descartado"})).await;
+        assert_eq!(marca().await.as_deref(), Some("descartado"));
+        super::super::acciones::deshacer(&d, &descarte)
+            .await
+            .unwrap();
+        assert_eq!(marca().await, None);
+    }
 }

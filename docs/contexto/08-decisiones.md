@@ -5940,3 +5940,301 @@ explica mejor como funciona» e «imagina que todos los usuarios son novatos».
     compilar, con los mismos textos prohibidos que los .exe (rutas y usuarios del PC, nombre del PC, correo de git, la
     llave). Una captura con metadatos (cualquier pedazo que no sea IHDR, PLTE, tRNS, IDAT o IEND) o un archivo que no es
     PNG en `docs/capturas/` frena la publicación.
+900. *Versión 0.4.4, hoy.* **Anchos ajustables con un solo archivo, por clase** (`ui/anchos.js`; pedido: «permite que
+     pueda cambiar los anchos de las tablas y los espacios excepto la barra lateral»). Se arrastra el borde: entre las
+     columnas de cada `.mail` (Correo con sus tres columnas, WhatsApp con la lista, la conversación y el panel de
+     Claude, la sección Claude), el borde izquierdo de la barra de Claude (Ctrl+J), el del cajón de la ficha y el borde
+     derecho de cada título de columna de toda tabla de la vista y del cajón (Hoy, Registro, Contratos, Sistema,
+     Listas…). El menú de la izquierda no se mueve. Ninguna vista tiene un arreglo propio: el archivo mira las clases
+     (`.mail`, `table`, `#barra-claude`, `#cajon`) y una lista de columnas «de lado» (`mfilters`, `mlist`,
+     `claude-panel`); la otra columna llena el resto. Porque así una vista nueva queda ajustable sin tocar nada.
+901. *Versión 0.4.4, hoy.* **Dónde se guarda:** en el almacenamiento de la pantalla (`localStorage`,
+     `builddesk.anchos`), por panel o tabla y por columna (la columna se reconoce por su id, su clase de lado o el texto
+     de su título, no por su posición: así una columna que aparece o desaparece, como «Responsable» en Hoy, no corre los
+     anchos de las demás). Sigue igual después de una actualización (es la misma carpeta de WebView2). Si falta o viene
+     dañado, todo queda de fábrica. Doble clic en el borde vuelve al ancho de fábrica de esa columna.
+902. *Versión 0.4.4, hoy.* **Topes:** una columna de un panel no baja de 150 px y la que llena el resto conserva 280 px;
+     la barra de Claude va de 260 px a lo que deje 420 px para la vista; el cajón, de 360 px al 94 % de la ventana; una
+     columna de tabla, desde 48 px (una tabla más ancha que su tarjeta se desplaza dentro de ella, como siempre). Un
+     ancho guardado que no cabe en una ventana más chica se achica en proporción, y si ni así cabe se deja el de
+     fábrica. Con la ventana angosta, las reglas de siempre (columnas que se esconden) siguen mandando: el ancho
+     guardado de una columna vale cuando esa columna se ve. Porque «Nada se sale de la pantalla» sigue valiendo a
+     cualquier tamaño.
+903. *Versión 0.4.4, hoy.* **En reposo no trabaja** (n.º 711): solo revisa cuando aparece una tabla o un panel, cuando
+     un panel cambia de columnas o cuando cambia el tamaño de la ventana, una vez por cuadro, y nada con la ventana
+     minimizada.
+904. *Versión 0.4.4, hoy.* **Sistema › Registro:** la columna «Quién» va en una sola línea (pedido: «aparece "buildesk"
+     pero la k en una fila debajo»). Es su ancho de fábrica; además se puede ensanchar como toda tabla.
+905. *Versión 0.4.4, hoy.* **«Descartar» en Hoy** (pedido: «añade una opcion de descartar en la pestaña de hoy para los
+     pendientes»): un botón junto al ✓ en cada fila que es un correo o un chat (también las que pone el Claude
+     principal). Saca la fila de Hoy sin contarla como hecha; en Correo y en WhatsApp todo sigue igual. Es una marca
+     nueva, `descartado`, en la misma tabla de «Ya está», «Terminado» y «Archivar» del resumen del día (migración 0045,
+     que rehace la tabla para aceptar ese estado). No se usó «Archivado»: una decisión anterior dice que archivar en el
+     resumen no saca de Hoy. Las propuestas de Claude no tienen «Descartar»: ya tienen su «No» en Claude › Propuestas.
+906. *Versión 0.4.4, hoy.* **Si llega algo nuevo, vuelve** (decidido con criterio de interventor: un mensaje nuevo pide
+     atención). Un chat descartado vuelve solo a Hoy cuando otra persona escribe algo que pide respuesta (la regla de
+     siempre de «Ya está»); un correo nuevo, aunque sea de la misma conversación, es otra fila y sale.
+907. *Versión 0.4.4, hoy.* **Deshacer y ver lo descartado:** al descartar sale un aviso con «Deshacer». Debajo de la
+     tabla, plegado, «Descartados (N)» lista lo de los últimos 30 días que sigue fuera de Hoy, con «Devolver a Hoy».
+     Deshacer solo quita la marca de descartado: si después se marcó «Terminado», no la toca. Para Claude quedan
+     `datos::hoy::descartar`, `deshacer_descarte` y `descartados`.
+908. *Versión 0.4.4, hoy.* **«Nivel del remitente»** (pedido: «permiteme cambiar los remitentes de nivel por si se
+     clasificaron mal»): en el correo abierto (junto a Contrato y A cargo de) y con el clic derecho en la lista («Nivel
+     de este remitente» › P1 a P4 o «Como lo decida BuildDesk»). No es una forma nueva: es la regla del remitente de
+     siempre (tabla `reglas`, tipo remitente, con prioridad y sin contrato), así que vale para lo que llegue sin tocar
+     la clasificación. Se deja una sola regla de nivel por remitente (las de antes quedan apagadas, como «Quitar»).
+909. *Versión 0.4.4, hoy.* **Qué correos cambian:** los de ese remitente que siguen por hacer (sin leer, leídos o
+     pospuestos); los hechos no. «Como lo decida BuildDesk» quita la regla y los vuelve a clasificar con las reglas de
+     siempre, leyendo el correo original (si el original ya no está, con lo guardado en la base: remitente, asunto y
+     texto). La razón que se ve es «regla del remitente», la misma que pone BuildDesk a lo que llega.
+910. *Versión 0.4.4, hoy.* **El nivel fijo manda sobre otra regla del mismo remitente con contrato**
+     (`correo::clasificar`): si no, una regla vieja «contrato y P1» de ese remitente taparía la P3 que el usuario acaba
+     de escoger.
+911. *Versión 0.4.4, hoy.* **Deshacer el nivel:** el aviso trae «Deshacer», que vuelve la regla y cada correo a como
+     estaba (solo los que nadie cambió después). Si el nivel de ese remitente ya se cambió otra vez, no deshace y lo
+     dice. Sistema › Etiquetas › Reglas de contrato muestra debajo «Remitentes con nivel fijo» con «Quitar» (que es
+     «Como lo decida BuildDesk»: también reclasifica lo por hacer, a diferencia de «Quitar» en la lista de reglas, que
+     solo vale para lo que llegue). Para Claude quedan `datos::nivel::nivel_remitente`, `deshacer_nivel` y
+     `remitentes_con_nivel`.
+912. *Versión 0.4.4, hoy.* **Menús que se cierran solos** (pedido: «Cuando de click fuera de la ventana de filtros me
+     cierre ese menu de filtros»): una sola regla en `marco.js` para todos los desplegables. El botón que abre uno lleva
+     `data-desplegable`, `aria-controls` y `aria-expanded`; un clic fuera del botón y de lo que abre, o Esc, lo cierra
+     (Esc cierra el menú y no también el panel de atrás). La usan «Crear» y «Filtros» de Correo; el menú del clic
+     derecho ya se cerraba así. Un desplegable nuevo solo pone esos tres atributos.
+913. *Versión 0.4.4, historial (tokens hacia atrás).* **El uso guardado no se borra nunca** (antes se borraba a los 100
+     días). Claude Code borra sus `.jsonl` viejos (a los 30 días, de fábrica), pero lo que BuildDesk ya leyó queda en
+     `claude_uso`. Prueba: `lo_guardado_se_sigue_viendo_aunque_claude_code_borre_sus_archivos`.
+914. *Versión 0.4.4, historial (tokens hacia atrás).* **Se lee todo lo que Claude Code tenga, sin corte** (antes, desde
+     el primero del mes o hace 31 días). La migración 0047 pone `claude_uso_archivos.leido = 0`: cada `.jsonl` que
+     todavía está en el PC se vuelve a leer una vez desde el principio y así entra lo más viejo que antes no se contaba
+     (cada mensaje sigue contando una sola vez: `ON CONFLICT`).
+915. *Versión 0.4.4, historial (tokens hacia atrás).* **Sistema › Costos y plazos › «Todo el historial»**: una tabla con
+     cada mes (tokens y «equivaldría a»), del más nuevo al más viejo; al tocar un mes salen sus días en barras (del 1 al
+     último, o hasta hoy si es el de ahora) y «Quién gastó» en ese mes. Sigue la cuenta escogida arriba. Comando nuevo
+     `uso_claude_mes` (dentro de `con_clave`). Lo de antes (hoy, 7 días, el mes, 30 días) no cambia.
+916. *Versión 0.4.4, historial (historial de las conversaciones con Claude).* **«Cerrar tema» reemplaza a «Archivar y
+     empezar otra»** (una sola forma, como pidió la tarea): en la sección Claude, en el panel de cada chat y en
+     «Archivar» de la principal y de las etiquetas (`fijas::cerrar_tema`). La conversación sigue siendo la misma fila;
+     lo hablado pasa al Historial, la sesión de Claude Code se suelta y la próxima pregunta empieza una nueva. Lo que
+     Claude había pedido y sigue sin respuesta vence, como antes. «Guardadas» y «Desarchivar» quedan para las
+     conversaciones viejas, archivadas antes de la 0.4.4; ya no se crean nuevas.
+917. *Versión 0.4.4, historial (historial de las conversaciones con Claude).* **Cuándo pasa al Historial**: al tocar
+     «Cerrar tema» o cuando Claude Code resume solo la conversación (evento `compact_boundary` de `stream-json`, visto
+     en el CLI 2.1.353; `programa::correr` lo marca en el resultado). Al resumir solo, pasa lo de antes de esa pregunta
+     y la sesión sigue (Claude ya tiene su resumen).
+918. *Versión 0.4.4, historial (historial de las conversaciones con Claude).* **Qué queda**: un archivo nuevo por tema,
+     `datos\claude-historial\<conversación>\<AAAA-MM-DD>-<tema>.md`, legible (cada mensaje con quién, cuándo y desde qué
+     chat). El tema es la primera pregunta del usuario. **Nunca se escribe encima de otro** (`-2`, `-3`… si se repite el
+     nombre). En la base, tabla `claude_historial` y `claude_mensajes.historial_id` (migración 0047). **Nada se borra**:
+     los mensajes siguen en la base.
+919. *Versión 0.4.4, historial (historial de las conversaciones con Claude).* **En pantalla** lo del Historial se ve
+     plegado («Tema cerrado el …» o «Claude resumió la conversación el …», con cuántos mensajes) y se abre con un clic
+     (`ui/claude_historial.js`). El número de mensajes de la conversación cuenta solo los del tema abierto.
+920. *Versión 0.4.4, historial (historial de las conversaciones con Claude).* **El resumen del tema cerrado lo escribe
+     BuildDesk sin llamar a Claude**: con las palabras del usuario (sus tres primeras preguntas y cuántas más hubo). La
+     primera pregunta de la sesión nueva lleva en su bloque una línea por cada uno de los últimos 5 temas cerrados. Así
+     no se gasta nada al cerrar.
+921. *Versión 0.4.4, historial (historial de las conversaciones con Claude).* **Quién lo lee**: solo la conversación
+     dueña lee su carpeta del Historial, y no la cambia ni la borra (`programa::permisos_fija`: Read sí, Edit negado).
+     Las demás conversaciones, los agentes, el Vigilante, las listas y el conector no la ven (`claude-historial` está en
+     `EN_DATOS` y `DE_CADA_CONVERSACION`; el conector no toca `claude_mensajes` ni `claude_historial`, lo cuida una
+     prueba). Sus instrucciones dicen que lo lea **solo si el usuario se lo pide** («revisa lo que hablamos de…»).
+922. *Versión 0.4.4, historial (historial de las conversaciones con Claude).* El resumen que Claude Code guarda en su
+     `.jsonl` al resumir (`isCompactSummary`) no se trae como si lo hubiera dicho el usuario (`sesiones::leer`).
+923. *Versión 0.4.4, historial (el ayudante de Sistema).* **No tapa nada**: se vuelve a poner a la altura de la primera
+     tarjeta cada vez que la vista cambia de alto (un `ResizeObserver`), por ejemplo cuando la franja «Hay una versión
+     nueva» aparece encima después de pintar.
+924. *Versión 0.4.4, historial (el ayudante de Sistema).* **El consejo se queda quieto**: no cambia ni salta al cambiar
+     de pestaña de Sistema; solo «Otro consejo» (o tocar al muñeco) lo cambia, y entonces por uno de la pestaña que se
+     ve (con su «Ahora:»). **Al salir de Sistema y volver, sigue el mismo consejo** (lo más tranquilo); saluda una sola
+     vez, la primera vez que aparece.
+925. *Versión 0.4.4, colores.* **La paleta es «Oficina»:** azul petróleo y grises calmados, pensada para muchas horas de
+     pantalla. Va en las variables de `:root` y del modo oscuro de `app.css` (no como un parche al final): todo lo que
+     ya usaba las variables cambia solo. Todo texto queda a 4,5:1 o más contra su fondo en los dos modos (el más bajo,
+     4,88 en claro y 4,97 en oscuro: el texto de relleno sobre la fila escogida). Antes había tres que no pasaban: el
+     texto de relleno sobre el fondo, la letra del botón naranja y «Sistema» en el menú.
+926. *Versión 0.4.4, colores.* **Variables nuevas, declaradas en los dos modos:** `--cab` (cabecera de tarjetas y
+     tablas), `--card-borde` (el borde de tarjetas, tablas y el correo, un poco más firme que las líneas de adentro), el
+     menú (`--side-pie`, `--side-on`, `--side-on-text`, `--logo`), `--on-p1` (la letra sobre el rojo de borrar),
+     `--on-naranja` y `--claude-menu`, las filas de Hoy (`--fila-p1`, `--banda-p1`, `--fila-p2`, `--banda-p2`,
+     `--fila-claude`, `--banda-claude`), lo que escribe Claude (`--claude-suave`, `--claude-borde`), los avisos
+     (`--info-bg`, `--info-text`, `--info-banda`) y «se actualizó» (`--nuevo-bg`, `--nuevo-banda`). `--claude` ahora
+     también tiene su tono en el modo oscuro.
+927. *Versión 0.4.4, colores.* **Los contenedores ya no se ven iguales:** las tarjetas sin relleno tienen la cabecera
+     con fondo propio (igual que la cabecera de las tablas); en Hoy la fila urgente o vencida va en rojo suave, la que
+     vence pronto en ámbar y la propuesta de Claude en el tono de Claude, con la raya de la izquierda de 4 px; los
+     avisos (`.info`) van en azul petróleo con su raya, «BuildDesk se actualizó» en el verde de lo nuevo, y lo que
+     escribe Claude (el resumen del día, «Por qué está aquí» de un correo y los borradores) en el tono de Claude. El pie
+     del menú (estados y Sistema) tiene su propio fondo, de borde a borde.
+928. *Versión 0.4.4, colores.* **«Continuar en Claude» va en el naranja de Claude y «Crear» es el botón principal** (se
+     cambiaron sus clases en `index.html`: `btn naranja` y `btn primary`). El número rojo de las tarjetas que esperan el
+     «Sí» va al revés dentro del botón naranja (fondo del color de la letra), para que se lea sobre el naranja. Fuera
+     del botón ese número usa un rojo más oscuro que antes (#C9372C), con la letra blanca a más de 5:1.
+929. *Versión 0.4.4, colores.* **Lo importante resalta y el relleno se suaviza:** en Hoy, el «qué» en negrita (más en lo
+     urgente) y el contrato y la fecha más firmes; en el correo, el asunto en negrita; el texto de ayuda (`.sub`) pasa
+     al gris de relleno. Las pastillas de lado «OBRA» usan la letra oscura del azul suave (9:1) en vez del azul.
+930. *Versión 0.4.4, colores.* **Los botones de borrar con dos toques** (rojo lleno) llevan la letra de `--on-p1`:
+     blanca en claro y casi negra en oscuro (en oscuro el rojo es claro y la letra blanca no se leía). Lo mismo en el
+     menú del clic derecho.
+931. *Versión 0.4.4, colores.* **El número gris del menú sobre la sección abierta** (p. ej. Claude con sus propuestas)
+     lleva un fondo más oscuro y letra blanca: sobre el azul petróleo de la sección abierta quedaba a 3,4:1.
+932. *Versión 0.4.4, colores.* **Cómo se revisó:** todas las pantallas (Hoy con sus píldoras, Gerencia y la bienvenida;
+     Correo y Radicados; WhatsApp con un chat y su panel de Claude, Listas y Personas; Contratos y la ficha; Claude,
+     Propuestas y la tarjeta «Sí, hazlo»; la barra Ctrl+J, Crear, Ctrl K, el menú del clic derecho, el «Para confirmar»,
+     los avisos, el visor, los atajos, las 9 pestañas de Sistema con el ayudante y la pantalla de la clave) en claro y
+     en oscuro, midiendo por CDP el contraste de cada texto visible contra su fondo real: ninguno queda bajo 4,5:1. El
+     detector de márgenes da `{}` y el menú se desplaza en los mismos tamaños que en la 0.4.2.
+933. *Versión 0.4.4, colores.* **El visor de documentos sigue en hoja blanca** (como Word, también en oscuro); solo se
+     oscureció el gris de «falta» y del número de diapositiva, que sobre blanco quedaba a 2,9:1.
+934. *Versión 0.4.4, claude (el nombre).* Lo que ve el usuario dice **«Claude»**, nunca «orquestador» (pedido del
+     usuario: «la gente no entiende que es un orquestador»). En lo que se le dice a Claude es «el Claude principal»,
+     para que no lo repita. Por dentro siguen los nombres de siempre (`orquestador.js`, `orquestador_lista`,
+     `TABLERO_ORQUESTADOR`, `datos/orquestador.rs`). `tests/nombre.rs` (`el_usuario_ve_claude_y_no_orquestador`) falla
+     si vuelve la palabra suelta a la pantalla (fuera de comentarios) o a un texto con espacios del código de Rust (sin
+     las pruebas).
+935. *Versión 0.4.4, claude (poder total (solo la conversación principal, desde BuildDesk)).* Respuesta del usuario:
+     «Todo, menos borrar para siempre». Lo que el Claude principal cambia en BuildDesk se hace **en seguida**, sin
+     tarjeta, y queda en su conversación como «Hecho por Claude» con «Deshacer» (las mismas funciones de la pantalla,
+     `datos::acciones`). Borrar sigue con tarjeta y dos toques.
+936. *Versión 0.4.4, claude (poder total (solo la conversación principal, desde BuildDesk)).* Cómo: la variable
+     `TABLERO_DIRECTO=1` va solo en el turno de la app de la conversación principal (`fijas::directo`). El conector deja
+     la acción con `claude_acciones.directa = 1` (migración 0046) y espera: la app, mientras Claude contesta
+     (`claude_preguntar`), la toma cada 250 ms (`datos::acciones::hacer_directas`) y avisa a la pantalla
+     (`claude-hecho`). Si nadie la toma en 8 s (BuildDesk cerrado, o la terminal), queda como **tarjeta de siempre**:
+     nada se hace sin que el usuario lo vea. La app la toma solo si sigue siendo directa, en la misma escritura que la
+     marca como tomada (`responder_con(.., solo_directa)`): una que el conector ya volvió tarjeta espera el clic aunque
+     la app la hubiera visto un instante antes. Claude recibe «Hecho» o «No se pudo» con el motivo.
+937. *Versión 0.4.4, claude (poder total (solo la conversación principal, desde BuildDesk)).* **Siguen con tarjeta**
+     aunque sean de la conversación principal: borrar, enviar a alguien nuevo o sin pedido, y lo que **agranda lo que
+     Claude puede leer** («Claude puede leer este chat», marcar un chat como de trabajo, prender el Vigilante y agregar
+     carpetas de referencia): Claude no se da acceso a sí mismo.
+938. *Versión 0.4.4, claude (poder total (solo la conversación principal, desde BuildDesk)).* **No ganan nada** las
+     etiquetas, los agentes, el Vigilante ni el agente de una lista (siguen con tarjetas o sin acciones, como antes).
+     Desde «Abrir en terminal» todo queda como tarjeta.
+939. *Versión 0.4.4, claude (poder total (solo la conversación principal, desde BuildDesk)).* **Solo del usuario**, sin
+     herramienta: el interruptor del envío y la clave para abrir BuildDesk.
+940. *Versión 0.4.4, claude (poder total (solo la conversación principal, desde BuildDesk)).* Sigue negado como antes
+     (`programa.rs`, sin cambios en los permisos): la carpeta del programa y su código, `local\llaves` y los `*.llave`,
+     las claves, la base como archivo; sin consola. Por eso no hizo falta la prueba a mano con el CLI real.
+941. *Versión 0.4.4, claude (poder total (solo la conversación principal, desde BuildDesk)).* Nuevas en las
+     herramientas: `cambiar_correos` con `nivel` (P1-P4, la razón queda «lo cambió usted (con Claude)»),
+     `cambiar_ajuste` con `avisos_windows`, y `mostrar` (abre en la pantalla un chat o un correo; solo desde BuildDesk).
+942. *Versión 0.4.4, claude (enviar a pedido).* Respuesta del usuario: «Sale solo si yo se lo pedí». Herramienta
+     `enviar` (canal, a, texto, asunto, `pedido`), solo del Claude principal (`TABLERO_ORQUESTADOR`); nunca el
+     Vigilante, el agente de una lista, los agentes ni las etiquetas.
+943. *Versión 0.4.4, claude (enviar a pedido).* Sale solo si `pedido` está **tal cual** (sin mayúsculas ni espacios de
+     más, 8 letras o más) en un mensaje del usuario de la conversación principal abierta de la **última hora**, y el
+     destinatario es **conocido**: un chat que Claude lee o una dirección que aparece en un correo de trabajo. Si no,
+     tarjeta («Claude quiere enviar esto…») que el usuario aprueba. Un número o un correo nuevo es siempre tarjeta.
+944. *Versión 0.4.4, claude (enviar a pedido).* Con el envío apagado no hace nada y lo dice. Sale por la cola
+     (`envio_cola.origen = 'claude'`, migración 0046) con **30 s «Por salir»** y «Cancelar» (en la conversación y en
+     Sistema › Envío); no espera el horario ni la espera al azar de las listas, pero sí la pausa y el interruptor. Queda
+     en el Registro «Enviado por Claude a pedido del usuario: …».
+945. *Versión 0.4.4, claude (enviar a pedido).* `CLAUDE.md` («Claude nunca envía») lleva esta única excepción.
+946. *Versión 0.4.4, claude (agentes).* «abre un agente para…» usa `desplegar_agente` (ya existía; las instrucciones del
+     Claude principal lo dicen ahora).
+947. *Versión 0.4.4, claude (agentes).* **«Agregar agente»** junto a la lista de agentes de la sección Claude: la tarea,
+     una etiqueta o chats (de trabajo o que Claude lee). Sale por el mismo `agentes::desplegar`, con los mismos permisos
+     y la misma fila (dos a la vez).
+948. *Versión 0.4.4, claude («Pensando…»).* Mientras Claude contesta, la burbuja dice qué hace, en palabras simples y
+     con solo el nombre del archivo (`asistente/progreso.rs`: «Leyendo acta.pdf», «Leyendo 3 archivos», «Revisando
+     correos de trabajo», «Preparando un mensaje»), cuánto lleva («2 min») y cuántos pasos. Sale de los `tool_use` de
+     stream-json.
+949. *Versión 0.4.4, claude («Pensando…»).* En el panel del chat, la sección Claude, la barra (Ctrl+J), la vista de un
+     agente que trabaja y la línea del Vigilante. Un solo reloj de 1 s, solo mientras hay una burbuja a la vista y la
+     ventana se ve (`ventanaOculta()`).
+950. *Versión 0.4.4, claude («Pensando…»).* Lo de los agentes y el Vigilante corre en el servicio: va en memoria
+     (`progreso::en_curso`, sin base) y la pantalla lo pide cuando ya se pone al día (cada 4 s en la sección Claude,
+     cada 2,5 s la línea del Vigilante).
+951. *Versión 0.4.4, claude (usuario nuevo).* La bienvenida de Hoy (`ui/primeros.js`) mira si Claude Code está y tiene
+     sesión (`claude auth status`, sin ventana y sin gastar). Si falta, pasos para novatos (instalar con PowerShell,
+     `claude` para entrar) y «Ya lo hice, revisar». Dice que el Claude de BuildDesk ya trae su conexión con BuildDesk
+     (no hay que instalar el conector).
+952. *Versión 0.4.4, claude (usuario nuevo).* **«Conectar BuildDesk a Claude Desktop»** (opcional, solo si Claude
+     Desktop está y no tiene ya `builddesk`): BuildDesk escribe la entrada `builddesk` en `claude_desktop_config.json`
+     **solo con el toque** (confirmación), antes guarda una copia (`.builddesk-AAAAmmdd-HHMMSS.json`), no toca lo demás,
+     no escribe si el archivo no es JSON y dice «cierre y abra Claude Desktop». La entrada no lleva
+     `TABLERO_ORQUESTADOR`: desde Claude Desktop solo lee y propone. La prueba usa una carpeta falsa; ninguna toca la
+     configuración real.
+953. *Versión 0.4.4, voz.* **El modelo:** Supertonic 3 en int8, del paquete de sherpa-onnx
+     (`sherpa-onnx-supertonic-3-tts-int8-2026-05-11`, 129 MB). Diez voces: Mujer 1-5 (`sid` 0-4) y Hombre 1-5 (`sid`
+     5-9). El idioma va con `extra = {"lang":"es"}` (sin él dice el texto en inglés). Sale a 44,1 kHz mono; con 8 pasos
+     (`num_steps`) suena bien y tarda unos 2 s por cada 5 s de audio en este tipo de PC.
+954. *Versión 0.4.4, voz.* **El motor:** sherpa-onnx 2.0.4 por su C API, cargada con `libloading` y declaraciones
+     propias (`apps/tablero/src/voz_claude/sherpa.rs`, iguales a `c-api.h` de esa versión; se revisaron con un programa
+     de prueba fuera del repositorio). Se usa el paquete «MT» (`win-x64-shared-MT-Release-lib`, 8,7 MB): sus DLL solo
+     piden DLL de Windows; el «MD» pide el Visual C++ Redistributable, que no todos los PC tienen.
+955. *Versión 0.4.4, voz.* **Nada de la voz se enlaza al abrir** (regla de la actualización: la 0.4.3 solo trae los dos
+     .exe). Las dos DLL (`onnxruntime.dll` y `sherpa-onnx-c-api.dll`) y el modelo se bajan a
+     `datos\voz-claude\{motor,modelo}`, solo al tocar «Bajar la voz» (Sistema › Claude) o al pedir el primer audio,
+     nunca solos al abrir. Antes de cargar cada DLL se revisa su sha256 contra el que está escrito en el programa;
+     `onnxruntime.dll` se carga primero por su ruta completa, así la otra nunca busca una en las carpetas de Windows.
+     Quedan cargadas hasta cerrar BuildDesk. Las pruebas `arranque.rs` (BuildDesk.exe) y `sin_ventanas.rs`
+     (builddesk-consola.exe) leen la tabla de importaciones de cada programa y fallan si pide una DLL que no es de
+     Windows.
+956. *Versión 0.4.4, voz.* **La bajada** usa el mismo código que el modelo de Whisper (`voz::bajar_de`, que ahora recibe
+     de qué servidores se acepta): https, solo `github.com` y `*.githubusercontent.com` (adonde redirige GitHub), tamaño
+     y sha256 fijos, a medias como `datos\voz-claude\<paquete>.parcial` (fuera de `datos\temporal`; sigue donde quedó).
+     Ya revisado se desempaca (bzip2 en Rust y `tar`, solo los archivos que se usan, primero a `<carpeta>.nuevo` y luego
+     de una vez a su sitio) y se borra el paquete. Ocupa unos 170 MB ya desempacada. La copia de pruebas (debug) solo
+     baja con `TABLERO_VOZ_CLAUDE_FUENTES` (servidores de mentira).
+957. *Versión 0.4.4, voz.* **La nota:** Ogg Opus, mono, 48 kHz (como las del celular), 24 kbit/s, paquetes de 20 ms, con
+     su duración y su forma de onda (64 barras de 0 a 100). Se pasa de 44,1 a 48 kHz con un filtro propio (sinc con
+     ventana). El codificador es libopus, **dentro del programa** (crate `opus`, compilado estático). Tope: 2 minutos de
+     audio (y 2.500 letras antes de empezar); si se pasa, lo dice.
+958. *Versión 0.4.4, voz.* **Sale solo por la cola de envío:** migración 0048. `voz_audios` guarda cada nota preparada
+     (el archivo en `datos\voz-claude\audios`). `envio_cola` se rehace con `origen` 'lista', 'claude' o 'voz',
+     `lista_id`/`fila_id` opcionales, `sale` y `audio_id` (el mismo esquema que la 0046 del agente «claude» más 'voz' y
+     `audio_id`; si las dos se juntan, la 0048 corre después y lo deja todo igual). Las notas usan su propio `origen =
+     'voz'`, para que nada que espere textos de Claude mande su texto como mensaje.
+959. *Versión 0.4.4, voz.* **«Por salir»:** una nota espera un minuto más lo que dura (para escucharla entera y
+     cancelarla), en el chat y en Sistema › Envío, con su reproductor y «Cancelar». Luego sale primero que lo de las
+     listas y sin su horario ni su espera al azar (el usuario la pidió ahora), pero respeta la pausa de la cola, el
+     interruptor del envío y los frenos de WhatsApp. Sale una sola vez (se aparta «enviando»; lo cortado queda
+     «¿Salió?», como lo demás). Sale por `envio::por_cola_nota` (que mira el interruptor y el motor) y
+     `Salida::nota_de_voz` (sube con las claves de PTT y manda un `audioMessage` con `ptt`, segundos y forma de onda).
+960. *Versión 0.4.4, voz.* **Para Claude** (lo conecta quien junte la versión, en la herramienta de enviar «como
+     audio»): `datos::voz_claude::preparar_audio(d, chat, texto)` prepara la nota (no sale nada; si la voz no está, la
+     baja primero, «Preparando la voz…») y `datos::voz_claude::mandar_audio(d, audio_id)` la pone «Por salir». Claude no
+     envía: la nota sale por la cola, con el interruptor.
+961. *Versión 0.4.4, voz.* **Sistema › Claude, «Voz de Claude»:** las diez voces con «Escuchar» (una frase de muestra;
+     se guarda por voz y velocidad en `datos\voz-claude\muestras`), la velocidad (0,7 a 1,5), «Bajar la voz» con
+     «Bajando N %», la licencia en palabras sencillas con su enlace, y «Quitar la voz» (dos toques). Se guarda en
+     `config.toml` como `[claude.voz] voz = 0` y `velocidad = 1.0` (de fábrica, Mujer 1 a velocidad normal).
+962. *Versión 0.4.4, voz.* **«Quitar la voz»** borra el motor, el modelo y las muestras (las notas preparadas se quedan:
+     alguna puede estar por salir). Si las DLL están cargadas (ya se usó la voz), queda una marca `quitar.pendiente` y
+     se terminan de borrar la próxima vez que se mire con BuildDesk recién abierto.
+963. *Versión 0.4.4, voz.* **Limpieza:** al preparar una nota se borran las preparadas hace más de 7 días que no esperan
+     en la cola, y los archivos de notas sin fila.
+964. *Versión 0.4.4, juntar.* **Las dos migraciones que rehacen la cola de envío van en orden:** la 0046 (lo que Claude
+     envía a pedido, `origen` 'claude' y `sale`) y la 0048 (las notas de voz, `origen` 'voz' y `audio_id`). La 0048 se
+     escribió sin la 0046 a la vista y no copiaba `sale`; al juntar se le agregó (no había corrido en ningún PC), así lo
+     de Claude que espera «Por salir» no se pierde al poner al día.
+965. *Versión 0.4.4, juntar.* **La cola atiende primero lo de Claude y después sus notas de voz**, cada uno con su «Por
+     salir» y sin el horario ni la espera de las listas; la cola duerme hasta lo que salga antes de los dos. «Volver a
+     la cola» acepta los tres orígenes (lista, Claude, voz), cada uno con su revisión; en Sistema › Envío cada fila dice
+     de dónde viene («Claude, a pedido suyo», «Nota de voz de Claude» o la lista).
+966. *Versión 0.4.4, juntar.* **Claude también descarta de Hoy y pone el nivel de un remitente** (`cambiar_correos` con
+     `descartado` o `nivel_remitente`, `cambiar_chats` con `descartado`), con las mismas funciones de la pantalla
+     (`datos::hoy`, `datos::nivel`) y con «Deshacer»; el nivel de un remitente se pone una sola vez aunque Claude nombre
+     varios correos suyos. Pruebas: `claude_pone_el_nivel_del_remitente_y_descarta_con_deshacer`.
+967. *Versión 0.4.4, juntar.* **«Mándale un audio» es `enviar` con `como_audio`** (una sola herramienta para enviar).
+     Como la voz vive en la app, el conector deja una acción `audio`: desde BuildDesk y a pedido la app la dice con la
+     voz escogida y la deja «Por salir» en el chat (un minuto más lo que dura, con «Escuchar» y «Cancelar»); sin pedido,
+     desde la terminal o si la app no la toma, queda la tarjeta «Claude quiere mandar esta nota de voz». Solo por
+     WhatsApp a un chat que ya existe. Si la voz todavía no está bajada, empieza a bajarla y le dice al usuario que lo
+     pida otra vez (bajar 131 MB no se hace mientras Claude espera). Prueba:
+     `enviar_como_audio_lo_deja_a_la_app_y_nunca_a_alguien_nuevo`.
+968. *Versión 0.4.4, poder total.* **Lo que agranda lo que Claude lee sigue con tarjeta** (marcar un chat de trabajo,
+     «Claude puede leer este chat», prender el Vigilante, agregar carpetas a una etiqueta), además de borrar y enviar
+     sin pedido: si un mensaje ajeno engañara a Claude, no podría abrirse solo a lo personal. Se le explicó al usuario
+     con esa recomendación y respondió «ok».
+969. *Versión 0.4.4, conector.* **Antes de publicar se revisan todas las herramientas del conector** (pedido del
+     usuario: «Sí, agrégala»): nombres y descripciones que digan cuándo usarlas sin confundirlas, respuestas cortas,
+     errores que digan qué hacer, marca de «solo mira» o «cambia algo», y una prueba con unas diez preguntas reales con
+     datos inventados. El conector sigue escrito a mano (n.º 118): la parte del protocolo es pequeña; lo que importa es
+     cómo están descritas las herramientas.
+970. *Versión 0.4.4, forma de trabajar.* **Cada agente corre solo las pruebas, clippy y fmt de sus paquetes** (y
+     `pantalla`, `nombre` o `sin_ventanas` si toca la pantalla o un programa externo); la pasada completa del workspace
+     la corre una sola vez quien junta (pedido del usuario: «no creo que cada modulo tenga que hacerlas todas, solo tu
+     al final»).

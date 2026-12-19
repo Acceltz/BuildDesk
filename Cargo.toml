@@ -5,7 +5,7 @@ members = ["crates/nucleo", "crates/correo", "crates/whatsapp", "apps/tablero", 
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.4.3"
+version = "0.4.4"
 edition = "2024"
 publish = false
 

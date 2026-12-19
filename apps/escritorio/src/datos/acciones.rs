@@ -738,6 +738,12 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
                     "Poner el nivel {} a",
                     cadena(x, "nivel").unwrap_or_default()
                 ),
+                "nivel_remitente" => match cadena(x, "nivel") {
+                    Some(n) => format!("Poner el nivel {n} a todo lo de quien envió"),
+                    None => "Que BuildDesk vuelva a decidir el nivel de todo lo de quien envió"
+                        .to_string(),
+                },
+                "descartado" => "Descartar de Hoy (en Correo sigue igual)".to_string(),
                 _ => "Volver a pendiente en lo de hoy".to_string(),
             };
             dicho(format!(
@@ -805,6 +811,10 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
                 "claude_no_lee" => ("Que Claude ya no lea".to_string(), None),
                 "terminado" => ("Marcar «Terminado» en lo de hoy".to_string(), None),
                 "archivado" => ("Archivar en lo de hoy".to_string(), None),
+                "descartado" => (
+                    "Descartar de Hoy (en WhatsApp sigue igual)".to_string(),
+                    None,
+                ),
                 _ => ("Volver a pendiente en lo de hoy".to_string(), None),
             };
             Dicho {
@@ -1045,6 +1055,20 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
                 borra: false,
             }
         }
+        // 0.4.4 voz: «Claude quiere mandar esta nota de voz».
+        "audio" => Dicho {
+            descripcion: format!(
+                "Claude quiere mandar esta nota de voz a «{}»:\n«{}»",
+                limpio(cadena(x, "nombre").unwrap_or_default()),
+                limpio(cadena(x, "texto").unwrap_or_default())
+            ),
+            aviso: Some(format!(
+                "Con «Sí» se dice con la voz de Claude y queda «Por salir» en el chat, con «Escuchar» y «Cancelar». \
+                 No salió solo porque {}.",
+                cadena(x, "motivo").unwrap_or("usted no se lo pidió")
+            )),
+            borra: false,
+        },
         otro => return Err(format!("no se sabe hacer «{otro}»")),
     })
 }
@@ -1271,6 +1295,25 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
                         let (nivel, razon) = nivel_de(d, &id).await?;
                         poner_nivel(d, &id, cadena(x, "nivel"), Some(RAZON_NIVEL)).await?;
                         antes.push(json!({"id": id, "nivel": nivel, "razon": razon}));
+                    }
+                    // 0.4.4: el nivel de quien lo envió (la misma regla de Correo); una vez por remitente.
+                    "nivel_remitente" => {
+                        let remitente: String = sqlx::query_scalar(
+                            "SELECT LOWER(TRIM(COALESCE(remitente, ''))) FROM correos
+                             WHERE organizacion_id = ? AND id = ?",
+                        )
+                        .bind(org)
+                        .bind(&id)
+                        .fetch_optional(&d.pool)
+                        .await
+                        .map_err(texto)?
+                        .ok_or("uno de esos correos ya no está")?;
+                        if antes.iter().any(|a| a["remitente"] == remitente.as_str()) {
+                            continue;
+                        }
+                        let c = super::nivel::nivel_remitente(d, &remitente, cadena(x, "nivel"))
+                            .await?;
+                        antes.push(json!({"id": id, "remitente": remitente, "cambio_nivel": c}));
                     }
                     _ => {
                         let marca = tablero::asistente::pendientes::esperando::marca(
@@ -1548,6 +1591,34 @@ async fn ejecutar(d: &Datos, tipo: &str, x: &Value) -> R<(String, Option<Value>)
                 None,
             ))
         }
+        // 0.4.4 voz: la dice con la voz escogida y la deja «Por salir» (sale por la cola, que mira el interruptor).
+        "audio" => {
+            if !config_ahora(d)?.envio_actual().prendido {
+                return Err("El envío está apagado (Sistema › Envío): no salió nada.".into());
+            }
+            if super::voz_claude::estado(d).estado != "lista" {
+                // Bajarla tarda (131 MB, una vez): no se hace mientras Claude espera.
+                super::voz_claude::bajar(d);
+                return Err(
+                    "La voz de Claude todavía no está en este PC: ya empezó a bajarse (Sistema › Claude › Voz de \
+                     Claude, unos 131 MB, una sola vez). Cuando termine, pídalo de nuevo."
+                        .into(),
+                );
+            }
+            let chat = cadena(x, "chat_id").unwrap_or_default();
+            let a =
+                super::voz_claude::preparar_audio(d, chat, cadena(x, "texto").unwrap_or_default())
+                    .await?;
+            super::voz_claude::mandar_audio(d, &a.id).await?;
+            Ok((
+                format!(
+                    "Listo: la nota de voz ({} s) queda «Por salir» en el chat, con «Escuchar» y «Cancelar», y luego sale por \
+                     la cola de envío.",
+                    a.segundos
+                ),
+                None,
+            ))
+        }
         otro => Err(format!("no se sabe hacer «{otro}»")),
     }
 }
@@ -1635,7 +1706,7 @@ async fn foto(d: &Datos, tipo: &str, x: &Value) -> R<Value> {
                 v.push(match cambio {
                     "hecho" | "no_hecho" => json!(estado == "hecho"),
                     "contrato" => json!(contrato),
-                    "nivel" => json!(nivel_de(d, id).await?.0),
+                    "nivel" | "nivel_remitente" => json!(nivel_de(d, id).await?.0),
                     _ => json!(
                         tablero::asistente::pendientes::esperando::marca(
                             &d.pool, org, "correo", id
@@ -1767,6 +1838,10 @@ async fn volver(d: &Datos, tipo: &str, x: &Value) -> R<()> {
                     }
                     "contrato" => super::contrato_correo(d, id, cadena(&a, "contrato")).await?,
                     "nivel" => poner_nivel(d, id, cadena(&a, "nivel"), cadena(&a, "razon")).await?,
+                    "nivel_remitente" => {
+                        let c = serde_json::from_value(a["cambio_nivel"].clone()).map_err(texto)?;
+                        super::nivel::deshacer_nivel(d, &c).await?;
+                    }
                     _ => {
                         super::resumen::estado_fuente(d, "correo", id, cadena(&a, "estado")).await?
                     }

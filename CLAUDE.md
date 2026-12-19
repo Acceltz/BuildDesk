@@ -91,12 +91,14 @@ apps/tablero      builddesk-consola.exe (main.rs, comandos.rs, comandos/) y la l
                   que el orquestador le pide al usuario); asistente.rs (las reglas) y asistente/: programa.rs (Claude
                   Code y sus permisos), fijas.rs (principal y etiquetas), sesiones.rs, terminal.rs, vigilante.rs,
                   vigilancia.rs (lo de otros), agentes.rs, listas.rs, clasificar.rs, carpetas.rs, consultas.rs,
-                  pendientes.rs (y pendientes/esperando.rs), resumen.rs, nota.rs, errores.rs; cuenta.rs (qué cuenta
+                  pendientes.rs (y pendientes/esperando.rs), resumen.rs, nota.rs, errores.rs, historial.rs (los temas
+                  cerrados, 0.4.4), progreso.rs («Pensando…»), nuevo.rs (usuario nuevo y Claude Desktop); cuenta.rs (qué cuenta
                   de Claude está conectada, su nombre y «Reconectar»), uso.rs (los tokens, de los `.jsonl` de Claude
                   Code de esta cuenta de Windows) y precios.rs (el «equivaldría a US$ X», con su fecha)
   lo demás        borrar.rs, copia.rs (la copia completa .builddesk), exportar.rs (CSV en datos\exportes),
                   evidencia.rs (PDF de un chat), documentos.rs y documentos/ (lector de Word, Excel, PowerPoint…),
-                  listas.rs y listas/documentos.rs, avisos.rs (grupo y etiqueta de cada aviso), whisper.rs
+                  listas.rs y listas/documentos.rs, avisos.rs (grupo y etiqueta de cada aviso), whisper.rs,
+                  voz_claude.rs y voz_claude/ (la voz de Claude: sherpa-onnx cargado al usarlo, Opus; 0.4.4)
   tests/          claude.rs, servicio.rs, correo.rs, whatsapp.rs, borrar.rs, sin_ventanas.rs
 apps/escritorio   BuildDesk.exe (Tauri 2): src/main.rs (la ventana; corre el servicio mientras está abierta), vida.rs,
                   clave.rs (y clave/con_windows.rs), actualizar.rs y actualizar/prueba.rs (la versión a prueba y la
@@ -109,7 +111,9 @@ apps/escritorio   BuildDesk.exe (Tauri 2): src/main.rs (la ventana; corre el ser
                   resumen.js, contratos.js, correo.js, correo_html.js, numeros.js, propuestos.js, listas.js, cola.js,
                   claude.js (panel del chat), orquestador.js, barra.js, preguntas.js, acciones.js, clasificar.js,
                   vigilante.js, cada_chat.js. Archivos: visor.js, documentos.js, pdf.js, stickers.js, ediciones.js,
-                  historial.js, importar.js, cable.js, celular.js.
+                  historial.js, importar.js, cable.js, celular.js. 0.4.4: anchos.js (los anchos ajustables, por
+                  clase), poder.js («Pensando…» y «Hecho por Claude»), claude_historial.js/.css (lo plegado), voz.js
+                  (Voz de Claude y las notas «Por salir»).
                   Partes de Sistema: avisos.js, espacio.js, respaldos.js, copia.js, borrar.js, sesion.js, usuarios.js,
                   actualizar.js, ayudante.js, cuenta_claude.js (Claude conectado) y uso_claude.js (Costos y plazos;
                   el uso semanal del pie). Primera vez: primeros.js (la bienvenida en Hoy). Estilos: app.css, hoy.css, correo.css, visor.css, clave.css,
@@ -376,7 +380,9 @@ ajustes, `mostrar` y borrar. Cada herramienta revisa y deja la acción (`accione
 contesta (`datos::acciones::hacer_directas`), con «Hecho por Claude» y «Deshacer»; si la app no la toma en 8 s queda
 como tarjeta. Siguen con tarjeta («Sí, hazlo» y «No», **solo con el clic**): borrar (dos toques), enviar sin pedido
 o a alguien nuevo, y lo que agranda lo que Claude lee (marcar de trabajo, «Claude puede leer este chat», prender el
-Vigilante, agregar carpetas), y todo lo que pidan el Claude de una etiqueta o «Abrir en terminal». Se hacen con las
+Vigilante, agregar carpetas), y todo lo que pidan el Claude de una etiqueta o «Abrir en terminal». También descarta
+de Hoy y pone el nivel de un remitente (`cambiar_correos`/`cambiar_chats`, n.º 966), y manda notas de voz con
+`enviar` + `como_audio`: la acción `audio` la hace la app, que tiene la voz (n.º 967). Se hacen con las
 mismas funciones de la pantalla (`datos::acciones`). Claude sabe cómo quedó en el bloque de su pregunta siguiente (`acciones::para_el_bloque`, una vez); las pendientes vencen al día o al empezar
 otra conversación; al borrar un chat o un correo se van las acciones que los nombran.
 

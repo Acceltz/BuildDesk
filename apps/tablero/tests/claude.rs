@@ -2745,6 +2745,43 @@ async fn enviar_con_el_pedido_del_usuario_va_a_la_cola_por_salir() {
     );
 }
 
+/// 0.4.4 voz: «mándale un audio»: la nota la prepara la app (acción `audio`). Sin la app que la tome queda como
+/// tarjeta; sin pedido, tarjeta; nunca a un número sin chat ni por correo. Nada va a la cola desde el conector.
+#[tokio::test]
+async fn enviar_como_audio_lo_deja_a_la_app_y_nunca_a_alguien_nuevo() {
+    let tmp = ::pruebas::carpeta();
+    let ctx = principal(
+        tmp.path(),
+        true,
+        "Mándale un audio a la ing. diciéndole que el acta va el viernes",
+    )
+    .await;
+    tablero::claude::acciones::ESPERA_TOMAR.poner(std::time::Duration::from_millis(1500));
+    let pedido = "mándale un audio a la ing. diciéndole que el acta va el viernes";
+    let (error, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "whatsapp", "a": "ing", "texto": "El acta va el viernes.", "pedido": pedido,
+               "como_audio": true}),
+    )
+    .await;
+    // Nadie la tomó (no hay app en esta prueba): queda tarjeta, no sale nada.
+    assert!(!error && texto.contains("NO se envió"), "{texto}");
+    assert_eq!(tarjetas(&ctx, "audio").await, 1);
+    assert!(en_cola(&ctx).await.is_empty());
+    for (a, canal) in [("573009998877", "whatsapp"), ("a@b.example", "correo")] {
+        let (error, texto) = usar(
+            &ctx,
+            "enviar",
+            json!({"canal": canal, "a": a, "texto": "Hola.", "asunto": "x", "pedido": pedido, "como_audio": true}),
+        )
+        .await;
+        assert!(error && texto.contains("solo por WhatsApp"), "{texto}");
+    }
+    assert_eq!(tarjetas(&ctx, "audio").await, 1);
+    assert!(en_cola(&ctx).await.is_empty());
+}
+
 /// Un pedido que el usuario no escribió (Claude lo inventó o lo decidió solo) no sale: queda una tarjeta.
 #[tokio::test]
 async fn enviar_con_un_pedido_inventado_deja_una_tarjeta() {

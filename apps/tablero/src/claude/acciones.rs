@@ -54,7 +54,7 @@ pub fn es_suya(nombre: &str) -> bool {
     SUYAS.contains(&nombre)
 }
 
-const CAMBIOS_CORREOS: [&str; 7] = [
+const CAMBIOS_CORREOS: [&str; 9] = [
     "hecho",
     "no_hecho",
     "contrato",
@@ -62,8 +62,10 @@ const CAMBIOS_CORREOS: [&str; 7] = [
     "archivado",
     "pendiente",
     "nivel",
+    "descartado",
+    "nivel_remitente",
 ];
-const CAMBIOS_CHATS: [&str; 14] = [
+const CAMBIOS_CHATS: [&str; 15] = [
     "trabajo",
     "personal",
     "sin_decidir",
@@ -78,6 +80,7 @@ const CAMBIOS_CHATS: [&str; 14] = [
     "terminado",
     "archivado",
     "pendiente",
+    "descartado",
 ];
 const CAMBIOS_ETIQUETA_CLAUDE: [&str; 4] = [
     "vigilante_prender",
@@ -151,13 +154,16 @@ pub fn herramientas() -> Vec<Value> {
             &format!(
                 "Marca unos correos: hecho (con lo anterior de su conversación, como el botón «Hecho»), no_hecho, \
                  contrato (con «contrato»; vacío lo quita), nivel (con «nivel»: P1 urgente, P2 hoy, P3 para saber, P4 \
-                 ruido; así cambian de vista en Correo) y en lo de hoy terminado, archivado o pendiente. {pide}"
+                 ruido; así cambian de vista en Correo), nivel_remitente (con «nivel»: ese nivel para todo lo de quien lo \
+                 envió, también lo que llegue después; vacío vuelve a como lo decida BuildDesk) y en lo de hoy \
+                 terminado, archivado, pendiente o descartado (sale de Hoy sin contarlo como hecho; en Correo sigue \
+                 igual). {pide}"
             ),
             json!({
                 "correos": lista("Ids de los correos."),
                 "cambio": enumerado(&CAMBIOS_CORREOS, "Qué marcar."),
                 "contrato": texto("Para contrato: el código (herramienta contratos); vacío lo quita."),
-                "nivel": enumerado(&["P1", "P2", "P3", "P4"], "Para nivel: el nivel nuevo."),
+                "nivel": enumerado(&["P1", "P2", "P3", "P4"], "Para nivel y nivel_remitente: el nivel nuevo."),
             }),
             &["correos", "cambio"],
         ),
@@ -168,7 +174,8 @@ pub fn herramientas() -> Vec<Value> {
                  personal), los avisos de Windows (avisos_cada_mensaje, avisos_como_configuracion, silenciar), sus \
                  archivos (archivos_siempre: se bajan solos; archivos_a_pedido; archivos_como_configuracion), si \
                  Claude lo puede leer aunque no sea de trabajo (claude_lee, claude_no_lee) o en lo de hoy (terminado, \
-                 archivado, pendiente). Marcarlo de trabajo o claude_lee deja que Claude lo lea: eso siempre queda \
+                 archivado, pendiente, descartado: sale de Hoy sin contarlo como hecho y vuelve si le escriben algo \
+                 que pide respuesta). Marcarlo de trabajo o claude_lee deja que Claude lo lea: eso siempre queda \
                  como tarjeta para el usuario; lo demás: {pide}"
             ),
             json!({
@@ -625,8 +632,13 @@ async fn armar(
             } else {
                 None
             };
-            // 0.4.4 claude: el nivel P1-P4 de un correo.
-            let nivel = if cambio == "nivel" {
+            // 0.4.4 claude: el nivel P1-P4 de un correo; con nivel_remitente, el de quien lo envió (vacío: el de
+            // BuildDesk).
+            let nivel = if cambio == "nivel_remitente"
+                && cadena(args, "nivel").is_none_or(|n| n.trim().is_empty())
+            {
+                None
+            } else if matches!(cambio, "nivel" | "nivel_remitente") {
                 let n = cadena(args, "nivel")
                     .unwrap_or_default()
                     .trim()
