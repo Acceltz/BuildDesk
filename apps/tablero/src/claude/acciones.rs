@@ -501,14 +501,35 @@ impl Espera {
 /// 0.4.4 claude: lo que se hace sin preguntar cuando el usuario habla con Claude desde BuildDesk. No: borrar (no se
 /// deshace), enviar (tiene su propia revisión) ni lo que deja que Claude lea más (un chat de trabajo o que Claude lee,
 /// el Vigilante de una etiqueta, una carpeta de referencia): Claude no se da más permisos a sí mismo.
+///
+/// 0.4.4 revisión: tampoco lo que toca una subetiqueta de Personal (`personal` en los datos: quitarla de un chat o
+/// sacarla de Personal deja que Claude lea más) ni el horario de envío (con él las listas podrían salir las 24 horas
+/// sin espera, y WhatsApp puede bloquear el número).
 pub fn se_hace_sola(tipo: &str, datos: &Value) -> bool {
     let cambio = datos["cambio"].as_str().unwrap_or_default();
+    if datos["personal"].as_bool() == Some(true) {
+        return false;
+    }
     match tipo {
         "borrar" | "enviar" => false,
         "chats" => !matches!(cambio, "trabajo" | "claude_lee"),
         "etiqueta_claude" => !matches!(cambio, "vigilante_prender" | "carpeta_agregar"),
+        "ajuste" => datos["ajuste"].as_str() != Some("horario_envio"),
         _ => true,
     }
+}
+
+/// 0.4.4 revisión: ¿la etiqueta `id` es de Personal (Personal o una subetiqueta suya, `ES_PERSONAL_SQL`)?
+async fn de_personal(ctx: &Contexto, id: Option<&str>) -> Result<bool> {
+    let Some(id) = id else { return Ok(false) };
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT EXISTS (SELECT 1 FROM etiquetas e WHERE e.organizacion_id = ? AND e.id = ? AND {})",
+        nucleo::etiquetas::ES_PERSONAL_SQL
+    )))
+    .bind(&ctx.org)
+    .bind(id)
+    .fetch_one(&ctx.pool)
+    .await?)
 }
 
 /// Revisa lo pedido y arma la acción: (tipo, datos con ids, chats y correos que toca, qué se preguntó en palabras
@@ -563,9 +584,13 @@ async fn armar(
                 if madre.as_deref() == Some(e.as_str()) {
                     bail!("una etiqueta no puede ir dentro de sí misma");
                 }
+                let mut datos = json!({"etiqueta_id": e, "madre_id": madre});
+                if de_personal(ctx, Some(&e)).await? || de_personal(ctx, madre.as_deref()).await? {
+                    datos["personal"] = true.into();
+                }
                 (
                     "etiqueta_mover",
-                    json!({"etiqueta_id": e, "madre_id": madre}),
+                    datos,
                     nada,
                     "mover una etiqueta".to_string(),
                 )
@@ -601,12 +626,12 @@ async fn armar(
                 if poner { "a" } else { "de" },
                 cuantos(chats.len(), correos.len())
             );
-            (
-                "etiquetar",
-                json!({"etiqueta_id": id, "nueva": nueva, "poner": poner, "chats": chats, "correos": correos}),
-                objetos(&chats, &correos),
-                dicho,
-            )
+            let mut datos = json!({"etiqueta_id": id, "nueva": nueva, "poner": poner, "chats": chats, "correos": correos});
+            let madre_nueva = nueva["madre_id"].as_str();
+            if de_personal(ctx, id.as_deref()).await? || de_personal(ctx, madre_nueva).await? {
+                datos["personal"] = true.into();
+            }
+            ("etiquetar", datos, objetos(&chats, &correos), dicho)
         }
         "cambiar_correos" => {
             let cambio = cadena(args, "cambio")
@@ -954,4 +979,31 @@ async fn ajustes(ctx: &Contexto, config: &Config) -> Result<String> {
             "SELECT COUNT(*) FROM claude_acciones WHERE organizacion_id = ? AND estado = 'pendiente'")
             .bind(org).fetch_one(pool).await?,
     }))?)
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// 0.4.4 revisión: el horario de envío y lo que toca una subetiqueta de Personal quedan como tarjeta; los demás
+    /// ajustes y etiquetas se hacen solos.
+    #[test]
+    fn el_horario_de_envio_y_lo_personal_quedan_como_tarjeta() {
+        assert!(!se_hace_sola(
+            "ajuste",
+            &json!({"ajuste": "horario_envio", "horario": {}})
+        ));
+        assert!(se_hace_sola(
+            "ajuste",
+            &json!({"ajuste": "avisos_windows", "valor": true})
+        ));
+        assert!(!se_hace_sola(
+            "etiquetar",
+            &json!({"etiqueta_id": "fam", "poner": false, "personal": true})
+        ));
+        assert!(se_hace_sola(
+            "etiquetar",
+            &json!({"etiqueta_id": "obra", "poner": false})
+        ));
+    }
 }

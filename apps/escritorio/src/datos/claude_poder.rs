@@ -227,6 +227,37 @@ mod pruebas {
         );
     }
 
+    /// 0.4.4 revisión: una directa abandonada (el conector se cortó o BuildDesk estaba cerrado) no la hace la app
+    /// después: queda como tarjeta, esperando el «Sí» del usuario.
+    #[tokio::test]
+    async fn una_directa_abandonada_no_se_hace_sola_y_queda_como_tarjeta() {
+        let (_tmp, d) = con_datos().await;
+        let apagar = serde_json::json!({"ajuste": "avisos_windows", "valor": false});
+        let vieja = tablero::acciones::dejar_como(&d.pool, d.org(), "ajuste", &apagar, &[], true)
+            .await
+            .unwrap();
+        let hace_un_minuto = (chrono::Utc::now() - chrono::Duration::seconds(60))
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        sqlx::query("UPDATE claude_acciones SET creada = ? WHERE id = ?")
+            .bind(hace_un_minuto)
+            .bind(&vieja)
+            .execute(&d.pool)
+            .await
+            .unwrap();
+        assert!(
+            super::super::acciones::hacer_directas(&d)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(config_ahora(&d).unwrap().avisos.prendidos, "no se hizo");
+        let pendientes = super::super::acciones::pendientes(&d).await.unwrap();
+        assert_eq!(
+            pendientes.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            [vieja.as_str()]
+        );
+    }
+
     async fn hechas_de(d: &Datos) -> Vec<String> {
         hechas(d).await.unwrap().into_iter().map(|a| a.id).collect()
     }

@@ -626,6 +626,13 @@ pub async fn hacer_con_claude(
         .await?;
         let (sin_chats, mut sesiones) = (agentes_sin_chats(&mut tx, org).await?, sesiones);
         sesiones.extend(sin_chats.iter().filter_map(|(_, s)| s.clone()));
+        // 0.4.4 revisión: las notas de voz de Claude de esos chats (sus filas se van con el chat): se leen antes.
+        let voces: Vec<String> = sqlx::query_scalar(
+            "SELECT archivo FROM voz_audios WHERE organizacion_id = ? AND chat_id IN (SELECT id FROM temp.b_chats)",
+        )
+        .bind(org)
+        .fetch_all(&mut *tx)
+        .await?;
         aplicar(&mut tx, org, que, ultimo).await?;
         let (accion, actor_que) = match que {
             Que::CuentaCorreo(_) => ("cuenta_correo_borrada", hecho.nombre.as_str()),
@@ -668,15 +675,16 @@ pub async fn hacer_con_claude(
             .execute(&mut *con)
             .await?;
         }
-        Ok::<_, anyhow::Error>((hecho, sesiones, accion, detalle, sin_chats))
+        Ok::<_, anyhow::Error>((hecho, sesiones, accion, detalle, sin_chats, voces))
     }
     .await;
     let _ = sqlx::query(sqlx::AssertSqlSafe(format!("PRAGMA cache_size = {cache}")))
         .execute(&mut *con)
         .await;
     drop(con);
-    let (hecho, sesiones, accion, detalle, sin_chats) = r?;
+    let (hecho, sesiones, accion, detalle, sin_chats, voces) = r?;
     tracing::info!("Borrado ({accion}): {detalle}");
+    quitar_voces(carpeta.raiz(), &voces);
     // Versión 3.7: un agente que se quedó sin chats deja de trabajar ya (antes de borrar su sesión) y su carpeta de
     // trabajo se borra (puede tener lo que sacó de esos chats).
     for (id, _) in &sin_chats {
@@ -700,6 +708,22 @@ pub async fn hacer_con_claude(
         }
     }
     Ok(hecho)
+}
+
+/// 0.4.4 revisión: borra los .ogg de las notas de voz de Claude de los chats borrados (rutas de `voz_audios.archivo`,
+/// solo dentro de `datos\voz-claude\audios`). Cada nota es de un solo chat, así que se borran ya; si una no se puede,
+/// la quita la limpieza de la próxima nota (`envio::cola::voz`, los archivos sin fila).
+fn quitar_voces(raiz: &Path, archivos: &[String]) {
+    let carpeta = format!(
+        "{}/{}/",
+        crate::voz_claude::CARPETA,
+        crate::voz_claude::AUDIOS
+    );
+    for a in archivos.iter().filter(|a| a.starts_with(&carpeta)) {
+        if let Some(ruta) = nucleo::carpeta::dentro(raiz, a) {
+            let _ = std::fs::remove_file(ruta);
+        }
+    }
 }
 
 /// `builddesk-consola whatsapp borrar-todo`: todos los números y todo lo de WhatsApp, con el respaldo de antes, por el mismo

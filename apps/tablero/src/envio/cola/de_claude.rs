@@ -21,6 +21,14 @@ use super::{Canales, Vuelta, fecha, frenar, freno, leer_fecha, quiza_salio};
 /// Cuánto queda «Por salir» lo que Claude envía a pedido del usuario.
 pub const POR_SALIR: Duration = Duration::seconds(30);
 
+/// 0.4.4 revisión: lo mismo a la misma persona no se vuelve a poner en la cola si salió hace menos de esto.
+pub const REPETIDO: Duration = Duration::minutes(10);
+/// 0.4.4 revisión: lo de Claude (y sus notas de voz) que lleva esto esperando después de su hora (cola en pausa o
+/// envío apagado) ya no sale: se cancela.
+pub const VENCE: Duration = Duration::minutes(30);
+/// El motivo de lo que se cancela por [`VENCE`].
+pub const VENCIDO: &str = "No salió a tiempo; pídaselo de nuevo a Claude.";
+
 /// Lo que se pone en la cola.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Mensaje {
@@ -49,6 +57,25 @@ pub async fn encolar(
     }
     if m.texto.trim().is_empty() || m.destino.trim().is_empty() {
         bail!("falta el texto o a quién");
+    }
+    // 0.4.4 revisión: nunca dos veces lo mismo (Claude a veces repite la herramienta).
+    let repetido: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM envio_cola
+                        WHERE organizacion_id = ? AND origen = 'claude' AND destino = ? AND texto = ?
+                          AND (estado IN ('en_cola', 'enviando')
+                               OR (estado IN ('enviado', 'dudoso') AND COALESCE(enviado, intentado, creado) >= ?)))",
+    )
+    .bind(org)
+    .bind(m.destino.trim())
+    .bind(m.texto.trim())
+    .bind(fecha(Utc::now() - REPETIDO))
+    .fetch_one(pool)
+    .await?;
+    if repetido {
+        bail!(
+            "Ese mismo mensaje a esa persona ya está en la cola o ya salió hace un momento: no lo repita. Dígale al \
+             usuario que ya va (o que ya salió)."
+        );
     }
     let id = uuid::Uuid::new_v4().to_string();
     sqlx::query(
@@ -131,6 +158,35 @@ pub async fn cancelar(pool: &SqlitePool, org: &str, id: &str) -> Result<()> {
     }
     let _ = base::auditar(pool, org, "usuario", "claude_envio_cancelado", Some(id)).await;
     Ok(())
+}
+
+/// 0.4.4 revisión: lo de Claude y sus notas de voz que sigue en la cola más de [`VENCE`] después de su hora (la cola
+/// en pausa o el envío apagado) se cancela: salir tarde sería peor (el usuario ya no lo espera). Devuelve cuántos.
+pub async fn vencer(pool: &SqlitePool, org: &str, ahora: DateTime<Utc>) -> Result<u64> {
+    let n = sqlx::query(
+        "UPDATE envio_cola SET estado = 'cancelado', error = ?
+         WHERE organizacion_id = ? AND origen IN ('claude', 'voz') AND estado = 'en_cola'
+           AND COALESCE(sale, creado) < ?",
+    )
+    .bind(VENCIDO)
+    .bind(org)
+    .bind(fecha(ahora - VENCE))
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if n > 0 {
+        let _ = base::auditar(
+            pool,
+            org,
+            "tablero",
+            "claude_envio_vencido",
+            Some(&format!(
+                "{n} mensaje(s) de Claude no salieron a tiempo y se cancelaron."
+            )),
+        )
+        .await;
+    }
+    Ok(n)
 }
 
 /// Cuándo le toca al próximo de Claude que espera (para que la cola no duerma de más).

@@ -72,8 +72,14 @@ pub fn archivo_desktop() -> Option<PathBuf> {
 fn conectado_en(archivo: &Path) -> bool {
     std::fs::read_to_string(archivo)
         .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|t| serde_json::from_str::<Value>(sin_bom(&t)).ok())
         .is_some_and(|v| v["mcpServers"][crate::claude::CONECTOR].is_object())
+}
+
+/// 0.4.4 revisión: el Bloc de notas de Windows guarda a veces con la marca BOM (U+FEFF) al principio, y serde_json no
+/// la acepta: se quita antes de leer (al mirar el estado y al conectar). Lo demás que no sea JSON se sigue negando.
+fn sin_bom(t: &str) -> &str {
+    t.strip_prefix('\u{FEFF}').unwrap_or(t)
 }
 
 /// Lo que quedó al conectar.
@@ -92,7 +98,7 @@ pub fn conectar_desktop(archivo: &Path, programa: &Path) -> Result<Conectado> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e).context("no se pudo leer la configuración de Claude Desktop"),
     };
-    let mut v: Value = match antes.as_deref().map(str::trim) {
+    let mut v: Value = match antes.as_deref().map(|t| sin_bom(t).trim()) {
         None | Some("") => json!({}),
         Some(t) => serde_json::from_str(t).context(
             "la configuración de Claude Desktop no se entiende (no es JSON): no se tocó",
@@ -170,5 +176,30 @@ mod pruebas {
         std::fs::write(&archivo, "no es json").unwrap();
         assert!(conectar_desktop(&archivo, &programa).is_err());
         assert_eq!(std::fs::read_to_string(&archivo).unwrap(), "no es json");
+    }
+
+    /// 0.4.4 revisión: un archivo guardado con BOM (el Bloc de notas) se entiende al mirar y al conectar; lo demás
+    /// queda igual, y uno con BOM que no es JSON sigue sin tocarse.
+    #[test]
+    fn la_configuracion_con_bom_se_entiende() {
+        let tmp = ::pruebas::carpeta();
+        let archivo = tmp.path().join("claude_desktop_config.json");
+        let programa = tmp.path().join("builddesk-consola.exe");
+        std::fs::write(
+            &archivo,
+            "\u{FEFF}{\"mcpServers\": {\"builddesk\": {\"command\": \"x.exe\"}, \"otro\": {}}}",
+        )
+        .unwrap();
+        assert!(conectado_en(&archivo));
+        conectar_desktop(&archivo, &programa).unwrap();
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&archivo).unwrap()).unwrap();
+        assert!(v["mcpServers"]["otro"].is_object());
+        assert_eq!(v["mcpServers"]["builddesk"]["args"], json!(["mcp"]));
+        std::fs::write(&archivo, "\u{FEFF}no es json").unwrap();
+        assert!(conectar_desktop(&archivo, &programa).is_err());
+        assert_eq!(
+            std::fs::read_to_string(&archivo).unwrap(),
+            "\u{FEFF}no es json"
+        );
     }
 }

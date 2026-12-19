@@ -1174,7 +1174,11 @@ async fn lo_de_claude_espera_su_hora_y_respeta_el_interruptor() {
     let id = de_claude::encolar(&pool, &org, &m, utc + de_claude::POR_SALIR)
         .await
         .unwrap();
-    let cancelado = de_claude::encolar(&pool, &org, &m, utc + de_claude::POR_SALIR)
+    let otro = de_claude::Mensaje {
+        texto: "Mejor el jueves.".into(),
+        ..m.clone()
+    };
+    let cancelado = de_claude::encolar(&pool, &org, &otro, utc + de_claude::POR_SALIR)
         .await
         .unwrap();
     de_claude::cancelar(&pool, &org, &cancelado).await.unwrap();
@@ -1227,4 +1231,138 @@ async fn lo_de_claude_espera_su_hora_y_respeta_el_interruptor() {
     );
     let lista = de_claude::por_salir(&pool, &org, 24).await.unwrap();
     assert_eq!(lista.len(), 2);
+}
+
+/// 0.4.4 revisión: lo mismo a la misma persona no se pone dos veces en la cola (ni mientras espera, ni si salió hace
+/// menos de 10 minutos); otra cosa, u otra persona, sí; y lo que el usuario canceló se puede volver a pedir.
+#[tokio::test]
+async fn lo_de_claude_no_se_pone_dos_veces() {
+    let (_tmp, pool, config, _p) = base().await;
+    let org = config.organizacion.id.clone();
+    let m = de_claude::Mensaje {
+        canal: "whatsapp".into(),
+        destino: CHAT.into(),
+        chat_id: Some("c1".into()),
+        nombre: "Concretos del Norte".into(),
+        texto: "Mañana paso por la obra.".into(),
+        ..Default::default()
+    };
+    let sale = Utc::now() + de_claude::POR_SALIR;
+    let id = de_claude::encolar(&pool, &org, &m, sale).await.unwrap();
+    let e = de_claude::encolar(&pool, &org, &m, sale)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("no lo repita"), "{e}");
+    // Ya salió hace un momento: tampoco.
+    sqlx::query("UPDATE envio_cola SET estado = 'enviado', enviado = ? WHERE id = ?")
+        .bind(fecha(Utc::now() - Duration::minutes(2)))
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(de_claude::encolar(&pool, &org, &m, sale).await.is_err());
+    // Hace más de 10 minutos, sí.
+    sqlx::query("UPDATE envio_cola SET enviado = ? WHERE id = ?")
+        .bind(fecha(Utc::now() - Duration::minutes(11)))
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let otra_vez = de_claude::encolar(&pool, &org, &m, sale).await.unwrap();
+    // Otro texto u otra persona, sí; y lo cancelado se puede volver a pedir.
+    let otro_texto = de_claude::Mensaje {
+        texto: "Paso el viernes.".into(),
+        ..m.clone()
+    };
+    de_claude::encolar(&pool, &org, &otro_texto, sale)
+        .await
+        .unwrap();
+    let otra_persona = de_claude::Mensaje {
+        destino: "573000000099@s.whatsapp.net".into(),
+        chat_id: None,
+        ..m.clone()
+    };
+    de_claude::encolar(&pool, &org, &otra_persona, sale)
+        .await
+        .unwrap();
+    de_claude::cancelar(&pool, &org, &otra_vez).await.unwrap();
+    de_claude::encolar(&pool, &org, &m, sale).await.unwrap();
+}
+
+/// 0.4.4 revisión: lo de Claude (y una nota de voz) que se quedó esperando más de 30 minutos después de su hora (la
+/// cola en pausa o el envío apagado) no sale tarde: se cancela, con el motivo a la vista. Lo que todavía está a
+/// tiempo sigue esperando.
+#[tokio::test]
+async fn lo_de_claude_que_no_salio_a_tiempo_se_cancela() {
+    let (_tmp, pool, mut config, p) = base().await;
+    let org = config.organizacion.id.clone();
+    let ahora = a("2026-12-18T10:00:00");
+    let utc = ahora.with_timezone(&Utc);
+    let m = de_claude::Mensaje {
+        canal: "whatsapp".into(),
+        destino: CHAT.into(),
+        chat_id: Some("c1".into()),
+        nombre: "Concretos del Norte".into(),
+        texto: "Mañana paso por la obra.".into(),
+        ..Default::default()
+    };
+    let viejo = de_claude::encolar(&pool, &org, &m, utc - Duration::minutes(31))
+        .await
+        .unwrap();
+    let a_tiempo = de_claude::encolar(
+        &pool,
+        &org,
+        &de_claude::Mensaje {
+            texto: "Otra cosa.".into(),
+            ..m.clone()
+        },
+        utc - Duration::minutes(5),
+    )
+    .await
+    .unwrap();
+    // Una nota de voz vieja (sin su archivo: no hace falta, se cancela antes de mirarlo).
+    sqlx::query(
+        "INSERT INTO envio_cola (id, organizacion_id, origen, canal, destino, chat_id, nombre, texto, estado, creado,
+                                 sale)
+         VALUES ('voz-vieja', ?, 'voz', 'whatsapp', ?, 'c1', 'x', 'Hola', 'en_cola', ?, ?)",
+    )
+    .bind(&org)
+    .bind(CHAT)
+    .bind(fecha(utc - Duration::hours(2)))
+    .bind(fecha(utc - Duration::hours(1)))
+    .execute(&pool)
+    .await
+    .unwrap();
+    // Con el envío apagado: lo viejo se cancela igual, lo demás espera.
+    config.envio.prendido = false;
+    assert_eq!(
+        una_vuelta(&pool, &config, &p, ahora).await.unwrap(),
+        Vuelta::Apagado
+    );
+    // Con la cola en pausa, también se cancela lo viejo.
+    super::pausar(&pool, &org).await.unwrap();
+    assert_eq!(
+        una_vuelta(&pool, &config, &p, ahora).await.unwrap(),
+        Vuelta::EnPausa
+    );
+    let estados: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT id, estado, error FROM envio_cola WHERE origen <> 'lista' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    for (id, estado, error) in &estados {
+        if *id == a_tiempo {
+            assert_eq!(estado, "en_cola");
+        } else {
+            assert!([viejo.as_str(), "voz-vieja"].contains(&id.as_str()), "{id}");
+            assert_eq!(
+                (estado.as_str(), error.as_deref()),
+                ("cancelado", Some(de_claude::VENCIDO))
+            );
+        }
+    }
+    assert_eq!(estados.len(), 3);
+    assert!(p.whatsapps().is_empty());
 }

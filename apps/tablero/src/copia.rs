@@ -67,6 +67,8 @@ const SE_QUEDAN: &[&str] = &[
     // 0.4.3 (cierre): el modelo de voz que bajó la app (574 MB; el otro PC baja el suyo) y la marca de la
     // actualización a prueba de este PC (`actualizar.json` de BuildDesk.exe): en otro PC confundiría la vuelta atrás.
     "whisper",
+    // 0.4.4 revisión: la voz de Claude (su modelo, cientos de MB; el otro PC baja la suya) y sus notas preparadas.
+    crate::voz_claude::CARPETA,
     "actualizar.json",
     TEMPORAL,
     MARCA,

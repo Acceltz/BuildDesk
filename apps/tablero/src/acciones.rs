@@ -181,21 +181,42 @@ pub async fn esperar(
     }
 }
 
-/// Las directas que esperan que la app las haga (la más vieja primero).
+/// 0.4.4 revisión: una directa que la app no tomó en este tiempo ya no se hace sola (el conector que la dejó ya se
+/// cortó, o BuildDesk estaba cerrado): no se hace nada «viejo» sin que el usuario lo vea.
+pub const DIRECTA_VIGENTE: chrono::TimeDelta = chrono::TimeDelta::seconds(15);
+/// 0.4.4 revisión: y una directa sin tomar de hace más de esto pasa a tarjeta ([`vencer`]).
+pub const DIRECTA_A_TARJETA: chrono::TimeDelta = chrono::TimeDelta::seconds(30);
+
+fn hace(t: chrono::TimeDelta) -> String {
+    (chrono::Utc::now() - t).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+/// Las directas que esperan que la app las haga (la más vieja primero): solo las de hace menos de
+/// [`DIRECTA_VIGENTE`].
 pub async fn directas_por_hacer(pool: &SqlitePool, org: &str) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT id FROM claude_acciones
-         WHERE organizacion_id = ? AND directa = 1 AND estado = 'pendiente' AND resuelta IS NULL
+         WHERE organizacion_id = ? AND directa = 1 AND estado = 'pendiente' AND resuelta IS NULL AND creada >= ?
          ORDER BY creada, rowid",
     )
     .bind(org)
+    .bind(hace(DIRECTA_VIGENTE))
     .fetch_all(pool)
     .await?)
 }
 
 /// Las pendientes de hace más de [`VENCE_HORAS`] quedan «vencida». Una que la app empezó a hacer y no terminó (se
-/// cerró BuildDesk en medio: tiene `resuelta` y sigue pendiente) queda «fallo» a los 10 minutos.
+/// cerró BuildDesk en medio: tiene `resuelta` y sigue pendiente) queda «fallo» a los 10 minutos. 0.4.4 revisión: una
+/// directa que nadie tomó en [`DIRECTA_A_TARJETA`] queda como tarjeta (espera el «Sí» del usuario).
 pub async fn vencer(pool: &SqlitePool, org: &str) -> Result<()> {
+    sqlx::query(
+        "UPDATE claude_acciones SET directa = 0
+         WHERE organizacion_id = ? AND directa = 1 AND estado = 'pendiente' AND resuelta IS NULL AND creada < ?",
+    )
+    .bind(org)
+    .bind(hace(DIRECTA_A_TARJETA))
+    .execute(pool)
+    .await?;
     let ahora = chrono::Utc::now();
     let limite = (ahora - chrono::TimeDelta::hours(VENCE_HORAS)).to_rfc3339();
     let cortada = (ahora - chrono::TimeDelta::minutes(10)).to_rfc3339();
@@ -407,5 +428,36 @@ mod pruebas {
             .await
             .unwrap();
         assert_eq!(estado, "pendiente");
+    }
+
+    /// 0.4.4 revisión: una directa que nadie tomó (el conector se cortó o BuildDesk estaba cerrado) no se hace sola
+    /// después: la app ya no la ve como directa y a los 30 s queda como tarjeta.
+    #[tokio::test]
+    async fn una_directa_vieja_no_se_hace_sola_y_queda_como_tarjeta() {
+        let (_tmp, pool, org) = base().await;
+        let nueva = dejar_como(&pool, &org, "chats", &json!({"chats": ["a"]}), &[], true)
+            .await
+            .unwrap();
+        let vieja = dejar_como(&pool, &org, "chats", &json!({"chats": ["b"]}), &[], true)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE claude_acciones SET creada = ? WHERE id = ?")
+            .bind(hace(chrono::TimeDelta::seconds(40)))
+            .bind(&vieja)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            directas_por_hacer(&pool, &org).await.unwrap(),
+            std::slice::from_ref(&nueva)
+        );
+        vencer(&pool, &org).await.unwrap();
+        let directas: Vec<(String, bool)> =
+            sqlx::query_as("SELECT id, directa FROM claude_acciones ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert!(directas.contains(&(vieja, false)), "{directas:?}");
+        assert!(directas.contains(&(nueva, true)), "{directas:?}");
     }
 }

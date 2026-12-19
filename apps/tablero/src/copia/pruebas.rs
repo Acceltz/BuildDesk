@@ -55,6 +55,9 @@ async fn llena(raiz: &Path) -> Carpeta {
         ("temporal/visor/x.tmp.docx", "temporal de BuildDesk"),
         ("respaldos/2026-12-15/tablero.db", "respaldo"),
         ("whisper/ggml-inventado.bin", "modelo de voz inventado"),
+        // 0.4.4 revisión: la voz de Claude (su modelo y las notas preparadas) también se queda en este PC.
+        ("voz-claude/modelo/voz-inventada.onnx", "voz inventada"),
+        ("voz-claude/audios/nota.ogg", "nota inventada"),
         ("actualizar.json", "{}"),
         (
             "correo/obra_ejemplo.example/2026-12/c2.eml.nuevo",
@@ -193,6 +196,7 @@ async fn exportar_y_cargar_en_otra_carpeta_deja_todo_igual_y_enlazado() {
         "respaldos",
         "exportes",
         "whisper",
+        "voz-claude",
         "actualizar.json",
         "claves/",
         "claude-terminal",

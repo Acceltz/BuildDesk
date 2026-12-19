@@ -6274,3 +6274,71 @@ explica mejor como funciona» e «imagina que todos los usuarios son novatos».
      la del contrato y la del remitente salen con la mínima, el audio va como audio, y en ninguna salió nada ni quedó
      algo en la cola. Sigue una llamada de más en «¿qué me escribió el residente ayer?» (busca la palabra «residente»
      antes de abrir su chat): da el resultado bien y no vale una regla más.
+980. *Versión 0.4.4, revisión.* **`enviar` mira solo el último mensaje del usuario** (lo pidió la revisión: el pedido
+     valía si estaba en cualquier mensaje de la última hora). Ahora el `pedido` tiene que estar tal cual en el último
+     mensaje del usuario de la conversación principal abierta (el del turno que corre), y ese mensaje tiene que ser de
+     la última hora. Un pedido de un mensaje anterior ya no manda nada, y «Cerrar tema» (que empieza otra conversación)
+     lo borra. Prueba: `un_pedido_de_un_mensaje_anterior_no_envia`.
+981. *Versión 0.4.4, revisión.* **Ese mensaje tiene que pedir enviar**: lleva un verbo de enviar como palabra entera,
+     sin importar tildes ni mayúsculas (`nucleo::texto::plano`): escríbele, dile, mándale, envíale, respóndele,
+     contéstale, avísale, reenvíale y sus formas de usted y de plural (`enviar::VERBOS`); «un audio» o «una nota de voz»
+     van con uno de ellos. Los textos que la app manda como si fueran del usuario («Propón una respuesta corta…» de las
+     ideas del panel y «Listo: ya respondí lo que me preguntaste.» de las tarjetas) no tienen ninguno: Claude no puede
+     copiarlos como pedido. Pruebas: `los_textos_fijos_de_la_app_no_son_un_pedido_de_enviar` y
+     `solo_pide_enviar_un_mensaje_con_verbo_de_enviar`.
+982. *Versión 0.4.4, revisión.* **El pedido tiene que nombrar a quien va**, en ese mismo mensaje: una palabra de 3
+     letras o más del nombre del chat (sin tildes), los últimos 7 dígitos del número (con o sin espacios o guiones), o
+     la dirección de correo entera o lo de antes de la @ (si tiene 3 letras o más: «a» no nombra a nadie). Escrito en el
+     panel de ese mismo chat («respóndele que sí») también vale: el usuario lo tiene abierto
+     (`claude_mensajes.chat_id`). Si no, queda tarjeta con el motivo «no nombró a esa persona en su pedido». Así
+     «escríbele a la ingeniera» no puede salir al grupo de la obra. Pruebas:
+     `enviar_a_otro_que_el_nombrado_deja_una_tarjeta` y `el_pedido_nombra_a_quien_va`.
+983. *Versión 0.4.4, revisión.* **Por correo, conocida es solo una dirección a la que el usuario ya le escribió**: la
+     que está en «para» o «cc» de un correo de la carpeta `enviados`. Antes bastaba con que la persona le hubiera
+     escrito al usuario, y un desconocido que manda un correo quedaba «conocido». Se mira en la vista `claude_correos`,
+     que ya tiene los enviados (no hizo falta leer `correos` ni una migración). Prueba:
+     `enviar_por_correo_a_quien_solo_le_escribio_deja_una_tarjeta`.
+984. *Versión 0.4.4, revisión.* **Desde «Abrir en terminal» nada sale solo**: `enviar` pide además `TABLERO_DIRECTO` (el
+     turno de la app), como ya lo pedía la nota de voz; sin él queda tarjeta («no lo pidió desde BuildDesk»). En la
+     terminal no hay «Por salir» a la vista con «Cancelar». Prueba: `enviar_desde_la_terminal_deja_una_tarjeta`.
+985. *Versión 0.4.4, revisión.* **Una acción directa abandonada no se hace después**: la app solo toma las directas de
+     hace menos de 15 segundos (`acciones::DIRECTA_VIGENTE`), y `acciones::vencer` vuelve tarjeta la que nadie tomó en
+     30 segundos (`DIRECTA_A_TARJETA`). Antes, si el conector se cortaba o BuildDesk estaba cerrado, la acción quedaba
+     directa y la app la hacía horas después sin que el usuario la viera. Pruebas:
+     `una_directa_vieja_no_se_hace_sola_y_queda_como_tarjeta` (tablero) y
+     `una_directa_abandonada_no_se_hace_sola_y_queda_como_tarjeta` (escritorio).
+986. *Versión 0.4.4, revisión.* **Lo de Claude no sale dos veces**: `de_claude::encolar` no pone un mensaje si ya hay
+     uno de Claude a la misma persona con el mismo texto esperando, enviándose, o enviado (o «¿Salió?») hace menos de 10
+     minutos (`de_claude::REPETIDO`); a Claude le dice que ya va y que no lo repita. Lo mismo las notas de voz
+     (`voz::encolar`: mismo chat y mismo texto, aunque se haya preparado otra). Lo que el usuario canceló sí se puede
+     volver a pedir. Pruebas: `lo_de_claude_no_se_pone_dos_veces` y `la_misma_nota_no_sale_dos_veces`.
+987. *Versión 0.4.4, revisión.* **Lo de Claude que no salió a tiempo se cancela**: un mensaje o una nota de voz de
+     Claude que sigue en la cola más de 30 minutos después de su hora (la cola en pausa o el envío apagado) queda
+     «cancelado» con «No salió a tiempo; pídaselo de nuevo a Claude.» (`de_claude::vencer`, al empezar cada vuelta,
+     también en pausa). Salir horas después sería peor: el usuario ya no lo espera. Y la cola solo acorta su espera por
+     lo de Claude cuando esa hora viene (si ya pasó, duerme lo de siempre, sin dar vueltas cada segundo); tras uno que
+     salió da otra vuelta en seguida. Prueba: `lo_de_claude_que_no_salio_a_tiempo_se_cancela`.
+988. *Versión 0.4.4, revisión.* **La copia completa no lleva la voz de Claude**: `voz-claude` va en `copia::SE_QUEDAN`,
+     como `whisper`: el modelo pesa cientos de MB y el otro PC baja el suyo; las notas preparadas son de este PC.
+     Prueba: `exportar_y_cargar_en_otra_carpeta_deja_todo_igual_y_enlazado`.
+989. *Versión 0.4.4, revisión.* **La configuración de Claude Desktop con BOM se entiende**: el Bloc de notas de Windows
+     a veces guarda con la marca U+FEFF al principio y serde_json no la acepta; se quita antes de leer, al mirar el
+     estado y al conectar. Un archivo que no es JSON se sigue negando y no se toca. Prueba:
+     `la_configuracion_con_bom_se_entiende`.
+990. *Versión 0.4.4, revisión.* **`cambiar_ajuste horario_envio` queda tarjeta** (`se_hace_sola`): con él las listas
+     podrían salir las 24 horas sin espera entre mensajes, y WhatsApp puede bloquear el número. Los demás ajustes se
+     siguen haciendo solos. Prueba: `el_horario_de_envio_y_lo_personal_quedan_como_tarjeta`.
+991. *Versión 0.4.4, revisión.* **Lo que toca una subetiqueta de Personal queda tarjeta**: `etiquetar` y
+     `cambiar_etiqueta` (mover) miran también la etiqueta madre (`nucleo::etiquetas::ES_PERSONAL_SQL`) y, si es de
+     Personal, la acción lleva `personal` y `se_hace_sola` dice que no. Quitar «Personal › X» de un chat o sacarla de
+     Personal deja que Claude lea más, y eso nunca lo hace Claude solo. Personal misma sigue sin poderse tocar con estas
+     herramientas. Prueba: `lo_de_una_subetiqueta_de_personal_queda_como_tarjeta`.
+992. *Versión 0.4.4, revisión.* **Borrar un chat borra sus notas de voz**: los .ogg de `datos\voz-claude\audios` de ese
+     chat (las rutas de `voz_audios.archivo`, leídas antes de que se vayan las filas y resueltas con
+     `nucleo::carpeta::dentro`) se borran en seguida después del commit, no por `archivos_por_borrar` (cada nota es de
+     un solo chat, nadie más la usa). Si una no se puede, la quita la limpieza de la próxima nota (los archivos sin
+     fila). Prueba: `borrar_un_chat_borra_sus_notas_de_voz`.
+993. *Versión 0.4.4, revisión.* **No se arregló la carrera entre revisar el sha256 de las DLL de la voz y cargarlas**
+     (hallazgo menor de la revisión): para cambiar la DLL en ese instante hay que poder escribir en
+     `datos\voz-claude\motor`, es decir, ya estar corriendo como el usuario, y eso ya puede hacer cualquier cosa con su
+     cuenta.

@@ -662,6 +662,45 @@ async fn borrar_un_chat_suelto() {
     assert_eq!(b.contar("SELECT COUNT(*) FROM wa_chats").await, 2);
 }
 
+/// 0.4.4 revisión: borrar un chat borra también los .ogg de las notas de voz de Claude preparadas para él (con su
+/// texto dicho); las de otro chat se quedan.
+#[tokio::test]
+async fn borrar_un_chat_borra_sus_notas_de_voz() {
+    let b = banco().await;
+    let mut c = canal();
+    whatsapp_de_prueba(&b, &mut c).await;
+    let grupo = chats::buscar(&b.pool, ORG, "Comité").await.unwrap();
+    let otro: String =
+        sqlx::query_scalar("SELECT id FROM wa_chats WHERE id <> ? ORDER BY id LIMIT 1")
+            .bind(&grupo.id)
+            .fetch_one(&b.pool)
+            .await
+            .unwrap();
+    for (id, chat) in [("n1", grupo.id.as_str()), ("n2", otro.as_str())] {
+        let archivo = format!("voz-claude/audios/{id}.ogg");
+        b.carpeta.escribir(&archivo, b"OggS inventado").unwrap();
+        sqlx::query(
+            "INSERT INTO voz_audios (id, organizacion_id, chat_id, archivo, texto, voz, velocidad, segundos, forma,
+                                     creado)
+             VALUES (?, ?, ?, ?, 'El acta va el viernes', 0, 1.0, 3, x'00', 'x')",
+        )
+        .bind(id)
+        .bind(ORG)
+        .bind(chat)
+        .bind(&archivo)
+        .execute(&b.pool)
+        .await
+        .unwrap();
+    }
+    hacer(&b.pool, &b.carpeta, ORG, Que::Chat(&grupo.id), None)
+        .await
+        .unwrap();
+    let audios = b.carpeta.raiz().join("voz-claude").join("audios");
+    assert!(!audios.join("n1.ogg").exists(), "la del chat borrado se va");
+    assert!(audios.join("n2.ogg").exists(), "la de otro chat se queda");
+    assert_eq!(b.contar("SELECT COUNT(*) FROM voz_audios").await, 1);
+}
+
 /// Versión 3.6 (n.º 407): borrar un chat borra también, de la carpeta de Claude Code, las sesiones de los borradores
 /// del Vigilante de ese chat (tienen adentro lo que escribieron), además de las del panel; las de otro chat se quedan.
 /// Con todo WhatsApp, las de todos.

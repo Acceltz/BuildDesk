@@ -2967,7 +2967,8 @@ async fn enviar_a_alguien_nuevo_deja_una_tarjeta() {
     let ctx = principal(
         tmp.path(),
         true,
-        "escríbele al 573000000077 que mañana paso y a nuevo@proveedor.example también",
+        "escríbele al 573000000077 que mañana paso y a nuevo@proveedor.example también, y a ing@entidad.example que \
+         el acta va el viernes",
     )
     .await;
     let (error, texto) = usar(
@@ -2988,7 +2989,7 @@ async fn enviar_a_alguien_nuevo_deja_una_tarjeta() {
     assert!(!error && texto.contains("NO se envió"), "{texto}");
     assert!(en_cola(&ctx).await.is_empty());
     assert_eq!(tarjetas(&ctx, "enviar").await, 2);
-    // Una dirección de los correos que Claude lee sí es conocida; la de un correo personal, no.
+    // La de un correo personal no es conocida (y no la nombró).
     let (_, texto) = usar(
         &ctx,
         "enviar",
@@ -2997,14 +2998,241 @@ async fn enviar_a_alguien_nuevo_deja_una_tarjeta() {
     )
     .await;
     assert!(texto.contains("NO se envió"), "{texto}");
+    // 0.4.4 revisión: una dirección a la que el usuario ya le escribió (un correo enviado que Claude lee) sí.
+    sql(
+        &ctx,
+        "INSERT INTO correos (id, organizacion_id, cuenta_id, message_id, carpeta, remitente, para, asunto, fecha,
+             texto, ruta_eml, hilo, creado)
+         VALUES ('a-la-ing', ?1, 'cu1', 'm9', 'enviados', 'obra@empresa.example', 'Ingeniera <ing@entidad.example>',
+             'RE: Acta de vecindad tramo 2', '2026-12-10T16:00:00Z', 'Recibido.', 'w.eml', 'm9', '2026-12-10')",
+    )
+    .await;
     let (_, texto) = usar(
         &ctx,
         "enviar",
         json!({"canal": "correo", "a": "ing@entidad.example", "asunto": "Acta", "texto": "Va el viernes.",
-               "pedido": "a nuevo@proveedor.example también"}),
+               "pedido": "a ing@entidad.example que el acta va el viernes"}),
     )
     .await;
     assert!(texto.contains("Por salir"), "{texto}");
+}
+
+/// 0.4.4 revisión: por correo solo sale solo a alguien a quien el usuario ya le escribió; alguien que solo le
+/// escribió a él (aunque sea de trabajo y Claude lea su correo) queda en tarjeta.
+#[tokio::test]
+async fn enviar_por_correo_a_quien_solo_le_escribio_deja_una_tarjeta() {
+    let tmp = ::pruebas::carpeta();
+    let ctx = principal(
+        tmp.path(),
+        true,
+        "escríbele a ing@entidad.example que el acta va el viernes",
+    )
+    .await;
+    let (error, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "correo", "a": "ing@entidad.example", "asunto": "Acta", "texto": "Va el viernes.",
+               "pedido": "escríbele a ing@entidad.example que el acta va el viernes"}),
+    )
+    .await;
+    assert!(
+        !error && texto.contains("NO se envió") && texto.contains("todavía no le ha escrito"),
+        "{texto}"
+    );
+    assert!(en_cola(&ctx).await.is_empty());
+    assert_eq!(tarjetas(&ctx, "enviar").await, 1);
+}
+
+/// 0.4.4 revisión: los textos que la app manda como si fueran del usuario (la idea «Propón una respuesta» y el
+/// «Listo: ya respondí…» de las tarjetas) no son un pedido de enviar, aunque Claude los copie tal cual.
+#[tokio::test]
+async fn los_textos_fijos_de_la_app_no_son_un_pedido_de_enviar() {
+    for dijo in [
+        "Propón una respuesta corta y cordial al último mensaje que me escribieron.",
+        "Listo: ya respondí lo que me preguntaste.",
+    ] {
+        let tmp = ::pruebas::carpeta();
+        let ctx = principal(tmp.path(), true, dijo).await;
+        let (error, texto) = usar(
+            &ctx,
+            "enviar",
+            json!({"canal": "whatsapp", "a": "ing", "texto": "Buenas tardes, de acuerdo.", "pedido": dijo}),
+        )
+        .await;
+        assert!(!error && texto.contains("NO se envió"), "{dijo}: {texto}");
+        assert!(en_cola(&ctx).await.is_empty(), "{dijo}");
+    }
+}
+
+/// 0.4.4 revisión: solo vale el último mensaje del usuario (el turno que corre): un pedido de un mensaje anterior ya
+/// no envía nada.
+#[tokio::test]
+async fn un_pedido_de_un_mensaje_anterior_no_envia() {
+    let tmp = ::pruebas::carpeta();
+    let ctx = principal(
+        tmp.path(),
+        true,
+        "escríbele a la Ing. de la entidad que el acta va el viernes",
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO claude_mensajes (id, organizacion_id, conversacion_id, rol, texto, fecha)
+         VALUES ('u2', ?, 'conv', 'usuario', '¿Y qué dijo el residente del informe?', ?)",
+    )
+    .bind(&ctx.org)
+    .bind(
+        (chrono::Utc::now() + chrono::Duration::seconds(1))
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+    )
+    .execute(&ctx.pool)
+    .await
+    .unwrap();
+    let (error, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "whatsapp", "a": "ing", "texto": "El acta va el viernes.",
+               "pedido": "escríbele a la Ing. de la entidad que el acta va el viernes"}),
+    )
+    .await;
+    assert!(!error && texto.contains("NO se envió"), "{texto}");
+    assert!(en_cola(&ctx).await.is_empty());
+}
+
+/// 0.4.4 revisión: el pedido tiene que nombrar a quien va: pedirle escribir a la ingeniera no manda nada al grupo de
+/// la obra.
+#[tokio::test]
+async fn enviar_a_otro_que_el_nombrado_deja_una_tarjeta() {
+    let tmp = ::pruebas::carpeta();
+    let ctx = principal(
+        tmp.path(),
+        true,
+        "escríbele a la Ing. de la entidad que el acta va el viernes",
+    )
+    .await;
+    let (error, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "whatsapp", "a": "Obra tramo 2", "texto": "El acta va el viernes.",
+               "pedido": "escríbele a la Ing. de la entidad que el acta va el viernes"}),
+    )
+    .await;
+    assert!(
+        !error && texto.contains("NO se envió") && texto.contains("no nombró a esa persona"),
+        "{texto}"
+    );
+    assert!(en_cola(&ctx).await.is_empty());
+    assert_eq!(tarjetas(&ctx, "enviar").await, 1);
+    // Escrito en el panel de ese mismo chat («respóndele que sí»), el chat ya está nombrado: lo tiene abierto.
+    sqlx::query(
+        "INSERT INTO claude_mensajes (id, organizacion_id, conversacion_id, rol, texto, fecha, chat_id)
+         VALUES ('u2', ?, 'conv', 'usuario', 'Respóndele que el acta va el viernes', ?, 'obra')",
+    )
+    .bind(&ctx.org)
+    .bind(
+        (chrono::Utc::now() + chrono::Duration::seconds(1))
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+    )
+    .execute(&ctx.pool)
+    .await
+    .unwrap();
+    let (_, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "whatsapp", "a": "Obra tramo 2", "texto": "El acta va el viernes.",
+               "pedido": "Respóndele que el acta va el viernes"}),
+    )
+    .await;
+    assert!(texto.contains("Por salir"), "{texto}");
+}
+
+/// 0.4.4 revisión: desde «Abrir en terminal» (sin `TABLERO_DIRECTO`) nada sale solo, aunque el pedido esté bien:
+/// queda tarjeta.
+#[tokio::test]
+async fn enviar_desde_la_terminal_deja_una_tarjeta() {
+    let tmp = ::pruebas::carpeta();
+    let mut ctx = principal(
+        tmp.path(),
+        true,
+        "escríbele a la Ing. de la entidad que el acta va el viernes",
+    )
+    .await;
+    ctx.directo = false;
+    let (error, texto) = usar(
+        &ctx,
+        "enviar",
+        json!({"canal": "whatsapp", "a": "ing", "texto": "El acta va el viernes.",
+               "pedido": "escríbele a la Ing. de la entidad que el acta va el viernes"}),
+    )
+    .await;
+    assert!(
+        !error && texto.contains("NO se envió") && texto.contains("desde BuildDesk"),
+        "{texto}"
+    );
+    assert!(en_cola(&ctx).await.is_empty());
+    assert_eq!(tarjetas(&ctx, "enviar").await, 1);
+}
+
+/// 0.4.4 revisión: quitar una subetiqueta de Personal de un chat, o sacarla de Personal, deja que Claude lea más:
+/// queda tarjeta aunque la app esté lista para hacerlo; una etiqueta de trabajo se hace sola.
+#[tokio::test]
+async fn lo_de_una_subetiqueta_de_personal_queda_como_tarjeta() {
+    tablero::claude::acciones::ESPERA_TOMAR.poner(std::time::Duration::from_millis(1500));
+    let tmp = ::pruebas::carpeta();
+    let ctx = principal(
+        tmp.path(),
+        true,
+        "quítale la etiqueta al chat de la familia",
+    )
+    .await;
+    for q in [
+        "INSERT INTO etiquetas (id, organizacion_id, nombre, creada, madre_id)
+         VALUES ('fam', ?1, 'Parientes', '2026-12-01', 'e1'), ('obr', ?1, 'Obras', '2026-12-01', NULL)",
+        "INSERT INTO etiquetados (organizacion_id, etiqueta_id, objeto_tipo, objeto_id, origen, creado)
+         VALUES (?1, 'fam', 'wa_chat', 'familia', 'manual', '2026-12-11'),
+                (?1, 'obr', 'wa_chat', 'obra', 'manual', '2026-12-11')",
+    ] {
+        sql(&ctx, q).await;
+    }
+    let (pool, org) = (ctx.pool.clone(), ctx.org.clone());
+    let app = tokio::spawn(async move {
+        loop {
+            for id in tablero::acciones::directas_por_hacer(&pool, &org)
+                .await
+                .unwrap()
+            {
+                sqlx::query(
+                    "UPDATE claude_acciones SET estado = 'hecha', resuelta = 'x', resultado = 'Listo.' WHERE id = ?",
+                )
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    });
+    let (error, texto) = usar(
+        &ctx,
+        "etiquetar",
+        json!({"etiqueta": "Personal › Parientes", "poner": false, "chats": ["Familia"]}),
+    )
+    .await;
+    assert!(!error && texto.contains("Todavía NO está hecho"), "{texto}");
+    let (error, texto) = usar(
+        &ctx,
+        "cambiar_etiqueta",
+        json!({"accion": "mover", "etiqueta": "Personal › Parientes"}),
+    )
+    .await;
+    assert!(!error && texto.contains("Todavía NO está hecho"), "{texto}");
+    let (error, texto) = usar(
+        &ctx,
+        "etiquetar",
+        json!({"etiqueta": "Obras", "poner": false, "chats": ["obra"]}),
+    )
+    .await;
+    assert!(!error && texto.starts_with("Hecho"), "{texto}");
+    app.abort();
 }
 
 /// Con el envío apagado no hace nada (el interruptor solo lo toca el usuario).

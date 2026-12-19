@@ -153,6 +153,25 @@ pub async fn encolar(
     let Some((chat_id, jid, nombre, texto)) = fila else {
         bail!("Esa nota de voz ya no está (o su chat se borró).");
     };
+    // 0.4.4 revisión: la misma nota (mismo chat y mismo texto) no sale dos veces, aunque sea otra preparada.
+    let repetida: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM envio_cola
+                        WHERE organizacion_id = ? AND origen = 'voz' AND chat_id = ? AND texto = ?
+                          AND (estado IN ('en_cola', 'enviando')
+                               OR (estado IN ('enviado', 'dudoso') AND COALESCE(enviado, intentado, creado) >= ?)))",
+    )
+    .bind(org)
+    .bind(&chat_id)
+    .bind(&texto)
+    .bind(fecha(Utc::now() - super::de_claude::REPETIDO))
+    .fetch_one(pool)
+    .await?;
+    if repetida {
+        bail!(
+            "Esa misma nota de voz a ese chat ya está en la cola o ya salió hace un momento: no la repita. Dígale al \
+             usuario que ya va (o que ya salió)."
+        );
+    }
     let id = uuid::Uuid::new_v4().to_string();
     let puesta = sqlx::query(
         "INSERT INTO envio_cola (id, organizacion_id, origen, canal, destino, chat_id, nombre, texto, estado, creado,
@@ -575,6 +594,31 @@ mod pruebas {
             .unwrap();
         assert_eq!(v.ultimos.len(), 1);
         assert_eq!(v.ultimos[0].lista, "Nota de voz de Claude");
+    }
+
+    /// 0.4.4 revisión: la misma nota (mismo chat y mismo texto) no sale dos veces aunque se haya preparado otra vez;
+    /// otro texto sí.
+    #[tokio::test]
+    async fn la_misma_nota_no_sale_dos_veces() {
+        let (tmp, p, config) = base().await;
+        let (pool, org) = (&p.pool, config.organizacion.id.clone());
+        let sale = Utc::now() + Duration::seconds(60);
+        let a = guardar(pool, tmp.path(), &org, "w1", "Hola", 0, 1.0, &nota())
+            .await
+            .unwrap();
+        let b = guardar(pool, tmp.path(), &org, "w1", " Hola ", 3, 1.0, &nota())
+            .await
+            .unwrap();
+        let c = guardar(pool, tmp.path(), &org, "w1", "Chao", 0, 1.0, &nota())
+            .await
+            .unwrap();
+        encolar(pool, &org, &a.id, sale).await.unwrap();
+        let e = encolar(pool, &org, &b.id, sale)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("no la repita"), "{e}");
+        encolar(pool, &org, &c.id, sale).await.unwrap();
     }
 
     /// Si la nota ya no está (se borró el chat), lo que esperaba se cancela solo y no sale nada.

@@ -854,6 +854,9 @@ pub async fn una_vuelta<C: Canales>(
     let org = config.organizacion.id.as_str();
     let envio = config.envio_actual();
     let utc = ahora.with_timezone(&Utc);
+    // 0.4.4 revisión: lo de Claude que ya no salió a tiempo se cancela, también con la cola en pausa o el envío
+    // apagado (antes que salga tarde).
+    de_claude::vencer(pool, org, utc).await?;
     let m = marcha(pool, org).await?;
     if m.pausa.is_some() {
         return Ok(Vuelta::EnPausa);
@@ -1079,7 +1082,9 @@ pub async fn trabajar(pool: SqlitePool, config: Arc<Config>, carpeta: Carpeta, p
     };
     loop {
         let dormir = match una_vuelta(&pool, &config, &canales, Local::now().fixed_offset()).await {
-            Ok(Vuelta::Cancelado(_)) => std::time::Duration::from_secs(1),
+            // Revisión 0.4.4: tras uno que salió, otra vuelta en seguida (otro de Claude puede estar ya en su hora; lo
+            // de las listas espera su turno al azar igual).
+            Ok(Vuelta::Cancelado(_) | Vuelta::Salio(_)) => std::time::Duration::from_secs(1),
             Ok(Vuelta::Esperando(hasta)) => {
                 (hasta - Utc::now()).to_std().unwrap_or_default().min(PULSO)
             }
@@ -1089,13 +1094,16 @@ pub async fn trabajar(pool: SqlitePool, config: Arc<Config>, carpeta: Carpeta, p
                 PULSO * 4
             }
         };
-        // 0.4.4 claude y voz: no dormir más allá de cuando le toca a uno de Claude o a una nota de voz.
+        // 0.4.4 claude y voz: no dormir más allá de cuando le toca a uno de Claude o a una nota de voz. Revisión: solo
+        // si esa hora viene (si ya pasó y no salió, la cola está en pausa o el envío apagado: se duerme lo de
+        // siempre, sin dar vueltas cada segundo).
+        let ahora = Utc::now();
         let dormir = match de_claude::proxima(&pool, &org).await {
-            Ok(Some(t)) => dormir.min((t - Utc::now()).to_std().unwrap_or_default()),
+            Ok(Some(t)) if t > ahora => dormir.min((t - ahora).to_std().unwrap_or_default()),
             _ => dormir,
         };
         let dormir = match voz::proxima(&pool, &org).await {
-            Ok(Some(t)) => dormir.min((t - Utc::now()).to_std().unwrap_or_default()),
+            Ok(Some(t)) if t > ahora => dormir.min((t - ahora).to_std().unwrap_or_default()),
             _ => dormir,
         };
         tokio::time::sleep(dormir.max(std::time::Duration::from_secs(1))).await;
