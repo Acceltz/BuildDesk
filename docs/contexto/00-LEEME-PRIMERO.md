@@ -157,6 +157,18 @@ Detalle de cada paso en el plan del proyecto (fuera del repositorio).
     nuevo; lo nuevo se agrega al lado.
   - Cuando se haga, cada regla lleva su prueba (por ejemplo, una que falle si una migración trae `DROP`, `RENAME` o
     `ALTER … NOT NULL` sin valor por defecto).
+- **Vincular WhatsApp con código** (pedido del usuario, 2026-12-19: «agrega al plan enlazar a whatsapp por codigo, no
+  ejecutes todavía»). Sin empezar; la versión la escoge el usuario. Hoy ya existe a medias (paso 4.5b,
+  `motor::pedir_codigo`, comando `codigo_numero`, `ui/numeros.js`): solo aparece plegado bajo el QR («¿No puede leer
+  el código? Vincular con el número de teléfono») en Sistema › Cuentas. Lo que falta:
+  - **Dos caminos iguales** al vincular un número: «Con el código QR» y «Con el número de teléfono» (código de 8
+    letras que se escribe en el celular: Dispositivos vinculados → Vincular un dispositivo → Vincular con el número
+    de teléfono), lado a lado, en Sistema › Cuentas, en «Volver a vincular» y en la bienvenida de Hoy
+    (`primeros.js`) para el usuario nuevo; sirve cuando el celular es el mismo equipo o la cámara no lee el QR.
+  - El código vence: mostrar cuánto le queda y «Pedir otro». WhatsApp responde «bad-request» también cuando son
+    demasiados pedidos seguidos (`PairCodeError::RequestFailed`): decir «espere unos minutos», no «número malo».
+  - Los pasos de siempre (`pasosVinculo`: vinculado, historial, listo) también por este camino.
+  - Pruebas sin número real: la validación del número y la pantalla; nunca vincular un número real en una prueba.
 
 ## Cómo correrlo
 
