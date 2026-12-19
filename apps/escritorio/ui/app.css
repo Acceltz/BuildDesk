@@ -443,3 +443,5 @@ header{flex-wrap:wrap;row-gap:8px;padding-top:11px;padding-bottom:11px}
 /* 0.4.3 (n.º 891): lo que trae una versión, en puntos cortos. */
 .notas-puntos{margin:6px 0 0;padding-left:18px}
 .notas-puntos li{margin:2px 0}
+/* 0.4.5: en la edición -a (la del cliente) lo que solo va en la completa queda oculto (marco.js, edicionA). */
+html[data-edicion="a"] [data-solo-completa]{display:none!important}

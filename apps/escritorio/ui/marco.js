@@ -14,6 +14,13 @@
 //   document (detail.codigo) y se vuelve a pintar la vista si está en vistasConContrato (sumarla: .add("mi-vista")).
 "use strict";
 
+// 0.4.5: la edición «-a» (la del cliente) oculta, sin borrar, lo que no está terminado. La marca la pone el programa
+// en <html data-edicion="a"> al armarse con la edición -a; nada la cambia desde la pantalla. Lo que solo va en la
+// edición completa lleva el atributo data-solo-completa (app.css lo oculta en la -a) o pregunta edicionA().
+function edicionA() {
+  return document.documentElement.dataset.edicion === "a";
+}
+
 // Las secciones del menú, en orden. `pestanas`: [vista, nombre, id del contador]. `construccion`: solo los nombres de
 // sus pestañas (llegan en una versión próxima). `contador`: el número de la sección en el menú.
 const SECCIONES = [
