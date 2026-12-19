@@ -26,7 +26,7 @@ pub struct Codigo {
     pub segundos: u64,
 }
 
-const NUMERO_MAL: &str = "escriba el número del celular con el indicativo del país (57 en Colombia), por ejemplo 57 300 123 4567";
+const NUMERO_MAL: &str = "escriba el número del celular con el indicativo del país (57 en Colombia), por ejemplo 57 300 000 0000";
 
 /// El número del celular, solo los dígitos (con el indicativo del país). Se revisa antes de pedir nada a WhatsApp.
 pub fn digitos(telefono: &str) -> Resultado<String> {

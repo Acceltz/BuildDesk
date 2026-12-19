@@ -104,7 +104,7 @@ function pasosClaude(l) {
 const PILDORA_CONEXION = { ok: ["OK", "Funciona"], falta: ["AZUL", "Falta"], mal: ["MAL", "Con problema"] };
 
 // Un renglón: el número o la marca, el nombre, su estado, qué hacer y sus botones. `extra`: HTML ya armado debajo.
-function filaConexion(n, titulo, e, extra = "") {
+function filaConexion(n, titulo, e, extra = "", masBotones = "") {
   const [color, nombre] = PILDORA_CONEXION[e.nivel];
   const marca = e.nivel === "ok" ? "✓" : e.nivel === "mal" ? "!" : n;
   return `<div class="conexion-fila" data-conexion="${esc(titulo)}">
@@ -113,7 +113,7 @@ function filaConexion(n, titulo, e, extra = "") {
         <div class="small muted">${esc(e.texto)}</div>${extra}</div>
       <div class="conexion-botones">${e.botones
         .map(([k, t, dato, borrar], i) => `<button class="btn sm ${i === 0 && e.nivel !== "ok" ? "primary" : ""}" data-con="${k}" ${dato ? `data-dato="${esc(dato)}"` : ""} ${borrar ? "data-borrar" : ""}>${esc(t)}</button>`)
-        .join("")}</div>
+        .join("")}${masBotones}</div>
     </div>`;
 }
 
@@ -203,14 +203,13 @@ async function confConexiones(fresco) {
   const e = await estadosConexion({ fresco });
   if (estado.conf !== "conexiones" || !$("conf")) return;
   const tarjeta = (n, titulo, est, extra, probar) => `<div class="card mb" style="max-width:820px">
-      ${filaConexion(n, titulo, est, extra)}
-      <div class="row mt"><span class="grow"></span><button class="btn sm" data-probar="${probar}">Probar</button></div>
+      ${filaConexion(n, titulo, est, extra, `<button class="btn sm" data-probar="${probar}">Probar</button>`)}
       <div data-probado="${probar}"></div>
     </div>`;
   $("conf").innerHTML = `
     <p class="sub">De un vistazo: si el correo, WhatsApp y Claude están conectados. «Probar» revisa cada uno sin enviar nada ni gastar consultas de Claude.</p>
     ${tarjeta(1, "Correo", e.correo, "", "correo")}
-    ${tarjeta(2, "WhatsApp", e.whatsapp, "", "whatsapp")}
+    ${tarjeta(2, "WhatsApp", e.whatsapp, e.whatsapp.nivel === "ok" ? lineaHistorialCelular() : "", "whatsapp")}
     ${tarjeta(3, "Claude", e.claude, (e.claude.pasos ? pasosClaude(claudeListo) : "") + botonConectarDesktop(claudeListo), "claude")}
     <div class="row" style="max-width:820px"><span class="grow small faint">La bienvenida de Hoy lleva paso a paso por los tres. Si la cerró, puede volver a verla.</span><button class="btn sm fantasma" id="cx-bienvenida">Ver la bienvenida otra vez</button></div>`;
   engancharConexion($("conf"), "sistema", (f) => confConexiones(f));
@@ -304,3 +303,36 @@ function avisoSinMicrosoft(direccion) {
 function engancharGuias(raiz) {
   raiz.querySelectorAll("[data-cx-enlace]").forEach((b) => b.addEventListener("click", () => abrir({ enlace: ENLACES_CONEXION[b.dataset.cxEnlace] })));
 }
+
+// ------------------------------------------------------------------ traer el historial del celular (pedido del usuario)
+
+// Pedido del usuario: «habilita esa opción, pon un botón de importar o algo así». En WhatsApp, un menú «Importar» con
+// texto (antes eran dos botones con solo un ícono) que abre lo mismo de siempre: el cable o la carpeta (cable.js,
+// #w-cable) y el chat exportado (importar.js, #w-importar). Se cierra con un clic afuera (data-desplegable, marco.js).
+function botonImportarWa() {
+  return `<div class="dd" id="w-importar-dd"><button class="btn sm" id="w-importar-menu" data-desplegable aria-haspopup="menu" aria-controls="w-importar-opciones" aria-expanded="false" title="Traer el historial del celular o importar un chat exportado">${ico("importar")}Importar ▾</button>
+      <div class="ddm" id="w-importar-opciones" role="menu">
+        <button id="w-cable" role="menuitem" title="Android, por cable o desde una carpeta copiada al PC"><span>Traer historial del celular<span class="small faint dd-sub">Android, por cable o desde una carpeta copiada al PC</span></span></button>
+        <button id="w-importar" role="menuitem" title="El archivo .zip o .txt de «Exportar chat»"><span>Importar un chat exportado<span class="small faint dd-sub">El archivo .zip o .txt de «Exportar chat»</span></span></button>
+      </div></div>`;
+}
+
+// Una vez vinculado el número (la bienvenida, Conexiones y Sistema › Cuentas › WhatsApp).
+const lineaHistorialCelular = () =>
+  `<div class="row wrap mt historial-celular"><span class="grow small">¿Quiere traer el historial viejo de su celular? Años de mensajes y fotos, desde la copia de WhatsApp (solo Android).</span><button class="btn sm" data-traer-celular>Traer historial del celular</button></div>`;
+
+// La lista de WhatsApp se vuelve a pintar seguido: se escucha en todo el documento.
+document.addEventListener("click", (e) => {
+  const boton = e.target.closest("#w-importar-menu");
+  if (boton) {
+    const abrir = !$("w-importar-dd").classList.contains("abierto");
+    $("w-importar-dd").classList.toggle("abierto", abrir);
+    boton.setAttribute("aria-expanded", abrir);
+    return;
+  }
+  if (e.target.closest("#w-importar-opciones button")) {
+    $("w-importar-dd")?.classList.remove("abierto");
+    $("w-importar-menu")?.setAttribute("aria-expanded", "false");
+  }
+  if (e.target.closest("[data-traer-celular]")) abrirCable(); // cable.js
+});

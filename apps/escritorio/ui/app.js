@@ -721,8 +721,7 @@ async function verWhatsapp({ suave } = {}) {
             <select id="w-etiqueta" style="padding:5px 6px">${opcionesEtiqueta(w.etiqueta, "Toda etiqueta")}</select>
             ${filtroNumero("w-numero", w.numero)}
             ${estado.contratos.length ? `<select id="w-filtro-contrato" style="padding:5px 6px" title="Ver solo los chats de trabajo de un contrato (los personales y sin decidir salen siempre)">${opcionesContrato(w.contrato, "Todo contrato")}</select>` : ""}
-            <button class="btn sm" id="w-importar" title="Importar un chat que exportó desde el celular (.zip o .txt). También puede soltar el archivo en la ventana." aria-label="Importar chat exportado">${ico("importar")}</button>
-            <button class="btn sm" id="w-cable" title="Traer historial del celular (solo Android): años de mensajes y fotos de la copia cifrada de WhatsApp, por cable o desde la carpeta copiada al PC" aria-label="Traer historial del celular">${ico("cable")}</button>
+            ${botonImportarWa()}
           </div>
         </div>
         ${fuera ? `<div class="info small w-fuera">El chat abierto ${fuera.contrato ? `es del contrato ${esc(fuera.contrato)}` : "no tiene contrato"}: se muestra aunque el filtro es ${esc(w.contrato)}.</div>` : ""}
@@ -1793,6 +1792,7 @@ async function confWhatsapp() {
           })
           .join("")
       : `<div class="empty">No hay ningún número de WhatsApp. Use «Agregar número» aquí abajo.</div>`;
+    if (lista.some((m) => m.fase === "conectado")) $("m-numeros").insertAdjacentHTML("beforeend", lineaHistorialCelular()); // conexiones.js (0.4.5)
     if ($("m-titulo")) $("m-titulo").textContent = lista.length ? "Agregar otro número" : "Agregar número";
     engancharNumeros($("m-numeros"), () => {
       antes = "";

@@ -20,3 +20,14 @@
 .guia ol{margin:4px 0 0;padding-left:18px}
 .guia li{margin:6px 0}
 .guia .btn{margin-top:4px}
+
+/* «¿Quiere traer el historial viejo de su celular?» y el menú «Importar» de WhatsApp. */
+.historial-celular{gap:10px;align-items:center;border-top:1px dashed var(--line);padding-top:10px}
+.historial-celular>.grow{min-width:0}
+#w-importar-opciones{min-width:260px;max-width:min(320px,90vw)}
+#w-importar-opciones button{white-space:normal}
+.card>.conexion-fila:first-child{margin-top:0}
+#w-importar-opciones .dd-sub{display:block}
+/* En ventanas bajas (desde 800 × 440) las dos opciones caben dentro de la lista: sin la línea de ayuda (queda al pasar el ratón). */
+@media (max-height:600px){#w-importar-opciones .dd-sub{display:none}}
+.conexion-fila .grow .btn{white-space:normal;max-width:100%;text-align:left;height:auto}

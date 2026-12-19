@@ -55,3 +55,11 @@ para un novato».
   Outlook» de Sistema › Cuentas › General llevan `data-solo-completa`, y si se escribe una dirección de Outlook o
   Hotmail se dice que todavía no se puede. La parte General se llama «General (correo, respaldo diario y
   actualizaciones)», sin Microsoft, en las dos ediciones. En la edición completa todo sigue igual.
+- **«Traer historial del celular» bien a la vista** (pedido del usuario: «pon un botón de importar o algo así»). En
+  WhatsApp, los dos botones de solo ícono pasan a un menú con texto, «Importar ▾», con «Traer historial del celular
+  (Android, por cable o desde una carpeta copiada al PC)» e «Importar un chat exportado (.zip o .txt)»; se cierra con
+  un clic afuera, como los demás menús (`data-desplegable`). Una vez vinculado el número, la bienvenida, Conexiones y
+  Sistema › Cuentas › WhatsApp dicen «¿Quiere traer el historial viejo de su celular?» con el mismo botón, y Ctrl K
+  los encuentra («importar», «celular», «historial»). Abren lo mismo de antes (`abrirCable`, `importarElegir`): el
+  cable y la copia no cambian. Va en las dos ediciones. Porque: con solo un ícono el usuario no lo encontraba, y un
+  menú con texto cabe a 800 px de ancho.

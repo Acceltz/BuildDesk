@@ -55,7 +55,7 @@ async function pintarBienvenida(fresco) {
       <div class="row"><h2 style="margin:0">Bienvenido a BuildDesk</h2><span class="grow"></span><button class="btn sm fantasma" id="pp-no" title="Puede volver a verla en Sistema › Cuentas › Conexiones">Ahora no</button></div>
       <p class="small muted" style="margin:6px 0 0">Tres pasos y queda listo. Puede hacerlos en el orden que quiera, saltarse uno y volver después. Todo se guarda en este PC.</p>
       ${filaConexion(1, "Correo", e.correo, `<div class="small faint">Gmail o el correo de su empresa: BuildDesk lo guía paso a paso.</div>`)}
-      ${filaConexion(2, "WhatsApp", wa, `<div class="small faint">Como WhatsApp Web: BuildDesk queda como un dispositivo vinculado de su celular. (No es un programa oficial de WhatsApp: Meta podría suspender la cuenta por usarlo.)</div>${vincular}${avance}`)}
+      ${filaConexion(2, "WhatsApp", wa, `<div class="small faint">Como WhatsApp Web: BuildDesk queda como un dispositivo vinculado de su celular. (No es un programa oficial de WhatsApp: Meta podría suspender la cuenta por usarlo.)</div>${vincular}${avance}${e.whatsapp.nivel === "ok" ? lineaHistorialCelular() : ""}`)}
       ${filaConexion(3, "Claude", e.claude, claude)}
     </div>`;
   $("pp-no").addEventListener("click", () => {

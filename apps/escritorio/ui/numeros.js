@@ -113,7 +113,7 @@ function vincularDosCaminos(m) {
       <div class="vincular-camino">
         <h3>Con el número de teléfono</h3>
         <p class="small muted">Sirve si la cámara no lee el código o si el celular es este mismo equipo. Escriba el número del celular que va a vincular, con el indicativo del país (57 en Colombia).</p>
-        <div class="row wrap"><input data-telefono="${esc(m.id)}" value="${esc(c.telefono || "")}" inputmode="tel" placeholder="Ej. 57 300 123 4567" aria-label="Número del celular con el indicativo del país" style="flex:1;min-width:180px"><button class="btn sm ${c.codigo ? "" : "primary"}" data-codigo="${esc(m.id)}">${c.codigo ? "Pedir otro" : "Pedir el código"}</button></div>
+        <div class="row wrap"><input data-telefono="${esc(m.id)}" value="${esc(c.telefono || "")}" inputmode="tel" placeholder="Ej. 57 300 000 0000" aria-label="Número del celular con el indicativo del país" style="flex:1;min-width:180px"><button class="btn sm ${c.codigo ? "" : "primary"}" data-codigo="${esc(m.id)}">${c.codigo ? "Pedir otro" : "Pedir el código"}</button></div>
         <div data-codigo-ver="${esc(m.id)}">${verCodigoWa(m.id)}</div>
       </div>
     </div>`;
