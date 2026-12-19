@@ -248,7 +248,7 @@ async function abrirAgregarAgente() {
   const nombreChat = (c) => c.nombre || c.canal_id || c.id;
   cajon(
     "Agregar agente",
-    `<div class="col" style="gap:10px">
+    `<div style="display:flex;flex-direction:column;gap:10px">
       <p class="small muted">Un agente trabaja en paralelo en una tarea, como los que abre Claude: lee lo de la etiqueta o los chats que escoja, puede leer archivos del PC, solo escribe en su carpeta y deja propuestas (nunca envía). Va en fila: dos a la vez.</p>
       <label for="ag-tarea"><b>¿Qué debe hacer?</b></label>
       <textarea id="ag-tarea" rows="5" placeholder="Ej.: revise los chats de la obra de esta semana y hágame un resumen de lo que quedó pendiente con cada contratista"></textarea>
