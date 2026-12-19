@@ -52,6 +52,9 @@ pruebas.workspace = true
 wiremock.workspace = true
 pdf-writer.workspace = true
 image.workspace = true
+# 0.4.4 voz: paquetes inventados de la voz de Claude.
+tar.workspace = true
+bzip2.workspace = true
 
 [lints]
 workspace = true

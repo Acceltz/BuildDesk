@@ -1221,6 +1221,7 @@ async function pintarMensajes(mensajes, chat) {
   avisoAlertas(conv, chat, alertas);
   activarEdiciones(conv); // ediciones.js
   window.activarStickers?.(conv, chat, mensajes); // stickers.js (paso 4.6e: GIF, editar, borrar, reaccionar)
+  window.notasDeVozEnChat?.(conv, chat); // voz.js (0.4.4 voz): las notas de voz de Claude «Por salir»
   // Las fotos crecen al cargar: mientras tanto se sigue mostrando lo último (si no se ha subido a leer).
   const caja = conv.parentElement;
   conv.querySelectorAll("img").forEach((img) =>
@@ -1848,6 +1849,7 @@ async function confEnvio() {
     </div>
     <div id="v-cola"></div>`;
   window.colaEnvio?.($("v-cola"));
+  window.notasDeVozEnCola?.($("v-cola")); // voz.js (0.4.4 voz)
   const cambiar = async (si) => {
     try {
       await guardarConfig((x) => (x.envio.prendido = si));

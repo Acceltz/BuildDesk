@@ -60,6 +60,18 @@ pub trait Salida: Sync {
         mensaje: &str,
         desde: &str,
     ) -> impl Future<Output = Resultado<Salio>> + Send;
+    /// 0.4.4 voz: una nota de voz (PTT): `ogg` es Ogg Opus mono de 48 kHz, con su duración y su forma de onda (64
+    /// valores de 0 a 100). Quien no la sabe mandar dice que no.
+    fn nota_de_voz(
+        &self,
+        _chat: &str,
+        _ogg: &[u8],
+        _segundos: u32,
+        _forma: &[u8],
+        _desde: Option<&str>,
+    ) -> impl Future<Output = Resultado<Salio>> + Send {
+        async { Err(Error::Canal("este canal no manda notas de voz".into())) }
+    }
     /// `mio`: el mensaje es propio (si no, en un grupo hay que decir quién lo escribió).
     fn reaccionar(
         &self,
@@ -209,6 +221,42 @@ impl Salida for PorMotor<'_> {
         Ok(Salio { id, numero })
     }
 
+    // 0.4.4 voz: la nota se sube como PTT (las claves de los audios) y va en un `audioMessage` con `ptt`, sus segundos
+    // y su forma de onda, como las que graba el celular.
+    async fn nota_de_voz(
+        &self,
+        chat: &str,
+        ogg: &[u8],
+        segundos: u32,
+        forma: &[u8],
+        desde: Option<&str>,
+    ) -> Resultado<Salio> {
+        let (numero, cuenta, cliente) = self.cliente(chat, desde).await?;
+        let jid = jid_whatsapp(chat)?;
+        let subido = cliente
+            .upload(ogg.to_vec(), MediaType::Ptt, UploadOptions::default())
+            .await
+            .map_err(|e| fallo("la nota de voz", e))?;
+        let mut a = wa::message::AudioMessage::default();
+        a.url = Some(subido.url);
+        a.direct_path = Some(subido.direct_path);
+        a.media_key = Some(subido.media_key.to_vec());
+        a.file_sha256 = Some(subido.file_sha256.to_vec());
+        a.file_enc_sha256 = Some(subido.file_enc_sha256.to_vec());
+        a.file_length = Some(subido.file_length);
+        a.media_key_timestamp = Some(subido.media_key_timestamp);
+        a.mimetype = Some("audio/ogg; codecs=opus".into());
+        a.seconds = Some(segundos);
+        a.ptt = Some(true);
+        a.waveform = (!forma.is_empty()).then(|| forma.to_vec());
+        let mut msg = wa::Message::default();
+        msg.audio_message = MessageField::some(a);
+        let id = self
+            .mandar_medio(&cliente, &cuenta, chat, jid, msg, "la nota de voz")
+            .await?;
+        Ok(Salio { id, numero })
+    }
+
     async fn editar(
         &self,
         chat: &str,
@@ -353,6 +401,12 @@ pub enum Hecho {
         mp4: Vec<u8>,
         forma: Forma,
     },
+    /// 0.4.4 voz.
+    NotaDeVoz {
+        chat: String,
+        ogg: Vec<u8>,
+        segundos: u32,
+    },
     Editar {
         chat: String,
         mensaje: String,
@@ -431,6 +485,22 @@ impl Salida for Mentira {
             chat: chat.into(),
             mp4: mp4.to_vec(),
             forma,
+        };
+        Ok(self.anotar(h, desde))
+    }
+
+    async fn nota_de_voz(
+        &self,
+        chat: &str,
+        ogg: &[u8],
+        segundos: u32,
+        _forma: &[u8],
+        desde: Option<&str>,
+    ) -> Resultado<Salio> {
+        let h = Hecho::NotaDeVoz {
+            chat: chat.into(),
+            ogg: ogg.to_vec(),
+            segundos,
         };
         Ok(self.anotar(h, desde))
     }

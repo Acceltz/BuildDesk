@@ -278,6 +278,45 @@ pub struct Claude {
     pub programa: String,
     /// Versión 3.7: el modelo de cada uso (`[claude.modelos]`, Sistema › Claude).
     pub modelos: Modelos,
+    /// 0.4.4 voz: la voz con que Claude dice las notas de voz (`[claude.voz]`, Sistema › Claude).
+    pub voz: VozClaude,
+}
+
+/// 0.4.4 voz: la voz de Claude (Supertonic 3, diez voces). `voz` va de 0 a 9 (0 a 4 de mujer, 5 a 9 de hombre) y
+/// `velocidad` de 0,7 a 1,5 (1 = normal). Lo que esté fuera se lleva al valor más cercano al usarlo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VozClaude {
+    pub voz: u8,
+    pub velocidad: f32,
+}
+
+impl Default for VozClaude {
+    fn default() -> Self {
+        Self {
+            voz: 0,
+            velocidad: 1.0,
+        }
+    }
+}
+
+impl VozClaude {
+    pub const VOCES: u8 = 10;
+    pub const VELOCIDAD_MINIMA: f32 = 0.7;
+    pub const VELOCIDAD_MAXIMA: f32 = 1.5;
+
+    /// La voz y la velocidad dentro de lo que se puede usar.
+    pub fn al_usar(&self) -> (u8, f32) {
+        let v = if self.velocidad.is_finite() {
+            self.velocidad
+        } else {
+            1.0
+        };
+        (
+            self.voz.min(Self::VOCES - 1),
+            v.clamp(Self::VELOCIDAD_MINIMA, Self::VELOCIDAD_MAXIMA),
+        )
+    }
 }
 
 /// Versión 3.7: con qué modelo trabaja Claude en cada uso. Cada uno es `opus`, `sonnet`, `haiku` o vacío («El de
@@ -563,6 +602,15 @@ impl Config {
         c.guardar(ruta)
     }
 
+    /// 0.4.4 voz: guarda solo `[claude.voz]` en config.toml, sin tocar lo demás y sin reabrir BuildDesk (se lee al
+    /// preparar cada nota).
+    pub fn guardar_voz_claude(ruta: &Path, voz: VozClaude) -> Resultado<()> {
+        let (v, velocidad) = voz.al_usar();
+        let mut c = Self::cargar(ruta)?;
+        c.claude.voz = VozClaude { voz: v, velocidad };
+        c.guardar(ruta)
+    }
+
     /// Versión 3.7: guarda solo los modelos en config.toml, sin tocar lo demás y sin reabrir BuildDesk.
     pub fn guardar_modelos(ruta: &Path, modelos: Modelos) -> Resultado<()> {
         let mut c = Self::cargar(ruta)?;
@@ -784,6 +832,12 @@ resumen = {m_resumen}
 reglas = {m_reglas}
 listas = {m_listas}
 
+[claude.voz]
+# 0.4.4: la voz con que Claude dice las notas de voz de WhatsApp (Sistema › Claude). voz: de 0 a 9 (0 a 4 de
+# mujer, 5 a 9 de hombre). velocidad: de 0.7 a 1.5 (1.0 = normal).
+voz = {voz_claude}
+velocidad = {voz_velocidad:.2}
+
 [envio]
 # true: BuildDesk puede enviar WhatsApp y correo (lo que usted escribe y las respuestas automáticas que usted
 # escoja). false: no sale nada.
@@ -844,6 +898,8 @@ modo = {actualizar_modo}
             m_resumen = toml::Value::String(self.claude.modelos.resumen.clone()),
             m_reglas = toml::Value::String(self.claude.modelos.reglas.clone()),
             m_listas = toml::Value::String(self.claude.modelos.listas.clone()),
+            voz_claude = self.claude.voz.voz,
+            voz_velocidad = self.claude.voz.velocidad,
             envio = self.envio.prendido,
             cola_semana = lista_toml(&self.envio.cola.semana),
             cola_sabado = lista_toml(&self.envio.cola.sabado),
@@ -1285,5 +1341,45 @@ mod pruebas {
         .unwrap();
         let vieja = Config::cargar(&ruta).unwrap();
         assert!(vieja.avisos.prendidos && vieja.avisos.silencio_hasta.is_empty());
+    }
+
+    /// 0.4.4 voz: la voz de Claude viene en la primera (Mujer 1) y a velocidad normal, se guarda en `[claude.voz]`, un
+    /// config.toml sin esa parte se lee con lo de fábrica y lo que esté fuera de rango se lleva al borde al usarlo.
+    #[test]
+    fn la_voz_de_claude() {
+        let tmp = ::pruebas::carpeta();
+        let ruta = tmp.path().join("config.toml");
+        let mut c = Config::cargar_o_crear(&ruta).unwrap();
+        assert_eq!(c.claude.voz, VozClaude::default());
+        assert_eq!(c.claude.voz.al_usar(), (0, 1.0));
+        assert!(fs::read_to_string(&ruta).unwrap().contains("[claude.voz]"));
+        c.claude.voz = VozClaude {
+            voz: 7,
+            velocidad: 0.9,
+        };
+        c.guardar(&ruta).unwrap();
+        let leida = Config::cargar(&ruta).unwrap();
+        assert_eq!(leida.claude.voz.voz, 7);
+        assert!((leida.claude.voz.velocidad - 0.9).abs() < 0.001);
+        let vieja = tmp.path().join("vieja.toml");
+        fs::write(
+            &vieja,
+            "[organizacion]\nid = \"6f1c1d2e-3a4b-4c5d-8e6f-708192a3b4c5\"\nnombre = \"P\"\n[claude.voz]\nvelocidad = 1\n",
+        )
+        .unwrap();
+        assert_eq!(
+            Config::cargar(&vieja).unwrap().claude.voz,
+            VozClaude::default()
+        );
+        let fuera = VozClaude {
+            voz: 42,
+            velocidad: 9.0,
+        };
+        assert_eq!(fuera.al_usar(), (9, VozClaude::VELOCIDAD_MAXIMA));
+        let nada = VozClaude {
+            voz: 0,
+            velocidad: f32::NAN,
+        };
+        assert_eq!(nada.al_usar(), (0, 1.0));
     }
 }

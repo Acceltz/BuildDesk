@@ -47,6 +47,9 @@ mod vida;
 mod vincular;
 // 0.4.3 instalador: el modelo de voz se baja solo.
 mod voz;
+// 0.4.4 voz: la voz de Claude (se baja solo cuando el usuario la pide) y sus comandos.
+mod comandos_voz;
+mod voz_claude;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -241,6 +244,13 @@ pub(crate) fn permitir_archivos(
     let zip = d.carpeta.temporal().join("visor-zip");
     std::fs::create_dir_all(&zip)?;
     app.asset_protocol_scope().allow_directory(zip, true)?;
+    // 0.4.4 voz: las notas de voz de Claude y las muestras de «Escuchar» (solo esas dos carpetas, no el motor ni el
+    // modelo).
+    for sub in [tablero::voz_claude::AUDIOS, tablero::voz_claude::MUESTRAS] {
+        let dir = tablero::voz_claude::carpeta(d.carpeta.raiz()).join(sub);
+        std::fs::create_dir_all(&dir)?;
+        app.asset_protocol_scope().allow_directory(dir, false)?;
+    }
     Ok(())
 }
 // --- fin 0.4.2 clave
@@ -554,6 +564,16 @@ fn main() {
             comandos_cola::cola_marcar_enviado,
             comandos_cola::cola_volver,
             comandos_cola::cola_filas_lista,
+            // 0.4.4 voz.
+            comandos_voz::voz_claude_estado,
+            comandos_voz::voz_claude_guardar,
+            comandos_voz::voz_claude_bajar,
+            comandos_voz::voz_claude_quitar,
+            comandos_voz::voz_claude_escuchar,
+            comandos_voz::voz_claude_preparar,
+            comandos_voz::voz_claude_mandar,
+            comandos_voz::voz_claude_en_cola,
+            comandos_voz::voz_claude_cancelar,
             comandos_avisos::archivos_por_chat,
             comandos_avisos::archivos_cuanto_libera,
             comandos_avisos::archivos_borrar_de_chat,

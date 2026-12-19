@@ -46,7 +46,10 @@ const partesSistema = {
     await confGeneral();
     await confActualizar();
   },
-  claude: () => confClaude(),
+  claude: async () => {
+    await confClaude();
+    await window.cardVozClaude?.(); // voz.js (0.4.4 voz): «Voz de Claude»
+  },
   envio: () => confEnvio(),
   etiquetas: () => confEtiquetas(),
   reglas: () => confReglas(),

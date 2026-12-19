@@ -164,9 +164,18 @@ fn porcentaje(n: u64, de: u64) -> u8 {
     (n.min(de) * 100 / de) as u8
 }
 
+/// Los servidores a los que se puede ir (por su nombre), además de lo de la copia de pruebas. 0.4.4 voz: la voz de
+/// Claude (`voz_claude.rs`) baja con este mismo código, de GitHub.
+pub type Servidores = fn(&str) -> bool;
+
+/// Los de Whisper: la página del modelo y sus servidores de archivos.
+fn de_whisper(host: &str) -> bool {
+    host == "huggingface.co" || host.ends_with(".hf.co")
+}
+
 /// ¿Se puede ir a `u`? La fuente fija y, al redirigir, sus servidores de archivos; siempre por https. En la copia de
 /// pruebas, también http a este mismo PC (el servidor de mentira).
-fn permitida(u: &reqwest::Url) -> bool {
+fn permitida(u: &reqwest::Url, servidores: Servidores) -> bool {
     let host = u.host_str().unwrap_or_default();
     match u.scheme() {
         "http" => cfg!(debug_assertions) && matches!(host, "127.0.0.1" | "localhost"),
@@ -175,17 +184,17 @@ fn permitida(u: &reqwest::Url) -> bool {
                 || (u.username().is_empty()
                     && u.password().is_none()
                     && u.port().is_none()
-                    && (host == "huggingface.co" || host.ends_with(".hf.co")))
+                    && servidores(host))
         }
         _ => false,
     }
 }
 
-fn cliente() -> Result<reqwest::Client, String> {
-    let redirigir = reqwest::redirect::Policy::custom(|a| {
+fn cliente(servidores: Servidores) -> Result<reqwest::Client, String> {
+    let redirigir = reqwest::redirect::Policy::custom(move |a| {
         if a.previous().len() >= 10 {
             a.error("demasiadas redirecciones")
-        } else if permitida(a.url()) {
+        } else if permitida(a.url(), servidores) {
             a.follow()
         } else {
             a.error("la página del modelo mandó a otro sitio")
@@ -209,8 +218,19 @@ pub async fn bajar(
     destino: &Path,
     avance: &(dyn Fn(u64) + Sync),
 ) -> Result<(), String> {
+    bajar_de(f, parcial, destino, avance, de_whisper).await
+}
+
+/// [`bajar`], solo desde `servidores` (0.4.4 voz).
+pub async fn bajar_de(
+    f: &Fuente,
+    parcial: &Path,
+    destino: &Path,
+    avance: &(dyn Fn(u64) + Sync),
+    servidores: Servidores,
+) -> Result<(), String> {
     let url = reqwest::Url::parse(&f.url).map_err(|e| e.to_string())?;
-    if !permitida(&url) {
+    if !permitida(&url, servidores) {
         return Err("la dirección del modelo no es la de siempre".into());
     }
     for dir in [parcial.parent(), destino.parent()].into_iter().flatten() {
@@ -222,7 +242,7 @@ pub async fn bajar(
         ya = 0;
     }
     if ya < f.tamano {
-        ya = traer(f, url, parcial, ya, avance).await?;
+        ya = traer(f, url, parcial, ya, avance, servidores).await?;
     }
     avance(ya);
     if ya != f.tamano {
@@ -247,8 +267,9 @@ async fn traer(
     parcial: &Path,
     mut ya: u64,
     avance: &(dyn Fn(u64) + Sync),
+    servidores: Servidores,
 ) -> Result<u64, String> {
-    let mut pedido = cliente()?.get(url);
+    let mut pedido = cliente(servidores)?.get(url);
     if ya > 0 {
         pedido = pedido.header(reqwest::header::RANGE, format!("bytes={ya}-"));
     }
@@ -478,13 +499,19 @@ mod pruebas {
     #[test]
     fn solo_https_y_de_la_pagina_del_modelo() {
         let u = |s: &str| reqwest::Url::parse(s).unwrap();
-        assert!(permitida(&u(FUENTE)));
-        assert!(permitida(&u("https://us.aws.cdn.hf.co/xet/abc")));
-        assert!(!permitida(&u("ftp://huggingface.co/x")));
-        assert!(!permitida(&u("http://ejemplo.example/x")));
+        assert!(permitida(&u(FUENTE), de_whisper));
+        assert!(permitida(
+            &u("https://us.aws.cdn.hf.co/xet/abc"),
+            de_whisper
+        ));
+        assert!(!permitida(&u("ftp://huggingface.co/x"), de_whisper));
+        assert!(!permitida(&u("http://ejemplo.example/x"), de_whisper));
         if !cfg!(debug_assertions) {
-            assert!(!permitida(&u("https://ejemplo.example/x")));
-            assert!(!permitida(&u("https://huggingface.co.ejemplo.example/x")));
+            assert!(!permitida(&u("https://ejemplo.example/x"), de_whisper));
+            assert!(!permitida(
+                &u("https://huggingface.co.ejemplo.example/x"),
+                de_whisper
+            ));
         }
         assert_eq!(porcentaje(287_020_597, TAMANO), 49);
         assert_eq!(porcentaje(TAMANO + 5, TAMANO), 100);

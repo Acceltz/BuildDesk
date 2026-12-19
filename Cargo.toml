@@ -87,6 +87,13 @@ argon2 = "0.6.0"
 ed25519-dalek = { version = "2.2", default-features = false, features = ["std", "fast"] }
 # 0.4.3 instalador: el ícono y el manifiesto de BuildDesk-instalar.exe (ya la usaba tauri-build por dentro).
 embed-resource = "3.0.12"
+# 0.4.4 voz: la voz de Claude (notas de voz de WhatsApp). La voz (sherpa-onnx y su modelo) se baja la primera vez y se
+# carga al usarla (libloading, nunca al arrancar); el codificador Opus va dentro del programa (libopus, estático); el
+# paquete bajado (.tar.bz2) se abre con tar y bzip2 en Rust puro (09-licencias).
+opus = "0.3.1"
+libloading = "0.9.1"
+tar = { version = "0.4.47", default-features = false }
+bzip2 = "0.6.1"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
