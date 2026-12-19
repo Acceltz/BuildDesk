@@ -6342,3 +6342,178 @@ explica mejor como funciona» e «imagina que todos los usuarios son novatos».
      (hallazgo menor de la revisión): para cambiar la DLL en ese instante hay que poder escribir en
      `datos\voz-claude\motor`, es decir, ya estar corriendo como el usuario, y eso ya puede hacer cualquier cosa con su
      cuenta.
+994. *Versión 0.4.5, conexión.* **La bienvenida de Hoy son tres pasos: Correo, WhatsApp y Claude**, en ese orden, cada uno con su estado
+     («Funciona», «Falta» o «Con problema» y qué hacer) y su botón para hacerlo ahí mismo o ir a donde se hace. Los estados
+     salen de un solo lugar (`ui/conexiones.js`, `estadosConexion`), el mismo de Sistema, para que nunca digan cosas
+     distintas. Porque: antes eran dos pasos y Claude aparecía aparte, y el usuario nuevo no veía de un vistazo qué le
+     faltaba.
+995. *Versión 0.4.5, conexión.* **La bienvenida sale mientras falte alguno de los tres**; si solo hay un problema (una cuenta con error, un número
+     desvinculado), no sale: Hoy ya lo avisa con su franja roja y su botón. Porque: no repetir el mismo aviso dos veces ni
+     sacar la bienvenida a quien ya tiene todo conectado.
+996. *Versión 0.4.5, conexión.* **Se puede saltar y volver**: «Ahora no» la cierra (queda guardado en esta ventana, como antes) y dice dónde volver a
+     verla; «Ver la bienvenida otra vez», en Sistema › Cuentas › Conexiones, la trae de nuevo. Cada paso se puede hacer en
+     cualquier orden.
+997. *Versión 0.4.5, conexión.* **Conexiones es una parte nueva de Sistema, la primera de la pestaña Cuentas** (13 partes; `irSistema("cuentas")`
+     sigue llevando a Correo). Junta los tres estados, cada uno con «Probar». Porque: es lo primero que busca quien
+     configura BuildDesk, y así no se repite lo que ya hacen Correo, WhatsApp y Claude en sus partes.
+998. *Versión 0.4.5, conexión.* **«Probar» el correo entra de verdad y sale, sin bajar ni enviar nada** (`correo::probar`): IMAP abre Recibidos en
+     solo lectura y cierra; en Gmail y hosting además entra al servidor de salida (inicia sesión y sale, sin enviar); en
+     Microsoft renueva el permiso (guarda el token nuevo, como al leer) y pregunta quién es. No cambia el estado de la
+     cuenta; si entra y estaba con error, la revisión empieza en seguida. Cada paso espera 30 s como mucho (al leer siguen
+     siendo 120 s). Todas las cuentas se prueban a la vez.
+999. *Versión 0.4.5, conexión.* **Los errores del correo se dicen para un novato** (`correo::probar::explicar`), también al agregar una cuenta y al
+     «Volver a conectar»: Gmail con la contraseña normal («use la contraseña de aplicación»), IMAP apagado (dónde
+     prenderlo), Google que frena por seguridad, sin internet o servidor mal escrito, certificado que no corresponde, y la
+     salida que no acepta la clave. Lo que ya estaba dicho para el usuario no se cambia.
+1000. *Versión 0.4.5, conexión.* **Gmail tiene una guía de 4 pasos dentro del formulario** con los enlaces directos de la cuenta de Google
+     (verificación en dos pasos y Contraseñas de aplicaciones) y qué hacer si la página dice «no disponible». La
+     contraseña de aplicación se guarda sin espacios (Google la muestra en grupos de 4). El hosting tiene su propia ayuda
+     (qué pedirle al proveedor). El tipo dice «Gmail (o correo de empresa en Google)».
+1001. *Versión 0.4.5, conexión.* **WhatsApp se vincula por dos caminos iguales, lado a lado**: «Con el código QR» y «Con el número de teléfono»
+     (`vincularDosCaminos`, numeros.js), en Sistema › Cuentas › WhatsApp, al «Volver a vincular» (el número vuelve a
+     esperar y sale el mismo bloque) y en el paso de WhatsApp de la bienvenida, que se vincula ahí mismo. Los pasos de
+     siempre (`pasosVinculo`) valen para los dos.
+1002. *Versión 0.4.5, conexión.* **El código de 8 letras dice cuánto le queda** (la biblioteca dice que sirve 180 s, `PairCodeUtils::code_validity`),
+     con un reloj de un segundo que solo corre mientras se ve un código vigente, y «Pedir otro». Cada toque de «Pedir el
+     código» o «Pedir otro» anula el anterior (`cancel_pair_code`): la biblioteca no da otro mientras el primero sigue
+     vigente, y dos códigos a la vez hacen fallar el celular.
+1003. *Versión 0.4.5, conexión.* **«Demasiados pedidos» no es «número malo»**: WhatsApp contesta `bad-request` también cuando se piden muchos
+     seguidos; ese caso (y `rate-overlimit`) dice «espere unos 5 minutos y vuelva a pedirlo» (o lo que diga WhatsApp si
+     manda cuánto esperar), y solo después sugiere revisar el número o usar el QR. «No disponible para su número» dice
+     «use el código QR»; sin conexión, «espere a que vuelva a salir el código QR».
+1004. *Versión 0.4.5, conexión.* **El código pedido se guarda en la pantalla por número**, así no se pierde cuando el QR cambia y la tarjeta se vuelve
+     a dibujar; mientras se escribe el número del celular no se repinta.
+1005. *Versión 0.4.5, conexión.* **«Probar» Claude nunca le pregunta nada a Claude** (no gasta): mira que Claude Code esté y tenga la sesión
+     (`claude_listo`, `claude auth status`) y con qué cuenta (`claude_cuenta`). El estado de Claude incluye si BuildDesk
+     deja que Claude lea lo de trabajo (`[claude] leer`): si no, el paso dice «Falta» con «Dejar que Claude lea» (dos
+     toques; BuildDesk se reabre). Si falta instalar o entrar, los pasos en palabras sencillas, que hace falta un plan de
+     Claude (Pro o Max) y los enlaces oficiales (planes y la instalación de Claude Code). «Conectar BuildDesk a Claude
+     Desktop» es el de la 0.4.4 (`asistente/nuevo.rs`), sin repetirlo.
+1006. *Versión 0.4.5, conexión.* **Edición -a: Microsoft no aparece** (sin el registro en Microsoft Entra no conecta): el tipo «Microsoft 365» del
+     formulario no se agrega con `edicionA()` (y lleva `data-solo-completa`), su ayuda y la tarjeta «Microsoft 365 y
+     Outlook» de Sistema › Cuentas › General llevan `data-solo-completa`, y si se escribe una dirección de Outlook o
+     Hotmail se dice que todavía no se puede. La parte General se llama «General (correo, respaldo diario y
+     actualizaciones)», sin Microsoft, en las dos ediciones. En la edición completa todo sigue igual.
+1007. *Versión 0.4.5, conexión.* **«Traer historial del celular» bien a la vista** (pedido del usuario: «pon un botón de importar o algo así»). En
+     WhatsApp, los dos botones de solo ícono pasan a un menú con texto, «Importar ▾», con «Traer historial del celular
+     (Android, por cable o desde una carpeta copiada al PC)» e «Importar un chat exportado (.zip o .txt)»; se cierra con
+     un clic afuera, como los demás menús (`data-desplegable`). Una vez vinculado el número, la bienvenida, Conexiones y
+     Sistema › Cuentas › WhatsApp dicen «¿Quiere traer el historial viejo de su celular?» con el mismo botón, y Ctrl K
+     los encuentra («importar», «celular», «historial»). Abren lo mismo de antes (`abrirCable`, `importarElegir`): el
+     cable y la copia no cambian. Va en las dos ediciones. Porque: con solo un ícono el usuario no lo encontraba, y un
+     menú con texto cabe a 800 px de ancho.
+1008. *Versión 0.4.5, personas y contratos.* **Tres tablas nuevas y una columna**: `roles` (los de fábrica y los que escribe el usuario), `participaciones`
+     (persona × contrato × empresa opcional × rol opcional × desde/hasta opcionales, con `origen` manual o claude),
+     `empresa_dominios` (un dominio de correo es de una sola empresa) y `personas.empresa_id` (la empresa habitual). Todo
+     con `organizacion_id`, id en texto y fechas ISO: apto para PostgreSQL. La base solo crece. Los nombres
+     (`participaciones`, `roles`) sirven para los permisos que vienen: en esta versión el rol solo dice quién es quién y
+     no limita lo que nadie ve.
+1009. *Versión 0.4.5, personas y contratos.* **Los 18 roles de fábrica se siembran desde Rust, por organización y la primera vez que se piden**
+     (`asegurar_roles`): la organización no existe cuando corre la migración (`base::asegurar_organizacion` va
+     después). Un rol escrito por el usuario se reconoce sin tildes ni mayúsculas («sst» = «SST») y queda en la lista.
+1010. *Versión 0.4.5, personas y contratos.* **Una persona con el mismo contrato y el mismo rol no se repite**: se cambia (fechas, empresa). Con otro rol sí es
+     otra participación (alguien puede ser Residente y SST del mismo contrato). «Hasta» no puede ser antes de «desde».
+1011. *Versión 0.4.5, personas y contratos.* **Un contrato está vigente** para una persona si el contrato está activo y hoy (hora de Colombia) cae entre su
+     «desde» y su «hasta» (los vacíos no limitan).
+1012. *Versión 0.4.5, personas y contratos.* **Correo gratis nunca es de una empresa**: Gmail, Hotmail, Outlook, Yahoo, iCloud y 19 más (`CORREO_GRATIS`) no se
+     aceptan como dominio ni sirven para reconocer una empresa: los usa cualquiera.
+1013. *Versión 0.4.5, personas y contratos.* Al **juntar dos personas** (`personas::unir`) los contratos de la que se va pasan a la que queda, y la empresa
+     habitual se conserva si la que queda no tenía. Una ficha con empresa o en algún contrato **no se borra sola** al
+     separar su último correo o número (`personas::separar`, `borrar.rs`): la puso el usuario.
+1014. *Versión 0.4.5, personas y contratos.* **Orden del contrato de un correo**, de lo más dicho a mano a lo más adivinado: contrato de la cuenta → regla del
+     remitente → **persona del directorio** → regla del dominio → **empresa del dominio** → código en el asunto → regla
+     de palabra → pregunta. Lo dicho a mano (cuenta, regla exacta del remitente, regla del dominio) nunca lo pisa el
+     directorio; la regla del dominio va antes que la empresa del dominio porque la escribió el usuario para eso.
+1015. *Versión 0.4.5, personas y contratos.* **Persona en un solo contrato vigente → ese contrato** (razón «persona del directorio»). **En varios**: si el
+     asunto trae el código de uno de los suyos, ese; si no, va a Hoy › Por revisar con la pregunta «¿De qué contrato es
+     el correo … de X? Está en varios contratos.» y **solo sus contratos** como opciones.
+1016. *Versión 0.4.5, personas y contratos.* **Empresa del dominio sin persona conocida**: si la empresa está en un solo contrato activo (es la empresa del
+     contrato en el Registro, o alguien está en él por esa empresa), ese; si no, pregunta con los contratos de la
+     empresa como opciones.
+1017. *Versión 0.4.5, personas y contratos.* Solo en correos recibidos y nunca de una dirección propia.
+1018. *Versión 0.4.5, personas y contratos.* **Se ordena en ese momento lo que ya esperaba** (`datos::directorio::ordenar`): si la persona está en un solo
+     contrato vigente, sus correos con la pregunta «¿de qué contrato es?» quedan en él (`pendientes::poner_contrato`,
+     razón «persona del directorio») y sus **chats de trabajo** individuales sin contrato también (por el número del
+     chat o por su LID, vía `wa_contactos`). Nunca se toca lo que ya tiene contrato.
+1019. *Versión 0.4.5, personas y contratos.* **Nunca se marca un chat de trabajo** desde el directorio: eso agranda lo que Claude lee y lo decide el usuario en
+     el chat. Un chat sin marcar o sin decidir se queda así.
+1020. *Versión 0.4.5, personas y contratos.* **No hay preguntas de Por revisar para chats**: el contrato de un chat se escoge en el chat, como siempre.
+1021. *Versión 0.4.5, personas y contratos.* Después no se vuelve a llenar solo el contrato de un chat: el usuario pudo dejarlo «Sin contrato» a propósito.
+1022. *Versión 0.4.5, personas y contratos.* En «¿Quién es?» desde un correo con dominio propio (no gratis), una casilla marcada de fábrica dice «Los correos
+     de @dominio son de esta empresa». Si ese dominio ya es de otra empresa, se queda como estaba (se cambia en
+     Empresas).
+1023. *Versión 0.4.5, personas y contratos.* **WhatsApp › Personas pasó a Contratos › Directorio** (pestaña «Directorio» junto a «Registro»), con tres
+     píldoras: **Personas** (tabla con empresa, contratos y rol, correos y números, y buscador con `sinAcentos`),
+     **Empresas** (nombre, NIT, tipo y dominios) y **Quién le escribe** (lo de antes: por contrato, por etiqueta, Mi
+     equipo y quién le escribe más). `ir("resumen")` e `ir("personas")` llegan ahí (`ALIAS_VISTA`). `verResumen`,
+     `abrirFicha` y `numeroLegible` salieron de `app.js` a `ui/directorio.js`.
+1024. *Versión 0.4.5, personas y contratos.* **La ficha de una persona** (cajón): nombre, empresa, Mi equipo y nota; en qué contratos está (Cambiar, Quitar y
+     «Agregar a un contrato» con rol, empresa, desde y hasta; el rol se escoge de la lista o se escribe uno nuevo);
+     correos y números (Agregar, Quitar); y «Es la misma persona que…» (Juntar).
+1025. *Versión 0.4.5, personas y contratos.* **«¿Quién es?»**: un botón en el correo abierto (bajo el remitente; si ya está, muestra sus contratos y rol) y en
+     el encabezado de un chat individual (no en grupos). Si ya tiene ficha abre la ficha; si no, un paso corto: alguien
+     nuevo o alguien que ya está, empresa (sugerida por el dominio) y una o más filas contrato + rol.
+1026. *Versión 0.4.5, personas y contratos.* **La ficha del contrato** tiene «Personas del contrato» (quién, rol, empresa; «Agregar persona») y «Chats del
+     contrato» (los de trabajo con este contrato), por un gancho (`window.personasDelContrato`) para tocar
+     `contratos.js` lo mínimo.
+1027. *Versión 0.4.5, personas y contratos.* Textos que decían «WhatsApp › Personas» (Correo y Hoy) ahora dicen «Contratos › Directorio».
+1028. *Versión 0.4.5, personas y contratos.* **La herramienta `contratos` del Claude principal trae `personas`** en cada contrato: nombre (como dato no
+     confiable: puede venir de la firma de un correo), empresa, rol, desde y hasta; de sus correos solo los que aparecen
+     como remitente en `claude_correos` y de sus chats solo los ids de `claude_chats` (lo de trabajo, por las vistas de
+     siempre). Nada personal. Los demás Claude (etiquetas, Vigilante, agentes, listas) ven los contratos como antes.
+     Se extendió `contratos` en vez de crear una herramienta para leer.
+1029. *Versión 0.4.5, personas y contratos.* **Herramienta nueva `cambiar_persona`** (solo el principal, en `SUYAS` y `ANOTACIONES`): pone a alguien en un
+     contrato con rol y empresa, le cambia el rol o lo saca (`quitar`). La persona se busca por su **nombre exacto**
+     (sin tildes ni mayúsculas; con dos iguales no adivina) o por un correo o número suyo; sin ficha, ese correo o
+     número tiene que ser de lo que Claude lee. Acción «persona»: con poder total se hace en seguida, con «Hecho por
+     Claude» y «Deshacer» (vuelve a la foto de antes: empresa y contratos de esa persona; si el usuario cambió algo
+     después, no se pisa y se le dice «Contratos › Directorio»). A Claude no se le devuelven nombres.
+1030. *Versión 0.4.5, personas y contratos.* La lista del principal queda en 31 herramientas, por debajo de las 23.000 letras
+     (`cada_herramienta_lleva_sus_marcas_y_la_lista_no_crece`).
+1031. *Versión 0.4.5, edición -a y tema.* **La edición se escoge al armar el programa, con la feature de cargo `edicion-a` de `apps/escritorio`.** Nada en
+     `config.toml` ni en la pantalla la cambia: el cliente no puede mostrar lo oculto. La consola (`builddesk-consola.exe`)
+     no la necesita (no muestra nada de lo oculto) y es la misma en las dos ediciones.
+1032. *Versión 0.4.5, edición -a y tema.* **La marca llega a la pantalla con un «plugin» de Tauri que corre antes que todo en cada página**
+     (`src/edicion.rs`, `js_init_script`), que deja `window.__BUILDDESK_EDICION__ = "a"`; `ui/tema.js`, en el `<head>`
+     de `index.html` y `clave.html`, la pasa a `<html data-edicion="a">` antes de pintar. Es lo más sencillo: no hace
+     falta un comando (que en `clave.html` estaría bloqueado sin la clave) ni crear la ventana a mano. Las herramientas de
+     desarrollo del navegador no vienen en la copia instalada, así que la marca no se puede quitar.
+1033. *Versión 0.4.5, edición -a y tema.* **Una sola regla oculta lo que está en construcción en la -a** (`vistaVisible` en `ui/marco.js`): no existe ninguna
+     vista de una sección `construccion` ni ninguna que pinte `verEnConstruccion`, también las que se agreguen después.
+     No sale en el menú (el grupo `#nav-pronto` lleva `data-solo-completa`), ni en las pestañas, ni en las píldoras de
+     Hoy, ni en la paleta (Ctrl K); `ir()` a una de ellas lleva a Hoy. Lo suelto que dice «en construcción» (la tarjeta de
+     Sistema › Usuarios y permisos) lleva `data-solo-completa`. Porque una lista a mano se queda vieja con la primera
+     pestaña nueva; `tests/pantalla.rs` cuida la regla y que nada pinte «en construcción» por su lado. «Crear» y los
+     atajos Ctrl+número ya solo tienen lo que funciona: no cambian.
+1034. *Versión 0.4.5, edición -a y tema.* **La versión de la -a se llama «0.4.5-a»** (`BuildDesk.exe --version`, `--probar-arranque`, Sistema, la tarjeta «qué
+     cambió» y el registro). Para comparar versiones el «-a» no cuenta (`actualizar::numero`); las notas salen de la misma
+     fila del 00-LEEME que la completa.
+1035. *Versión 0.4.5, edición -a y tema.* **Las dos ediciones van en UNA sola versión de GitHub (la misma etiqueta vX.Y.Z), con seis archivos**: la completa
+     con `latest.json`, `builddesk-X.Y.Z-windows.zip` y `BuildDesk-instalar.exe` (igual que siempre), y la -a con
+     `latest-a.json`, `builddesk-X.Y.Z-a-windows.zip` y `BuildDesk-instalar-a.exe`. Nunca una versión aparte «vX.Y.Z-a»:
+     pasaría a ser la «última» de GitHub y las copias completas (las 0.4.4 instaladas) leerían un `latest.json` que no es
+     el suyo.
+1036. *Versión 0.4.5, edición -a y tema.* **La firma de una edición no sirve para la otra**: la -a firma su versión con el «-a» («0.4.5-a») dentro del mismo
+     mensaje de siempre; el mensaje de la completa no cambia, para que las 0.4.4 instaladas sigan aceptando la 0.4.5. La
+     -a solo lee `latest-a.json` y solo acepta una versión con «-a»; la completa solo una sin él (`actualizar::revisar`).
+     Además, al poner una versión, la que se va revisa con `--probar-arranque` que el BuildDesk nuevo sea de su misma
+     edición; si no, vuelven los programas de antes en el mismo cierre (`prueba::probar_con`). Así nunca se cruzan,
+     aunque algo se publicara mal.
+1037. *Versión 0.4.5, edición -a y tema.* **`tools/publicar.py` arma las dos con un solo comando**: compila todo una vez, guarda los programas de la completa,
+     compila de nuevo solo `escritorio` con la feature (la consola y el instalador son los mismos), revisa los rastros del
+     PC en los programas de las dos, revisa que cada `BuildDesk.exe --version` diga su edición, y arma y firma lo de cada
+     una. `--prueba` deja todo en `prueba\` dentro de la carpeta de trabajo, sin pisar lo de la última publicación de
+     verdad. El script escribe siempre en UTF-8 (ya no hace falta `-X utf8`).
+1038. *Versión 0.4.5, edición -a y tema.* **Tema de la pantalla: Claro, Oscuro o Como Windows** (así viene), en las dos ediciones. Botón en la barra de arriba
+     (sol, luna o pantalla; cada toque pasa al siguiente) y la tarjeta «Tema de la pantalla» en Sistema › Cuentas ›
+     General. Se guarda en este PC con `localStorage` (como los anchos de las tablas), no en `config.toml`: es de la
+     pantalla, no de los datos. `ui/tema.js` lo pone en `<html data-tema>` en el `<head>`, antes de pintar (sin parpadeo),
+     también en la pantalla de la clave.
+1039. *Versión 0.4.5, edición -a y tema.* **Una sola paleta oscura**: `app.css` ya no usa `@media (prefers-color-scheme: dark)`; la paleta oscura va una vez
+     en `html[data-tema="oscuro"]`, y `tema.js` decide si toca (Oscuro, o Como Windows con Windows en oscuro, y cambia
+     solo si Windows cambia). Los colores son los mismos de la paleta «Oficina» de la 0.4.4 (contrastes de 4,5 o más).
+1040. *Versión 0.4.5, edición -a y tema.* **La barra de título de la ventana sigue el tema** con `setTheme` de Tauri (permiso `core:window:allow-set-theme`
+     en `capabilities/default.json`); con «Como Windows» vuelve a la de Windows.
+1041. *Versión 0.4.5, lo que decidió el usuario.* **La 0.4.5 sale en dos ediciones el mismo día y en la misma página de GitHub** (2026-12-19, «Arranca»): la completa (la del usuario) y la **0.4.5-a** para un cliente, con todo lo no construido **oculto, nunca borrado**. En la -a quedan visibles Contratos › Registro y Directorio (con ellos se ordenan correos y chats por contrato) y se ocultan Microsoft 365, Outlook y Hotmail hasta que el usuario registre BuildDesk en Microsoft Entra (sin ese registro no conectan). El rol del Directorio solo dice quién es quién: todavía no limita lo que alguien ve (eso es del plan 0.5 en adelante).
+1042. *Versión 0.4.5, lo que decidió el usuario.* **«Traer historial del celular» a la vista** (2026-12-19: «habilita esa opción, pon un botón de importar»): ya existía desde la versión 3 como un ícono sin texto; ahora es el menú «Importar ▾» de WhatsApp, una línea en Conexiones, en la bienvenida y en Sistema › Cuentas › WhatsApp, y Ctrl K lo encuentra. Va en las dos ediciones.
+1043. *Versión 0.4.5, al juntar.* **Base común antes de los agentes** (commit de la rama v045): `edicionA()` en marco.js y la regla `[data-solo-completa]` al final de app.css, para que los tres agentes marcaran lo que solo va en la completa sin esperarse. Las tres ramas se juntaron sin choques; la migración 0049 (Directorio) quedó con su número.

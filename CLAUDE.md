@@ -74,13 +74,14 @@ crates/nucleo     lo común: carpeta.rs (datos\ y datos\temporal; `dentro`, la �
                   es la única cuenta de días hábiles), disco.rs (espacio libre; `tamano`), etiquetas.rs (y sus
                   reglas; `ES_PERSONAL_SQL`, «Personal» igual en toda consulta), busqueda.rs (FTS5), personas.rs
                   (fichas que juntan correos y números), contratos.rs, propuestos.rs (chats propuestos como de
-                  trabajo, sin IA)
+                  trabajo, sin IA), directorio.rs (0.4.5: roles, participaciones persona × contrato × empresa × rol,
+                  dominios de empresa; el rol solo dice quién es quién, no da permisos)
 crates/correo     leer: imap.rs (Gmail, hosting), microsoft.rs (Graph), sincronizar.rs, lectura.rs (MIME), guardar.rs
                   (sin duplicados); ordenar: clasificar.rs (contrato, P1-P4, plazo), pendientes.rs, consultas.rs;
-                  cuentas.rs y alta.rs (agregar una cuenta); envio.rs (SMTP con lettre y Graph sendMail)
+                  cuentas.rs y alta.rs (agregar una cuenta), probar.rs (0.4.5: «Probar» entra sin bajar ni enviar nada); envio.rs (SMTP con lettre y Graph sendMail)
 crates/whatsapp   chats.rs (marcas: `marca_de`, `cuantos_por_marca`), sincronizar.rs (el trait Canal), cuentas.rs y
                   numeros.rs (los números propios), contactos.rs (el nombre de cada chat), ediciones.rs, juntar.rs
-                  (sin repetir lo que llega por caminos distintos); motor.rs (whatsapp-rust) con motor/historial.rs,
+                  (sin repetir lo que llega por caminos distintos); motor.rs (whatsapp-rust) con motor/historial.rs, motor/codigo.rs (vincular con el código de 8 letras),
                   salida.rs (stickers, editar, borrar, reaccionar), nombres.rs y fotos.rs; importar.rs y exportado.rs
                   («Exportar chat»); el celular: celular.rs (trait Celular), cable.rs (ADB con rsadb), cifrado.rs y
                   copia.rs (la copia crypt15)
@@ -104,14 +105,16 @@ apps/escritorio   BuildDesk.exe (Tauri 2): src/main.rs (la ventana; corre el ser
                   clave.rs (y clave/con_windows.rs), actualizar.rs y actualizar/prueba.rs (la versión a prueba y la
                   vuelta atrás), avisos.rs (`mostrar_con`: todo aviso pasa por ahí, con el interruptor) y avisar.rs,
                   otra_cuenta.rs (BuildDesk abierto en la otra cuenta de Windows), voz.rs (baja el modelo de voz a
-                  datos\whisper, a medias como `.parcial`), vincular.rs, elegir.rs, importar.rs; src/datos.rs y src/datos/<tema>.rs lo que pide la pantalla (con
+                  datos\whisper, a medias como `.parcial`), vincular.rs, elegir.rs, importar.rs, edicion.rs (0.4.5: la edición -a, ver «Dos ediciones»); src/datos.rs y src/datos/<tema>.rs lo que pide la pantalla (con
                   sus pruebas, armadas con `Datos::de_prueba`), src/comandos_<tema>.rs sus comandos
   ui/             la pantalla (HTML/CSS/JS sin npm). Antes de todo: clave.html, clave.js, guardia.js. Marco:
                   index.html, marco.js, app.js, sistema.js, botones.js, menu.js, vida.js. Secciones: hoy.js,
                   resumen.js, contratos.js, correo.js, correo_html.js, numeros.js, propuestos.js, listas.js, cola.js,
                   claude.js (panel del chat), orquestador.js, barra.js, preguntas.js, acciones.js, clasificar.js,
                   vigilante.js, cada_chat.js. Archivos: visor.js, documentos.js, pdf.js, stickers.js, ediciones.js,
-                  historial.js, importar.js, cable.js, celular.js. 0.4.4: anchos.js (los anchos ajustables, por
+                  historial.js, importar.js, cable.js, celular.js. 0.4.5: conexiones.js/.css (bienvenida de 3 pasos y Sistema ›
+                  Cuentas › Conexiones), directorio.js (Contratos › Directorio y «¿Quién es?»), tema.js (en el <head> de
+                  index.html y clave.html: tema Claro/Oscuro/Como Windows y la marca de la edición, antes de pintar). 0.4.4: anchos.js (los anchos ajustables, por
                   clase), poder.js («Pensando…» y «Hecho por Claude»), claude_historial.js/.css (lo plegado), voz.js
                   (Voz de Claude y las notas «Por salir»).
                   Partes de Sistema: avisos.js, espacio.js, respaldos.js, copia.js, borrar.js, sesion.js, usuarios.js,
@@ -129,8 +132,8 @@ apps/instalar     BuildDesk-instalar.exe: instala por usuario, sin administrador
 El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de ejemplo). `ui/marco.js` va antes de
 `app.js` y solo declara; `app.js` llama a `construirMarco()`. Lo que hay que saber para tocar la pantalla:
 
-- **Secciones y pestañas** (`SECCIONES` en marco.js): Hoy (Pendientes, Gerencia), Correo, WhatsApp (Chats, Listas,
-  Personas), Contratos, Claude (Conversaciones, Propuestas de Claude), siete «En construcción» y Sistema. Cada
+- **Secciones y pestañas** (`SECCIONES` en marco.js): Hoy (Pendientes, Gerencia), Correo, WhatsApp (Chats, Listas),
+  Contratos (Registro, Directorio; «Personas» vive en Directorio desde la 0.4.5, con alias), Claude (Conversaciones, Propuestas de Claude), siete «En construcción» y Sistema. Cada
   pestaña es una vista de `vistas` y `estado.vista` es la pestaña (`"listas"`, `"preguntas"`…), así que
   `ir("listas")` abre WhatsApp › Listas. Una pestaña nueva: `agregarPestana(seccion, vista, nombre, fn)`. Nombres de
   antes o cortos van en `ALIAS_VISTA`. `tests/pantalla.rs` falla si un `ir("…")` o un `data-ir` lleva a una vista que
@@ -188,6 +191,24 @@ El aspecto es el del prototipo del usuario (solo el diseño: nunca sus datos de 
   `local\prueba-v042-margenes\` (fuera de git; `detectar.js` se inyecta por CDP y `recorrer.py` recorre 17 tamaños y
   escalas con 72 escenarios, y `clave.py` la pantalla de la clave: deben dar `{}`). La prueba
   `nada_se_sale_de_la_pantalla` cuida las reglas de fondo.
+
+- **Tema** (0.4.5, `ui/tema.js`): Claro, Oscuro o Como Windows, guardado en `localStorage` y puesto en
+  `<html data-tema>` antes de pintar. La paleta oscura está una sola vez, en `html[data-tema="oscuro"]`; ningún CSS usa
+  `prefers-color-scheme`.
+
+## Dos ediciones (0.4.5)
+
+- **Completa** (la del usuario) y **-a** (para clientes): el mismo código; la -a se arma con la feature de cargo
+  `edicion-a` de `apps/escritorio` (`src/edicion.rs` pone `<html data-edicion="a">` antes de pintar). Nada de la
+  configuración ni de la pantalla la cambia. `BuildDesk.exe --version` dice «X.Y.Z-a».
+- **En la -a lo no construido se oculta, nunca se borra**: una sola regla, `vistaVisible(v)` (marco.js): no existe
+  ninguna vista de una sección `construccion` ni ninguna que pinte `verEnConstruccion` (en `ir()`, pestañas, Ctrl K y
+  píldoras). Lo que solo va en la completa lleva `data-solo-completa` o pregunta `edicionA()` (hoy: Microsoft 365,
+  Outlook y Hotmail, hasta el registro en Entra). `tests/pantalla.rs::la_edicion_a_no_muestra_nada_en_construccion`.
+- **Actualizaciones que nunca se cruzan**: una sola release por versión con los archivos de las dos (`latest.json`,
+  zip e instalador de siempre; `latest-a.json`, `builddesk-X.Y.Z-a-windows.zip`, `BuildDesk-instalar-a.exe`). La -a
+  solo lee `latest-a.json` y firma su versión con el «-a» dentro; la completa no cambió su formato. **Nunca una
+  release aparte «vX.Y.Z-a»** (sería la «latest» y rompería la completa). `tools/publicar.py` arma y sube las dos.
 
 ## La app
 
@@ -378,7 +399,7 @@ contesta «En cola» (`ui/preguntas.js`, solo en memoria).
 Para el usuario el orquestador se llama solo **«Claude»** (0.4.4; `tests/nombre.rs` falla si vuelve «orquestador»
 a lo que se ve). Solo con `TABLERO_ORQUESTADOR` (`claude/acciones.rs`): etiquetas, marcas y nivel de correos,
 marcas de chats, avisos, archivos, «Claude puede leer este chat», el Vigilante y las carpetas de una etiqueta,
-ajustes, `mostrar` y borrar. Cada herramienta revisa y deja la acción (`acciones::dejar_como`, `claude_acciones`).
+ajustes, `mostrar`, borrar y (0.4.5) poner a una persona en un contrato con su rol y empresa (`cambiar_persona`). Cada herramienta revisa y deja la acción (`acciones::dejar_como`, `claude_acciones`).
 **Poder total** (0.4.4, «todo menos borrar para siempre»): desde la conversación principal en BuildDesk
 (`TABLERO_DIRECTO=1`, solo en el turno de la app) la acción es `directa` y la app la hace en seguida mientras Claude
 contesta (`datos::acciones::hacer_directas`), con «Hecho por Claude» y «Deshacer»; si la app no la toma en 8 s queda
