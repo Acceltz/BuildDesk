@@ -806,7 +806,7 @@ async function abrirChat(c) {
       </div>
       <div class="row wrap" style="margin-top:6px" id="w-etiquetas"></div>
     </div>
-    ${estado.whatsapp.motor ? `<div class="row" style="justify-content:center;padding:8px"><button class="btn sm" id="w-viejos" title="Le pide a su propio celular los 50 mensajes anteriores; nada va a sus contactos">Traer mensajes más viejos</button></div>` : ""}
+    ${estado.whatsapp.motor ? `<div class="row wrap" style="justify-content:center;padding:8px"><button class="btn sm" id="w-viejos" title="Le pide a su propio celular los 50 mensajes anteriores; nada va a sus contactos">Traer mensajes más viejos</button></div>` : ""}
     <div class="conv" id="w-conv">${vacio("whatsapp", "Cargando mensajes…")}</div>
     ${!estado.whatsapp.motor ? "" : estado.whatsapp.envio
       ? `<div class="escribir">${escogerDesde(c)}<textarea id="w-texto" rows="2" placeholder="Escriba un mensaje (Ctrl+Enter envía)"></textarea><button class="btn primary" id="w-enviar">${ico("enviar")}Enviar</button></div>`
