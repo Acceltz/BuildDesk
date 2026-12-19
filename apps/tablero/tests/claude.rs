@@ -2920,7 +2920,7 @@ async fn enviar_como_audio_lo_deja_a_la_app_y_nunca_a_alguien_nuevo() {
     assert!(!error && texto.contains("NO se envió"), "{texto}");
     assert_eq!(tarjetas(&ctx, "audio").await, 1);
     assert!(en_cola(&ctx).await.is_empty());
-    for (a, canal) in [("573009998877", "whatsapp"), ("a@b.example", "correo")] {
+    for (a, canal) in [("573000000077", "whatsapp"), ("a@b.example", "correo")] {
         let (error, texto) = usar(
             &ctx,
             "enviar",
