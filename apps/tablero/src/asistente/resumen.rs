@@ -842,8 +842,9 @@ pub struct Fuente {
     /// Asunto o nombre del chat (lo escribió otra persona: la pantalla lo escapa).
     pub titulo: Option<String>,
     pub existe: bool,
-    /// Versión 3.6: `pendiente`, `terminado` o `archivado` (migración 0031; desde la 0.4.1 el «Hecho» de Correo no
-    /// cuenta aquí, n.º 705; un chat vuelve a pendiente cuando otra persona escribe algo que pide respuesta).
+    /// Versión 3.6: `pendiente`, `terminado`, `archivado` o `descartado` (migraciones 0031 y 0045, el «Descartar» de
+    /// Hoy; desde la 0.4.1 el «Hecho» de Correo no cuenta aquí, n.º 705; un chat vuelve a pendiente cuando otra
+    /// persona escribe algo que pide respuesta).
     pub estado: String,
     /// De cuándo viene: la fecha del correo; en un chat, el primer mensaje que espera respuesta (o, si no espera, el
     /// último de otra persona hasta la hora del resumen). UTC.

@@ -17,6 +17,7 @@ const HOY_PILDORAS = [["hoy", "Pendientes"], ["avisos-obra", "Avisos a obra"], [
   // se registran cuando app.js ya declaró `vistas` (este archivo va antes; agregarPestana no las repite).
   s.pestanas.push(["avisos-obra", "Avisos a obra"], ["gerencia", "Gerencia"]);
   document.addEventListener("DOMContentLoaded", () => {
+    I.descartar = '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>'; // 0.4.4 hoy: el icono de «Descartar» (app.js)
     agregarPestana("hoy", "avisos-obra", "Avisos a obra", verEnConstruccion); // marco.js
     agregarPestana("hoy", "gerencia", "Gerencia", verEnConstruccion);
   });
@@ -101,7 +102,8 @@ function filasHoy(h, propuestas, deClaude) {
       contrato: x.contrato || "",
       resp: x.a_cargo || "",
       abrir: () => abrirCorreoAparte(x, verHoy),
-      acciones: [["Hecho", () => hechoRapido(x), "en su correo no cambia nada", "hecho"]],
+      fuente: ["correo", x.id],
+      acciones: [["Hecho", () => hechoRapido(x), "en su correo no cambia nada", "hecho"], DESCARTAR_HOY],
     });
   }
   for (const c of h.chats) {
@@ -119,7 +121,8 @@ function filasHoy(h, propuestas, deClaude) {
       sub: `${c.es_grupo && c.quien ? `${c.quien}: ` : ""}${que}`,
       contrato: c.contrato || "",
       abrir: () => irAlChat(c.id),
-      acciones: [["Ya está", () => yaEsta(c), "lo atendí; deja de salir aquí hasta que le escriban algo nuevo", "hecho"]],
+      fuente: ["wa_chat", c.id],
+      acciones: [["Ya está", () => yaEsta(c), "lo atendí; deja de salir aquí hasta que le escriban algo nuevo", "hecho"], DESCARTAR_HOY],
     });
   }
   // Un borrador de respuesta es una fila (se copia desde aquí); las demás propuestas (contrato, prioridad,
@@ -170,6 +173,7 @@ function filasHoy(h, propuestas, deClaude) {
               ir("claude");
             }
           : () => irAlChat(p.id);
+    const fuente = p.tipo === "correo" ? ["correo", p.id] : p.tipo === "chat" ? ["wa_chat", p.id] : null;
     filas.push({
       clave: `k:${p.tipo}:${p.id}`,
       tipo: "claude",
@@ -178,7 +182,8 @@ function filasHoy(h, propuestas, deClaude) {
       que: p.titulo || p.texto,
       sub: p.titulo ? p.texto : "",
       abrir: () => Promise.resolve(abrir()).catch(fallo),
-      acciones: [],
+      fuente,
+      acciones: fuente ? [DESCARTAR_HOY] : [],
     });
   }
   // Primero lo urgente (vencido, de hoy o P1), luego lo que tiene plazo (el más cercano antes) y luego lo más nuevo.
@@ -242,6 +247,7 @@ async function verHoy({ suave } = {}) {
       .join("")}</div>
     <div class="dt-bar"><input id="h-q" placeholder="Buscar en la tabla" value="${esc(f.q)}" aria-label="Buscar en la tabla"><span id="h-chips" class="row wrap" style="gap:6px"></span><span class="grow"></span>${filtroNumero("h-numero", f.numero)}</div>
     <div id="h-tabla"></div>
+    ${descartadosHoy(h.descartados || [])}
     <div id="h-resumen" class="mt"></div>
     <div class="grid g2 hoy-abajo">
       <div class="card sinpad">
@@ -293,6 +299,7 @@ async function verHoy({ suave } = {}) {
     q.focus();
     q.setSelectionRange(enfocado, enfocado);
   }
+  engancharDescartados(v, h.descartados || []);
   engancharArreglos(v); // numeros.js
   window.pintarResumen?.(); // resumen.js (paso 4.7b)
   v.querySelectorAll("[data-cargo]").forEach((el) =>
@@ -350,7 +357,7 @@ function pintarTablaHoy(tabla) {
     const r = filas[tr.dataset.n];
     tr.addEventListener("click", (ev) => {
       const acc = ev.target.closest("[data-acc]");
-      if (acc) return r.acciones[acc.dataset.acc][1]();
+      if (acc) return r.acciones[acc.dataset.acc][1](r);
       r.abrir();
     });
     tr.addEventListener("keydown", (ev) => ev.key === "Enter" && ev.target === tr && r.abrir());
@@ -377,4 +384,81 @@ async function hechoRapido(x) {
   } catch (e) {
     fallo(e);
   }
+}
+
+// ------------------------------------------------------------------ 0.4.4 hoy: «Descartar»
+
+// Pedido del usuario: «añade una opcion de descartar en la pestaña de hoy para los pendientes». Junto al ✓: saca la
+// fila de Hoy sin contarla como hecha (en Correo y en WhatsApp sigue igual), con «Deshacer». Si al chat le escriben
+// algo nuevo que pide respuesta, vuelve solo; lo descartado se ve debajo de la tabla y se devuelve con un toque.
+const DESCARTAR_HOY = ["Descartar", (r) => descartarHoy(r), "la saca de Hoy sin contarla como hecha; en Correo y WhatsApp sigue igual", "descartar"];
+
+async function descartarHoy(r) {
+  const [objeto_tipo, objeto_id] = r.fuente;
+  try {
+    await pedir("hoy_descartar", { objeto_tipo, objeto_id });
+    avisoConDeshacer(
+      objeto_tipo === "correo" ? "Descartado: salió de Hoy. En Correo sigue igual." : "Descartado: salió de Hoy. Si le escriben algo nuevo, vuelve solo.",
+      async () => {
+        await pedir("hoy_deshacer_descarte", { objeto_tipo, objeto_id });
+        aviso("Volvió a Hoy.");
+        await verHoy();
+      }
+    );
+    await verHoy();
+  } catch (e) {
+    fallo(e);
+  }
+}
+
+// Lo descartado (de los últimos 30 días), plegado debajo de la tabla.
+function descartadosHoy(lista) {
+  if (!lista.length) return "";
+  const titulo = (x) => (x.objeto_tipo === "wa_chat" ? String(x.titulo || "").split("@")[0] : x.titulo) || "(sin asunto)";
+  return `<details class="mt h-descartados" id="h-descartados" ${estado.hoy.verDescartados ? "open" : ""}>
+    <summary class="small">Descartados (${lista.length}) <span class="faint">· salieron de Hoy sin contar como hechos</span></summary>
+    <div class="card sinpad mt">${lista
+      .map((x, n) => `<div class="plazo"><span class="grow"><b>${esc(titulo(x))}</b> <span class="faint small">· ${x.objeto_tipo === "correo" ? "Correo" : "WhatsApp"}${x.quien ? ` · ${esc(x.quien)}` : ""} · descartado ${esc(hace(x.fecha))}</span></span><button class="btn sm" data-devolver="${n}" title="Vuelve a salir en la tabla de Hoy">Devolver a Hoy</button></div>`)
+      .join("")}</div>
+  </details>`;
+}
+
+function engancharDescartados(v, lista) {
+  $("h-descartados")?.addEventListener("toggle", (e) => (estado.hoy.verDescartados = e.target.open));
+  v.querySelectorAll("[data-devolver]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const x = lista[b.dataset.devolver];
+      try {
+        await pedir("hoy_deshacer_descarte", { objeto_tipo: x.objeto_tipo, objeto_id: x.objeto_id });
+        aviso("Volvió a Hoy.");
+        await verHoy();
+      } catch (e) {
+        fallo(e);
+      }
+    })
+  );
+}
+
+// Un aviso abajo con «Deshacer» (Descartar en Hoy, el nivel de un remitente en Correo). Es el mismo aviso de app.js;
+// el texto va con textContent (puede traer una dirección de otra persona).
+function avisoConDeshacer(texto, deshacer) {
+  const t = $("aviso");
+  const s = document.createElement("span");
+  s.textContent = texto;
+  const b = document.createElement("button");
+  b.className = "btn sm";
+  b.textContent = "Deshacer";
+  b.addEventListener("click", async () => {
+    t.classList.remove("on");
+    try {
+      await deshacer();
+    } catch (e) {
+      fallo(e);
+    }
+  });
+  t.replaceChildren(s, b);
+  t.classList.remove("mal");
+  t.classList.add("on", "con-boton");
+  clearTimeout(aviso.reloj);
+  aviso.reloj = setTimeout(() => t.classList.remove("on", "con-boton"), 9000);
 }

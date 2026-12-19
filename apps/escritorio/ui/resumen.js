@@ -62,7 +62,7 @@ async function pintarResumen() {
   // Versión 3.6 (n.º 419): de cuándo viene, y Terminado/Archivar (o Deshacer) en cada punto; también con el clic
   // derecho (menu.js). Los que tienen todas sus fuentes cerradas van plegados al final.
   const todos = s?.puntos || [];
-  const nombreEstado = { terminado: "Terminado", archivado: "Archivado" };
+  const nombreEstado = { terminado: "Terminado", archivado: "Archivado", descartado: "Descartado en Hoy" }; // 0.4.4 hoy
   const filaPunto = (p) => {
     const viene = vieneDe(p.desde);
     const n = todos.indexOf(p);

@@ -315,8 +315,12 @@ pub async fn marcar(
         "wa_chat" => "SELECT EXISTS (SELECT 1 FROM wa_chats WHERE organizacion_id = ? AND id = ?)",
         _ => bail!("solo se marcan correos y chats"),
     };
-    if !matches!(estado, None | Some("terminado" | "archivado")) {
-        bail!("el estado es terminado, archivado o pendiente");
+    // 0.4.4 hoy: «descartado» (migración 0045) es el «Descartar» de Hoy: sale de Hoy sin contar como hecho.
+    if !matches!(
+        estado,
+        None | Some("terminado" | "archivado" | "descartado")
+    ) {
+        bail!("el estado es terminado, archivado, descartado o pendiente");
     }
     let hay: bool = sqlx::query_scalar(existe)
         .bind(org)

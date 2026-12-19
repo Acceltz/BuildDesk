@@ -94,3 +94,7 @@ button.c-grupo:hover{background:var(--hover);color:var(--text)} button.c-grupo.o
 #w-grilla .chat{padding:10px 14px 10px 12px}
 #w-grilla .chat .n{font-weight:600}
 #w-grilla .chat.sel .n{color:var(--text)}
+
+/* 0.4.4 hoy: en Sistema › Registro, «BuildDesk» (y «WhatsApp») en una sola línea (pedido del usuario: «aparece
+   buildesk pero la k en una fila debajo»). */
+.au-tabla .au-quien{white-space:nowrap}

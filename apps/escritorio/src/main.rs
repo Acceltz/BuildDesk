@@ -600,6 +600,12 @@ fn main() {
             comandos_hoy::hoy_tabla,
             comandos_hoy::registro_contratos,
             comandos_hoy::poner_empresa,
+            // 0.4.4 hoy: Descartar en Hoy y el nivel de un remitente
+            comandos_hoy::hoy_descartar,
+            comandos_hoy::hoy_deshacer_descarte,
+            comandos_hoy::nivel_remitente,
+            comandos_hoy::deshacer_nivel,
+            comandos_hoy::remitentes_con_nivel,
             comandos_acciones::acciones_pendientes,
             comandos_acciones::acciones_hechas,
             comandos_acciones::accion_responder,

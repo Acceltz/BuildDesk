@@ -410,7 +410,7 @@ mod pruebas {
         );
         let ultima = MIGRACIONES.iter().map(|m| m.version).max().unwrap();
         assert_eq!(
-            ultima, 44,
+            ultima, 45,
             "0022 conector, 0023 historial, 0024 stickers, 0025 Claude, 0026 listas, 0027 rapidez de la pantalla, \
              0028 nombres, fotos y «Claude puede leer este chat», 0029 Claude por chat y borradores, 0030 subetiquetas, \
              0031 terminado y archivado, 0032 el orquestador y sus agentes, 0033 archivos, avisos y correo con formato, \
@@ -419,7 +419,8 @@ mod pruebas {
              0040 las acciones que el orquestador le pide al usuario, 0041 la clave para abrir, \
              0042 «reabrir sin pedir la clave» atado al BuildDesk que se reabre, \
              0043 qué Claude está conectado y el uso de tokens, \
-             0044 la limpieza (Personal en las vistas, «Bajar» pedido a mano, columnas sin uso)"
+             0044 la limpieza (Personal en las vistas, «Bajar» pedido a mano, columnas sin uso), \
+             0045 «Descartar» en Hoy"
         );
         // 0033: el chat viejo queda «Como lo general» y sin silenciar; solo «siempre» o «nunca».
         let (archivos, silenciado): (Option<String>, bool) =
@@ -1866,5 +1867,75 @@ mod pruebas {
             .await
             .unwrap();
         assert_eq!(nombre, "Otro nombre");
+    }
+
+    /// 0045 (0.4.4 hoy, «Descartar» en Hoy): la tabla de marcas acepta `descartado` y conserva lo que tenía; los otros
+    /// estados y tipos siguen sin valer.
+    #[tokio::test]
+    async fn la_0045_descartar_en_hoy() {
+        let tmp = ::pruebas::carpeta();
+        let pool = SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(tmp.path().join("tablero.db"))
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRACIONES.run_to(44, &pool).await.unwrap();
+        for sql in [
+            "INSERT INTO organizaciones VALUES ('o', 'x', '2026-01-01')",
+            "INSERT INTO claude_resumen_estados VALUES ('o', 'wa_chat', 'w', 'terminado', '2026-12-16T10:00:00Z')",
+            "INSERT INTO claude_resumen_estados VALUES ('o', 'correo', 'c', 'archivado', '2026-12-17T10:00:00Z')",
+        ] {
+            sqlx::query(sql).execute(&pool).await.unwrap();
+        }
+        assert!(
+            sqlx::query(
+                "INSERT INTO claude_resumen_estados VALUES ('o', 'correo', 'd', 'descartado', 'x')"
+            )
+            .execute(&pool)
+            .await
+            .is_err(),
+            "antes de la 0045 no existe"
+        );
+        MIGRACIONES.run(&pool).await.unwrap();
+        let antes: Vec<(String, String, String, String)> = sqlx::query_as(
+            "SELECT objeto_tipo, objeto_id, estado, fecha FROM claude_resumen_estados ORDER BY objeto_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            antes,
+            [
+                (
+                    "correo".into(),
+                    "c".into(),
+                    "archivado".into(),
+                    "2026-12-17T10:00:00Z".into()
+                ),
+                (
+                    "wa_chat".into(),
+                    "w".into(),
+                    "terminado".into(),
+                    "2026-12-16T10:00:00Z".into()
+                ),
+            ]
+        );
+        sqlx::query(
+            "INSERT INTO claude_resumen_estados VALUES ('o', 'correo', 'd', 'descartado', 'x')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        for malo in [
+            "INSERT INTO claude_resumen_estados VALUES ('o', 'wa_chat', 'x', 'pendiente', 'x')",
+            "INSERT INTO claude_resumen_estados VALUES ('o', 'persona', 'x', 'descartado', 'x')",
+            "INSERT INTO claude_resumen_estados VALUES ('o', 'correo', 'c', 'descartado', 'x')",
+            "INSERT INTO claude_resumen_estados VALUES ('no-existe', 'correo', 'y', 'descartado', 'x')",
+        ] {
+            assert!(sqlx::query(malo).execute(&pool).await.is_err(), "{malo}");
+        }
     }
 }

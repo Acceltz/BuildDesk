@@ -47,3 +47,9 @@
 .ficha-cab h1 { font-size: 19px; margin: 6px 0 6px; letter-spacing: -.3px }
 .ficha-cab .kline { gap: 16px }
 .ficha-cab .kline b { font-size: 14px }
+
+/* 0.4.4 hoy: lo descartado, plegado debajo de la tabla, y el aviso con «Deshacer» (hoy.js). */
+.h-descartados summary { cursor: pointer }
+.h-descartados .plazo { align-items: center; gap: 8px }
+.toast.on.con-boton { pointer-events: auto; align-items: center }
+.toast .btn { background: transparent; color: inherit; border-color: currentColor; flex: none }

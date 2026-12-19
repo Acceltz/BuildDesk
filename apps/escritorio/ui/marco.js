@@ -116,9 +116,9 @@ function construirMarco() {
     const m = $("crear");
     const abrir = !m.classList.contains("abierto");
     m.classList.toggle("abierto", abrir);
+    e.currentTarget.setAttribute("aria-expanded", abrir); // 0.4.4 hoy: se cierra con la regla común (abajo)
     if (abrir) pintarCrear();
   });
-  document.addEventListener("click", (e) => !e.target.closest("#crear") && $("crear").classList.remove("abierto"));
   armarPaleta();
 }
 
@@ -507,3 +507,36 @@ document.addEventListener("mouseover", (e) => {
     }
   }
 });
+
+// ------------------------------------------------------------------ 0.4.4 hoy: los menús desplegables
+
+// Pedido del usuario: «Cuando de click fuera de la ventana de filtros me cierre ese menu de filtros». Una sola regla
+// para todos los menús desplegables de la pantalla: el botón que abre uno lleva `data-desplegable`, `aria-controls`
+// (el id de lo que abre) y `aria-expanded="true"` mientras está abierto; un clic fuera del botón y de lo que abre, o
+// Esc, lo vuelve a tocar, y se cierra como siempre. Si lo que abre ya no se ve (se cerró por otro lado), solo se pone
+// al día `aria-expanded`. El menú del clic derecho (menu.js) ya se cierra así por su cuenta.
+function cerrarDesplegables(tocado) {
+  let cerro = false;
+  for (const b of document.querySelectorAll('[data-desplegable][aria-expanded="true"]')) {
+    const caja = document.getElementById(b.getAttribute("aria-controls"));
+    if (!caja || !caja.getClientRects().length) {
+      b.setAttribute("aria-expanded", "false");
+      continue;
+    }
+    if (tocado && (b.contains(tocado) || caja.contains(tocado))) continue;
+    b.click();
+    cerro = true;
+  }
+  return cerro;
+}
+document.addEventListener("pointerdown", (e) => cerrarDesplegables(e.target), true);
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key === "Escape" && cerrarDesplegables(null)) {
+      e.preventDefault();
+      e.stopImmediatePropagation(); // Esc cierra el menú, no también el panel de atrás
+    }
+  },
+  true
+);

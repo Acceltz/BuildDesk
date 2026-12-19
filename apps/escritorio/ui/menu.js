@@ -289,6 +289,7 @@ function itemsCorreo(x) {
     recibido && { t: esHecho(x) ? "Quitar «Hecho»" : "Hecho", f: hecho },
     // 0.4.1 (n.º 701, en vez de lo de «Etiquetar» de la n.º 420): «Hecho» sale una sola vez, arriba; ya no se repite dentro de «Etiquetar».
     { t: "Etiquetar", sub: () => itemsEtiquetas("correo", x.id, x.etiquetas, recargarCorreo) },
+    recibido && x.remitente && { t: "Nivel de este remitente", sub: () => itemsNivelRemitente(x) }, // 0.4.4 hoy (correo.js)
     x.remitente && { t: "Copiar el remitente", f: () => (copiarTexto(x.remitente), aviso("Copiado.")) },
     "-",
     { t: "Borrar correo…", peligro: true, f: () => pedirBorrarDesdeMenu("correo", x.id) },

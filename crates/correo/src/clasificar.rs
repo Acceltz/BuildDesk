@@ -298,32 +298,36 @@ pub fn clasificar(leido: &Leido, carpeta: CarpetaCorreo, ctx: &Contexto<'_>) -> 
             .iter()
             .any(|d| d.eq_ignore_ascii_case(ctx.cuenta_direccion));
 
-    let (prioridad, razon): (&'static str, String) = if let Some(p) = mas_urgente(&del_remitente) {
-        (p, "regla del remitente".into())
-    } else if let Some(p) = mas_urgente(&del_dominio) {
-        (p, "regla del dominio".into())
-    } else if let Some(p) = mas_urgente(&de_palabra) {
-        (p, "regla de palabra".into())
-    } else if leido.boletin {
-        ("P4", "boletín o lista de correo".into())
-    } else if let Some(p) = p1 {
-        ("P1", format!("dice «{p}»"))
-    } else if let Some(pl) = plazo
-        .as_ref()
-        .filter(|pl| pl.dias <= 3 || pl.fundamento.starts_with("Ley"))
-    {
-        ("P1", pl.descripcion.to_lowercase())
-    } else if leido.automatico {
-        ("P3", "notificación automática".into())
-    } else if let Some(p) = p2 {
-        ("P2", format!("dice «{p}»"))
-    } else if let Some(pl) = &plazo {
-        ("P2", pl.descripcion.to_lowercase())
-    } else if solo_en_copia {
-        ("P3", "llegó en copia".into())
-    } else {
-        ("P3", "ninguna regla aplica".into())
-    };
+    // 0.4.4 hoy: el «Nivel de este remitente» que escoge el usuario en Correo es la regla del remitente sin contrato;
+    // manda sobre otra del mismo remitente que además lleva un contrato (si no, una P1 vieja taparía su P3).
+    let nivel_fijo = mas_urgente(&|r: &&Regla| del_remitente(r) && r.contrato_id.is_none());
+    let (prioridad, razon): (&'static str, String) =
+        if let Some(p) = nivel_fijo.or_else(|| mas_urgente(&del_remitente)) {
+            (p, "regla del remitente".into())
+        } else if let Some(p) = mas_urgente(&del_dominio) {
+            (p, "regla del dominio".into())
+        } else if let Some(p) = mas_urgente(&de_palabra) {
+            (p, "regla de palabra".into())
+        } else if leido.boletin {
+            ("P4", "boletín o lista de correo".into())
+        } else if let Some(p) = p1 {
+            ("P1", format!("dice «{p}»"))
+        } else if let Some(pl) = plazo
+            .as_ref()
+            .filter(|pl| pl.dias <= 3 || pl.fundamento.starts_with("Ley"))
+        {
+            ("P1", pl.descripcion.to_lowercase())
+        } else if leido.automatico {
+            ("P3", "notificación automática".into())
+        } else if let Some(p) = p2 {
+            ("P2", format!("dice «{p}»"))
+        } else if let Some(pl) = &plazo {
+            ("P2", pl.descripcion.to_lowercase())
+        } else if solo_en_copia {
+            ("P3", "llegó en copia".into())
+        } else {
+            ("P3", "ninguna regla aplica".into())
+        };
 
     Clasificacion {
         contrato_id,
@@ -608,11 +612,24 @@ mod pruebas {
             "List-Unsubscribe: <mailto:x@tienda.example>\r\n",
         );
         let r = regla("remitente", "info@tienda.example", None, Some("P2"));
-        let c = con(&b, Some("id-c001"), &[r]);
+        let c = con(&b, Some("id-c001"), std::slice::from_ref(&r));
         assert_eq!(
             (c.prioridad, c.prioridad_razon.as_deref()),
             (Some("P2"), Some("regla del remitente"))
         );
+        // 0.4.4 hoy: el nivel fijo del remitente (sin contrato) manda sobre otra regla suya con contrato y P1.
+        let con_contrato = regla(
+            "remitente",
+            "Info@Tienda.example",
+            Some("id-c002"),
+            Some("P1"),
+        );
+        let c = con(&b, None, &[con_contrato.clone(), r]);
+        assert_eq!(
+            (c.prioridad, c.contrato_id.as_deref()),
+            (Some("P2"), Some("id-c002"))
+        );
+        assert_eq!(con(&b, None, &[con_contrato]).prioridad, Some("P1"));
         // Entre reglas de palabra, la más urgente.
         let l = correo(
             "a@x.example",

@@ -624,3 +624,60 @@ fn el_ayudante_de_sistema_tiene_consejos_y_no_gasta() {
     }
     assert!(ui("app.js").contains("document.addEventListener(\"ventana-cambio\", alLlegar);"));
 }
+
+/// 0.4.4 hoy: los anchos se ajustan con un solo archivo (anchos.js) que va por clase, no por vista: los paneles
+/// `.mail`, la barra de Claude, el cajón y toda tabla de la vista y del cajón; el menú de la izquierda nunca. Lo guardado
+/// se lee con cuidado (si se daña, de fábrica) y hay topes. Los menús desplegables se cierran con una sola regla
+/// (marco.js): un clic afuera o Esc; «Crear» y «Filtros» de Correo la usan.
+#[test]
+fn anchos_ajustables_y_menus_que_se_cierran_con_una_sola_regla() {
+    let html = ui("index.html");
+    assert!(html.contains("<script src=\"anchos.js\"></script>"));
+    let js = ui("anchos.js");
+    for parte in [
+        "document.querySelectorAll(\".mail\").forEach(anchoPanel)",
+        "#vista table, #cajon table",
+        "anchoBarra();",
+        "anchoCajon();",
+        "} catch {\n    return { paneles: {}, tablas: {} }; // dañado: de fábrica",
+        "alReiniciar",
+        "minResto",
+    ] {
+        assert!(js.contains(parte), "falta «{parte}» en anchos.js");
+    }
+    assert!(
+        !js.contains("$(\"nav\").append") && !js.contains("anchoAsa($(\"nav\")"),
+        "el menú de la izquierda no se ajusta"
+    );
+    // Nada de arreglos por vista: no pregunta en qué vista está para decidir qué hacer.
+    assert!(!js.contains("estado.vista ==="));
+
+    let marco = ui("marco.js");
+    assert!(marco.contains("function cerrarDesplegables(tocado)"));
+    assert!(marco.contains(
+        "document.addEventListener(\"pointerdown\", (e) => cerrarDesplegables(e.target), true);"
+    ));
+    assert!(html.contains("id=\"crear-boton\" aria-haspopup=\"menu\" aria-controls=\"crear-menu\" aria-expanded=\"false\" data-desplegable"));
+    assert!(ui("correo.js").contains("aria-controls=\"c-filtros\" data-desplegable"));
+
+    // Descartar en Hoy, con Deshacer y lo descartado a la vista; el nivel de un remitente en Correo y en Sistema.
+    let hoy = ui("hoy.js");
+    for parte in [
+        "pedir(\"hoy_descartar\"",
+        "pedir(\"hoy_deshacer_descarte\"",
+        "function avisoConDeshacer",
+        "Devolver a Hoy",
+    ] {
+        assert!(hoy.contains(parte), "falta «{parte}» en hoy.js");
+    }
+    let correo = ui("correo.js");
+    for parte in [
+        "pedir(\"nivel_remitente\"",
+        "pedir(\"deshacer_nivel\"",
+        "function confNivelesRemitente",
+    ] {
+        assert!(correo.contains(parte), "falta «{parte}» en correo.js");
+    }
+    assert!(ui("menu.js").contains("sub: () => itemsNivelRemitente(x)"));
+    assert!(ui("sistema.js").contains("await confNivelesRemitente();"));
+}

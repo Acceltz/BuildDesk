@@ -51,11 +51,13 @@ async function verCorreo() {
   // El contrato de Correo es el de arriba (marco.js): un solo filtro.
   c.contrato = contratoFiltro();
   if (c.contrato && c.vista === "sin_contrato") c.vista = "todo";
-  const [ini, b, equipo] = await Promise.all([
+  const [ini, b, equipo, fijos] = await Promise.all([
     estado.inicio || pedir("inicio"),
     pedir("bandeja", { filtro: { vista: c.vista, niveles: c.niveles, cuenta: c.cuenta, contrato: c.contrato, etiqueta: c.etiqueta, a_cargo: c.a_cargo, hechos: c.hechos, limite: c.limite } }),
     pedir("equipo"),
+    pedir("remitentes_con_nivel").catch(() => []), // 0.4.4 hoy: los remitentes con nivel fijo
   ]);
+  c.fijos = fijos;
   if (estado.vista !== "correo") return; // el usuario ya se fue a otra pestaña
   const lista = b.correos;
   const cuentas = ini.cuentas;
@@ -89,7 +91,7 @@ async function verCorreo() {
         <p class="small faint">Las etiquetas y sus reglas se crean en Sistema › Etiquetas.</p>
       </div>
       <div class="mlist">
-        <div class="split-tabs" id="c-vistas" role="tablist"><button class="c-filtros-btn" id="c-ver-filtros" title="Cuentas, niveles, contrato, etiqueta y a cargo de" aria-expanded="false">${ico("configuracion")}Filtros</button>${vistas.map(([v, n, t]) => `<button class="${c.vista === v ? "on" : ""}" data-vista-correo="${v}" title="${esc(t)}" role="tab" aria-selected="${c.vista === v}">${esc(n)}${v !== "enviados" && b.conteos.vistas[v] ? `<span class="n">${b.conteos.vistas[v]}</span>` : ""}</button>`).join("")}</div>
+        <div class="split-tabs" id="c-vistas" role="tablist"><button class="c-filtros-btn" id="c-ver-filtros" title="Cuentas, niveles, contrato, etiqueta y a cargo de" aria-expanded="false" aria-controls="c-filtros" data-desplegable>${ico("configuracion")}Filtros</button>${vistas.map(([v, n, t]) => `<button class="${c.vista === v ? "on" : ""}" data-vista-correo="${v}" title="${esc(t)}" role="tab" aria-selected="${c.vista === v}">${esc(n)}${v !== "enviados" && b.conteos.vistas[v] ? `<span class="n">${b.conteos.vistas[v]}</span>` : ""}</button>`).join("")}</div>
         <div id="lista">${lista.length ? lista.map(itemCorreo).join("") : !cuentas.length ? vacio("correo", "No hay cuentas de correo", `Las cuentas se agregan en Sistema › Cuentas. <button class="btn sm primary" data-ir-conf="cuentas">Agregar cuenta</button>`) : `<div class="empty">${ico("hecho")}<b>Nada en «${esc(nombreVista)}» con estos filtros</b><span><button class="btn sm" id="c-ver-todo">Ver todo</button></span></div>`}${lista.length >= c.limite ? `<div class="row" style="justify-content:center;padding:10px"><button class="btn sm" id="ver-mas">Ver 300 más</button></div>` : ""}</div>
       </div>
       <div class="reader" id="lector">${vacio("correo", "Escoja un correo de la lista", "Con las flechas ↑ ↓ también se pasa de uno a otro.")}</div>
@@ -206,7 +208,7 @@ async function abrirCorreo(x, op = {}) {
   lector.innerHTML = vacio("correo", "Abriendo…");
   let d;
   try {
-    d = await pedir("correo", { id: x.id });
+    [d, estado.correo.fijos] = await Promise.all([pedir("correo", { id: x.id }), pedir("remitentes_con_nivel").catch(() => estado.correo.fijos || [])]);
   } catch (e) {
     lector.innerHTML = `<div class="error" style="margin:16px">${esc(e)}</div>`;
     return;
@@ -248,6 +250,8 @@ async function abrirCorreo(x, op = {}) {
       <div class="campos">
         <label for="l-contrato">Contrato</label>
         <span class="row wrap"><select id="l-contrato">${opcionesContrato(x.contrato || "", "Sin contrato")}</select>${estado.contratos.length ? "" : `<span class="small faint">Los contratos se crean en «Contratos».</span>`}</span>
+        ${recibido && x.remitente ? `<label for="l-nivel-rem" title="Para este correo y los que lleguen de la misma dirección">Nivel del remitente</label>
+        <span class="row wrap"><select id="l-nivel-rem" title="Si BuildDesk clasificó mal a este remitente, escoja su nivel: cambia sus correos por hacer y los que lleguen">${opcionesNivelRemitente(nivelFijo(x.remitente))}</select></span>` : ""}
         <label for="l-cargo">A cargo de</label>
         <span class="row wrap"><select id="l-cargo"><option value="">Nadie</option>${(estado.equipo || []).map((p) => `<option value="${esc(p.id)}" ${d.a_cargo === p.id ? "selected" : ""}>${esc(p.nombre)}</option>`).join("")}</select>${(estado.equipo || []).length ? "" : `<span class="small faint">Su equipo se arma en WhatsApp › Personas.</span>`}</span>
         <label>Etiquetas</label><span class="row wrap" id="l-etiquetas"></span>
@@ -280,6 +284,7 @@ async function abrirCorreo(x, op = {}) {
     }
   };
   editorEtiquetas(q("l-etiquetas"), "correo", x.id, x.etiquetas, despues, recibido && { puesto: esHecho(x), cambiar: cambiarHecho });
+  q("l-nivel-rem")?.addEventListener("change", (e) => cambiarNivelRemitente(x.remitente, e.target.value, despues));
   q("l-cargo").addEventListener("change", async (e) => {
     try {
       await pedir("asignar_correo", { id: x.id, persona: e.target.value || null });
@@ -311,4 +316,60 @@ async function abrirCorreo(x, op = {}) {
   await cargarImagenes(lector);
   lector.querySelectorAll("[data-relativa],[data-enlace]").forEach((b) => b.addEventListener("click", () => abrir(b.dataset)));
   await window.correoConFormato?.(lector, x); // correo_html.js (versión 3.7)
+}
+
+// ------------------------------------------------------------------ 0.4.4 hoy: el nivel de un remitente
+
+// Pedido del usuario: «permiteme cambiar los remitentes de nivel por si se clasificaron mal». Queda como la regla del
+// remitente de siempre (datos::nivel): cambia sus correos por hacer y los que lleguen; los hechos no. Con «Deshacer».
+const NIVEL_AUTOMATICO = "Como lo decida BuildDesk";
+const nivelFijo = (remitente) => (estado.correo.fijos || []).find((f) => f.remitente === String(remitente || "").trim().toLowerCase())?.nivel || "";
+const opcionesNivelRemitente = (actual) =>
+  `<option value="">${NIVEL_AUTOMATICO}</option>${NIVELES_CORREO.map(([l, n]) => `<option value="${l}" ${actual === l ? "selected" : ""}>${l} · ${esc(n)}</option>`).join("")}`;
+
+async function cambiarNivelRemitente(remitente, nivel, despues = recargarCorreo) {
+  try {
+    const cambio = await pedir("nivel_remitente", { remitente, nivel: nivel || null });
+    const n = cambio.correos.length;
+    const cuantos = n ? ` ${n === 1 ? "Cambió 1 correo por hacer" : `Cambiaron ${n} correos por hacer`}.` : "";
+    avisoConDeshacer( // hoy.js
+      nivel
+        ? `Listo: lo de ${cambio.remitente} queda en ${nivel}, también lo que llegue.${cuantos}`
+        : `Listo: BuildDesk vuelve a decidir el nivel de ${cambio.remitente}.${cuantos}`,
+      async () => {
+        const vueltos = await pedir("deshacer_nivel", { cambio });
+        aviso(vueltos ? "Deshecho: quedó como estaba." : "Deshecho: la regla quedó como estaba.");
+        await despues();
+      }
+    );
+    await despues();
+  } catch (e) {
+    fallo(e);
+  }
+}
+
+// El submenú del clic derecho en la lista (menu.js).
+function itemsNivelRemitente(x) {
+  const actual = nivelFijo(x.remitente);
+  return [
+    ...NIVELES_CORREO.map(([l, n]) => ({ t: `${l} · ${n}`, marca: actual === l ? "✓" : "", f: () => cambiarNivelRemitente(x.remitente, l) })),
+    "-",
+    { t: NIVEL_AUTOMATICO, marca: actual ? "" : "✓", f: () => cambiarNivelRemitente(x.remitente, "") },
+  ];
+}
+
+// Sistema › Etiquetas › Reglas de contrato: los remitentes con nivel fijo, para quitarlos (sistema.js).
+async function confNivelesRemitente() {
+  const fijos = await pedir("remitentes_con_nivel");
+  const caja = document.createElement("div");
+  caja.className = "card mt";
+  caja.id = "niveles-remitente";
+  caja.innerHTML = `<h2>Remitentes con nivel fijo (${fijos.length})</h2>
+    <p class="sub">Los que usted cambió en Correo con «Nivel del remitente». «Quitar» deja que BuildDesk vuelva a decidir: también cambia sus correos por hacer.</p>
+    ${fijos.length ? `<table><thead><tr><th>Remitente</th><th>Nivel</th><th></th></tr></thead><tbody>${fijos.map((f, i) => `<tr><td style="overflow-wrap:anywhere"><b>${esc(f.remitente)}</b></td><td>${nivelCorreo(f.nivel)}</td><td style="text-align:right"><button class="btn sm" data-quitar-nivel="${i}">Quitar</button></td></tr>`).join("")}</tbody></table>` : `<div class="small faint">Ninguno: BuildDesk decide el nivel de todos.</div>`}`;
+  $("niveles-remitente")?.remove();
+  $("conf")?.append(caja);
+  caja.querySelectorAll("[data-quitar-nivel]").forEach((b) =>
+    b.addEventListener("click", () => cambiarNivelRemitente(fijos[b.dataset.quitarNivel].remitente, "", partesSistema.reglas))
+  );
 }

@@ -49,7 +49,11 @@ const partesSistema = {
   claude: () => confClaude(),
   envio: () => confEnvio(),
   etiquetas: () => confEtiquetas(),
-  reglas: () => confReglas(),
+  // 0.4.4 hoy: debajo, los remitentes con nivel fijo (correo.js).
+  reglas: async () => {
+    await confReglas();
+    await confNivelesRemitente();
+  },
   avisos: () => window.confAvisos(),
   audios: () => confAudios(),
   espacio: () => confEspacio(),
@@ -164,8 +168,8 @@ async function verAuditoria() {
     const que = (l) => QUE_AUDITORIA[l.accion] || l.accion.replaceAll("_", " ");
     const vistas = lineas.filter(f).filter((l) => !q || sinAcentos(`${que(l)} ${l.detalle || ""} ${QUIEN_AUDITORIA[l.actor] || l.actor}`).includes(q));
     $("au-tabla").innerHTML = vistas.length
-      ? `<table><thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Detalle</th></tr></thead><tbody>${vistas
-          .map((l) => `<tr><td class="small" style="white-space:nowrap" title="${esc(l.fecha)}">${esc(fechaLarga(l.fecha))}</td><td>${l.actor === "claude" ? `<span class="spark">✳</span> ` : ""}${esc(QUIEN_AUDITORIA[l.actor] || l.actor)}</td><td>${esc(que(l))}</td><td class="small muted">${esc(l.detalle || "")}</td></tr>`)
+      ? `<table><thead><tr><th>Cuándo</th><th class="au-quien">Quién</th><th>Qué</th><th>Detalle</th></tr></thead><tbody>${vistas
+          .map((l) => `<tr><td class="small" style="white-space:nowrap" title="${esc(l.fecha)}">${esc(fechaLarga(l.fecha))}</td><td class="au-quien">${l.actor === "claude" ? `<span class="spark">✳</span> ` : ""}${esc(QUIEN_AUDITORIA[l.actor] || l.actor)}</td><td>${esc(que(l))}</td><td class="small muted">${esc(l.detalle || "")}</td></tr>`)
           .join("")}</tbody></table>`
       : `<div class="empty">${ico("hecho")}<b>Nada aquí</b>${a.q ? `<span>Con «${esc(a.q)}» no hay nada.</span>` : ""}</div>`;
     document.querySelectorAll("[data-au-vista]").forEach((b) => b.classList.toggle("on", b.dataset.auVista === a.vista));

@@ -53,6 +53,7 @@ pub mod historial;
 pub mod hoy;
 pub mod importar;
 pub mod listas;
+pub mod nivel; // 0.4.4 hoy: «Nivel de este remitente»
 pub mod orquestador;
 pub mod propuestos;
 pub mod registro;
@@ -418,10 +419,11 @@ pub async fn hoy(d: &Datos) -> R<Hoy> {
     .await
     .map_err(texto)?;
     // 0.4.1 (n.º 705, corrección del usuario): «Terminado» en el resumen del día saca el correo de Hoy y nada más; en
-    // Correo sigue igual (no se marca hecho).
+    // Correo sigue igual (no se marca hecho). 0.4.4 hoy: «Descartar» (migración 0045, `hoy::descartar`) también lo
+    // saca de Hoy, sin contarlo como hecho.
     let terminados: std::collections::HashSet<String> = sqlx::query_scalar(
         "SELECT objeto_id FROM claude_resumen_estados
-         WHERE organizacion_id = ? AND objeto_tipo = 'correo' AND estado = 'terminado'",
+         WHERE organizacion_id = ? AND objeto_tipo = 'correo' AND estado IN ('terminado', 'descartado')",
     )
     .bind(d.org())
     .fetch_all(&d.pool)
