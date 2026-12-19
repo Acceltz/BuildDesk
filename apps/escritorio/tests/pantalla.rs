@@ -285,7 +285,8 @@ fn sin_la_esquina_y_lo_suyo_sigue_a_la_vista() {
     assert!(app.contains("ponerTexto($(\"b-tarjetas\"), i.tarjetas"));
     assert!(app.contains("${i.dudosos} ¿Salió?"));
     assert!(ui("index.html").contains("id=\"b-tarjetas\""));
-    assert!(ui("marco.js").contains("<details class=\"nav-pronto\" id=\"nav-pronto\">"));
+    // 0.4.5: con data-solo-completa (en la edición -a no se ve).
+    assert!(ui("marco.js").contains("<details class=\"nav-pronto\" id=\"nav-pronto\" data-solo-completa>"));
 }
 
 /// Versión 0.4.0: Hoy (hoy.js) y Contratos (contratos.js) van entre marco.js y app.js (solo declaran: app.js pone
