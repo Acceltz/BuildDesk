@@ -716,8 +716,8 @@ async function verWhatsapp({ suave } = {}) {
       <div class="mlist">
         <div class="chatcab">
           <div class="seg">${marcas.map(([m, t]) => `<button data-marca="${m}" class="${w.marca === m ? "on" : ""}">${t}</button>`).join("")}</div>
-          <div class="row mt" style="margin-top:8px">
-            <input class="buscar" style="margin:0" id="w-buscar" placeholder="Buscar un chat" value="${esc(w.buscar)}">
+          <div class="row wrap mt" style="margin-top:8px">
+            <input class="buscar" style="margin:0;flex:1 1 140px;width:auto;min-width:120px" id="w-buscar" placeholder="Buscar un chat" value="${esc(w.buscar)}">
             <select id="w-etiqueta" style="padding:5px 6px">${opcionesEtiqueta(w.etiqueta, "Toda etiqueta")}</select>
             ${filtroNumero("w-numero", w.numero)}
             ${estado.contratos.length ? `<select id="w-filtro-contrato" style="padding:5px 6px" title="Ver solo los chats de trabajo de un contrato (los personales y sin decidir salen siempre)">${opcionesContrato(w.contrato, "Todo contrato")}</select>` : ""}
