@@ -215,6 +215,9 @@ def probar():
 
 
 def main():
+    # 0.4.5: siempre en UTF-8 (las tildes salían dañadas al pasar la salida a otro programa).
+    for flujo in (sys.stdout, sys.stderr):
+        flujo.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
     if "--probar" in args:
         return probar()

@@ -41,7 +41,8 @@ pub fn ultima_json(sufijo: &str) -> String {
 }
 
 /// Lo que corre en la página antes que todo (también antes de `ui/tema.js`, que pasa la marca al `<html>`).
-pub const SCRIPT_A: &str = "Object.defineProperty(window, \"__BUILDDESK_EDICION__\", { value: \"a\" });";
+pub const SCRIPT_A: &str =
+    "Object.defineProperty(window, \"__BUILDDESK_EDICION__\", { value: \"a\" });";
 
 /// En la edición -a, el «plugin» que deja la marca de la edición en cada página antes de pintar; en la completa, nada.
 pub fn plugin<R: tauri::Runtime>() -> Option<tauri::plugin::TauriPlugin<R>> {

@@ -131,7 +131,11 @@ async fn cada_edicion_se_actualiza_solo_con_lo_suyo() {
             fs::read(l.carpeta.join("BuildDesk.exe")).unwrap(),
             format!("app {debe}").as_bytes()
         );
-        assert!(carpeta.join(format!("builddesk-{debe}-windows.zip")).is_file());
+        assert!(
+            carpeta
+                .join(format!("builddesk-{debe}-windows.zip"))
+                .is_file()
+        );
         // Al día con la misma versión de su edición.
         assert_eq!(
             revisar_en(&servidor, debe, &carpeta).await.unwrap(),
@@ -155,7 +159,9 @@ async fn una_edicion_nunca_instala_la_otra() {
     montar_como(&servidor, "latest.json", &u_a, "builddesk.zip", zip_a).await;
     for instalada in ["0.4.5-a", "0.4.5"] {
         let carpeta = tmp.path().join(instalada);
-        let e = revisar_en(&servidor, instalada, &carpeta).await.unwrap_err();
+        let e = revisar_en(&servidor, instalada, &carpeta)
+            .await
+            .unwrap_err();
         assert!(e.contains("otra edición"), "{instalada}: {e}");
         assert!(!carpeta.exists(), "no se bajó nada para la {instalada}");
     }

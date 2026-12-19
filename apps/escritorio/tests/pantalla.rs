@@ -286,7 +286,10 @@ fn sin_la_esquina_y_lo_suyo_sigue_a_la_vista() {
     assert!(app.contains("${i.dudosos} ¿Salió?"));
     assert!(ui("index.html").contains("id=\"b-tarjetas\""));
     // 0.4.5: con data-solo-completa (en la edición -a no se ve).
-    assert!(ui("marco.js").contains("<details class=\"nav-pronto\" id=\"nav-pronto\" data-solo-completa>"));
+    assert!(
+        ui("marco.js")
+            .contains("<details class=\"nav-pronto\" id=\"nav-pronto\" data-solo-completa>")
+    );
 }
 
 /// Versión 0.4.0: Hoy (hoy.js) y Contratos (contratos.js) van entre marco.js y app.js (solo declaran: app.js pone
@@ -728,12 +731,19 @@ fn la_edicion_a_no_muestra_nada_en_construccion() {
     let regla = cuerpo(&marco, "function vistaVisible(");
     assert!(regla.contains("if (!edicionA()) return true;"));
     assert!(regla.contains("fn !== verEnConstruccion") && regla.contains("construccion"));
-    assert!(cuerpo(&marco, "async function ir(").contains("if (!vistaVisible(vista)) vista = \"hoy\";"));
-    assert!(cuerpo(&marco, "function pintarPestanas(").contains("filter(([v]) => vistaVisible(v))"));
+    assert!(
+        cuerpo(&marco, "async function ir(").contains("if (!vistaVisible(vista)) vista = \"hoy\";")
+    );
+    assert!(
+        cuerpo(&marco, "function pintarPestanas(").contains("filter(([v]) => vistaVisible(v))")
+    );
     assert!(cuerpo(&marco, "function destinos(").contains("vistaVisible(d.vista)"));
     assert!(marco.contains("<details class=\"nav-pronto\" id=\"nav-pronto\" data-solo-completa>"));
     assert!(ui("hoy.js").contains("HOY_PILDORAS.filter(([v]) => vistaVisible(v))"));
-    assert!(ui("app.css").contains("html[data-edicion=\"a\"] [data-solo-completa]{display:none!important}"));
+    assert!(
+        ui("app.css")
+            .contains("html[data-edicion=\"a\"] [data-solo-completa]{display:none!important}")
+    );
     // Nadie pinta «en construcción» por su lado: solo como vista (que la regla esconde) o con data-solo-completa.
     let mut malos = Vec::new();
     for e in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui")).unwrap() {
@@ -748,14 +758,20 @@ fn la_edicion_a_no_muestra_nada_en_construccion() {
             texto = texto.replace(&propia, "");
         }
         for l in texto.lines() {
-            let llama = l.contains("verEnConstruccion(") && !l.contains("function verEnConstruccion(");
-            let tarjeta = l.contains("class=\"") && l.contains(" construccion") && !l.contains("data-solo-completa");
+            let llama =
+                l.contains("verEnConstruccion(") && !l.contains("function verEnConstruccion(");
+            let tarjeta = l.contains("class=\"")
+                && l.contains(" construccion")
+                && !l.contains("data-solo-completa");
             if llama || tarjeta {
                 malos.push(format!("{archivo}: {}", l.trim()));
             }
         }
     }
-    assert!(malos.is_empty(), "«en construcción» a la vista en la -a: {malos:#?}");
+    assert!(
+        malos.is_empty(),
+        "«en construcción» a la vista en la -a: {malos:#?}"
+    );
 }
 
 /// 0.4.5: el tema (Claro, Oscuro o Como Windows) se pone antes de pintar en las dos páginas, con una sola paleta oscura
@@ -767,17 +783,29 @@ fn el_tema_se_pone_antes_de_pintar_con_una_sola_paleta() {
         let tema = html
             .find("<script src=\"tema.js\"></script>")
             .unwrap_or_else(|| panic!("{pagina} no carga tema.js"));
-        assert!(tema < html.find("</head>").unwrap(), "{pagina}: tema.js va en el <head>");
-        assert!(tema < html.find("rel=\"stylesheet\"").unwrap(), "{pagina}: tema.js antes de los estilos");
+        assert!(
+            tema < html.find("</head>").unwrap(),
+            "{pagina}: tema.js va en el <head>"
+        );
+        assert!(
+            tema < html.find("rel=\"stylesheet\"").unwrap(),
+            "{pagina}: tema.js antes de los estilos"
+        );
     }
     assert!(ui("index.html").contains("id=\"tema-boton\""));
     let css = ui("app.css");
-    assert_eq!(css.matches("html[data-tema=\"oscuro\"]{").count(), 1, "una sola paleta oscura");
+    assert_eq!(
+        css.matches("html[data-tema=\"oscuro\"]{").count(),
+        1,
+        "una sola paleta oscura"
+    );
     for e in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui")).unwrap() {
         let ruta = e.unwrap().path();
         if ruta.extension().is_some_and(|x| x == "css") {
             assert!(
-                !std::fs::read_to_string(&ruta).unwrap().contains("prefers-color-scheme"),
+                !std::fs::read_to_string(&ruta)
+                    .unwrap()
+                    .contains("prefers-color-scheme"),
                 "{}: el oscuro va con html[data-tema=\"oscuro\"] (tema.js decide)",
                 ruta.display()
             );

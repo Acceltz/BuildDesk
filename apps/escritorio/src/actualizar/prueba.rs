@@ -328,7 +328,10 @@ static CONFIRMADA: AtomicBool = AtomicBool::new(false);
 /// Lo primero de `main`: si la versión anterior está probando que este programa arranca (o se pidió `--version`),
 /// responde y sale.
 pub fn es_prueba_de_arranque() -> bool {
-    if !matches!(std::env::args().nth(1).as_deref(), Some(PROBAR_ARRANQUE | VERSION_ARG)) {
+    if !matches!(
+        std::env::args().nth(1).as_deref(),
+        Some(PROBAR_ARRANQUE | VERSION_ARG)
+    ) {
         return false;
     }
     let _ = writeln!(io::stdout(), "{RESPUESTA} {}", version());

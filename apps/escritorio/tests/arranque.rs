@@ -36,7 +36,11 @@ fn builddesk_dice_su_version_y_su_edicion() {
     let debe = format!(
         "BuildDesk {}{}",
         env!("CARGO_PKG_VERSION"),
-        if cfg!(feature = "edicion-a") { "-a" } else { "" }
+        if cfg!(feature = "edicion-a") {
+            "-a"
+        } else {
+            ""
+        }
     );
     let tmp = ::pruebas::carpeta();
     for arg in ["--version", "--probar-arranque"] {
@@ -47,7 +51,11 @@ fn builddesk_dice_su_version_y_su_edicion() {
             .output()
             .unwrap();
         assert!(salida.status.success(), "{arg}");
-        assert_eq!(String::from_utf8_lossy(&salida.stdout).trim(), debe, "{arg}");
+        assert_eq!(
+            String::from_utf8_lossy(&salida.stdout).trim(),
+            debe,
+            "{arg}"
+        );
     }
     assert!(
         std::fs::read_dir(tmp.path()).unwrap().next().is_none(),
