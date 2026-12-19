@@ -167,7 +167,7 @@ async function cardProgramaClaude(c) {
     </div>
     <div class="card mt" style="max-width:820px">
       <h2>Dónde lee y escribe Claude</h2>
-      <p class="small">Cuando usted le pregunta (panel del chat, sección Claude, barra lateral o terminal), Claude puede leer y escribir archivos en todo el PC, menos la carpeta de BuildDesk (programa, datos y código). Los agentes del orquestador leen todo, pero solo escriben en su propia carpeta y no abren páginas de internet. El Vigilante solo lee las carpetas de referencia de su etiqueta. Ninguno tiene consola ni envía nada.</p>
+      <p class="small">Cuando usted le pregunta (panel del chat, sección Claude, barra lateral o terminal), Claude puede leer y escribir archivos en todo el PC, menos la carpeta de BuildDesk (programa, datos y código). Los agentes que abre Claude leen todo, pero solo escriben en su propia carpeta y no abren páginas de internet. El Vigilante solo lee las carpetas de referencia de su etiqueta. Ninguno tiene consola. Solo Claude (el de la sección Claude, la barra lateral o el panel de un chat) envía un WhatsApp o un correo, y solo si usted se lo pide en la conversación: queda 30 segundos «Por salir», con «Cancelar».</p>
     </div>
     <div class="card mt" style="max-width:820px" id="cl-vigilante"></div>
     <div class="card mt" style="max-width:820px" id="cl-modelos"></div>`
@@ -387,14 +387,14 @@ function pintarFija() {
   const charla = f.charlas[ambito];
   const s = f.seccion;
   const principal = ambito === "principal";
-  const titulo = principal ? "Orquestador (Claude principal)" : `Claude de «${esc(nombreDe(s, ambito) || "")}»`;
+  const titulo = principal ? "Claude" : `Claude de «${esc(nombreDe(s, ambito) || "")}»`;
   const sesion = principal ? "BuildDesk · principal" : `BuildDesk · ${nombreDe(s, ambito) || ""}`;
   const escribia = document.activeElement?.id === "cf-texto";
   p.innerHTML = `<div class="cl-cab">${ico("claude")}<b>${titulo}</b><span class="grow"></span>
       <button class="btn sm" id="cf-terminal" ${s.sin_claude ? `title="${esc(s.sin_claude)}"` : ""}>Abrir en terminal</button></div>
     <div class="cl-cuerpo" id="cf-conv">
       ${principal ? '<div id="cf-pendientes"></div>' : ""}
-      ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">${principal ? "El orquestador ve todo lo de trabajo (correos y chats de trabajo, nunca lo Personal). Puede decirle muchas cosas de distintas personas o proyectos: si algo no está claro le pregunta, y cuando entiende despliega un agente por persona, chat o tarea y le cuenta a quién le asignó qué." : queVe(s, ambito) + "."} <b>No envía nada</b>: lo que proponga lo revisa usted.</div>`}
+      ${charla.mensajes.length ? "" : `<div class="cl-intro small muted">${principal ? "Claude ve todo lo de trabajo (correos y chats de trabajo, nunca lo Personal) y hace lo que usted le pida en BuildDesk: clasificar y marcar correos, ponerles el nivel, etiquetar, mostrarle un chat o un correo, cambiar ajustes… Lo hace en seguida y queda con «Deshacer»; solo borrar le pide un toque. Si le pide escribirle a alguien, el mensaje queda 30 segundos «Por salir», con «Cancelar». Para tareas largas abre agentes que trabajan en paralelo." : queVe(s, ambito) + ". <b>No envía nada</b>: lo que proponga lo revisa usted."}</div>`}
       ${charla.mensajes.map(burbuja).join("")}
       ${charla.pensando ? `<div class="cl-msg pensando"><span class="carga-puntos"><i></i><i></i><i></i></span> <span class="cl-paso">${esc(charla.paso || "Claude está leyendo…")}</span></div>` : ""}
       ${colaHtml(charla)}
@@ -407,7 +407,7 @@ function pintarFija() {
       <textarea id="cf-texto" rows="2" placeholder="${charla.pensando ? "Escriba otra pregunta: queda en cola y sale sola" : "Pregúntele a Claude (Enter envía, Mayús+Enter salto de línea)"}">${esc(charla.escrito || "")}</textarea>
       <button class="btn primary" id="cf-enviar" title="${charla.pensando ? "Poner en cola" : "Preguntar"}">${ico("enviar")}</button>
     </div>
-    ${charla.mensajes.length && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cf-otra">Archivar y empezar otra</button> <span>(empieza de cero ${principal ? "el orquestador, también en la barra lateral y en el panel de cada chat" : "este Claude, también en el panel de sus chats"}; esta queda en «Guardadas»)</span></div>` : ""}`;
+    ${charla.mensajes.length && !charla.pensando ? `<div class="cl-pie small faint"><button class="btn sm fantasma" id="cf-otra">Archivar y empezar otra</button> <span>(empieza de cero ${principal ? "Claude, también en la barra lateral y en el panel de cada chat" : "este Claude, también en el panel de sus chats"}; esta queda en «Guardadas»)</span></div>` : ""}`;
   engancharCola(p, charla, pintarFija);
   if (principal) pintarAcciones($("cf-acciones"), (t) => preguntarFija("principal", t));
   const conv = $("cf-conv");

@@ -79,7 +79,7 @@ async function pintarBarraOrquestador(caja) {
   const mira = queMira();
   const escribia = document.activeElement?.id === "bc-texto";
   caja.innerHTML = `<div class="claude-panel" style="display:flex">
-    <div class="cl-cab">${ico("claude")}<b>Orquestador</b><span class="grow"></span>
+    <div class="cl-cab">${ico("claude")}<b>Claude</b><span class="grow"></span>
       <button class="btn sm fantasma" id="bc-cerrar" title="Cerrar (Ctrl+J)">×</button></div>
     <div class="cl-leyendo small">Mirando: <b>${esc(mira.titulo || mira.seccion)}</b>${mira.correo_id ? " · el correo abierto" : ""}</div>
     <div class="cl-cuerpo" id="bc-conv">

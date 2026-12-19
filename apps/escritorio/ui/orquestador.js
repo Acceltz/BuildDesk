@@ -34,7 +34,7 @@ function listaConversaciones(l, sel) {
   return gruposConversacion
     .map(([g, titulo]) => {
       const suyos = l.items.filter((i) => i.grupo === g);
-      if (!suyos.length) return g === "agentes" ? `<h3 class="small" style="margin:14px 12px 4px">${titulo}</h3><p class="small faint" style="margin:0 12px 6px">Cuando le pida al orquestador varias cosas, despliega un agente para cada persona o tarea y aparece aquí.</p>` : "";
+      if (!suyos.length) return g === "agentes" ? `<h3 class="small" style="margin:14px 12px 4px">${titulo}</h3><p class="small faint" style="margin:0 12px 6px">Cuando le pida a Claude varias cosas, abre un agente para cada persona o tarea y aparece aquí. También puede abrir uno usted con «Agregar agente».</p>` : "";
       // Versión 3.9: «Hecho por Claude» (acciones.js), debajo del orquestador.
       return `${titulo ? `<h3 class="small" style="margin:14px 12px 4px">${titulo}</h3>` : ""}${suyos.map(item).join("")}${g === "orquestador" ? itemHecho(sel) : ""}`;
     })
@@ -104,8 +104,8 @@ async function pintarOtra(clave) {
   if (a.agente) {
     const ag = a.agente;
     const chats = JSON.parse(ag.chats || "[]");
-    const alcance = ag.etiqueta ? `la etiqueta «${esc(ag.etiqueta)}»` : (chats.length === 1 ? "el chat que le dio el orquestador" : `los ${chats.length} chats que le dio el orquestador`);
-    intro = `<div class="cl-intro small muted">Lo desplegó el orquestador. De BuildDesk solo ve ${alcance}; puede leer archivos del PC, pero solo escribe en su propia carpeta; deja propuestas (nunca envía). ${ag.modelo ? `Modelo: <b>${esc(ag.modelo)}</b>.` : ""}</div>`;
+    const alcance = ag.etiqueta ? `la etiqueta «${esc(ag.etiqueta)}»` : (chats.length === 1 ? "el chat que le dio Claude" : `los ${chats.length} chats que le dio Claude`);
+    intro = `<div class="cl-intro small muted">Lo abrió Claude (o usted, con «Agregar agente»). De BuildDesk solo ve ${alcance}; puede leer archivos del PC, pero solo escribe en su propia carpeta; deja propuestas (nunca envía). ${ag.modelo ? `Modelo: <b>${esc(ag.modelo)}</b>.` : ""}</div>`;
   } else if (tipo === "vigilante") {
     intro = `<div class="cl-intro small muted">El Vigilante leyó un mensaje nuevo de este chat y escribió este borrador. El borrador está en el chat y en «Propuestas»; no se envía solo.</div>`;
   } else if (tipo === "conv") {
@@ -210,8 +210,8 @@ const modelosClaude = [
 ];
 
 const usosClaude = [
-  ["principal", "El orquestador y el Claude de cada etiqueta"],
-  ["agentes", "Los agentes que despliega el orquestador"],
+  ["principal", "Claude y el Claude de cada etiqueta"],
+  ["agentes", "Los agentes que abre Claude"],
   ["vigilante_filtro", "Vigilante: leer lo nuevo y decidir si hay que responder"],
   ["vigilante_borrador", "Vigilante: escribir el borrador"],
   ["resumen", "El resumen del día"],

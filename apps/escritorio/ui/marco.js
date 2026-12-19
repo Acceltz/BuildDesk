@@ -297,7 +297,7 @@ function ponerSeguir(enClaude) {
   $("seguir-que").textContent = enClaude ? "terminal" : "Claude";
   $("seguir-claude").title = enClaude
     ? "Continuar en terminal: abre esta conversación de Claude en la terminal"
-    : "Continuar en Claude: abre la sección Claude con la conversación del orquestador";
+    : "Continuar en Claude: abre la sección Claude con su conversación con Claude";
 }
 
 async function seguirOTerminal() {
@@ -451,7 +451,7 @@ function pintarPaleta() {
 
 function accionesPaleta() {
   return [
-    { texto: "Continuar en Claude (la conversación del orquestador)", hacer: seguirEnClaude },
+    { texto: "Continuar en Claude (su conversación con Claude)", hacer: seguirEnClaude },
     { texto: "Traer lo nuevo (correo y WhatsApp)", hacer: () => $("actualizar").click() },
     { texto: "Abrir o cerrar la barra de Claude", tecla: "Ctrl J", hacer: () => window.alternarBarra?.() },
     ...opcionesCrear.map((o) => ({ texto: `Crear: ${o.texto.toLowerCase()}`, hacer: () => Promise.resolve(o.hacer()).catch(fallo) })),

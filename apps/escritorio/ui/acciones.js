@@ -134,8 +134,8 @@ async function pintarHecho(p) {
   };
   p.innerHTML = `<div class="cl-cab">${ico("claude")}<b>Hecho por Claude</b></div>
     <div class="cl-cuerpo">
-      <div class="cl-intro small muted">Lo que el orquestador le pidió y usted aprobó con «Sí, hazlo». Lo que se puede deshacer (etiquetas, marcas, el tipo, los avisos y los archivos de un chat, los ajustes) tiene «Deshacer»; lo borrado no vuelve. Claude se entera de lo que deshaga en su próxima pregunta.</div>
-      ${lista.length ? lista.map(fila).join("") : vacio("claude", "Todavía nada", "Cuando le pida al orquestador un cambio (por ejemplo, «ponle la etiqueta Ferretería a estos chats») y usted diga que sí, queda aquí.")}
+      <div class="cl-intro small muted">Lo que Claude hizo en BuildDesk a pedido suyo (o le preguntó y usted aprobó). Lo que se puede deshacer (etiquetas, marcas, el tipo, los avisos y los archivos de un chat, los ajustes) tiene «Deshacer»; lo borrado no vuelve. Claude se entera de lo que deshaga en su próxima pregunta.</div>
+      ${lista.length ? lista.map(fila).join("") : vacio("claude", "Todavía nada", "Cuando le pida a Claude un cambio (por ejemplo, «ponle la etiqueta Ferretería a estos chats»), queda aquí.")}
     </div>`;
   p.querySelectorAll("[data-deshacer]").forEach((b) =>
     b.addEventListener("click", async () => {

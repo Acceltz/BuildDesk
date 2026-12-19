@@ -22,6 +22,8 @@ use crate::{asistente, propuestas};
 pub mod acciones;
 /// Versión 3.8: los archivos de los chats (`archivos_del_chat`, `leer_archivo`, `anotar_archivo`).
 pub mod archivos;
+/// 0.4.4 claude: `enviar`, lo que el usuario le pide escribirle a alguien (solo el Claude principal).
+pub mod enviar;
 
 /// Versión 3.2: el nombre del conector en Claude (`mcpServers.builddesk`; sus herramientas son
 /// `mcp__builddesk__…`) y el programa que lo corre, junto a la app.
@@ -261,6 +263,9 @@ pub struct Contexto {
     /// agente de una lista, lo despierta otra persona: lee archivos pero no guarda resúmenes (`anotar_archivo`), que
     /// después usaría el Claude del usuario sin volver a leer.
     pub vigilante: bool,
+    /// 0.4.4 claude: el Claude principal le habla al usuario desde BuildDesk (`TABLERO_DIRECTO=1`, no la terminal):
+    /// lo que pide se hace en seguida, con «Deshacer» (`claude::acciones::se_hace_sola`).
+    pub directo: bool,
 }
 
 impl Contexto {
@@ -397,6 +402,8 @@ pub async fn responder(ctx: &Contexto, pedido: &Value) -> Option<Value> {
                 todas.extend(del_orquestador());
                 // Versión 3.9: solo el orquestador pide cambios (con el «sí» del usuario).
                 todas.extend(acciones::herramientas());
+                // 0.4.4 claude: enviar a pedido del usuario.
+                todas.extend(enviar::herramientas());
             }
             json!({"tools": todas})
         }
@@ -409,6 +416,13 @@ pub async fn responder(ctx: &Contexto, pedido: &Value) -> Option<Value> {
                 acciones::llamar(ctx, nombre, &args)
                     .await
                     .map(|texto| vec![json!({"type": "text", "text": texto})])
+            } else if nombre == "enviar" {
+                // 0.4.4 claude.
+                match revisar(ctx, nombre).await {
+                    Ok(_) => enviar::llamar(ctx, &args).await,
+                    Err(e) => Err(e),
+                }
+                .map(|texto| vec![json!({"type": "text", "text": texto})])
             } else {
                 llamar(ctx, nombre, &args)
                     .await
@@ -822,7 +836,9 @@ async fn revisar(ctx: &Contexto, nombre: &str) -> Result<Config> {
     } else if DE_LA_LISTA.contains(&nombre) {
         bail!("no hay una herramienta «{nombre}»: solo la tiene el agente de una lista");
     }
-    if (DEL_ORQUESTADOR.contains(&nombre) || acciones::es_suya(nombre)) && !ctx.orquestador {
+    if (DEL_ORQUESTADOR.contains(&nombre) || acciones::es_suya(nombre) || nombre == "enviar")
+        && !ctx.orquestador
+    {
         bail!("no hay una herramienta «{nombre}»: solo la tiene el Claude principal");
     }
     if let Some(e) = &ctx.etiqueta {

@@ -1506,6 +1506,7 @@ async fn el_orquestador_arma_la_lista_desde_documentos() {
         orquestador: true,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     let usar = |args: Value| {
         let ctx = &ctx;

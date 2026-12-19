@@ -40,6 +40,7 @@ async fn banco(datos: &Path, leer: bool) -> Contexto {
         orquestador: false,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     for q in [
         "INSERT INTO contratos (id, organizacion_id, codigo, nombre, lado, creado)
@@ -733,6 +734,7 @@ async fn un_chat_personal_con_permiso_lo_lee_claude() {
         orquestador: false,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     let (_, chats) = usar(&sin, "chats", json!({})).await;
     assert!(!ve(&chats), "{chats}");
@@ -756,6 +758,7 @@ async fn un_chat_personal_con_permiso_lo_lee_claude() {
         orquestador: false,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     let (_, chats) = usar(&con, "chats", json!({})).await;
     assert!(ve(&chats), "{chats}");
@@ -812,6 +815,7 @@ async fn el_conector_de_una_etiqueta_solo_ve_lo_de_esa_etiqueta() {
         orquestador: false,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     let (_, chats) = usar(&etiqueta, "chats", json!({})).await;
     assert!(
@@ -933,6 +937,7 @@ async fn el_claude_de_la_madre_ve_sus_subetiquetas_y_el_de_la_sub_solo_lo_suyo()
                 orquestador: false,
                 lista: None,
                 vigilante: false,
+                directo: false,
             }
         }
     };
@@ -1130,6 +1135,7 @@ async fn el_conector_de_una_etiqueta_borrada_no_ve_nada() {
         orquestador: false,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     for (herramienta, args) in [
         ("chats", json!({})),
@@ -1340,6 +1346,7 @@ async fn el_conector_de_un_agente_solo_ve_sus_chats() {
         orquestador: false,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     let (_, chats) = usar(&agente, "chats", json!({})).await;
     assert!(
@@ -1521,6 +1528,7 @@ async fn el_orquestador_arma_una_lista_y_su_agente_solo_ve_esa_lista() {
         orquestador: false,
         lista: Some(id.clone()),
         vigilante: false,
+        directo: false,
     };
     let mut suyas = nombres(&agente).await;
     suyas.sort();
@@ -1990,6 +1998,7 @@ async fn los_archivos_solo_de_lo_que_claude_puede_leer_y_se_van_al_borrar() {
         orquestador: false,
         lista: None,
         vigilante: false,
+        directo: false,
     };
     for (herramienta, args) in [
         ("archivos_del_chat", json!({"chat_id": "obra"})),
@@ -2117,6 +2126,7 @@ async fn los_resumenes_dicen_quien_y_de_que_version_y_lo_pedido_tiene_tope() {
         orquestador: false,
         lista: None,
         vigilante: true,
+        directo: false,
     };
     assert!(
         !nombres(&vigilante)
@@ -2321,6 +2331,7 @@ async fn lista_respuestas_salta_lo_anotado_y_dice_si_hay_mas() {
         orquestador: false,
         lista: Some(id.clone()),
         vigilante: false,
+        directo: false,
     };
     let (error, texto) = usar(&agente, "lista_respuestas", json!({})).await;
     assert!(!error, "{texto}");

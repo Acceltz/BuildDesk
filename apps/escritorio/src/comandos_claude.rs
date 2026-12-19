@@ -40,6 +40,8 @@ pub async fn claude_preguntar(
     pantalla: Option<datos::orquestador::Pantalla>,
 ) -> R<Charla> {
     let id = chat_id.clone().unwrap_or_else(|| ambito.clone());
+    // 0.4.4 claude: para avisar de lo que la app hace mientras Claude contesta.
+    let avisar = app.clone();
     let paso = move |texto: String| {
         let _ = app.emit(
             "claude-paso",
@@ -55,15 +57,43 @@ pub async fn claude_preguntar(
         Some(p) => Some(datos::orquestador::pantalla(d, p).await?),
         None => None,
     };
-    datos::claude::preguntar_con(
+    let respuesta = datos::claude::preguntar_con(
         d,
         &ambito,
         chat_id.as_deref(),
         pantalla.as_deref(),
         &pregunta,
         &paso,
-    )
-    .await
+    );
+    if ambito != "principal" {
+        return respuesta.await;
+    }
+    // 0.4.4 claude: «Todo, menos borrar para siempre». Mientras el Claude principal contesta, lo que pide se hace en
+    // seguida (`datos::acciones::hacer_directas`) y la pantalla lo muestra («claude-hecho»; «mostrar» abre lo pedido).
+    tokio::pin!(respuesta);
+    let mut pulso = tokio::time::interval(std::time::Duration::from_millis(250));
+    loop {
+        tokio::select! {
+            r = &mut respuesta => {
+                // Lo último que pidió justo al terminar.
+                hacer_y_avisar(&avisar, d).await;
+                return r;
+            }
+            _ = pulso.tick() => hacer_y_avisar(&avisar, d).await,
+        }
+    }
+}
+
+/// 0.4.4 claude: hace las acciones directas que esperan y se lo dice a la pantalla.
+async fn hacer_y_avisar(app: &AppHandle, d: &datos::Datos) {
+    match datos::acciones::hacer_directas(d).await {
+        Ok(hechas) => {
+            for h in hechas {
+                let _ = app.emit("claude-hecho", h);
+            }
+        }
+        Err(e) => tracing::warn!("Claude: no se pudieron hacer sus acciones: {e}"),
+    }
 }
 
 #[tauri::command(rename_all = "snake_case")]

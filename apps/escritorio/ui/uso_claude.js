@@ -30,9 +30,9 @@ function nombreModelo(m) {
   return `${p[0][0].toUpperCase()}${p[0].slice(1)} ${p.slice(1).join(".")}`.trim();
 }
 const QUIEN = {
-  orquestador: "Claude principal (orquestador)",
+  orquestador: "Claude",
   etiqueta: "Claude de las etiquetas",
-  agente: "Agentes del orquestador",
+  agente: "Agentes de Claude",
   vigilante: "Vigilante",
   lista: "Listas",
   reglas: "Reglas",
