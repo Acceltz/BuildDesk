@@ -386,8 +386,8 @@ fn sistema_en_pestanas_sin_perder_ninguna_parte() {
         .collect();
     assert_eq!(
         partes.len(),
-        12,
-        "las 12 partes de la Configuración de antes"
+        13,
+        "las 12 partes de la Configuración de antes y Conexiones (0.4.5)"
     );
     let pestanas = tramo("const PESTANAS_SISTEMA = [");
     let pintan = tramo("const partesSistema = {");
@@ -568,7 +568,7 @@ fn el_ayudante_de_sistema_tiene_consejos_y_no_gasta() {
             claves.push(r[..r.find('"').unwrap()].to_string());
         }
     }
-    assert!(claves.len() >= 15, "12 partes y las pestañas sin partes");
+    assert!(claves.len() >= 16, "13 partes y las pestañas sin partes");
 
     let js = ui("ayudante.js");
     let consejos = &js[js.find("const CONSEJOS = {").unwrap()..];

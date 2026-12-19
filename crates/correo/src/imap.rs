@@ -129,10 +129,16 @@ async fn conectar_con(cfg: &ImapConfig, espera: Duration) -> Resultado<Sesion> {
 
 /// Prueba la conexión y la clave (para `builddesk-consola correo agregar`).
 pub async fn probar(cfg: &ImapConfig) -> Resultado<()> {
-    let mut s = conectar(cfg).await?;
+    probar_con(cfg, ESPERA).await
+}
+
+/// 0.4.5 conexión: como [`probar`], con otro tiempo máximo por paso («Probar» de Sistema no espera dos minutos a un
+/// servidor que no contesta).
+pub async fn probar_con(cfg: &ImapConfig, espera: Duration) -> Resultado<()> {
+    let mut s = conectar_con(cfg, espera).await?;
     a_tiempo(
         "abrir Recibidos",
-        ESPERA,
+        espera,
         s.examine("INBOX"),
         Error::Servidor,
     )

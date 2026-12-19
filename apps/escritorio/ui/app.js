@@ -527,13 +527,13 @@ function formularioCuenta() {
     `<div class="form">
       <label for="c-dir">Dirección</label><input id="c-dir" type="email" autocomplete="off" placeholder="nombre@empresa.com">
       <label for="c-tipo">Tipo</label>
-      <select id="c-tipo"><option value="gmail">Gmail</option><option value="microsoft">Microsoft 365 (Outlook)</option><option value="imap">Otro (hosting con IMAP)</option></select>
+      <select id="c-tipo"><option value="gmail">Gmail (o correo de empresa en Google)</option>${edicionA() ? "" : '<option value="microsoft" data-solo-completa>Microsoft 365 (Outlook)</option>'}<option value="imap">Otro (hosting con IMAP)</option></select>
       <label for="c-serv" class="solo-imap">Servidor IMAP</label><input id="c-serv" class="solo-imap" placeholder="mail.suempresa.com">
       <label for="c-puerto" class="solo-imap">Puerto</label><input id="c-puerto" class="solo-imap" type="number" value="993">
       <label for="c-usu" class="solo-imap">Usuario</label><input id="c-usu" class="solo-imap" placeholder="(si no es la dirección)">
       <label for="c-clave" class="con-clave">Contraseña</label><input id="c-clave" class="con-clave" type="password" autocomplete="new-password">
-      <div class="ayuda solo-gmail">Gmail pide una «contraseña de aplicación» de 16 letras (Cuenta de Google › Seguridad › Verificación en dos pasos › Contraseñas de aplicaciones), no la contraseña normal.</div>
-      <div class="ayuda solo-ms">Se abre la página de Microsoft para iniciar sesión con un código. No se escribe la contraseña aquí.</div>
+      <div class="ayuda guia solo-gmail">${guiaGmail()}</div><div class="ayuda guia solo-imap">${guiaHosting()}</div><div class="ayuda" id="c-sin-ms" hidden></div>
+      <div class="ayuda solo-ms" data-solo-completa>Se abre la página de Microsoft para iniciar sesión con un código. No se escribe la contraseña aquí.</div>
       <label for="c-contrato">Contrato</label><select id="c-contrato">${opcionesContrato("", "Varios (se decide por cada correo)")}</select>
       <span></span><div class="row"><button class="btn primary" id="c-guardar">Probar y guardar</button></div>
     </div>
@@ -551,11 +551,13 @@ function formularioCuenta() {
     const d = e.target.value.toLowerCase();
     if (d.endsWith("@gmail.com") || d.endsWith("@googlemail.com")) tipo.value = "gmail";
     else if (tipo.value === "gmail") tipo.value = "imap";
+    avisoSinMicrosoft(d); // conexiones.js (0.4.5): en la edición -a, Outlook y Hotmail todavía no
     mostrar();
   });
   tipo.addEventListener("change", mostrar);
   mostrar();
   $("c-guardar").addEventListener("click", guardarCuenta);
+  engancharGuias($("cajon-cuerpo")); // conexiones.js (0.4.5): los enlaces de la guía de Gmail
   $("c-dir").focus();
 }
 
@@ -591,7 +593,8 @@ async function guardarCuenta() {
           servidor: $("c-serv").value || null,
           puerto: Number.isFinite(puerto) ? puerto : null,
           usuario: $("c-usu").value || null,
-          clave: $("c-clave").value,
+          // Gmail muestra la contraseña de aplicación en grupos de 4 con espacios: van sin ellos.
+          clave: $("c-tipo").value === "gmail" ? $("c-clave").value.replace(/\s+/g, "") : $("c-clave").value,
           contrato,
         },
       });
@@ -718,8 +721,7 @@ async function verWhatsapp({ suave } = {}) {
             <select id="w-etiqueta" style="padding:5px 6px">${opcionesEtiqueta(w.etiqueta, "Toda etiqueta")}</select>
             ${filtroNumero("w-numero", w.numero)}
             ${estado.contratos.length ? `<select id="w-filtro-contrato" style="padding:5px 6px" title="Ver solo los chats de trabajo de un contrato (los personales y sin decidir salen siempre)">${opcionesContrato(w.contrato, "Todo contrato")}</select>` : ""}
-            <button class="btn sm" id="w-importar" title="Importar un chat que exportó desde el celular (.zip o .txt). También puede soltar el archivo en la ventana." aria-label="Importar chat exportado">${ico("importar")}</button>
-            <button class="btn sm" id="w-cable" title="Traer historial del celular (solo Android): años de mensajes y fotos de la copia cifrada de WhatsApp, por cable o desde la carpeta copiada al PC" aria-label="Traer historial del celular">${ico("cable")}</button>
+            ${botonImportarWa()}
           </div>
         </div>
         ${fuera ? `<div class="info small w-fuera">El chat abierto ${fuera.contrato ? `es del contrato ${esc(fuera.contrato)}` : "no tiene contrato"}: se muestra aunque el filtro es ${esc(w.contrato)}.</div>` : ""}
@@ -1765,11 +1767,6 @@ async function confWhatsapp() {
       fallo(e);
     }
   });
-  const instrucciones = `<ol class="small">
-      <li>Abra WhatsApp en el celular de ese número.</li>
-      <li>Toque <b>⋮ Más opciones</b> (o <b>Configuración</b> en iPhone) y luego <b>Dispositivos vinculados</b>.</li>
-      <li>Toque <b>Vincular un dispositivo</b> y apunte la cámara a este código.</li>
-    </ol><p class="small muted">El código cambia cada pocos segundos; si vence, aparece otro solo.</p>`;
   // Se vuelve a dibujar solo si algo cambió (si no, se perdería un «¿seguro?» a medio confirmar).
   let antes = "";
   async function pintar() {
@@ -1783,7 +1780,7 @@ async function confWhatsapp() {
           .map((m) => {
             const [color, texto] = fasesMotor[m.fase] || ["GRIS", m.fase];
             let extra = "";
-            if (m.qr_svg) extra = `<div class="row wrap" style="gap:24px;align-items:flex-start"><div class="qr">${m.qr_svg}</div><div>${instrucciones}</div></div>${codigoNumero(m)}`;
+            if (m.qr_svg) extra = vincularDosCaminos(m); // numeros.js (0.4.5 conexión: QR o número de teléfono)
             else if (m.fase === "conectado" && !m.historial) extra = `<p class="small muted">Al vincularlo, el celular manda el historial reciente; puede tardar unos minutos en aparecer todo.</p>`;
             if (conPasos(m)) extra += pasosVinculo(m);
             return `<div class="card mt" style="max-width:760px">
@@ -1795,6 +1792,7 @@ async function confWhatsapp() {
           })
           .join("")
       : `<div class="empty">No hay ningún número de WhatsApp. Use «Agregar número» aquí abajo.</div>`;
+    if (lista.some((m) => m.fase === "conectado")) $("m-numeros").insertAdjacentHTML("beforeend", lineaHistorialCelular()); // conexiones.js (0.4.5)
     if ($("m-titulo")) $("m-titulo").textContent = lista.length ? "Agregar otro número" : "Agregar número";
     engancharNumeros($("m-numeros"), () => {
       antes = "";
@@ -1802,9 +1800,9 @@ async function confWhatsapp() {
     });
   }
   await pintar();
-  // Tampoco mientras escribe el número del celular o mira el código de 8 letras.
+  // Tampoco mientras confirma algo o escribe el número del celular (el código de 8 letras se guarda: sigue al repintar).
   relojMotor = setInterval(() => {
-    if (!document.querySelector("#m-numeros .seguro, #m-numeros details[open]")) pintar().catch(() => {});
+    if (!document.querySelector("#m-numeros .seguro, #m-numeros input:focus")) pintar().catch(() => {});
   }, 2000);
 }
 
@@ -2115,6 +2113,7 @@ async function confGeneral() {
         <p class="small muted">Si amplía el historial, las cuentas que ya están vuelven a buscar desde la nueva fecha (lo que ya estaba no se repite).</p>
       </div>
       <div class="card">
+        <div data-solo-completa>
         <h2>Microsoft 365 y Outlook</h2>
         <p class="small muted">Para leer cuentas de Microsoft hace falta, una sola vez, registrar la app en <b>entra.microsoft.com</b>: Registros de aplicaciones → Nuevo registro; en Autenticación, «Permitir flujos de clientes públicos: Sí»; en Permisos de API, Microsoft Graph delegados <b>Mail.Read</b>, <b>User.Read</b>, <b>offline_access</b> y <b>Mail.Send</b> (este último solo se usa si prende el envío). Luego copie aquí el <b>Id. de aplicación (cliente)</b>. Gmail no necesita esto: usa una contraseña de aplicación.</p>
         <div class="form">
@@ -2122,7 +2121,9 @@ async function confGeneral() {
           <label for="g-inq">Cuentas que se pueden agregar</label>
           <select id="g-inq">${opciones([["organizations", "De trabajo o colegio (cualquier empresa)"], ["common", "De trabajo y personales (Outlook, Hotmail)"], ["consumers", "Solo personales (Outlook, Hotmail)"]], c.correo.microsoft.inquilino)}</select>
         </div>
-        <h2 style="margin-top:18px">General</h2>
+        <div style="height:18px"></div>
+        </div>
+        <h2>General</h2>
         <div class="form">
           <label for="g-org">Nombre de la organización</label><input id="g-org" value="${esc(c.organizacion.nombre)}">
           <label for="g-hora">Hora del respaldo diario</label><input id="g-hora" type="number" min="0" max="23" value="${c.respaldo.hora}">

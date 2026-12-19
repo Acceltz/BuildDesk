@@ -18,15 +18,17 @@ pub async fn reiniciar_numero(d: &Datos, panel: &Panel, id: &str, borrar: bool) 
     Ok(())
 }
 
-/// El código de 8 letras para «Vincular con el número de teléfono», como lo muestra WhatsApp: ABCD-EFGH.
-pub async fn codigo_numero(panel: &Panel, id: &str, telefono: &str) -> R<String> {
-    let codigo = whatsapp::motor::pedir_codigo(panel, id, telefono)
+/// El código de 8 letras para «Vincular con el número de teléfono», como lo muestra WhatsApp (ABCD-EFGH), y los
+/// segundos que sirve (0.4.5: la pantalla dice cuánto le queda y ofrece «Pedir otro»).
+pub async fn codigo_numero(panel: &Panel, id: &str, telefono: &str) -> R<whatsapp::motor::Codigo> {
+    let c = whatsapp::motor::pedir_codigo(panel, id, telefono)
         .await
         .map_err(|e| e.to_string())?;
-    Ok(match (codigo.get(..4), codigo.get(4..)) {
-        (Some(a), Some(b)) if codigo.len() == 8 => format!("{a}-{b}"),
-        _ => codigo,
-    })
+    let codigo = match (c.codigo.get(..4), c.codigo.get(4..)) {
+        (Some(a), Some(b)) if c.codigo.len() == 8 => format!("{a}-{b}"),
+        _ => c.codigo,
+    };
+    Ok(whatsapp::motor::Codigo { codigo, ..c })
 }
 
 #[cfg(test)]

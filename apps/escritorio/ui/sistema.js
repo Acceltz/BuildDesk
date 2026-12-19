@@ -10,9 +10,10 @@
 // Las partes, como la lista de Configuración de antes: [clave, nombre, icono]. La paleta (marco.js) las ofrece como
 // «Sistema › Nombre».
 const secciones = [
+  ["conexiones", "Conexiones (correo, WhatsApp y Claude)", "cuentas"], // 0.4.5 conexión: los tres de un vistazo
   ["cuentas", "Cuentas de correo", "cuentas"],
   ["whatsapp", "WhatsApp", "whatsapp"],
-  ["general", "General (correo, Microsoft 365 y respaldo diario)", "configuracion"],
+  ["general", "General (correo, respaldo diario y actualizaciones)", "configuracion"],
   ["claude", "Claude", "propuestas"],
   ["envio", "Envío", "enviar"],
   ["etiquetas", "Etiquetas y sus reglas", "etiqueta"],
@@ -26,7 +27,7 @@ const secciones = [
 
 // Las pestañas de Sistema: [vista, nombre, partes (en píldoras si son varias)]. Sin partes: su propia vista.
 const PESTANAS_SISTEMA = [
-  ["sis-cuentas", "Cuentas", [["cuentas", "Correo"], ["whatsapp", "WhatsApp"], ["general", "General"]]],
+  ["sis-cuentas", "Cuentas", [["conexiones", "Conexiones"], ["cuentas", "Correo"], ["whatsapp", "WhatsApp"], ["general", "General"]]],
   ["sis-claude", "Claude", [["claude", "Claude"]]],
   ["sis-envio", "Envío", [["envio", "Envío"]]],
   ["sis-etiquetas", "Etiquetas", [["etiquetas", "Etiquetas y sus reglas"], ["reglas", "Reglas de contrato"]]],
@@ -39,6 +40,7 @@ const PESTANAS_SISTEMA = [
 
 // Qué pinta cada parte (las funciones están en app.js y en su archivo propio).
 const partesSistema = {
+  conexiones: () => confConexiones(), // conexiones.js (0.4.5)
   cuentas: () => confCuentas(),
   whatsapp: () => confWhatsapp(),
   // 0.4.2 actualizar: debajo de lo de siempre, el bloque «Actualizaciones» (actualizar.js).

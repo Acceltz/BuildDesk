@@ -463,6 +463,9 @@ function accionesPaleta() {
     { texto: "Abrir o cerrar la barra de Claude", tecla: "Ctrl J", hacer: () => window.alternarBarra?.() },
     ...opcionesCrear.map((o) => ({ texto: `Crear: ${o.texto.toLowerCase()}`, hacer: () => Promise.resolve(o.hacer()).catch(fallo) })),
     { texto: "Atajos de teclado", tecla: "?", hacer: verAtajos },
+    // 0.4.5 conexión: que se encuentren buscando «importar», «celular» o «historial» (conexiones.js).
+    { texto: "Traer historial del celular (importar WhatsApp de Android, por cable o carpeta)", hacer: () => abrirCable() },
+    { texto: "Importar un chat exportado de WhatsApp (.zip o .txt)", hacer: () => importarElegir() },
   ];
 }
 

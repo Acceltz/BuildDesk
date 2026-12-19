@@ -44,6 +44,7 @@ pub mod claude;
 pub mod claude_poder;
 /// Versión 3.8: la cola de envío de las listas (paso 4.7e).
 pub mod cola;
+pub mod conexiones; // 0.4.5 conexión: «Probar» de Sistema › Cuentas › Conexiones
 pub mod copia;
 pub mod correo_html;
 pub mod documentos;
@@ -571,7 +572,7 @@ pub async fn agregar_cuenta(d: &Datos, c: CuentaNueva) -> R<Cuenta> {
         },
     )
     .await
-    .map_err(texto)
+    .map_err(|e| correo::probar::explicar(&c.tipo, &e)) // 0.4.5 conexión: en palabras de novato
 }
 
 pub async fn agregar_microsoft(

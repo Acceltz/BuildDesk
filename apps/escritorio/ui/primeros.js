@@ -1,143 +1,90 @@
-// 0.4.3 instalador: «Primeros pasos» para quien abre BuildDesk por primera vez (sin correo ni WhatsApp): dos pasos en
-// palabras simples, arriba de Hoy, que llevan de la mano a lo de Sistema (el código QR y el formulario del correo).
-// Se va solo cuando los dos están hechos, o con «Ahora no» (queda guardado en esta ventana).
+// 0.4.3 instalador y 0.4.5 conexión: la bienvenida de Hoy para quien abre BuildDesk por primera vez. Tres pasos en
+// palabras simples (Correo, WhatsApp y Claude), cada uno con su estado (Funciona, Falta o Con problema y qué hacer) y
+// su botón para hacerlo ahí mismo o ir a donde se hace; WhatsApp se vincula aquí mismo, con el código QR o con el
+// número de teléfono (numeros.js). Los estados salen de conexiones.js (los mismos de Sistema › Cuentas › Conexiones).
+// Sale mientras falte alguno de los tres (lo que solo tiene un problema ya lo avisa Hoy por su lado); «Ahora no» la
+// cierra (queda guardado en esta ventana) y «Ver la bienvenida otra vez», en Conexiones, la vuelve a traer.
 
 const PRIMEROS_OCULTOS = "primeros-pasos-ocultos";
-// Al prender WhatsApp, BuildDesk se reabre: al volver, sigue con el código QR.
+// Al prender WhatsApp, BuildDesk se reabre: al volver, sigue con el código para vincular.
 const PRIMEROS_SIGUE = "primeros-pasos-sigue";
+let relojBienvenida = null;
 
-// Lo que va arriba de Hoy. `null`: no hay nada que mostrar porque el usuario lo cerró (Hoy pone su línea de siempre).
-function primerosPasos(i) {
-  const conWhatsapp = (estado.numerosWa || []).some((n) => n.numero);
-  const conCorreo = i.cuentas.length > 0;
-  if (localStorage.getItem(PRIMEROS_OCULTOS) === "1") return null;
-  // 0.4.4 claude: con WhatsApp y correo, solo queda lo de Claude (si falta; lo llena engancharPrimeros).
-  if (conWhatsapp && conCorreo) return '<div id="pp-claude-solo"></div>';
-  const paso = (hecho, n, titulo, texto, boton) => `
-    <div class="row" style="align-items:flex-start;gap:12px;margin-top:12px">
-      <span class="pill ${hecho ? "OK" : "AZUL"}" style="min-width:28px;text-align:center">${hecho ? "✓" : n}</span>
-      <div class="grow"><b>${titulo}</b><div class="small muted">${texto}</div></div>
-      ${hecho ? `<span class="small faint">Listo</span>` : boton}
-    </div>`;
-  return `<div class="card mb" id="primeros" style="max-width:760px">
-      <div class="row"><h2 style="margin:0">Bienvenido a BuildDesk</h2><span class="grow"></span><button class="btn sm fantasma" id="pp-no">Ahora no</button></div>
-      <p class="small muted" style="margin:6px 0 0">Tres pasos y queda listo. Todo se guarda en este PC.</p>
-      ${paso(
-        conWhatsapp,
-        1,
-        "Conecte su WhatsApp",
-        "Con el celular lee un código, igual que en WhatsApp Web. Sus chats empiezan a llegar aquí. (No es un programa oficial de WhatsApp: Meta podría suspender la cuenta por usarlo.)",
-        `<button class="btn primary sm" id="pp-whatsapp">Conectar WhatsApp</button>`
-      )}
-      ${paso(
-        conCorreo,
-        2,
-        "Agregue su correo",
-        "Escriba su dirección y su contraseña (Gmail pide una «contraseña de aplicación»; con Outlook de empresa se inicia sesión en la página de Microsoft).",
-        `<button class="btn primary sm" id="pp-correo">Agregar correo</button>`
-      )}
-      <div id="pp-claude-paso"></div>
-    </div>`;
+// Lo que va arriba de Hoy: un lugar que engancharPrimeros llena. `null`: el usuario la cerró (Hoy pone su línea de
+// siempre).
+function primerosPasos() {
+  return localStorage.getItem(PRIMEROS_OCULTOS) === "1" ? null : '<div id="pp-bienvenida"></div>';
 }
 
-// Los botones (después de pintar Hoy) y, si BuildDesk se acaba de reabrir para prender WhatsApp, el paso siguiente.
-function engancharPrimeros(i) {
-  pintarClaudeListo(); // 0.4.4 claude
-  $("pp-no")?.addEventListener("click", () => {
-    localStorage.setItem(PRIMEROS_OCULTOS, "1");
-    $("primeros")?.remove();
-  });
-  $("pp-correo")?.addEventListener("click", async () => {
-    await irSistema("cuentas"); // sistema.js
-    formularioCuenta(); // app.js
-  });
-  const boton = $("pp-whatsapp");
-  if (boton && !i.whatsapp?.motor) {
-    conConfirmacion(boton, "Sí, conectar (BuildDesk se cierra y se abre solo)", async () => {
-      localStorage.setItem(PRIMEROS_SIGUE, "whatsapp");
-      try {
-        await guardarConfig((x) => (x.whatsapp.motor = true)); // app.js: BuildDesk se reabre
-      } catch (e) {
-        localStorage.removeItem(PRIMEROS_SIGUE);
-        fallo(e);
-      }
-    });
-  } else boton?.addEventListener("click", () => whatsappPrimeraVez().catch(fallo));
+// Después de pintar Hoy. Si BuildDesk se acaba de reabrir para prender WhatsApp, agrega el número («Mi WhatsApp»; se
+// le cambia el nombre después) para que salga el código.
+async function engancharPrimeros(i) {
+  if (!$("pp-bienvenida")) return;
   if (localStorage.getItem(PRIMEROS_SIGUE) === "whatsapp" && i.whatsapp?.motor) {
     localStorage.removeItem(PRIMEROS_SIGUE);
-    whatsappPrimeraVez().catch(fallo);
-  }
-}
-
-// Con WhatsApp prendido: si todavía no hay ningún número, se agrega uno («Mi WhatsApp», se le cambia el nombre
-// después) y se va a Sistema › WhatsApp, donde sale el código para leer con el celular.
-async function whatsappPrimeraVez() {
-  const numeros = await pedir("motor_whatsapp");
-  if (!numeros.length) await pedir("agregar_numero", { nombre: "Mi WhatsApp" });
-  await irSistema("whatsapp");
-}
-
-// ------------------------------------------------------------------ 0.4.4 claude: Claude para un usuario nuevo
-
-// Cómo está Claude (Claude Code en el PC y con la sesión iniciada). Se mira una vez por ventana (y con «Ya lo hice,
-// revisar»): `claude auth status`, sin ventana y sin gastar.
-let claudeListo = null;
-const COMANDO_CLAUDE = "irm https://claude.ai/install.ps1 | iex";
-
-async function pintarClaudeListo(otraVez) {
-  const enBienvenida = $("pp-claude-paso");
-  const solo = $("pp-claude-solo");
-  if (!enBienvenida && !solo) return;
-  if (!claudeListo || otraVez) {
-    if (enBienvenida) enBienvenida.innerHTML = '<div class="small faint" style="margin-top:12px">Revisando Claude…</div>';
     try {
-      claudeListo = await pedir("claude_listo");
+      if (!(await pedir("motor_whatsapp")).length) await pedir("agregar_numero", { nombre: "Mi WhatsApp" });
+    } catch (e) {
+      fallo(e);
+    }
+  }
+  await pintarBienvenida();
+}
+
+async function pintarBienvenida(fresco) {
+  let e;
+  try {
+    e = await estadosConexion({ fresco }); // conexiones.js
+  } catch {
+    return;
+  }
+  const caja = $("pp-bienvenida");
+  if (!caja) return clearInterval(relojBienvenida);
+  const pasos = [e.correo, e.whatsapp, e.claude];
+  if (!pasos.some((p) => p.nivel === "falta")) {
+    caja.innerHTML = "";
+    return clearInterval(relojBienvenida);
+  }
+  // WhatsApp esperando el celular: se vincula aquí mismo (sin el botón que llevaría a Sistema).
+  const m = e.whatsapp.esperando;
+  const wa = m?.qr_svg ? { ...e.whatsapp, botones: [] } : e.whatsapp;
+  const vincular = m?.qr_svg ? vincularDosCaminos(m) : ""; // numeros.js
+  const avance = m && conPasos(m) ? pasosVinculo(m) : ""; // numeros.js
+  const claude = (e.claude.pasos ? pasosClaude(claudeListo) : "") + botonConectarDesktop(claudeListo); // conexiones.js
+  caja.innerHTML = `<div class="card mb" id="primeros" style="max-width:820px">
+      <div class="row"><h2 style="margin:0">Bienvenido a BuildDesk</h2><span class="grow"></span><button class="btn sm fantasma" id="pp-no" title="Puede volver a verla en Sistema › Cuentas › Conexiones">Ahora no</button></div>
+      <p class="small muted" style="margin:6px 0 0">Tres pasos y queda listo. Puede hacerlos en el orden que quiera, saltarse uno y volver después. Todo se guarda en este PC.</p>
+      ${filaConexion(1, "Correo", e.correo, `<div class="small faint">Gmail o el correo de su empresa: BuildDesk lo guía paso a paso.</div>`)}
+      ${filaConexion(2, "WhatsApp", wa, `<div class="small faint">Como WhatsApp Web: BuildDesk queda como un dispositivo vinculado de su celular. (No es un programa oficial de WhatsApp: Meta podría suspender la cuenta por usarlo.)</div>${vincular}${avance}${e.whatsapp.nivel === "ok" ? lineaHistorialCelular() : ""}`)}
+      ${filaConexion(3, "Claude", e.claude, claude)}
+    </div>`;
+  $("pp-no").addEventListener("click", () => {
+    localStorage.setItem(PRIMEROS_OCULTOS, "1");
+    clearInterval(relojBienvenida);
+    $("pp-bienvenida")?.remove();
+    aviso("Listo. Puede volver a verla en Sistema › Cuentas › Conexiones.");
+  });
+  engancharConexion(caja, "hoy", (f) => pintarBienvenida(f)); // conexiones.js
+  if (vincular) engancharCodigoWa(caja); // numeros.js
+  seguirBienvenida(m ? JSON.stringify(e.numeros.map(firmaNumero)) : null);
+}
+
+const firmaNumero = (n) => [n.id, n.fase, n.qr, n.numero, n.historial, conPasos(n)];
+
+// Mientras WhatsApp espera el celular (o llega el historial), cada 2 s mira si cambió el código QR o si ya se vinculó.
+// Solo con Hoy a la vista y la ventana visible; nunca mientras escribe el número del celular.
+function seguirBienvenida(firma) {
+  clearInterval(relojBienvenida);
+  if (!firma) return;
+  relojBienvenida = setInterval(async () => {
+    if (!$("pp-bienvenida") || estado.vista !== "hoy") return clearInterval(relojBienvenida);
+    if (ventanaOculta() || document.querySelector("#pp-bienvenida input:focus, #pp-bienvenida .seguro")) return;
+    let numeros;
+    try {
+      numeros = await pedir("motor_whatsapp");
     } catch {
       return;
     }
-  }
-  const l = claudeListo;
-  const listo = l.instalado && l.sesion;
-  const caja = $("pp-claude-paso") || $("pp-claude-solo");
-  if (!caja) return;
-  // Ya está todo: en la bienvenida se marca hecho; fuera de ella no se muestra nada.
-  if (listo && caja.id === "pp-claude-solo") return (caja.innerHTML = "");
-  const desktop = l.desktop && !l.desktop_conectado ? ' <button class="btn sm fantasma" id="pp-desktop" title="Opcional: para usar BuildDesk también desde Claude Desktop">Conectar BuildDesk a Claude Desktop</button>' : "";
-  const pasos = listo
-    ? '<div class="small muted">Claude ya está listo. El Claude de BuildDesk trae su conexión con BuildDesk: no hay que instalar nada más. Pídale lo que quiera en la sección Claude o con Ctrl+J.</div>'
-    : `<div class="small muted">Para que Claude le ayude dentro de BuildDesk (clasificar correos, ordenar chats, escribirle a alguien cuando usted lo pida…) necesita Claude Code con su cuenta de Claude. Se hace una sola vez:</div>
-      <ol class="small" style="margin:6px 0 0 18px;padding:0">
-        ${l.instalado ? "" : `<li>Tenga una cuenta de Claude (en claude.ai; el plan Pro o Max).</li>
-        <li>Abra <b>PowerShell</b>: tecla Windows, escriba <i>PowerShell</i> y Enter.</li>
-        <li>Pegue esto y pulse Enter: <code>${esc(COMANDO_CLAUDE)}</code> <button class="btn sm fantasma" id="pp-copiar">Copiar</button> Espere a que termine.</li>`}
-        <li>${l.instalado ? "Abra <b>PowerShell</b> (tecla Windows, escriba <i>PowerShell</i> y Enter), escriba" : "Después escriba"} <code>claude</code> y Enter: se abre el navegador para entrar con su cuenta de Claude. Acepte y cierre PowerShell.</li>
-        <li>Vuelva aquí y toque «Ya lo hice, revisar».</li>
-      </ol>
-      <div class="small muted" style="margin-top:6px">El Claude de BuildDesk ya trae su conexión con BuildDesk: no hay que instalar nada más.</div>`;
-  const cuerpo = `<div class="row" style="align-items:flex-start;gap:12px;margin-top:12px">
-      <span class="pill ${listo ? "OK" : "AZUL"}" style="min-width:28px;text-align:center">${listo ? "✓" : "3"}</span>
-      <div class="grow"><b>${listo ? "Claude" : l.instalado ? "Inicie sesión en Claude" : "Instale Claude"}</b>${pasos}${desktop ? `<div style="margin-top:6px">${desktop}</div>` : ""}</div>
-      ${listo ? '<span class="small faint">Listo</span>' : '<button class="btn primary sm" id="pp-revisar">Ya lo hice, revisar</button>'}
-    </div>`;
-  caja.innerHTML = caja.id === "pp-claude-solo" ? `<div class="card mb" style="max-width:760px"><h2 style="margin:0">Falta Claude</h2>${cuerpo}</div>` : cuerpo;
-  $("pp-copiar")?.addEventListener("click", () => {
-    copiarTexto(COMANDO_CLAUDE);
-    aviso("Copiado: péguelo en PowerShell con clic derecho.");
-  });
-  $("pp-revisar")?.addEventListener("click", async () => {
-    await pintarClaudeListo(true);
-    if (claudeListo?.instalado && claudeListo?.sesion) aviso("Claude está listo.");
-    else fallo(claudeListo?.instalado ? "Claude Code está, pero todavía sin sesión: escriba claude en PowerShell y entre con su cuenta." : "Todavía no encuentro Claude Code en este PC.");
-  });
-  if ($("pp-desktop"))
-    conConfirmacion($("pp-desktop"), "Sí, agregar BuildDesk a Claude Desktop (antes guardo una copia de su configuración)", async () => {
-      try {
-        await pedir("conectar_claude_desktop");
-        claudeListo = { ...claudeListo, desktop_conectado: true };
-        aviso("Listo. Cierre Claude Desktop del todo (también del área de notificaciones) y ábralo otra vez: ahí verá BuildDesk.");
-      } catch (e) {
-        fallo(e);
-      }
-      pintarClaudeListo();
-    });
+    if (JSON.stringify(numeros.map(firmaNumero)) !== firma) pintarBienvenida();
+  }, 2000);
 }

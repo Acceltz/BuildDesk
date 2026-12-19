@@ -26,6 +26,7 @@ mod comandos_celular;
 mod comandos_claude;
 mod comandos_claude_poder; // 0.4.4 claude
 mod comandos_cola;
+mod comandos_conexiones; // 0.4.5 conexión
 mod comandos_copia;
 mod comandos_correo;
 mod comandos_documentos;
@@ -601,6 +602,7 @@ fn main() {
             comandos_claude_poder::claude_progreso,
             comandos_claude_poder::claude_listo,
             comandos_claude_poder::conectar_claude_desktop,
+            comandos_conexiones::probar_correo, // 0.4.5 conexión
             comandos_claude::claude_otra,
             comandos_claude::claude_etiqueta,
             comandos_claude::claude_de_chat,
@@ -1364,7 +1366,7 @@ async fn reiniciar_numero(e: Pedido<'_>, id: String, borrar: bool) -> R<()> {
 
 /// Paso 4.5b: el código de 8 letras para vincular con el número de teléfono.
 #[tauri::command]
-async fn codigo_numero(e: Pedido<'_>, id: String, telefono: String) -> R<String> {
+async fn codigo_numero(e: Pedido<'_>, id: String, telefono: String) -> R<whatsapp::motor::Codigo> {
     e.datos()?;
     vincular::codigo_numero(&e.motor, &id, &telefono).await
 }

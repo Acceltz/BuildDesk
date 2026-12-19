@@ -25,7 +25,7 @@ pub async fn volver_a_entrar(
     } else {
         alta::nueva_clave_imap(&d.alta(), &cuenta, clave.unwrap_or_default()).await
     }
-    .map_err(texto)
+    .map_err(|e| correo::probar::explicar(&cuenta.proveedor, &e))
 }
 
 /// «Reintentar» los correos que no se pudieron bajar: la próxima revisión los vuelve a probar.
