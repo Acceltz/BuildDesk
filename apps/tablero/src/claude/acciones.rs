@@ -816,9 +816,11 @@ async fn armar(
             )
         }
         "cambiar_persona" => {
-            let contrato = contrato_que_existe(ctx, cadena(args, "contrato"))
+            let c = cadena(args, "contrato").context("falta el contrato (herramienta contratos)")?;
+            let contrato = nucleo::contratos::por_codigo(&ctx.pool, &ctx.org, c)
                 .await?
-                .context("falta el contrato (herramienta contratos)")?;
+                .with_context(|| format!("no hay un contrato «{c}» (herramienta contratos)"))?
+                .codigo;
             let quitar = args.get("quitar").and_then(Value::as_bool).unwrap_or(false);
             let corto = |c: &str, max: usize| -> Result<Option<String>> {
                 match cadena(args, c).map(str::trim).filter(|t| !t.is_empty()) {

@@ -26,8 +26,8 @@ function edicionA() {
 const SECCIONES = [
   { id: "hoy", nombre: "Hoy", icono: "calendario", pestanas: [["hoy", "Pendientes"], ["preguntas", "Por revisar", "b-preguntas"]], contador: "b-preguntas" },
   { id: "correo", nombre: "Correo", icono: "correo", pestanas: [["correo", "Bandeja"]], contador: "b-correo", fuerte: true },
-  { id: "whatsapp", nombre: "WhatsApp", icono: "whatsapp", pestanas: [["whatsapp", "Chats"], ["listas", "Listas"], ["resumen", "Personas"]] },
-  { id: "contratos", nombre: "Contratos", icono: "documento", pestanas: [["contratos", "Registro"]] },
+  { id: "whatsapp", nombre: "WhatsApp", icono: "whatsapp", pestanas: [["whatsapp", "Chats"], ["listas", "Listas"]] },
+  { id: "contratos", nombre: "Contratos", icono: "documento", pestanas: [["contratos", "Registro"], ["directorio", "Directorio"]] },
   { id: "claude", nombre: "Claude", icono: "claude", pestanas: [["claude", "Conversaciones"], ["propuestas", "Propuestas de Claude", "b-propuestas"]], contador: "b-propuestas" },
   { id: "obra", nombre: "Obra", icono: "obra", construccion: ["Informes de campo", "Diario (bitácora)", "Hallazgos", "Fotos y planos", "Avance", "Calidad", "SST"] },
   { id: "financiero", nombre: "Financiero", icono: "dinero", construccion: ["Actas y cartera", "Pronóstico", "Contabilidad"] },
@@ -42,9 +42,10 @@ const SECCIONES = [
 for (const s of SECCIONES) if (s.construccion) s.pestanas = s.construccion.map((n, k) => [k ? `${s.id}-${k + 1}` : s.id, n]);
 
 // Nombres de antes o de la paleta que llevan a una vista de ahora (como VIEWALIAS del prototipo). Los de siempre
-// («preguntas», «listas», «resumen», «propuestas», «buscar») ya son vistas: no hace falta nada. «configuracion»,
+// («preguntas», «listas», «propuestas», «buscar») ya son vistas: no hace falta nada. «personas» y «resumen»
+// (WhatsApp › Personas de antes) llevan a Contratos › Directorio (0.4.5). «configuracion»,
 // «sistema» y «config» los pone sistema.js (llevan a la pestaña de la parte que dice estado.conf).
-const ALIAS_VISTA = { revisar: "preguntas", "por-revisar": "preguntas", personas: "resumen", chats: "whatsapp", orquestador: "claude" };
+const ALIAS_VISTA = { revisar: "preguntas", "por-revisar": "preguntas", personas: "directorio", resumen: "directorio", chats: "whatsapp", orquestador: "claude" };
 // Vistas que no están en el menú: se abren desde la paleta o un enlace.
 const VISTAS_SUELTAS = { buscar: "Buscar en todo" };
 // Atajos Ctrl+1…: las secciones que funcionan (las «En construcción» no tienen). Ctrl+, es Sistema.

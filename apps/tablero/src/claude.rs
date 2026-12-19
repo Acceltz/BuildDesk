@@ -186,6 +186,7 @@ const ANOTACIONES: &[(&str, bool, bool, bool, bool)] = &[
     ("cambiar_ajuste", false, false, true, false),
     ("borrar", false, true, false, false),
     ("mostrar", false, false, true, false),
+    ("cambiar_persona", false, false, true, false),
     ("enviar", false, false, false, true),
 ];
 

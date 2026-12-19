@@ -215,7 +215,7 @@ function editorEtiquetas(caja, tipo, id, texto, alCambiar, hecho) {
 
 // ------------------------------------------------------------------ navegación
 
-const vistas = { hoy: verHoy, correo: (...a) => verCorreo(...a), whatsapp: verWhatsapp, buscar: verBuscar, resumen: verResumen, contratos: verContratos, preguntas: verPreguntas, propuestas: verPropuestas, claude: (...a) => verClaude(...a) }; // verClaude: claude.js; verCorreo: correo.js; las de Sistema: sistema.js
+const vistas = { hoy: verHoy, correo: (...a) => verCorreo(...a), whatsapp: verWhatsapp, buscar: verBuscar, contratos: verContratos, preguntas: verPreguntas, propuestas: verPropuestas, claude: (...a) => verClaude(...a) }; // verClaude: claude.js; verCorreo: correo.js; las de Sistema: sistema.js
 // Versión 0.4.0: el menú por secciones con sus pestañas internas, la barra de arriba (filtro «Contrato», paleta Ctrl K,
 // «Crear» y «Continuar en Claude») están en marco.js, y también `ir`.
 construirMarco();
@@ -856,6 +856,7 @@ async function abrirChat(c) {
   window.botonHistorial?.(c); // historial.js (paso 4.6b)
   window.botonSticker?.(c); // stickers.js (paso 4.6e)
   window.botonAvisosChat?.(c); // avisos.js (versión 3.7)
+  window.botonQuienEs?.(c); // directorio.js (0.4.5): «¿Quién es?»
   $("w-viejos")?.addEventListener("click", async (ev) => {
     const b = ev.target;
     try {
@@ -1343,148 +1344,7 @@ async function abrirHallazgo(h) {
 }
 
 // ------------------------------------------------------------------ personas y temas
-
-async function verResumen() {
-  const [temas, gente, equipo] = await Promise.all([pedir("temas"), pedir("personas"), pedir("equipo")]);
-  const mayor = Math.max(1, ...gente.map((p) => p.cuantos));
-  const donde = (c) => (c.includes(",") ? "Correo y WhatsApp" : c === "correo" ? "Correo" : "WhatsApp");
-  $("vista").innerHTML = `
-    <div class="grid g2 mb">
-      <div class="card"><h2>Por contrato</h2>
-        ${temas.length ? `<table><thead><tr><th>Contrato</th><th>Correos</th><th title="P1 y P2 de los últimos 30 días">Urgentes (30 días)</th><th>Chats</th><th>Mensajes (7 días)</th></tr></thead><tbody>
-          ${temas.map((t) => `<tr><td><b>${esc(t.codigo)}</b> <span class="muted">${esc(t.nombre)}</span></td><td>${t.correos}</td><td>${t.urgentes ? `<span class="pill P2">${t.urgentes}</span>` : 0}</td><td>${t.chats}</td><td>${t.mensajes_semana}</td></tr>`).join("")}
-        </tbody></table>` : `<div class="empty">Todavía no hay contratos.</div>`}
-      </div>
-      <div class="card"><h2>Por etiqueta</h2>
-        ${estado.etiquetas.length ? `<table><thead><tr><th>Etiqueta</th><th>Correos</th><th>Chats</th></tr></thead><tbody>
-          ${estado.etiquetas.map((e) => `<tr><td>${e.madre_id ? "\u2003" : ""}<span class="tag">${esc(rutaEtiqueta(e))}</span></td><td><button class="btn sm" data-correo="${esc(e.id)}">${e.correos}</button></td><td><button class="btn sm" data-chats="${esc(e.id)}">${e.chats}</button></td></tr>`).join("")}
-        </tbody></table>` : `<div class="empty">Todavía no hay etiquetas. Créelas en Sistema › Etiquetas.</div>`}
-      </div>
-    </div>
-    <div class="card mb"><h2>Mi equipo</h2>
-      <p class="small muted">A quienes les pone correos a cargo (en cada correo, «A cargo de»). No se les avisa nada: BuildDesk no envía.</p>
-      <div class="row wrap mb">${equipo.length ? equipo.map((p) => `<button class="btn" data-ficha-id="${esc(p.id)}" style="padding-left:4px" title="${esc(p.nombre)}">${avatar(p.nombre, true)}<span class="corta">${esc(p.nombre)}</span></button>`).join("") : `<span class="small faint">Todavía nadie. Agregue a alguien aquí, o abra la ficha de quien le escribe y marque «Es de mi equipo».</span>`}</div>
-      <div class="row wrap"><input id="r-nuevo" placeholder="Nombre: Residente de obra, Ing. Pérez…" style="flex:1;min-width:240px"><button class="btn primary" id="r-agregar">Agregar a mi equipo</button></div>
-    </div>
-    <div class="card"><h2>Quién le escribe más</h2>
-      <p class="small muted">Personas (no notificaciones ni boletines). Cuando alguien pone su celular en la firma de sus correos y también le escribe por WhatsApp, BuildDesk lo junta solo en una ficha; lo demás lo junta usted en la ficha (o Claude lo propone).</p>
-      ${(() => { const n = gente.filter((p) => p.sin_nombre).length; return n ? `<p class="small faint">${n} ${n === 1 ? "contacto" : "contactos"} sin nombre: WhatsApp no ha mandado su nombre todavía.</p>` : ""; })()}
-      ${gente.length ? `<table><thead><tr><th>Nombre</th><th>Dónde</th><th>Mensajes</th><th></th><th>Último</th><th></th></tr></thead><tbody>
-        ${gente.map((p, n) => `<tr><td><div class="row" style="align-items:flex-start">${avatar(p.nombre || p.quien, true)}<div><b>${esc(p.nombre || p.quien)}</b>${p.equipo ? ` <span class="pill OK">Equipo</span>` : ""}<div class="small faint">${esc(p.contactos)}</div></div></div></td><td>${donde(p.canales)}</td><td>${p.cuantos}</td><td style="width:26%"><div class="barra" style="width:${Math.round((100 * p.cuantos) / mayor)}%"></div></td><td class="small">${esc(fechaCorta(p.ultimo))}</td><td style="white-space:nowrap"><button class="btn sm" data-ficha="${n}">Ficha</button> <button class="btn sm" data-persona="${n}">Ver todo</button></td></tr>`).join("")}
-      </tbody></table>` : `<div class="empty">Todavía no hay correos ni mensajes de personas.</div>`}
-    </div>`;
-  document.querySelectorAll("[data-correo]").forEach((b) =>
-    b.addEventListener("click", () => {
-      Object.assign(estado.correo, { etiqueta: b.dataset.correo, origen: "", cuenta: "", prioridad: "", contrato: "", a_cargo: "", sel: null });
-      ir("correo");
-    })
-  );
-  document.querySelectorAll("[data-chats]").forEach((b) =>
-    b.addEventListener("click", () => {
-      Object.assign(estado.whatsapp, { etiqueta: b.dataset.chats, marca: "", sel: null });
-      ir("whatsapp");
-    })
-  );
-  document.querySelectorAll("[data-persona]").forEach((b) =>
-    b.addEventListener("click", () => {
-      const p = gente[b.dataset.persona];
-      estado.buscar = { texto: "", quien: p.buscar || p.quien };
-      ir("buscar");
-    })
-  );
-  document.querySelectorAll("[data-ficha]").forEach((b) =>
-    b.addEventListener("click", () => {
-      const p = gente[b.dataset.ficha];
-      abrirFicha(p.id ? { id: p.id } : { canal: p.canal, quien: p.quien }, gente);
-    })
-  );
-  document.querySelectorAll("[data-ficha-id]").forEach((b) => b.addEventListener("click", () => abrirFicha({ id: b.dataset.fichaId }, gente)));
-  $("r-agregar").addEventListener("click", async () => {
-    try {
-      await pedir("nuevo_del_equipo", { nombre: $("r-nuevo").value });
-      aviso("Agregado a su equipo.");
-      await verResumen();
-    } catch (e) {
-      fallo(e);
-    }
-  });
-}
-
-// La ficha de una persona: su nombre, si es del equipo, su nota y sus correos y números (juntar y separar).
-// Versión 0.3.6: un número de WhatsApp a la vista; el identificador interno («LID», 14 dígitos o más) nunca crudo.
-function numeroLegible(v) {
-  return /^\d{14,}$/.test(v) ? `Contacto de WhatsApp (…${v.slice(-4)})` : `+${v}`;
-}
-
-async function abrirFicha(quien, gente) {
-  cajon("Ficha", `<div class="empty">Abriendo…</div>`);
-  let f;
-  try {
-    f = await pedir("ficha_persona", { id: quien.id || null, canal: quien.canal || null, quien: quien.quien || null });
-  } catch (e) {
-    $("cajon-cuerpo").innerHTML = `<div class="error">${esc(e)}</div>`;
-    return;
-  }
-  $("cajon-titulo").textContent = f.nombre;
-  // Una ficha que solo se miró no está guardada (id vacío): se guarda al tocar Guardar o Juntar.
-  const de = f.id ? null : [f.contactos[0].tipo, f.contactos[0].valor];
-  let quitarConfirmado = false;
-  const origen = { auto: "lo juntó BuildDesk (firma del correo)", manual: "", claude: "propuesta de Claude" };
-  const otros = gente.filter((p) => p.id !== f.id && !f.contactos.some((c) => c.valor === p.quien));
-  $("cajon-cuerpo").innerHTML = `
-    <div class="form">
-      <label for="p-nombre">Nombre</label><input id="p-nombre" value="${esc(f.nombre)}">
-      <label for="p-equipo">Mi equipo</label><span class="row" style="gap:8px"><input type="checkbox" id="p-equipo" style="width:auto" ${f.equipo ? "checked" : ""}><span class="small">Es de mi equipo (se le pueden poner correos a cargo)</span></span>
-      <label for="p-nota">Nota</label><textarea id="p-nota" rows="3" placeholder="Cargo, empresa, cómo prefiere que le escriban…">${esc(f.nota || "")}</textarea>
-    </div>
-    <div class="row mt"><span class="small" id="p-aviso"></span><span class="grow"></span><button class="btn primary" id="p-guardar">Guardar</button></div>
-    <h3 class="mt">Correos y números</h3>
-    ${f.contactos.length ? f.contactos.map((c, n) => `<div class="row mb"><span>${c.tipo === "correo" ? "✉️" : "💬 "}${esc(c.tipo === "correo" ? c.valor : numeroLegible(c.valor))}</span><span class="small faint">${esc(origen[c.origen] || "")}</span><span class="grow"></span>${f.id && f.contactos.length > 1 ? `<button class="btn sm" data-separar="${n}" title="Lo saca de esta ficha y le deja una propia">Separar</button>` : ""}</div>`).join("") : `<p class="small faint">Ninguno todavía.</p>`}
-    <h3 class="mt">Es la misma persona que…</h3>
-    <div class="row wrap"><select id="p-otro" style="flex:1;min-width:220px"><option value="">Escoja quién</option>${otros.map((p, n) => `<option value="${n}">${esc(p.nombre || p.quien)} — ${esc(p.contactos)}</option>`).join("")}</select><button class="btn" id="p-juntar">Juntar</button></div>
-    <p class="small faint">Al juntar, las dos fichas quedan como una (con sus correos, números, notas y correos a cargo).</p>`;
-  $("p-guardar").addEventListener("click", async () => {
-    if (f.a_cargo && !$("p-equipo").checked && !quitarConfirmado) {
-      quitarConfirmado = true;
-      $("p-aviso").textContent = `Tiene ${f.a_cargo} correo(s) a cargo: al sacarla del equipo quedan sin nadie a cargo. Toque «Guardar» otra vez para guardar y quitárselos.`;
-      $("p-guardar").classList.add("seguro");
-      return;
-    }
-    try {
-      await pedir("guardar_persona", { id: f.id, de, nombre: $("p-nombre").value, equipo: $("p-equipo").checked, nota: $("p-nota").value });
-      aviso("Ficha guardada.");
-      cerrarCajon();
-      await verResumen();
-    } catch (e) {
-      fallo(e);
-    }
-  });
-  $("p-juntar").addEventListener("click", async () => {
-    const p = otros[$("p-otro").value];
-    if (!p) return aviso("Escoja con quién juntarla.");
-    try {
-      const id = await pedir("juntar_persona", { id: f.id, de, canal: p.canal, quien: p.quien });
-      aviso("Juntadas en una sola ficha.");
-      await verResumen();
-      await abrirFicha({ id }, await pedir("personas"));
-    } catch (e) {
-      fallo(e);
-    }
-  });
-  document.querySelectorAll("[data-separar]").forEach((b) =>
-    b.addEventListener("click", async () => {
-      const c = f.contactos[b.dataset.separar];
-      try {
-        await pedir("separar_contacto", { canal: c.tipo, quien: c.valor });
-        aviso("Separado: ahora tiene su propia ficha.");
-        await verResumen();
-        await abrirFicha({ id: f.id }, await pedir("personas"));
-      } catch (e) {
-        fallo(e);
-      }
-    })
-  );
-}
+// 0.4.5: lo de WhatsApp › Personas (verResumen, abrirFicha) pasó a Contratos › Directorio (directorio.js).
 
 // ------------------------------------------------------------------ ¿de qué contrato es? (paso 4.3c)
 

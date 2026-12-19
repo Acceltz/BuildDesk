@@ -1028,7 +1028,9 @@ async fn describir(d: &Datos, tipo: &str, x: &Value) -> R<Dicho> {
                     cadena(x, "rol").map(|r| format!(" como {}", limpio(r))),
                     cadena(x, "empresa").map(|e| format!(", por «{}»", limpio(e))),
                 ]
-                .concat();
+                .into_iter()
+                .flatten()
+                .collect::<String>();
                 format!("Poner a «{quien}» en el contrato {contrato}{mas}.")
             })
         }
@@ -2658,5 +2660,78 @@ mod pruebas {
             .unwrap();
         assert_eq!(deshacer(&d, &id).await.unwrap().estado, "deshecha");
         assert!(etiquetado(&d).await.is_empty());
+    }
+
+    /// 0.4.5: Claude pone a alguien en un contrato (por su correo, sin ficha todavía) y se deshace a como estaba; lo
+    /// que el usuario cambió después no se pisa.
+    #[tokio::test]
+    async fn claude_pone_a_alguien_en_un_contrato_y_se_deshace() {
+        let tmp = ::pruebas::carpeta();
+        let d = datos(&tmp).await;
+        super::super::agregar_contrato(&d, "OB-01", "Puente", "obra")
+            .await
+            .unwrap();
+        let ver = |d: &Datos| {
+            let pool = d.pool.clone();
+            async move {
+                sqlx::query_as::<_, (String, Option<String>)>(
+                    "SELECT k.codigo, r.nombre FROM participaciones p JOIN contratos k ON k.id = p.contrato_id
+                     LEFT JOIN roles r ON r.id = p.rol_id ORDER BY 1",
+                )
+                .fetch_all(&pool)
+                .await
+                .unwrap()
+            }
+        };
+        let id = pedida(
+            &d,
+            "persona",
+            json!({"correo": "ventas@ferreteria.example", "nombre": "Ventas Ferretería", "contrato": "OB-01",
+                   "rol": "Apoyo", "empresa": "Ferretería Ejemplo"}),
+            &[],
+        )
+        .await;
+        assert!(
+            pendientes(&d).await.unwrap()[0]
+                .descripcion
+                .contains("Poner a «Ventas Ferretería» en el contrato OB-01 como Apoyo")
+        );
+        let r = responder(&d, &id, true).await.unwrap();
+        assert!(r.resultado.unwrap().contains("quedó en OB-01"));
+        assert_eq!(ver(&d).await, [("OB-01".to_string(), Some("Apoyo".to_string()))]);
+        let f = super::super::directorio::ficha_directorio(&d, None, Some("correo"), Some("ventas@ferreteria.example"))
+            .await
+            .unwrap();
+        assert_eq!(f.empresa.as_deref(), Some("Ferretería Ejemplo"));
+        assert_eq!(donde("persona"), "Contratos › Directorio");
+        deshacer(&d, &id).await.unwrap();
+        assert!(ver(&d).await.is_empty());
+        let f = super::super::directorio::ficha_directorio(&d, Some(&f.ficha.id), None, None)
+            .await
+            .unwrap();
+        assert!(f.empresa.is_none(), "la empresa vuelve a como estaba");
+
+        // Sacarla: y si el usuario la volvió a poner con otro rol, deshacer no lo pisa.
+        super::super::directorio::poner_participacion(
+            &d, &f.ficha.id, None, None, None, "OB-01", Some("SST"), None, None, None, "manual",
+        )
+        .await
+        .unwrap();
+        let id = pedida(
+            &d,
+            "persona",
+            json!({"persona_id": f.ficha.id, "contrato": "OB-01", "quitar": true}),
+            &[],
+        )
+        .await;
+        responder(&d, &id, true).await.unwrap();
+        assert!(ver(&d).await.is_empty());
+        super::super::directorio::poner_participacion(
+            &d, &f.ficha.id, None, None, None, "OB-01", Some("Calidad / laboratorio"), None, None, None, "manual",
+        )
+        .await
+        .unwrap();
+        let e = deshacer(&d, &id).await.unwrap_err();
+        assert!(e.contains("Contratos › Directorio"), "{e}");
     }
 }

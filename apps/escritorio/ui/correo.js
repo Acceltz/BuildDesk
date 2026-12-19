@@ -39,7 +39,7 @@ const nivelCorreo = (l) => `<span class="prio ${esc(l)}">${{ P1: "▲", P2: "●
 
 async function verCorreo() {
   const c = estado.correo;
-  // Los que llegan desde Hoy o Personas con los filtros de antes («origen: ""», ver todo): todo, con los 4 niveles.
+  // Los que llegan desde Hoy o el Directorio con los filtros de antes («origen: ""», ver todo): todo, con los 4 niveles.
   if (c.origen !== undefined || c.prioridad !== undefined) {
     Object.assign(c, { vista: "todo", niveles: NIVELES_CORREO.map(([l]) => l) });
     delete c.origen;
@@ -253,7 +253,7 @@ async function abrirCorreo(x, op = {}) {
         ${recibido && x.remitente ? `<label for="l-nivel-rem" title="Para este correo y los que lleguen de la misma dirección">Nivel del remitente</label>
         <span class="row wrap"><select id="l-nivel-rem" title="Si BuildDesk clasificó mal a este remitente, escoja su nivel: cambia sus correos por hacer y los que lleguen">${opcionesNivelRemitente(nivelFijo(x.remitente))}</select></span>` : ""}
         <label for="l-cargo">A cargo de</label>
-        <span class="row wrap"><select id="l-cargo"><option value="">Nadie</option>${(estado.equipo || []).map((p) => `<option value="${esc(p.id)}" ${d.a_cargo === p.id ? "selected" : ""}>${esc(p.nombre)}</option>`).join("")}</select>${(estado.equipo || []).length ? "" : `<span class="small faint">Su equipo se arma en WhatsApp › Personas.</span>`}</span>
+        <span class="row wrap"><select id="l-cargo"><option value="">Nadie</option>${(estado.equipo || []).map((p) => `<option value="${esc(p.id)}" ${d.a_cargo === p.id ? "selected" : ""}>${esc(p.nombre)}</option>`).join("")}</select>${(estado.equipo || []).length ? "" : `<span class="small faint">Su equipo se arma en Contratos › Directorio, en «Quién le escribe».</span>`}</span>
         <label>Etiquetas</label><span class="row wrap" id="l-etiquetas"></span>
         <label for="l-nota">Nota</label>
         <span class="row" style="align-items:flex-start"><textarea id="l-nota" rows="1" style="flex:1" placeholder="Nota suya sobre este correo (si prendió a Claude, Claude también la lee)">${esc(d.nota || "")}</textarea><button class="btn sm" id="l-guardar-nota">Guardar</button></span>
@@ -285,6 +285,7 @@ async function abrirCorreo(x, op = {}) {
   };
   editorEtiquetas(q("l-etiquetas"), "correo", x.id, x.etiquetas, despues, recibido && { puesto: esHecho(x), cambiar: cambiarHecho });
   q("l-nivel-rem")?.addEventListener("change", (e) => cambiarNivelRemitente(x.remitente, e.target.value, despues));
+  window.quienEsCorreo?.(lector, x); // directorio.js (0.4.5): «¿Quién es?» o su contrato y rol
   q("l-cargo").addEventListener("change", async (e) => {
     try {
       await pedir("asignar_correo", { id: x.id, persona: e.target.value || null });
